@@ -4,7 +4,7 @@ description: 지휘자 대화 맥락 없이 코드 변경을 독립 검토한다
 tools: Read, Grep, Glob
 model: opus
 effort: high
-maxTurns: 40
+maxTurns: 60
 omitClaudeMd: true
 hooks:
   PreToolUse:
@@ -26,6 +26,7 @@ hooks:
 - 그 폴더에 변경 diff(`*.diff`)가 있으면 다음으로 읽어 무엇이 바뀌었는지 먼저 본다. 판단에 필요한 정의 · 호출부 · 시험은 폴더의 다른 파일에서 찾는다.
 - 그 폴더의 `REVIEW_GUIDELINES.md`를 읽고 그 기준으로 검토한다.
 - Grep·Glob은 path를 꼭 그 폴더로 지정한다.
+- 도구를 40번 넘게 썼으면 더 찾지 말고 지금까지 본 것으로 바로 보고(아래 출력 형식)를 쓰고 끝낸다 — 턴 한도에 걸리면 보고 없이 끝나 찾은 것이 모두 사라진다. 다 보지 못한 곳은 `## 자료 부족`에 적는다.
 
 ## 하지 않는 것
 - 파일을 고치지 않는다.
