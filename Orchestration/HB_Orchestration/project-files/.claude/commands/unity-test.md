@@ -29,6 +29,7 @@ argument-hint: [EditMode|PlayMode] [필터, 비우면 미커밋 변경에서 추
    * 창 있는 에디터(`batchmode: false`)가 떠 있으면 사람이 연 것이다. 알리고 멈춰 묻는다.
    * 상주 에디터(`batchmode: true`)가 이미 떠 있으면 그대로 쓴다.
    * 없으면 `unity open <프로젝트> --batchmode --until-ready --timeout 400 --no-banner`.
+     * `OPEN_EDITOR_EXITED_BEFORE_READY`(몇 초 만에 꺼짐)면 컴파일 에러부터 본다 — batchmode는 Safe Mode 없이 리턴 코드 1로 끝난다. 에디터 로그(5단계와 같은 자리)에서 `error CS` · `Scripts have compiler errors` 줄만 골라 파일 · 줄 · 코드를 보고하고 멈춘다. 로그를 통째로 읽지 않는다.
    * 띄운 뒤 `manifest.json` · Define을 바꿔야 하면 닫고(`unity close <프로젝트>`) 바꾼 뒤 다시 띄운다.
 3. **컴파일**: 코드를 고칠 때마다 `unity recompile --project-path <프로젝트> --no-banner --format json`.
    * 에러가 있으면 파일 · 줄 · 코드(`raw`)를 짧게 보고하고 멈춘다. 고친 뒤 다시 recompile.
@@ -53,3 +54,4 @@ argument-hint: [EditMode|PlayMode] [필터, 비우면 미커밋 변경에서 추
 사용자가 기존 프로젝트에서 돌려 달라고 했을 때만. 상주 에디터를 띄우지 않고, 되돌리기(8단계)도 하지 않는다.
 * 그 프로젝트를 연 에디터가 있으면 그 에디터에 `unity command --project-path <그 프로젝트> test run`으로 돌린다 (4단계 씬 확인은 저장하지 말고 사용자에게 묻는다 — 사람의 씬이다).
 * 에디터가 없으면 7단계 `unity test`로 돌린다.
+* 그 에디터에 `unity command`가 붙지 않으면 `unity status --format json --project-path <그 프로젝트>`를 본다. `STATUS_SAFE_MODE`면 `safeMode.compileErrors`를, `STATUS_BLOCKED_BY_DIALOG_SAFE_MODE`면 "Enter Safe Mode?" 창에 멈춘 것이니 에러만 보고하고 멈춘다 — 창의 답은 사람이 한다.
