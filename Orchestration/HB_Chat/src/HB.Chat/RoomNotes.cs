@@ -51,7 +51,7 @@ public sealed class RoomNotes(Func<string> dataFolder)
     /// <summary>Unity 캡처 그림 줄 — 브라우저 스크린샷과 같은 모양.</summary>
     public const string UnityShotTool = "Unity 스크린샷";
 
-    /// <summary>agy 중계 준비 · 받기 줄 (보낸 파일 목록 · 결과 크기) — 요약 칸 없이 글 그대로.</summary>
+    /// <summary>agy_run 실행 줄 (보낸 파일 목록 · 결과 크기 · 실패 · 취소) — 요약 칸 없이 글 그대로. 이름은 지난 방 기록과 맞추려 그대로 둔다.</summary>
     public const string AgyTool = "agy 중계";
 
     private readonly Lock _gate = new();

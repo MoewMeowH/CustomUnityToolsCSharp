@@ -44,7 +44,7 @@ public sealed record RunSpec(
     /// <summary>앱 MCP의 방 기억 도구(<see cref="MemoryTools.Quiet"/>)를 묻지 않고 쓰게 한다 — 앱 MCP를 붙인 보통 방 (단톡방 구성원이 아님), 모든 단계.</summary>
     public bool RoomMemory { get; init; }
 
-    /// <summary>agy 중계 도구(<see cref="AgyTools.Quiet"/>)를 묻지 않고 쓰게 한다 — 설정에서 켠 명령 · 앱 방. 아니면 목록에서 뺀다.</summary>
+    /// <summary>agy 도구(<see cref="AgyTools.RunTool"/>)를 승인 카드로 쓰게 한다 — 설정에서 켠 명령 · 앱 방. 아니면 목록에서 뺀다.</summary>
     public bool AgyRelay { get; init; }
 
     /// <summary>
@@ -106,7 +106,8 @@ public static partial class ClaudeArgs
     /// 방별 서버는 서버 단위로 — 호스트가 지금 연결을 다시 보고 허용 · 거절한다 (<see cref="RunSpec.ExtraMcpServers"/>, /cross-review a30ebb2d3a 1-F1).
     /// </summary>
     public static IReadOnlyList<string> AppAskTools(RunSpec spec) =>
-        [$"mcp__{spec.McpServer}__{RunModeTool}", TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, RoomOpen.Tool, WebFetchTool, .. spec.ExtraMcpServers.Select(s => $"mcp__{s}")];
+        [$"mcp__{spec.McpServer}__{RunModeTool}", TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, RoomOpen.Tool, WebFetchTool, .. spec.AgyRelay ? [AgyTools.RunTool] : Array.Empty<string>(),
+            .. spec.ExtraMcpServers.Select(s => $"mcp__{s}")];
 
     /// <summary>
     /// 앱 단계 "폴더 밖 쓰기 묻기"의 ask 규칙 — 모든 절대 경로. auto 모드에서도 이 규칙이 Write · Edit를 호스트에 묻게 한다
@@ -197,7 +198,7 @@ public static partial class ClaudeArgs
                 if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath))
                 {
                     args.Add("--disallowedTools");
-                    args.AddRange([TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, .. TerminalMcp.QuietTools, .. AgyTools.Quiet]);
+                    args.AddRange([TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, .. TerminalMcp.QuietTools, AgyTools.RunTool]);
                 }
                 AddMcp(args, spec);
                 break;
@@ -354,7 +355,7 @@ public static partial class ClaudeArgs
     /// <summary>agy 중계를 켜지 않은 실행은 agy 도구를 목록에서 뺀다 (--disallowedTools 가변 인자 안에서 부른다).</summary>
     private static void AddAgyDenied(List<string> args, RunSpec spec)
     {
-        if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath) && !spec.AgyRelay) args.AddRange(AgyTools.Quiet);
+        if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath) && !spec.AgyRelay) args.Add(AgyTools.RunTool);
     }
 
     private static void AddMcp(List<string> args, RunSpec spec)
@@ -373,7 +374,6 @@ public static partial class ClaudeArgs
         foreach (var extra in spec.ExtraMcpServers)
             if (!IsServerName(extra) || extra == TerminalMcp.Server) throw new ArgumentException($"MCP 서버 이름 형식이 올바르지 않다: {extra}");
         if (terminal && RunsCommands(spec.Level)) args.AddRange(TerminalMcp.QuietTools);
-        if (terminal && RunsCommands(spec.Level) && spec.AgyRelay) args.AddRange(AgyTools.Quiet);
         // 방 기억 도구는 읽기 단계에도 — 자기 방 기록 · 메모만 다룬다
         if (terminal && spec.RoomMemory) args.AddRange(MemoryTools.Quiet);
     }

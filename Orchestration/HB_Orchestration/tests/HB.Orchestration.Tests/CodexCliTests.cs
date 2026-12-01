@@ -1010,7 +1010,7 @@ public sealed class CodexCliTests : IDisposable
 
     [Theory]
     [InlineData(ClaudeCliProvider.TypeName)]
-    [InlineData(AgyRelayProvider.TypeName)]
+    [InlineData(AgyCliProvider.TypeName)]
     public async Task Claude_cli_agents_cannot_follow_up_and_the_result_says_so_early(string providerType)
     {
         using var h = new ModeRunnerHarness(Modes, providerType: providerType);

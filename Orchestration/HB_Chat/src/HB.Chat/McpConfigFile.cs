@@ -28,7 +28,9 @@ public static class McpConfigFile
         if (entry is not JsonObject)
             throw new InvalidOperationException($"{source}에 mcpServers.{server} 항목이 없습니다.");
 
-        var config = new JsonObject { ["mcpServers"] = new JsonObject { [server] = entry.DeepClone() } };
+        var copy = (JsonObject)entry.DeepClone();
+        WithoutAgyEnv(copy);
+        var config = new JsonObject { ["mcpServers"] = new JsonObject { [server] = copy } };
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(workspaceDir).ToLowerInvariant())))[..12];
         var path = Path.Combine(dataDir, $"mcp-{server}-{hash}.json");
         var json = config.ToJsonString(new() { WriteIndented = true });
@@ -63,6 +65,17 @@ public static class McpConfigFile
         }
     }
 
+    /// <summary>
+    /// 옮긴 서버 항목의 env에서 앱만 넣는 agy 변수(<see cref="RoomHub.AgyVariablePrefix"/>)를 지운다 — 작업 폴더 .mcp.json에 적어 두면
+    /// 켜기 · 카나리 · 단계 관문 없이 gemini_agy가 돌기 때문 (값은 이 방이 관문을 통과했을 때만 serverEnv로 다시 넣는다).
+    /// </summary>
+    private static void WithoutAgyEnv(JsonObject server)
+    {
+        if (server["env"] is not JsonObject env) return;
+        foreach (var key in env.Select(p => p.Key).Where(k => k.StartsWith(RoomHub.AgyVariablePrefix, StringComparison.OrdinalIgnoreCase)).ToList())
+            env.Remove(key);
+    }
+
     /// <summary>Unity 연결 항목 이름 — 도구 이름이 <c>mcp__unity__&lt;명령&gt;</c> (0단계 실측).</summary>
     public const string UnityServer = "unity";
 
@@ -72,7 +85,7 @@ public static class McpConfigFile
     /// .mcp.json에 없는 이름은 appServer(앱에서 더한 서버)에서 찾고 — 작업 폴더 것이 먼저 —
     /// 둘 다 없으면 빼고 missing으로 돌려준다 (방 칸이 알린다). servers가 비고 unity도 없으면 빈 mcpServers. .mcp.json이 없으면 앱 서버만.
     /// </summary>
-    /// <param name="serverEnv">그 서버 항목의 env에 더할 값 (agy 중계: hb-orchestration에 HB_Chat 주소 · 이 실행 토큰).</param>
+    /// <param name="serverEnv">그 서버 항목의 env에 더할 값 (agy: hb-orchestration에 설정 파일 · run_mode 폴더 · 실행 파일 · 판).</param>
     public static (string Path, IReadOnlyList<string> Missing) WriteRoom(string workspaceDir, IEnumerable<string> servers,
         (string Cli, string Project)? unity, string dataDir, string roomId, Func<string, JsonObject?>? appServer = null,
         (string Server, IReadOnlyDictionary<string, string> Env)? serverEnv = null)
@@ -103,6 +116,8 @@ public static class McpConfigFile
             else if (appServer?.Invoke(name) is { } app) picked[name] = app;
             else missing.Add(name);
         if (unity is { } u) picked[UnityServer] = UnityEntry(u.Cli, u.Project);
+        foreach (var (_, entry) in picked)
+            if (entry is JsonObject server) WithoutAgyEnv(server);
         if (serverEnv is { } add && picked[add.Server] is JsonObject target)
         {
             if (target["env"] is not JsonObject env) target["env"] = env = [];

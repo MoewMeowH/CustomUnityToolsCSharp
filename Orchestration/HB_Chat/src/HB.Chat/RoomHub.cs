@@ -279,6 +279,17 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     /// <summary>웹 가져오기(WebFetch) 사이트 카드의 도구 이름 (방 기록 줄: "승인 허용 — 웹 가져오기: 주소").</summary>
     public const string WebFetchCardTool = "웹 가져오기";
 
+    /// <summary>agy_run 카드의 도구 이름 (방 기록 줄: "승인 허용 — agy: 파일 · 요청").</summary>
+    public const string AgyCardTool = "agy";
+
+    /// <summary>agy_run 카드 본문: 보낼 파일 목록 + 요청 글 (길면 앞부분 — 잘라도 허용을 막지 않게 상한 안으로).</summary>
+    internal static string AgyCardSummary(string request, IReadOnlyList<string> files)
+    {
+        const int head = 4000;
+        var text = request.Length <= head ? request : request[..head] + $"\n… (요청 글 {request.Length:N0}자 중 앞 {head:N0}자)";
+        return $"보낼 파일 {files.Count}개{(files.Count > 0 ? ":\n" + string.Join("\n", files.Select(f => "- " + f)) : "")}\n\n요청 글:\n{text}";
+    }
+
     /// <summary>방마다 웹 가져오기로 허용한 사이트 — 앱을 다시 켤 때까지 (사용자 결정).</summary>
     private readonly WebFetchSites _webSites = new();
 
@@ -451,7 +462,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     /// <summary>스티커 설정 — Claude 방 규칙에 스티커 안내(<see cref="StickerRules"/>)를 붙일 때. 없으면 안내 없음.</summary>
     public HB.Orchestration.ChatUi.StickerCatalog? Stickers { get; init; }
 
-    /// <summary>agy 수동 중계 — 켜져 있으면 명령 · 앱 방에 agy 도구 · 안내를 붙인다. 없으면(시험) 붙이지 않는다.</summary>
+    /// <summary>agy 헤드리스 실행 — 켜져 있으면 명령 · 앱 방에 agy 도구 · 안내를 붙인다. 없으면(시험) 붙이지 않는다.</summary>
     public AgyRelay? Agy { get; init; }
 
     /// <summary>
@@ -900,10 +911,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 try { await Task.WhenAll(settling).WaitAsync(ApprovalSettleWait); } catch (TimeoutException) { }
 
             // live.Cts를 잠금 안에서 먼저 비운 뒤 Dispose한다: Stop · Dispose가 해제된 CTS에 Cancel하지 않게.
-            bool resting;
             lock (live.Gate)
             {
-                resting = Resting(live);
                 live.Cts = null;
                 live.WrapUpCts = null;
                 if (!Resting(live))
@@ -929,8 +938,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
                 SubagentLines(live);
             }
-            // 쉬는 실행은 백그라운드 서브에이전트가 run_mode를 기다릴 수 있다 — 그때는 프로세스가 끝날 때(WatchRunAsync) 푼다
-            if (!resting) AgyRunEnded(roomId);
             try { TurnEnded?.Invoke(roomId, result); } catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
             cts.Dispose();
             wrapUp.Dispose();
@@ -1123,10 +1130,15 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             else Notice(live, why + " — 이번 실행은 Unity 연결 없이 돕니다.");
         }
         var baseOn = !room.McpOff.Contains(o.McpServer);
-        // agy 중계를 켠 방: 기본 서버에 HB_Chat 주소 · 이 실행 토큰을 env로 — run_mode의 gemini_agy 단계가 이 방으로 중계를 요청한다 (방별 파일)
+        // agy를 켜고 카나리를 통과한 방: 기본 서버에 agy 설정 파일 · run_mode 폴더 · 카나리로 확인한 실행 파일 · 판을 env로 —
+        // run_mode의 gemini_agy 단계가 이 샌드박스로 agy -p를 띄우고, 실행마다 판을 대조한다 (방별 파일). 턴 시작에는 agy를 띄우지 않는다
         (string, IReadOnlyDictionary<string, string>)? agyEnv =
-            baseOn && AgyOn(room, terminalConfig is not null) && resources.TerminalToken is { } agyToken && SelfUrl?.Invoke() is { } agyUrl
-                ? (o.McpServer, new Dictionary<string, string> { [AgyUrlVariable] = agyUrl, [AgyTokenVariable] = agyToken })
+            baseOn && AgyOn(room, terminalConfig is not null) && Agy is { } agyRelay && agyRelay.RunModeGate() is var (agyExe, agyVersion)
+                ? (o.McpServer, new Dictionary<string, string>
+                {
+                    [AgySettingsVariable] = agyRelay.RelaySettingsPath, [AgyWorkDirVariable] = agyRelay.RunModeFolder,
+                    [AgyExeVariable] = agyExe, [AgyVersionVariable] = agyVersion,
+                })
                 : null;
         try
         {
@@ -1247,35 +1259,15 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         }
     }
 
-    /// <summary>hb-orchestration agy-relay 공급자가 읽는 환경 변수 (HB_Orchestration AgyRelayProvider와 같은 이름).</summary>
-    public const string AgyUrlVariable = "HB_CHAT_AGY_URL", AgyTokenVariable = "HB_CHAT_AGY_TOKEN";
+    /// <summary>hb-orchestration agy-cli 공급자가 읽는 환경 변수 (HB_Orchestration AgyCliProvider와 같은 이름).</summary>
+    public const string AgySettingsVariable = "HB_AGY_SETTINGS", AgyWorkDirVariable = "HB_AGY_WORKDIR", AgyExeVariable = "HB_AGY_EXE", AgyVersionVariable = "HB_AGY_VERSION";
 
-    /// <summary>이 실행에 agy 중계(도구 · 안내 · run_mode 중계 env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방 · 단톡방 구성원 · 놀이터가 아님.</summary>
+    /// <summary>앱만 넣는 agy 변수의 앞 이름 — 작업 폴더 .mcp.json에 적힌 값은 지운다 (관문을 건너뛰지 않게).</summary>
+    public const string AgyVariablePrefix = "HB_AGY_";
+
+    /// <summary>이 실행에 agy(도구 · 안내 · run_mode env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방 · 단톡방 구성원 · 놀이터가 아님.</summary>
     private bool AgyOn(Room room, bool terminal) =>
         Agy?.Enabled == true && terminal && ClaudeArgs.RunsCommands(room.Level) && room.GroupId is null && !GroupChat.IsPlaygroundMember(store, room);
-
-    /// <summary>run_mode agy 중계 요청을 받을 방인가 (루프백 API — 토큰은 이 조건 밖의 방에도 있다).</summary>
-    public bool AgyAllowed(string roomId) => store.Get(roomId) is { } room && AgyOn(room, terminal: true);
-
-    /// <summary>agy 중계(run_mode) 대기 안내 — 입력칸 위 띠 (화면이 처음 그릴 때도 같은 글).</summary>
-    public static string AgyWaitText(DateTimeOffset? until) =>
-        $"agy 대기 중 — 곁칸 터미널 ▾ → 'agy 중계 셸'에서 agy를 새로 띄워 \"{AgyRelay.TypeLine}\"를 입력하세요 (run_mode가 {until:HH:mm}까지 기다립니다).";
-
-    /// <summary>턴 · 실행이 끝난 방의 run_mode agy 중계를 푼다 — 서버가 cancel 없이 꺼졌을 때 자리 · 띠가 남지 않게.</summary>
-    private void AgyRunEnded(string roomId)
-    {
-        if (Agy?.ReleaseRunFor(roomId) == true) AgyNotice(roomId, "agy 중계를 멈췄습니다 (실행이 끝남) — 중계 폴더를 비웠습니다.", waiting: false);
-    }
-
-    /// <summary>
-    /// agy 중계(run_mode) 대기 · 끝 알림 — 입력칸 위 띠("agy" 알림, waiting이 아니면 지움) + 방 기록 줄.
-    /// 지휘자가 run_mode에 묶여 있어 말을 못 하는 동안 사용자에게 알린다.
-    /// </summary>
-    public void AgyNotice(string roomId, string text, bool waiting)
-    {
-        Post(roomId, () => new LiveEvent("agy") { Text = waiting ? text : null });
-        Log?.Note(roomId, RoomNotes.AgyTool, text);
-    }
 
     /// <summary>방 칸 알림 한 줄 (잠금 안에서 보낸다).</summary>
     private void Notice(Live live, string text)

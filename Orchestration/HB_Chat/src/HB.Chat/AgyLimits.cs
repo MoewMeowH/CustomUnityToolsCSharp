@@ -7,7 +7,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// agy(Antigravity CLI) 구독 한도: agy가 statusLine 명령에 stdin으로 넘기는 상태 JSON의 <c>quota</c>를 앱이 만든 스크립트가 파일로 남기고, 앱은 그 파일만 읽는다.
-/// 앱은 agy · Google 서버에 묻지 않는다 (Antigravity 약관 6조 — 제3자 소프트웨어로 서비스에 접근 금지, 공식 한도 API 없음).
+/// 앱은 agy · Google 서버에 묻지 않는다 (Antigravity 약관 6절 — agy 자격 증명을 공식 런타임 밖에서 쓰는 것 금지, 공식 한도 API 없음).
 /// 2026-11-24 실측(agy 1.5.16): bucket gemini-5h · gemini-weekly · 3p-5h · 3p-weekly, 값은 remaining_fraction · reset_time ·
 /// reset_in_seconds. 모델을 고르기 전에는 quota가 없고, 안 쓴 bucket의 reset_time은 부를 때마다 "지금 + 창 길이"로 움직인다.
 /// command 안 큰따옴표는 글자 그대로 넘어가 실패했다 → 경로에 공백이 있으면 쓸 수 없다.

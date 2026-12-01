@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace HB.Chat;
 
 /// <summary>
-/// agy(Antigravity CLI) 설정. 중계 세션 규칙은 앱이 쓰는 중계 설정 파일(<c>agy --settings</c> — 중계 셸의 agy 함수가 붙인다)에 두고,
+/// agy(Antigravity CLI) 설정. 중계 세션 규칙은 앱이 쓰는 중계 설정 파일(<c>agy --settings</c> — 앱 · HB_Orchestration이 agy -p에 붙인다)에 두고,
 /// 전역 settings.json은 읽기만 하며 statusLine(AGY 한도)만 본다 — 따로 쓰는 agy가 중계 규칙에 걸리지 않게 (사용자 요청 2026-11-26).
 /// 2026-11-22 실측(agy 1.5.14): Default 모드(agentMode "") · 터미널 샌드박스 · 드라이브 문자가 붙은 read_file deny가 같이 있어야
 /// 도구 읽기 · 셸 읽기(사람이 승인해도)가 막혔다 — auto 모드는 deny 밖 경로를 묻지 않고 읽었고, Default만이면 승인한 셸이 샌드박스 밖에서 돌았고,
@@ -82,9 +82,9 @@ public static partial class AgyCheck
     }
 
     /// <summary>
-    /// 전역 settings.json 글을 본다 (json이 null이면 파일 없음). 모드 · 샌드박스 · deny는 중계 설정 파일이 정하므로 막는 문제는 없고 경고만 —
-    /// 옛 중계 규칙이 남음(따로 쓰는 agy도 막힘) · 중계에도 합쳐질 수 있는 항목(넓은 allow · current를 덮는 deny — agy가 --settings와 전역 permissions를
-    /// 합치는지 대체하는지는 확인 못 함) · AGY 한도 statusLine.
+    /// 전역 settings.json 글을 본다 (json이 null이면 파일 없음). 모드 · 샌드박스 · deny는 중계 설정 파일이 정한다. 막는 문제는 넓은 allow 하나 —
+    /// 그 밖은 경고: 옛 중계 규칙이 남음(따로 쓰는 agy도 막힘) · current를 덮는 deny (agy가 --settings와 전역 permissions를
+    /// 합치는지 대체하는지는 확인 못 함) · AGY 한도 statusLine. 전역 파일은 고치지 않는다.
     /// </summary>
     /// <param name="relayJson">중계 설정 파일 전문 — 전역 deny · allow에 같은 항목이 있으면 옛 중계 규칙으로 보고 넣을 JSON에서 뺀다.</param>
     /// <param name="relayCurrent">중계 폴더 current — 전역 deny가 덮으면 경고.</param>
@@ -92,6 +92,7 @@ public static partial class AgyCheck
     public static Result Inspect(string? json, string relayJson, string relayCurrent, string? statusScript = null)
     {
         var warnings = new List<string>();
+        var problems = new List<string>();
         JsonObject root = [];
         var readable = true;
         if (json is not null)
@@ -135,8 +136,10 @@ public static partial class AgyCheck
             // 중계에도 합쳐질 수 있는 항목 (사용자 항목만 — 옛 중계 규칙은 위에서 뺐다)
             var deny = Strings(permissions["deny"]);
             var allow = Strings(permissions["allow"]);
+            // 넓은 allow는 막는다 (사용자 결정 "막기"): headless agy는 승인창이 없어 합쳐지면 시험하지 않은 셸 · 경로가 묻지 않고 열린다 — 전역 파일은 고치지 않는다
             foreach (var wide in allow.Where(r => r is "*" || Inner(r, "read_file") == "*" || Inner(r, "write_file") == "*" || Inner(r, "command") == "*"))
-                warnings.Add($"전역 allow에 넓은 항목이 있습니다: {wide} — agy가 --settings와 전역 permissions를 합치면 중계 세션에서도 deny 밖 경로 · 명령이 묻지 않고 열립니다.");
+                problems.Add($"전역 allow에 넓은 항목이 있습니다: {wide} — agy가 --settings와 전역 permissions를 합치면 headless 실행에서 deny 밖 경로 · 명령이 묻지 않고 열립니다. " +
+                             "전역 settings.json에서 빼야 agy_run · gemini_agy를 씁니다.");
             var current = RulePath(relayCurrent);
             foreach (var blocking in deny.Where(r => (Inner(r, "read_file") ?? Inner(r, "write_file")) is { } p && (p == "*" || Covers(p, current))))
                 warnings.Add($"전역 deny {blocking}가 중계 폴더({current})를 덮습니다 — 합쳐지면 중계 agy가 요청을 읽거나 결과를 쓰지 못합니다.");
@@ -151,7 +154,7 @@ public static partial class AgyCheck
                 open = true;
             }
         }
-        return new Result([], warnings, suggested.ToJsonString(Pretty)) { OpenSuggestion = open, OldRelayRules = removed };
+        return new Result(problems, warnings, suggested.ToJsonString(Pretty)) { OpenSuggestion = open, OldRelayRules = removed };
     }
 
     /// <summary>

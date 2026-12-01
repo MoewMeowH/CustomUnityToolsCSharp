@@ -13,7 +13,7 @@ public sealed class SettingsModel(
     ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, CliVersions cliVersions, CliTools cliTools,
     AgyRelay agy, Snippets snippets) : PageModel
 {
-    // ---- agy 수동 중계 (설정 검사 · 카나리 · 켜기) — 앱은 agy 설정 파일을 고치지 않는다 (결정 "검사 + 추천 JSON만") ----
+    // ---- agy 헤드리스 실행 (설정 검사 · 카나리 · 켜기) — 앱은 전역 agy 설정 파일을 고치지 않는다 (결정 "검사 + 추천 JSON만") ----
 
     public AgyRelay Agy => agy;
     public AgyRelay.State AgyState => agy.Read(out _);
@@ -40,7 +40,6 @@ public sealed class SettingsModel(
         if (Error is null)
         {
             await agy.VersionAsync();
-            hub.TouchAll(); // 열린 방 화면이 셸 메뉴를 다시 그리게
             return Redirect($"/Settings?done={(enabled ? "agy-on" : "agy-off")}#agy");
         }
         Fill();
@@ -54,21 +53,13 @@ public sealed class SettingsModel(
         return Redirect("/Settings?done=agy-checked#agy");
     }
 
+    /// <summary>카나리 실행: 앱이 agy -p를 두 번 띄워 바로 판정한다 (1~2분).</summary>
     public async Task<IActionResult> OnPostAgyCanary()
     {
-        Error = agy.CreateCanary();
-        if (Error is null)
-        {
-            await agy.VersionAsync();
-            return Redirect("/Settings?done=agy-canary#agy");
-        }
-        Fill();
-        return Page();
-    }
-
-    public async Task<IActionResult> OnPostAgyJudge()
-    {
-        var (_, message) = await agy.JudgeCanaryAsync();
+        string message;
+        // 기다리다 페이지를 떠나면 agy를 끝낸다 — 카나리 파일은 RunCanaryAsync가 정리한다
+        try { (_, message) = await agy.RunCanaryAsync(HttpContext.RequestAborted); }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested) { return new EmptyResult(); }
         AgyMessage = message;
         Fill();
         return Page();
@@ -262,8 +253,8 @@ public sealed class SettingsModel(
             or "appwrites" or "addappwritefolder" or "removeappwritefolder" or "appwrites-added" or "appwrites-removed" => "work",
         "cliselftest" or "cli" or "clicheck" or "cliupdate" or "cli-checked" or "cli-updated" or "codexworkspaces" or "codex" or "addmcpfields" or "addmcpjson" or "importmcp" or "removemcp"
             or "mcp-added" or "mcp-secret" or "mcp-removed"
-            or "agyenable" or "agycheck" or "agycanary" or "agyjudge" or "agyclearcurrent" or "agycleararchive"
-            or "agy-on" or "agy-off" or "agy-checked" or "agy-canary" or "agy-cleared" or "agy-archive" => "connect",
+            or "agyenable" or "agycheck" or "agycanary" or "agyclearcurrent" or "agycleararchive"
+            or "agy-on" or "agy-off" or "agy-checked" or "agy-cleared" or "agy-archive" => "connect",
         "stickerpack" or "pack" or "faces" => "decor",
         "backup" => "data",
         _ => null,
@@ -300,11 +291,10 @@ public sealed class SettingsModel(
         "appwrites-added" => "늘 허용 폴더를 더했습니다.",
         "appwrites-removed" => "늘 허용 폴더를 뺐습니다 — 그 폴더 쓰기는 다시 카드로 묻습니다.",
         "cli-checked" => "CLI 버전을 확인했습니다.",
-        "agy-on" => "agy 중계를 켰습니다 — 명령 · 앱 방의 다음 실행부터 도구 · 안내가 붙습니다. 판이 확인되지 않았으면 카나리 확인을 먼저 하세요.",
-        "agy-off" => "agy 중계를 껐습니다 — 다음 실행부터 도구 · 안내가 빠집니다.",
+        "agy-on" => "agy를 켰습니다 — 명령 · 앱 방의 다음 실행부터 도구 · 안내가 붙습니다. 판이 확인되지 않았으면 카나리 실행을 먼저 하세요.",
+        "agy-off" => "agy를 껐습니다 — 다음 실행부터 도구 · 안내가 빠집니다.",
         "agy-checked" => "agy 판과 설정을 다시 봤습니다.",
-        "agy-canary" => "카나리를 만들었습니다 — 아래 순서대로 agy에 입력한 뒤 '판정'을 누르세요.",
-        "agy-cleared" => "진행 중인 중계 · 카나리를 비웠습니다.",
+        "agy-cleared" => "중계 폴더 · 카나리 파일을 비웠습니다.",
         "agy-archive" => "agy 보관함을 비웠습니다.",
         "cli-updated" => CliTools.LastUpdate is { } u
             ? u.Install
@@ -411,9 +401,9 @@ public sealed class SettingsModel(
     public async Task<IActionResult> OnPostCliUpdate(string? tool, bool install)
     {
         if (CliSelfTest.Running) Error = "카드 자가 시험이 도는 중입니다 — 끝난 뒤 올리세요.";
-        // 도는 agy를 바꾸면 중계 · 카나리 도중에 판이 바뀐다 (곁칸 agy 셸은 방 수에 세지 않는다)
-        else if (tool == CliTools.Agy && agy.Read(out _) is { Run: not null } or { Canary: not null })
-            Error = "agy 중계 · 카나리가 진행 중입니다 — 끝내거나 아래 agy 중계 절에서 비운 뒤 하세요.";
+        // 도는 agy를 바꾸면 실행 · 카나리 도중에 판이 바뀐다 (run_mode의 agy는 HB_Orchestration이 띄워 여기서 보이지 않는다)
+        else if (tool == CliTools.Agy && agy.Busy)
+            Error = "agy 실행 · 카나리가 도는 중입니다 — 끝난 뒤 올리세요.";
         else
         {
             using var hold = hub.TryHoldStarts(out var active);

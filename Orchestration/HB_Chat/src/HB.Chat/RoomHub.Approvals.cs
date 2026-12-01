@@ -128,6 +128,24 @@ public sealed partial class RoomHub
             _terminals.Approve(room.Id, name, command);
             return PermissionDecision.Allow(TerminalMcp.StartInput(name, command));
         }
+        if (ClaudeArgs.RunsCommands(room.Level) && ask.Tool == AgyTools.RunTool)
+        {
+            // agy_run (사용자 결정 "카드로 묻기"): 보낼 파일 · 요청 글을 카드에 보이고, 허용하면 그 request · files만 돌려준다
+            if (AgyTools.ParseRun(ask.InputJson) is not var (request, files))
+                return PermissionDecision.Deny("agy_run 입력은 request 문자열 · files 문자열 배열이어야 합니다.");
+            if (files.Count > AgyRelay.MaxFiles) return PermissionDecision.Deny($"agy_run 파일은 {AgyRelay.MaxFiles}개까지입니다.");
+            if (store.Get(room.Id) is not { Level: PermissionLevel.Command or PermissionLevel.App })
+            {
+                HostDenied(room, live, generation, AgyCardTool, "", "권한을 명령 아래로 내림", "agy: 이 방 권한을 명령 아래로 내려 거절");
+                return PermissionDecision.Deny("사용자가 이 방 권한을 명령 단계 아래로 내렸습니다 — agy를 띄우지 않습니다.");
+            }
+            var card = new ApprovalRequest(AgyCardTool, AgyCardSummary(request, files),
+                "agy(Antigravity CLI)에게 요청 글과 작업 폴더 파일 사본을 보내고 agy -p를 띄웁니다 — 보내는 글 · 코드는 Google로 갑니다. " +
+                "끝날 때까지(최대 15분) 이 턴이 기다리고, 답은 외부 에이전트 글로 돌아옵니다.");
+            var answer = await RequestApprovalAsync(room.Id, live, generation, card, aborted);
+            if (answer is not { Allow: true }) return (answer ?? new ApprovalAnswer(false, "실행이 이미 끝나 거절했습니다.")).ToDecisionJson(ask.InputJson);
+            return PermissionDecision.Allow(AgyTools.RunInput(request, files));
+        }
         if (ClaudeArgs.RunsCommands(room.Level) && ClaudeArgs.CommandTools.Contains(ask.Tool))
         {
             // 실행 중에 곁칸에서 단계를 내렸으면(명령 → 그 아래) 이 턴의 명령도 카드 없이 거절한다 — 내리기는 바로 막힌다

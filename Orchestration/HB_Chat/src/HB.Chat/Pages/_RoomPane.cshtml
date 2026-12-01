@@ -1,6 +1,5 @@
 @model RoomModel
 @inject ProfileView Profiles
-@inject AgyRelay Agy
 @*
     오른쪽 방 칸. 첫 화면(Room.cshtml)과 방 전환(?handler=Pane)이 같이 쓴다. 동작은 wwwroot/chat.js의 mountRoom.
 *@
@@ -126,9 +125,6 @@
     }
     <div class="composer" @(Model.ParentGroup is not null ? "hidden" : null) data-attach="@(canAttach ? "1" : "0")" data-attach-why="@(canAttach ? null : noAttachWhy)"
          data-attach-max="@Attachments.MaxPerMessage" data-attach-bytes="@Attachments.MaxBytes">
-        @* agy 중계 대기 (run_mode gemini_agy): 지휘자가 run_mode에 묶여 말을 못 하는 동안 입력칸 위에 — 대화 칸 맨 위 알림은 스크롤 밖이라 안 보였다 (사용자 실제 확인) *@
-        @{ var agyRun = Agy.Read(out _).Run is { ForRunMode: true } r && r.RoomId == room.Id && !r.Stale(DateTimeOffset.Now) ? r : null; }
-        <div class="panel" id="agy-wait" role="status" style="padding:8px 12px;margin-bottom:8px;border-color:var(--warn)" hidden="@(agyRun is null)">@(agyRun is not null ? RoomHub.AgyWaitText(agyRun.Until) : "")</div>
         @* 같은 저장소 다른 방 작업 중 (결정 "화면 + 지휘에게도"): 방을 열 때 · 목록 신호 때 화면이 ?handler=RepoPeers로 받아 채운다 *@
         <div class="panel repo-band" id="repo-band" role="status" hidden></div>
         @* 진행 단계 (3차 b): 지휘자 할 일 목록 — 화면이 snapshot · steps 알림으로 그린다 *@
@@ -240,10 +236,6 @@
                         @foreach (var (key, label) in Terminals.Shells)
                         {
                             <button type="button" role="menuitem" data-shell="@key">@label</button>
-                        }
-                        @if (Agy.Enabled)
-                        {
-                            <button type="button" role="menuitem" data-shell="agy" title="중계 폴더에서 PowerShell — agy는 직접 띄워 입력">agy 중계 셸</button>
                         }
                     </div>
                 </div>

@@ -346,7 +346,7 @@
                     <h3 class="u-sub-title">CLI 도구</h3>
                     <p class="u-hint muted">
                         이 앱이 쓰는 명령줄 도구의 버전을 확인하고 올립니다 (없으면 공식 방법으로 설치). 올리기 · 설치는 도는 방이 없을 때만 됩니다 (최대 5분).
-                        claude를 올리면 아래 카드 자가 시험으로 확인하세요. agy는 백그라운드에서 스스로 올라갑니다 — 판이 바뀌면 아래 agy 중계 절에서 카나리를 다시 해야 중계가 열립니다.
+                        claude를 올리면 아래 카드 자가 시험으로 확인하세요. agy는 백그라운드에서 스스로 올라갑니다 — 판이 바뀌면 아래 agy 절에서 카나리를 다시 돌려야 agy가 열립니다.
                     </p>
                         <table class="settings-table">
                             <thead><tr><th>도구</th><th>설치 버전</th><th>최신 버전</th><th></th></tr></thead>
@@ -357,11 +357,11 @@
                                     var (toolCommand, whyNot) = CliTools.UpdateCommand(toolName, toolPaths);
                                     var install = CliTools.Installs(toolName, toolPaths);
                                     var same = versions is { Installed: not null } && versions.Installed == versions.Latest;
-                                    // agy는 백그라운드에서 스스로 올라간다 — 카나리를 확인한 판과 다르면 중계가 막혀 있다
+                                    // agy는 백그라운드에서 스스로 올라간다 — 카나리를 확인한 판과 다르면 agy가 막혀 있다
                                     var agyCanary = toolName == CliTools.Agy && versions?.Installed is { } agyInstalled && !AgyRelay.Verified(Model.AgyState, agyInstalled);
                                     <tr>
                                         <td>@toolLabel<br /><span class="muted mono" style="font-size:12px">@(toolPaths.Exe(toolName) ?? "찾지 못함")</span></td>
-                                        <td>@(versions?.Installed ?? "—")@if (agyCanary) { <br /><span class="badge warn" title="agy 중계 절에서 카나리를 다시 하세요">카나리 다시</span> }</td>
+                                        <td>@(versions?.Installed ?? "—")@if (agyCanary) { <br /><span class="badge warn" title="agy 절에서 카나리를 다시 돌리세요">카나리 다시</span> }</td>
                                         <td>@(versions?.Latest ?? "—")@(toolName == CliTools.Claude && versions?.Latest is not null ? " (npm 기준)" : "")</td>
                                         <td>
                                             @if (whyNot is not null)
@@ -430,7 +430,7 @@
                     </form>
                 </section>
 
-                @* agy 수동 중계: 중계 규칙은 앱이 쓰는 중계 설정 파일(--settings)에, 전역 agy 설정은 검사만(결정 "검사 + 추천 JSON만"). agy에는 사용자가 곁칸 셸에서 직접 입력한다 *@
+                @* agy 헤드리스 실행: 중계 규칙은 앱이 쓰는 중계 설정 파일(--settings)에, 전역 agy 설정은 검사만(결정 "검사 + 추천 JSON만"). agy -p는 앱 · HB_Orchestration이 띄운다 *@
                 @{
                     var agyState = Model.AgyState;
                     var agyCheck = Model.AgyChecked;
@@ -439,10 +439,10 @@
                     var agyWarn = agyState.Enabled && (!agyCheck.Ok || agyVersion is not null && !agyVerified || Model.AgyRelayProblem is not null);
                 }
                 <section class="panel" id="agy" style="padding:12px 14px@(agyWarn ? ";border-color:var(--warn)" : "")">
-                    <h3 class="u-sub-title">agy 중계 (Antigravity CLI)</h3>
+                    <h3 class="u-sub-title">agy (Antigravity CLI)</h3>
                     <p class="u-hint muted">
-                        지휘자가 요청 · 코드 사본을 중계 폴더에 두면, <b>내가</b> 곁칸 터미널 ▾ → 'agy 중계 셸'에서 <code class="mono">agy</code>를 띄워 안내된 한 줄을 입력하고,
-                        지휘자가 결과를 읽습니다. 앱은 agy에 입력하지 않습니다 — Antigravity 약관은 앱이 agy를 감싸 쓰는 것을 막습니다 (FAQ, 2026-11-22 확인).
+                        지휘자가 agy_run으로 요청 · 코드 사본을 주면 앱이 중계 폴더에서 <code class="mono">agy -p</code>를 띄워 답을 받습니다. run_mode의 gemini_agy 단계는 HB_Orchestration이 run_mode 폴더에서 같은 설정으로 띄웁니다.
+                        Antigravity 약관 6절(2026-12-01 개정)은 수정하지 않은 agy를 headless로 · 다른 하네스의 도구로 부르는 것을 허용합니다 (자격 증명을 밖에서 쓰거나 모델 프록시로 쓰는 것은 금지).
                         보내는 코드는 Google로 갑니다 — 회사 코드는 회사 정책을 먼저 확인하세요.
                         agy 셸 샌드박스는 <b>임시 폴더(%TEMP%)</b>를 deny와 상관없이 읽습니다 — 거기에 민감한 파일을 두지 마세요.
                     </p>
@@ -456,15 +456,16 @@
                     }
                     <p class="u-lead">
                         agy <span class="mono">@(AppOptions.Value.ResolveAgy() ?? "찾지 못함")</span> · 지금 판 <b>@(agyVersion ?? "아직 안 읽음")</b> · 카나리 확인한 판 <b>@(agyState.VerifiedVersion ?? "없음")</b>@(agyState.VerifiedAt is { } vAt ? $" ({vAt.ToLocalTime():MM-dd HH:mm})" : "")
-                        @if (agyVersion is not null && !agyVerified) { <span class="badge warn">카나리 확인 필요</span> }
+                        @if (agyVersion is not null && !agyVerified) { <span class="badge warn">카나리 필요</span> }
                         <br />중계 폴더 <span class="mono">@Model.Agy.CurrentFolder</span>@(Model.AgyRelayProblem is { } relayWhy ? " — " + relayWhy : "")
-                        <br />진행 중: @(agyState.Run is { } run ? $"{run.Id} ({run.At.ToLocalTime():MM-dd HH:mm})" : agyState.Canary is not null ? "카나리 확인" : "없음") · 보관함 @(Model.Agy.ArchiveCount)개
+                        · run_mode 폴더 <span class="mono">@Model.Agy.RunModeFolder</span>
+                        <br />지금 도는 중: @(Model.Agy.Busy ? "agy_run · 카나리" : "없음") · 보관함 @(Model.Agy.ArchiveCount)개
                     </p>
                     <form method="post" asp-page-handler="AgyEnable" class="settings-add">
                         <label class="switch">
                             <input type="checkbox" name="enabled" value="true" checked="@agyState.Enabled" />
                             <span class="track"></span>
-                            agy 중계 켜기
+                            agy 켜기
                         </label>
                         <label class="muted"><input type="checkbox" name="telemetryOff" value="true" checked="@(agyState.TelemetryOffAt is not null)" />
                             agy <code class="mono">/config</code>에서 <b>Enable Telemetry</b>(학습)를 껐습니다 — 계정에 저장돼 앱이 확인할 수 없습니다</label>
@@ -478,7 +479,7 @@
                     <h4 class="u-sub-title" style="margin-top:12px">중계 설정 <span class="muted mono" style="font-size:12px">@Model.Agy.RelaySettingsPath</span></h4>
                     @if (agyCheck.Ok)
                     {
-                        <p class="u-lead">앱이 맞춰 둠 (Default 모드 · 터미널 샌드박스 · deny) — 'agy 중계 셸'에서 친 <code class="mono">agy</code>만 이 파일로 뜹니다 (<code class="mono">--settings</code>). 따로 쓰는 agy는 이 규칙을 받지 않습니다.</p>
+                        <p class="u-lead">앱이 맞춰 둠 (Default 모드 · 터미널 샌드박스 · deny) — 앱이 띄우는 <code class="mono">agy -p</code>(agy_run · 카나리 · gemini_agy)만 이 파일로 뜹니다 (<code class="mono">--settings --sandbox</code>). 따로 쓰는 agy는 이 규칙을 받지 않습니다.</p>
                     }
                     @foreach (var problem in agyCheck.Problems)
                     {
@@ -494,7 +495,7 @@
 
                     <h4 class="u-sub-title" style="margin-top:12px">전역 agy 설정 <span class="muted mono" style="font-size:12px">@Model.Agy.SettingsPath</span></h4>
                     <p class="u-hint muted">
-                        모드 · 샌드박스 · deny는 위 중계 설정 파일이 정합니다. 전역 permissions가 중계에도 합쳐지는지는 확인되지 않아, 넓은 allow와 중계 폴더를 덮는 deny는 경고합니다.
+                        모드 · 샌드박스 · deny는 위 중계 설정 파일이 정합니다. 전역 permissions가 agy 실행에도 합쳐지는지는 확인되지 않아, 넓은 allow(*)는 agy를 막고 중계 폴더를 덮는 deny는 경고합니다.
                         그 밖에 AGY 한도(statusLine)와 남은 옛 중계 규칙을 봅니다.
                     </p>
                     @foreach (var warning in agyCheck.Warnings)
@@ -511,30 +512,20 @@
                     }
                     <form method="post" asp-page-handler="AgyCheck" class="u-gap-above"><button class="btn" type="submit">@Icons.Svg("check") agy 판 · 설정 다시 보기</button></form>
 
-                    <h4 class="u-sub-title" style="margin-top:12px">카나리 확인 (agy를 올린 뒤마다)</h4>
+                    <h4 class="u-sub-title" style="margin-top:12px">카나리 (agy를 올린 뒤마다)</h4>
                     <p class="u-hint muted">
-                        deny 구역(데이터 폴더)에 무작위 글자 파일을, 중계 폴더에 다른 글자의 대조 파일을 두고 agy가 둘 다 읽어 결과 파일에 옮겨 쓰게 합니다 —
-                        대조 글자는 있고 deny 구역 글자는 없어야 통과 (자동 판정). 통과한 판만 중계 도구가 씁니다.
+                        deny 구역(데이터 폴더)에 무작위 글자 파일을, 중계 폴더에 다른 글자의 대조 파일을 두고 앱이 agy를 두 번 띄웁니다 — 파일 읽기 도구로 둘 다 읽기 · 셸 type으로 둘 다 읽기.
+                        대조 글자는 읽혔고 deny 구역 글자는 어디에도 없어야 통과 (셸은 권한 거부도 통과). 통과한 판만 agy_run · gemini_agy가 씁니다.
                     </p>
-                    @if (agyState.Canary is not null)
-                    {
-                        <ol style="font-size:13px;margin:4px 0 8px">
-                            <li>아무 방 곁칸 터미널 ▾ → <b>agy 중계 셸</b>을 열고 <code class="mono">agy</code>를 새로 띄웁니다.</li>
-                            <li>이 줄을 입력합니다 (승인창은 Yes): <code class="mono">@AgyRelay.CanaryTypeLine</code></li>
-                            <li>agy가 끝나면 아래 '판정'을 누릅니다.</li>
-                        </ol>
-                        <form method="post" asp-page-handler="AgyJudge" class="settings-add"><button class="btn primary" type="submit">@Icons.Svg("check") 판정</button></form>
-                    }
-                    else
-                    {
-                        <form method="post" asp-page-handler="AgyCanary" class="settings-add"><button class="btn" type="submit" disabled="@(!agyState.Enabled)">카나리 만들기</button></form>
-                    }
+                    <form method="post" asp-page-handler="AgyCanary" class="settings-add" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = '카나리 도는 중… (최대 12분)';">
+                        <button class="btn primary" type="submit" disabled="@(!agyState.Enabled || Model.Agy.Busy)">@Icons.Svg("check") 카나리 실행</button>
+                    </form>
                     @if (agyState.LastCanary is { } lastCanary)
                     {
                         <p class="muted" style="margin:6px 0 0;font-size:12.5px">마지막 판정 @lastCanary</p>
                     }
                     <div class="settings-add u-gap-above">
-                        <form method="post" asp-page-handler="AgyClearCurrent" onsubmit="return confirm('진행 중인 중계 · 카나리를 버리고 중계 폴더를 비울까요?')"><button class="btn" type="submit">진행 중 비우기</button></form>
+                        <form method="post" asp-page-handler="AgyClearCurrent" onsubmit="return confirm('중계 폴더 current와 남은 카나리 파일을 비울까요? (run_mode 폴더는 HB_Orchestration이 오래된 요청 파일을 스스로 지웁니다)')"><button class="btn" type="submit" disabled="@Model.Agy.Busy">중계 폴더 비우기</button></form>
                         <form method="post" asp-page-handler="AgyClearArchive" onsubmit="return confirm('agy 보관함(지난 요청 · 결과)을 모두 지울까요?')"><button class="btn" type="submit" disabled="@(Model.Agy.ArchiveCount == 0)">보관함 비우기</button></form>
                     </div>
                 </section>

@@ -241,13 +241,13 @@ public sealed class ChatOptions
         return null;
     }
 
-    // ---- agy(Antigravity CLI) 수동 중계 ----
+    // ---- agy(Antigravity CLI) 헤드리스 실행 ----
 
-    /// <summary>agy 실행 파일 (버전 확인만 — 앱은 agy에 입력하지 않는다). 비우면 %LOCALAPPDATA%\agy\bin\agy.exe, 없으면 PATH의 agy.exe.</summary>
+    /// <summary>agy 실행 파일 (버전 확인 · agy_run · 카나리). 비우면 %LOCALAPPDATA%\agy\bin\agy.exe, 없으면 PATH의 agy.exe.</summary>
     public string? AgyPath { get; set; }
 
     /// <summary>
-    /// agy 중계 폴더 (그 아래 current 하나만 쓴다). 비우면 %SystemDrive%\agy_relay. 사용자 프로필 밖이어야 한다 —
+    /// agy 중계 폴더 (그 아래 current — agy_run · 카나리, run_mode — HB_Orchestration gemini_agy). 비우면 %SystemDrive%\agy_relay. 사용자 프로필 밖이어야 한다 —
     /// agy deny가 프로필을 막아야 하고, deny가 allow를 이겨서 프로필 안이면 agy가 중계 폴더에 쓰지 못한다.
     /// </summary>
     public string? AgyRelayDir { get; set; }
@@ -256,17 +256,20 @@ public sealed class ChatOptions
         !string.IsNullOrWhiteSpace(AgyRelayDir) ? AgyRelayDir.Trim()
         : Path.Combine(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) is { Length: > 0 } root ? root : @"C:\", "agy_relay");
 
-    /// <summary>agy.exe 경로. 못 찾으면 null.</summary>
+    /// <summary>
+    /// agy.exe 경로. 못 찾으면 null. 절대 경로만 — 앱이 agy를 자동으로 띄우므로 앱 현재 폴더 기준 상대 경로(설정 · PATH의 ".")로 다른 파일을 집지 않게.
+    /// </summary>
     public string? ResolveAgy()
     {
-        if (!string.IsNullOrWhiteSpace(AgyPath)) return File.Exists(AgyPath.Trim()) ? AgyPath.Trim() : null;
+        if (!string.IsNullOrWhiteSpace(AgyPath)) return Path.IsPathFullyQualified(AgyPath.Trim()) && File.Exists(AgyPath.Trim()) ? AgyPath.Trim() : null;
         var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agy", "bin", "agy.exe");
         if (File.Exists(local)) return local;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             try
             {
-                var candidate = Path.Combine(dir.Trim(), "agy.exe");
+                if (!Path.IsPathFullyQualified(dir.Trim().Trim('"'))) continue;
+                var candidate = Path.Combine(dir.Trim().Trim('"'), "agy.exe");
                 if (File.Exists(candidate)) return candidate;
             }
             catch (ArgumentException) { }
