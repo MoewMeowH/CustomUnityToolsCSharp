@@ -1131,7 +1131,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         }
         var baseOn = !room.McpOff.Contains(o.McpServer);
         // agy를 켜고 카나리를 통과한 방: 기본 서버에 agy 설정 파일 · run_mode 폴더 · 카나리로 확인한 실행 파일 · 판을 env로 —
-        // run_mode의 gemini_agy 단계가 이 샌드박스로 agy -p를 띄우고, 실행마다 판을 대조한다 (방별 파일). 턴 시작에는 agy를 띄우지 않는다
+        // run_mode의 agy_cli_* 단계가 이 샌드박스로 agy -p를 띄우고, 실행마다 판을 대조한다 (방별 파일). 턴 시작에는 agy를 띄우지 않는다
         (string, IReadOnlyDictionary<string, string>)? agyEnv =
             baseOn && AgyOn(room, terminalConfig is not null) && Agy is { } agyRelay && agyRelay.RunModeGate() is var (agyExe, agyVersion)
                 ? (o.McpServer, new Dictionary<string, string>

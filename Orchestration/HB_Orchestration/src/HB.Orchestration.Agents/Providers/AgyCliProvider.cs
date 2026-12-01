@@ -85,8 +85,9 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
                 "--sandbox",
                 "--settings", box.Settings,
                 "--print-timeout", $"{(int)settings.Timeout.TotalSeconds}s",
+                // 모델은 늘 고정 — agy 기본 모델(사용자가 /model로 바꾼 값, Claude일 수도 있음)을 따르지 않게. 모르는 이름이면 agy가 실패한다 (1.5.21 실측)
+                "--model", settings.Model,
             };
-            if (!string.IsNullOrWhiteSpace(settings.Model) && settings.Model != AgyDefaultModel) args.AddRange(["--model", settings.Model]);
 
             ClaudeCliProcessResult result;
             try
@@ -110,9 +111,6 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
             try { File.Delete(requestPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
-
-    /// <summary>모델을 고르지 않은 기본값 (appsettings의 Model). 이때는 --model을 주지 않고 agy 기본 모델을 쓴다.</summary>
-    public const string AgyDefaultModel = "antigravity";
 
     /// <summary>agy --version → 판 (HB_Chat CliVersions.Clean과 같은 모양). 읽지 못하면 null.</summary>
     private async Task<string?> VersionAsync(string exe, CancellationToken ct)

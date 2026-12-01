@@ -67,7 +67,7 @@ public static class McpConfigFile
 
     /// <summary>
     /// 옮긴 서버 항목의 env에서 앱만 넣는 agy 변수(<see cref="RoomHub.AgyVariablePrefix"/>)를 지운다 — 작업 폴더 .mcp.json에 적어 두면
-    /// 켜기 · 카나리 · 단계 관문 없이 gemini_agy가 돌기 때문 (값은 이 방이 관문을 통과했을 때만 serverEnv로 다시 넣는다).
+    /// 켜기 · 카나리 · 단계 관문 없이 agy_cli_*가 돌기 때문 (값은 이 방이 관문을 통과했을 때만 serverEnv로 다시 넣는다).
     /// </summary>
     private static void WithoutAgyEnv(JsonObject server)
     {

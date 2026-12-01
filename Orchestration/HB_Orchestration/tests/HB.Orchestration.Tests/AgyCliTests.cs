@@ -45,7 +45,7 @@ public sealed class AgyCliTests : IDisposable
         }
     }
 
-    private AgyCliChatClient Client(Runner runner, string model = AgyCliChatClient.AgyDefaultModel, AgySandbox? box = null) =>
+    private AgyCliChatClient Client(Runner runner, string model = "gemini-4-carbon-high", AgySandbox? box = null) =>
         new(new AgyCliSettings(model, TimeSpan.FromMinutes(1)), () => box ?? new AgySandbox(_settings, _dir, _exe, "1.5.21"), runner.Run);
 
     private static ClaudeCliProcessResult Ok(string response) =>
@@ -94,7 +94,7 @@ public sealed class AgyCliTests : IDisposable
         Assert.Equal(_settings, inv.Arguments[inv.Arguments.ToList().IndexOf("--settings") + 1]);
         Assert.Equal("json", inv.Arguments[inv.Arguments.ToList().IndexOf("--output-format") + 1]);
         Assert.DoesNotContain("--dangerously-skip-permissions", inv.Arguments);
-        Assert.DoesNotContain("--model", inv.Arguments); // 기본 모델 이름이면 agy 기본
+        Assert.Equal("gemini-4-carbon-high", inv.Arguments[inv.Arguments.ToList().IndexOf("--model") + 1]); // 모델은 늘 고정 (agy 기본값을 따르지 않음)
         Assert.StartsWith("# 지시\n\n너는 리뷰어다.\n\n# 요청\n\n첨부\n\n코드를 봐줘", request);
         Assert.Contains("셸 · 터미널 명령은 쓰지 않는다", request);
         Assert.Empty(Directory.GetFiles(_dir, "request-*.md"));
@@ -134,12 +134,12 @@ public sealed class AgyCliTests : IDisposable
     }
 
     [Fact]
-    public async Task Model_IsPassed_WhenNotDefault()
+    public async Task Model_IsAgentModel()
     {
         var runner = new Runner(_ => Ok("x"));
-        await Client(runner, model: "gemini-3-pro").GetResponseAsync(Ask, Options);
+        await Client(runner, model: "gemini-4-neon-high").GetResponseAsync(Ask, Options);
         var args = runner.Seen.Single().Inv.Arguments.ToList();
-        Assert.Equal("gemini-3-pro", args[args.IndexOf("--model") + 1]);
+        Assert.Equal("gemini-4-neon-high", args[args.IndexOf("--model") + 1]);
     }
 
     [Fact]

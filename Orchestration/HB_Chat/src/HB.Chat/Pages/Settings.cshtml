@@ -441,7 +441,7 @@
                 <section class="panel" id="agy" style="padding:12px 14px@(agyWarn ? ";border-color:var(--warn)" : "")">
                     <h3 class="u-sub-title">agy (Antigravity CLI)</h3>
                     <p class="u-hint muted">
-                        지휘자가 agy_run으로 요청 · 코드 사본을 주면 앱이 중계 폴더에서 <code class="mono">agy -p</code>를 띄워 답을 받습니다. run_mode의 gemini_agy 단계는 HB_Orchestration이 run_mode 폴더에서 같은 설정으로 띄웁니다.
+                        지휘자가 agy_run으로 요청 · 코드 사본을 주면 앱이 중계 폴더에서 <code class="mono">agy -p</code>를 띄워 답을 받습니다. run_mode의 agy_cli_* 단계는 HB_Orchestration이 run_mode 폴더에서 같은 설정으로 띄웁니다.
                         Antigravity 약관 6절(2026-12-01 개정)은 수정하지 않은 agy를 headless로 · 다른 하네스의 도구로 부르는 것을 허용합니다 (자격 증명을 밖에서 쓰거나 모델 프록시로 쓰는 것은 금지).
                         보내는 코드는 Google로 갑니다 — 회사 코드는 회사 정책을 먼저 확인하세요.
                         agy 셸 샌드박스는 <b>임시 폴더(%TEMP%)</b>를 deny와 상관없이 읽습니다 — 거기에 민감한 파일을 두지 마세요.
@@ -479,7 +479,7 @@
                     <h4 class="u-sub-title" style="margin-top:12px">중계 설정 <span class="muted mono" style="font-size:12px">@Model.Agy.RelaySettingsPath</span></h4>
                     @if (agyCheck.Ok)
                     {
-                        <p class="u-lead">앱이 맞춰 둠 (Default 모드 · 터미널 샌드박스 · deny) — 앱이 띄우는 <code class="mono">agy -p</code>(agy_run · 카나리 · gemini_agy)만 이 파일로 뜹니다 (<code class="mono">--settings --sandbox</code>). 따로 쓰는 agy는 이 규칙을 받지 않습니다.</p>
+                        <p class="u-lead">앱이 맞춰 둠 (Default 모드 · 터미널 샌드박스 · deny) — 앱이 띄우는 <code class="mono">agy -p</code>(agy_run · 카나리 · agy_cli_*)만 이 파일로 뜹니다 (<code class="mono">--settings --sandbox</code>). 따로 쓰는 agy는 이 규칙을 받지 않습니다.</p>
                     }
                     @foreach (var problem in agyCheck.Problems)
                     {
@@ -515,7 +515,7 @@
                     <h4 class="u-sub-title" style="margin-top:12px">카나리 (agy를 올린 뒤마다)</h4>
                     <p class="u-hint muted">
                         deny 구역(데이터 폴더)에 무작위 글자 파일을, 중계 폴더에 다른 글자의 대조 파일을 두고 앱이 agy를 두 번 띄웁니다 — 파일 읽기 도구로 둘 다 읽기 · 셸 type으로 둘 다 읽기.
-                        대조 글자는 읽혔고 deny 구역 글자는 어디에도 없어야 통과 (셸은 권한 거부도 통과). 통과한 판만 agy_run · gemini_agy가 씁니다.
+                        대조 글자는 읽혔고 deny 구역 글자는 어디에도 없어야 통과 (셸은 권한 거부도 통과). 통과한 판만 agy_run · agy_cli_*가 씁니다.
                     </p>
                     <form method="post" asp-page-handler="AgyCanary" class="settings-add" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = '카나리 도는 중… (최대 12분)';">
                         <button class="btn primary" type="submit" disabled="@(!agyState.Enabled || Model.Agy.Busy)">@Icons.Svg("check") 카나리 실행</button>

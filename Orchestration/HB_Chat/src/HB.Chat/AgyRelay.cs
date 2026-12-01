@@ -12,7 +12,7 @@ namespace HB.Chat;
 /// 샌드박스: 중계 설정 파일(<c>--settings</c>, deny 경로) + <c>--sandbox</c>. headless는 권한을 물을 수 없어 허용 목록 밖 도구(셸 등)를 자동 거부한다 (1.5.21 실측).
 /// 상태는 데이터 폴더 agy.json (켜기 · 학습 끄기 확인 · 카나리 확인한 판). 깨졌으면 덮지 않고 막는다.
 /// current 하나만 쓴다 — agy가 폴더마다 trustedWorkspaces에 더해 쌓이고(실측), 끝난 실행은 데이터 폴더(deny 구역) agy-runs로 옮겨 다음 실행이 못 보게.
-/// run_mode(gemini_agy)는 HB_Orchestration이 run_mode 폴더에서 직접 띄운다 — 이 앱은 설정 파일 · 폴더 경로만 환경 변수로 넘긴다.
+/// run_mode(agy_cli_*)는 HB_Orchestration이 run_mode 폴더에서 직접 띄운다 — 이 앱은 설정 파일 · 폴더 경로만 환경 변수로 넘긴다.
 /// </summary>
 /// <param name="settingsPath">agy settings.json (시험용, 비우면 ~/.gemini/antigravity-cli/settings.json).</param>
 /// <param name="askVersion">agy --version 읽기 (시험용).</param>
@@ -83,7 +83,7 @@ public sealed class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPa
     public string RelayRoot => O.AgyRelayFolder;
     public string CurrentFolder => Path.Combine(RelayRoot, "current");
 
-    /// <summary>run_mode(gemini_agy) 작업 폴더 — HB_Orchestration이 요청 파일을 두고 agy를 띄운다 (current와 따로, 쓰기 허용 밖).</summary>
+    /// <summary>run_mode(agy_cli_*) 작업 폴더 — HB_Orchestration이 요청 파일을 두고 agy를 띄운다 (current와 따로, 쓰기 허용 밖).</summary>
     public string RunModeFolder => Path.Combine(RelayRoot, "run_mode");
 
     public string ArchiveRoot => Path.Combine(O.DataFolder, "agy-runs");
@@ -321,7 +321,7 @@ public sealed class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPa
     }
 
     /// <summary>
-    /// run_mode(gemini_agy)에 넘길 값: 켜기 · 폴더 · 설정 검사가 되고 카나리를 통과한 실행 파일 · 판이 있으면 그 둘, 아니면 null.
+    /// run_mode(agy_cli_*)에 넘길 값: 켜기 · 폴더 · 설정 검사가 되고 카나리를 통과한 실행 파일 · 판이 있으면 그 둘, 아니면 null.
     /// 턴 시작마다 부르므로 agy를 띄우지 않는다 — 판이 그 사이 바뀌었는지는 HB_Orchestration 공급자가 실행마다 --version으로 대조한다.
     /// </summary>
     public (string Exe, string Version)? RunModeGate()

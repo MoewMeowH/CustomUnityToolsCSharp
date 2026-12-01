@@ -247,7 +247,7 @@ public sealed class ChatOptions
     public string? AgyPath { get; set; }
 
     /// <summary>
-    /// agy 중계 폴더 (그 아래 current — agy_run · 카나리, run_mode — HB_Orchestration gemini_agy). 비우면 %SystemDrive%\agy_relay. 사용자 프로필 밖이어야 한다 —
+    /// agy 중계 폴더 (그 아래 current — agy_run · 카나리, run_mode — HB_Orchestration agy_cli_*). 비우면 %SystemDrive%\agy_relay. 사용자 프로필 밖이어야 한다 —
     /// agy deny가 프로필을 막아야 하고, deny가 allow를 이겨서 프로필 안이면 agy가 중계 폴더에 쓰지 못한다.
     /// </summary>
     public string? AgyRelayDir { get; set; }

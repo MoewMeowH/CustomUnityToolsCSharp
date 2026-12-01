@@ -272,7 +272,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     private const string CliFollowUpHint = "claude-cli 에이전트는 앞 응답을 이어 받지 못합니다. 코드 자료가 더 필요하면 context를 넓혀 새로 run_mode를 부르세요.";
 
     /// <summary>agy-cli는 한 번 묻고 받기만 한다 (앞 응답을 assistant 메시지로 받지 않음).</summary>
-    private const string AgyFollowUpHint = "gemini_agy(agy -p)는 앞 응답을 이어 받지 못합니다. 코드 자료가 더 필요하면 context를 넓혀 새로 run_mode를 부르세요.";
+    private const string AgyFollowUpHint = "agy_cli_* 에이전트(agy -p)는 앞 응답을 이어 받지 못합니다. 코드 자료가 더 필요하면 context를 넓혀 새로 run_mode를 부르세요.";
 
     /// <summary>보충 재질문(followUp)을 받지 않는 제공사면 그 안내, 받으면 null.</summary>
     private static string? NoFollowUpHint(string? type) =>

@@ -139,7 +139,7 @@ public static partial class AgyCheck
             // 넓은 allow는 막는다 (사용자 결정 "막기"): headless agy는 승인창이 없어 합쳐지면 시험하지 않은 셸 · 경로가 묻지 않고 열린다 — 전역 파일은 고치지 않는다
             foreach (var wide in allow.Where(r => r is "*" || Inner(r, "read_file") == "*" || Inner(r, "write_file") == "*" || Inner(r, "command") == "*"))
                 problems.Add($"전역 allow에 넓은 항목이 있습니다: {wide} — agy가 --settings와 전역 permissions를 합치면 headless 실행에서 deny 밖 경로 · 명령이 묻지 않고 열립니다. " +
-                             "전역 settings.json에서 빼야 agy_run · gemini_agy를 씁니다.");
+                             "전역 settings.json에서 빼야 agy_run · agy_cli_*를 씁니다.");
             var current = RulePath(relayCurrent);
             foreach (var blocking in deny.Where(r => (Inner(r, "read_file") ?? Inner(r, "write_file")) is { } p && (p == "*" || Covers(p, current))))
                 warnings.Add($"전역 deny {blocking}가 중계 폴더({current})를 덮습니다 — 합쳐지면 중계 agy가 요청을 읽거나 결과를 쓰지 못합니다.");
