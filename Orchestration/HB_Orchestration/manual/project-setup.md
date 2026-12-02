@@ -210,17 +210,24 @@ unity skill install --help
 
 ### 테스트
 
-`unity test`는 배치 모드로 별도 에디터를 띄웁니다. **같은 프로젝트가 에디터에 열려 있으면 실행할 수 없습니다.**
-
-그래서 지휘자는 사람이 여는 프로젝트가 아니라 **배치 전용 프로젝트**에서 돌립니다.
+지휘자는 사람이 여는 프로젝트가 아니라 **실측 전용 프로젝트**에서, 직접 띄운 **창 없는 상주 에디터**로 테스트합니다. 사람이 에디터를 켜거나 끌 일이 없습니다.
 
 - 프로젝트: HB Chat 설정 → 작업 → Unity 프로젝트에서 **실측 전용**으로 표시한 프로젝트 (버전마다 하나, git 저장소 안에 둡니다). 계획 단계 위험 실측도 같은 프로젝트를 씁니다.
-- 패키지는 `Packages/manifest.json`의 `file:` 경로로 넣습니다.
-- 끝나면 되돌립니다:
+- 패키지는 `Packages/manifest.json`의 `file:` 경로로 넣습니다 (에디터를 띄우기 전에).
+- 흐름:
   ```powershell
-  git -C <그 프로젝트가 든 저장소> checkout -- .
+  unity open <프로젝트> --batchmode --until-ready      # 창 없이 띄움 (unity close까지 계속 돎)
+  unity recompile --project-path <프로젝트>            # 코드를 고친 뒤 컴파일 · 에러 확인
+  unity command --project-path <프로젝트> test run --mode editor --filter <필터>
+  unity command --project-path <프로젝트> test run --mode playmode --async-tests true --filter <필터>   # 뒤에 test status로 확인
+  unity close <프로젝트>
+  git -C <프로젝트> checkout -- . ; git -C <프로젝트> clean -fd -- .   # 그 버전 폴더만 되돌림
   ```
+- **씬이 저장되지 않은(dirty) 채로 `test run`을 하면 테스트 러너의 저장 확인 대화창에 에디터가 멈춥니다.** 창이 없어 누를 수 없으니 `scene save` 뒤에 돌리고, 멈췄으면 `unity close --force`로 닫습니다.
+- 전체 테스트는 마지막에 상주 에디터를 닫고 `unity test`(따로 띄우는 배치 실행)로 한 번 돌립니다. 같은 프로젝트가 에디터에 열려 있으면 `unity test`는 프로젝트 잠금으로 실패합니다.
 - 절차는 `/unity-test` 명령 파일, 추가 루트는 `@unity_ai_test`.
+
+`unity test` 종료 코드:
 
 | 종료 코드 | 뜻 |
 |---|---|
@@ -232,5 +239,5 @@ unity skill install --help
 
 - **라이브 에디터 조작**(씬 · 오브젝트 편집, Play 모드 등)은 프로젝트에 Pipeline 패키지가 필요합니다: `unity pipeline install` (Unity 6.0+).
 - **Unity MCP 서버**(`unity mcp configure claude-code`)도 있습니다. 하지만 에디터 명령이 전부 도구로 올라와 Claude 컨텍스트를 차지합니다. 토큰을 아끼려면 기본은 CLI(Bash)로 쓰고, 에디터 조작을 자주 할 때만 MCP를 추가하는 걸 권장합니다.
-- `.claude/settings.json`이 자동 허용하는 것: `unity status/list/pipeline list/test/logs` · `unity --version` · `WebFetch(docs.unity.com)` · `list_modes`.
+- `.claude/settings.json`이 자동 허용하는 것: `unity status/list/pipeline list/test/logs/open/close/recompile` · `unity --version` · `WebFetch(docs.unity.com)` · `list_modes`.
 - `unity command`(임의 C# 실행이 가능한 `eval` 포함)는 일부러 매번 승인을 받게 뒀습니다.
