@@ -250,7 +250,7 @@ public sealed class SettingsModel(
     {
         "theme" or "notify" or "profile" or "image-size" or "snippetsave" or "snippetremove" or "snippet" => "general",
         "addworkspace" or "removeworkspace" or "addunity" or "removeunity" or "measureunity" or "measure" or "rename" or "added" or "removed" or "renamed"
-            or "appwrites" or "addappwritefolder" or "removeappwritefolder" or "appwrites-added" or "appwrites-removed" => "work",
+            or "appwrites" or "addappwritefolder" or "removeappwritefolder" or "appwrites-added" or "appwrites-removed" or "chromebrowser" or "chrome" => "work",
         "cliselftest" or "cli" or "clicheck" or "cliupdate" or "cli-checked" or "cli-updated" or "codexworkspaces" or "codex" or "addmcpfields" or "addmcpjson" or "importmcp" or "removemcp"
             or "mcp-added" or "mcp-secret" or "mcp-removed"
             or "agyenable" or "agycheck" or "agycanary" or "agyclearcurrent" or "agycleararchive"
@@ -290,6 +290,7 @@ public sealed class SettingsModel(
         "appwrites" => "앱 단계 폴더 밖 쓰기 설정을 바꿨습니다 — 방의 다음 실행부터 적용됩니다.",
         "appwrites-added" => "늘 허용 폴더를 더했습니다.",
         "appwrites-removed" => "늘 허용 폴더를 뺐습니다 — 그 폴더 쓰기는 다시 카드로 묻습니다.",
+        "chrome" => "기본 Chrome 브라우저를 저장했습니다 — Chrome 쓰기 방의 다음 말부터 적용됩니다.",
         "cli-checked" => "CLI 버전을 확인했습니다.",
         "agy-on" => "agy를 켰습니다 — 명령 · 앱 방의 다음 실행부터 도구 · 안내가 붙습니다. 판이 확인되지 않았으면 카나리 실행을 먼저 하세요.",
         "agy-off" => "agy를 껐습니다 — 다음 실행부터 도구 · 안내가 빠집니다.",
@@ -623,6 +624,15 @@ public sealed class SettingsModel(
         Error = mode is not ("ask" or "allow") ? "알 수 없는 값입니다."
             : AppWrites is { } writes ? writes.SetAsk(mode == "ask") : "폴더 밖 쓰기 설정 저장소가 준비되지 않았습니다.";
         if (Error is null) return RedirectToPage(new { done = "appwrites" });
+        Fill();
+        return Page();
+    }
+
+    /// <summary>기본 Chrome 브라우저(deviceId) 저장 — 빈 값이면 지운다. Chrome 쓰기 방의 규칙 글이 바뀌어 다음 말부터.</summary>
+    public IActionResult OnPostChromeBrowser(string? deviceId)
+    {
+        Error = profiles.Store.SetChromeBrowser(deviceId);
+        if (Error is null) return RedirectToPage(new { done = "chrome" });
         Fill();
         return Page();
     }

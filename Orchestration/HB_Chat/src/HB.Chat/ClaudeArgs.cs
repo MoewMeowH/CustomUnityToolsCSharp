@@ -65,6 +65,15 @@ public sealed record RunSpec(
     /// (<see cref="ClaudeArgs.PlaygroundTools"/>). 사람 없이 도는 판이라 묻는 도구를 두지 않는다.
     /// </summary>
     public bool Playground { get; init; }
+
+    /// <summary>"Chrome 쓰기" 방 설정 (<see cref="Room.Chrome"/>). 앱 단계에서만 --chrome, 그 밖은 --no-chrome (사용자 설정의 Chrome 기본값이 켜져 있어도).</summary>
+    public bool Chrome { get; init; }
+
+    /// <summary>
+    /// "다른 세션과 대화" 방 설정 (<see cref="Room.Peers"/>). 앱 단계에서만 <see cref="ClaudeArgs.PeerTools"/>를 더하고 SendMessage는 앱에 묻는다.
+    /// 그 밖의 실행은 다른 세션 말을 받지 않는다 (<see cref="ClaudeArgs.InboundRefuse"/>).
+    /// </summary>
+    public bool Peers { get; init; }
 }
 
 /// <summary>
@@ -107,6 +116,7 @@ public static partial class ClaudeArgs
     /// </summary>
     public static IReadOnlyList<string> AppAskTools(RunSpec spec) =>
         [$"mcp__{spec.McpServer}__{RunModeTool}", TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, RoomOpen.Tool, WebFetchTool, .. spec.AgyRelay ? [AgyTools.RunTool] : Array.Empty<string>(),
+            .. spec.Peers ? [SendMessageTool] : Array.Empty<string>(), .. spec.Chrome ? ChromeAddressTools : Array.Empty<string>(),
             .. spec.ExtraMcpServers.Select(s => $"mcp__{s}")];
 
     /// <summary>
@@ -115,9 +125,30 @@ public static partial class ClaudeArgs
     /// </summary>
     public const string AppWriteAskRule = "Edit(//**)";
 
-    /// <summary>--settings 값: <see cref="AppAskTools"/>를 ask 규칙으로 (+ 폴더 밖 쓰기 묻기면 <see cref="AppWriteAskRule"/>).</summary>
-    public static string AppSettings(RunSpec spec) =>
-        System.Text.Json.JsonSerializer.Serialize(new { permissions = new { ask = spec.AskWrites ? [.. AppAskTools(spec), AppWriteAskRule] : AppAskTools(spec) } });
+    /// <summary>
+    /// --settings 값: <see cref="AppAskTools"/>를 ask 규칙으로 (+ 폴더 밖 쓰기 묻기면 <see cref="AppWriteAskRule"/>).
+    /// 다른 세션과 대화를 끈 방은 받기도 끈다 (<see cref="InboundRefuse"/>).
+    /// </summary>
+    public static string AppSettings(RunSpec spec)
+    {
+        var ask = spec.AskWrites ? [.. AppAskTools(spec), AppWriteAskRule] : AppAskTools(spec);
+        return spec.Peers
+            ? System.Text.Json.JsonSerializer.Serialize(new { permissions = new { ask } })
+            : System.Text.Json.JsonSerializer.Serialize(new { permissions = new { ask }, crossSessionInbound = "refuse" });
+    }
+
+    /// <summary>
+    /// 다른 세션 말 받지 않기 (설정 crossSessionInbound — 문서 cross-session-messaging, 2.1.332 실측: refuse면 -p 세션에 들어오지 않고 목록에는 그대로 보임).
+    /// '다른 세션과 대화'를 켠 앱 단계 방 말고는 모두 — 끈 방은 앱 단계 auto여도 다른 세션의 지시로 도구를 돌리지 않게 (/cross-review d0d314549e security C2).
+    /// </summary>
+    public const string InboundRefuse = """{"crossSessionInbound":"refuse"}""";
+
+    /// <summary>
+    /// 주소를 받는 Chrome 도구 (2.1.332 스키마: navigate의 url · browser_batch의 navigate 항목). 앱 단계 ask 규칙으로 앱에 물어
+    /// 이 앱 · 대시보드 주소와 http · https 밖 주소만 카드 없이 거절하고 나머지는 카드 없이 허용한다 (/cross-review d0d314549e security C1).
+    /// </summary>
+    public const string ChromeNavigateTool = "mcp__claude-in-chrome__navigate", ChromeBatchTool = "mcp__claude-in-chrome__browser_batch";
+    private static readonly string[] ChromeAddressTools = [ChromeNavigateTool, ChromeBatchTool];
 
     /// <summary>모델 · MCP 서버 이름에 쓸 수 있는 모양인지 (인자 · 파일 이름에 들어간다).</summary>
     public static bool IsSafeName(string? value) => value is not null && SafeOption().IsMatch(value);
@@ -221,7 +252,7 @@ public static partial class ClaudeArgs
                 break;
             case PermissionLevel.App:
                 // Claude 앱과 같은 쓰임: 편집 · 명령은 CLI auto 판정. --allowedTools로 미리 허용하지 않아도 auto가 돌린다.
-                args.AddRange(["--tools", "Read,Grep,Glob,Edit,Write,Bash,PowerShell," + HostTools + "," + WebTools + "," + AgentTool + "," + SkillTool + planTool,
+                args.AddRange(["--tools", "Read,Grep,Glob,Edit,Write,Bash,PowerShell," + HostTools + "," + WebTools + "," + AgentTool + "," + SkillTool + planTool + (spec.Peers ? "," + PeerTools : ""),
                     "--permission-mode", spec.Plan ? "plan" : "auto", "--settings", AppSettings(spec)]);
                 args.Add("--disallowedTools");
                 args.AddRange(AppDenied.Select(p => $"Edit({p})"));
@@ -234,6 +265,10 @@ public static partial class ClaudeArgs
             default:
                 throw new ArgumentOutOfRangeException(nameof(spec), spec.Level, "알 수 없는 권한 단계");
         }
+        // Chrome (결정 "앱 단계만"): 끈 방 · 다른 단계는 --no-chrome — 사용자 설정이 Chrome을 기본으로 켜 두었어도 붙지 않게
+        args.Add(spec.Chrome && spec.Level == PermissionLevel.App ? "--chrome" : "--no-chrome");
+        // 다른 세션 말 받지 않기 — 앱 단계는 AppSettings 안에 (--settings는 한 번만), 그 밖의 단계는 여기서
+        if (spec.Level != PermissionLevel.App) args.AddRange(["--settings", InboundRefuse]);
         // 승인 요청은 모두 앱(stdio 호스트)이 답한다 (3차 a): 명령 방의 명령 도구는 승인 카드, AskUserQuestion은 질문 카드, 그 밖은 바로 거절
         // (그 전의 --permission-prompts none과 같은 동작). PermissionRequest 훅은 붙이지 않는다 — 호스트가 있으면 훅의 거절을 호스트의 허용이 이긴다
         // (3차 0번 실측). 프로젝트 PreToolUse 훅(H1 등)은 호스트에 묻기 전에 그대로 막는다 (같은 실측).
@@ -342,6 +377,12 @@ public static partial class ClaudeArgs
     /// bypassPermissions는 무시, 정의의 mcpServers는 --strict-mcp-config 아래 붙지 않음, hooks는 돌지 않음(같은 실측).
     /// </summary>
     public const string AgentTool = "Agent";
+
+    /// <summary>
+    /// 다른 세션과 대화 도구 (<see cref="RunSpec.Peers"/>, 2.1.332): ListAgents는 이 PC의 세션 목록(데스크톱 앱 Code 세션 포함)을 카드 없이,
+    /// SendMessage는 앱 단계 ask 규칙으로 앱에 물어 보낼 때마다 카드 (결정 "보낼 때마다 카드").
+    /// </summary>
+    public const string ListAgentsTool = "ListAgents", SendMessageTool = "SendMessage", PeerTools = ListAgentsTool + "," + SendMessageTool;
 
     /// <summary>스킬 도구 — 앱 단계만. 스킬 목록이 시스템 프롬프트에 실려 세션마다 토큰이 는다 (빈 폴더 · 스킬 72개 실측 +9,777).</summary>
     public const string SkillTool = "Skill";

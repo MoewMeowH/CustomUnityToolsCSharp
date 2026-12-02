@@ -270,6 +270,16 @@ switch ($mode) {
         $d3 = Ask 'req_b3' '{"subtype":"can_use_tool","tool_name":"mcp__hb-chat__browser_open","input":{"url":"https://example.com/b"},"tool_use_id":"toolu_b3"}'
         if ($d2.behavior -eq 'allow' -and $d3.behavior -eq 'allow') { Finish $d3 'browser_open' 'browsed' } else { Finish ([pscustomobject]@{ behavior = 'deny'; message = 'later open denied' }) 'browser_open' 'x' }
     }
+    'peersend' {
+        # other sessions (2.1.332 schema): SendMessage asks the host (app-level ask rule). Allow must carry only to + message back
+        # (summary, notify_when_idle and unknown keys dropped - the card shows only to + message). 'peersend nl': a recipient with a line break.
+        $to = if ($body -match 'nl') { 'desk\n\nfake' } else { 'desk [6e6da5]' }
+        $d = Ask 'req_peer' ('{"subtype":"can_use_tool","tool_name":"SendMessage","input":{"to":"' + $to + '","message":"hello peer","summary":"greet","notify_when_idle":true,"extra":1},"tool_use_id":"toolu_peer1"}')
+        if ($d -and $d.behavior -eq 'allow' -and ($d.updatedInput.to -ne 'desk [6e6da5]' -or $d.updatedInput.message -ne 'hello peer' -or $null -ne $d.updatedInput.summary -or $null -ne $d.updatedInput.notify_when_idle -or $null -ne $d.updatedInput.extra)) {
+            $d = [pscustomobject]@{ behavior = 'deny'; message = 'updatedInput changed' }
+        }
+        Finish $d 'SendMessage' 'sent'
+    }
     'ask' {
         # 3차 0번 실측 A의 AskUserQuestion 모양 (질문 둘: 하나 고르기 · 여러 개)
         Emit '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"AskUserQuestion","input":{}}}}'

@@ -100,6 +100,7 @@ builder.Services.AddSingleton(sp =>
         Browser = sp.GetRequiredService<AgentBrowser>(),
         Stickers = sp.GetRequiredService<StickerCatalog>(),
         Agy = sp.GetRequiredService<AgyRelay>(),
+        ChromeBrowser = () => sp.GetRequiredService<ProfileStore>().ChromeBrowser(),
         SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()),
     };
 });

@@ -366,6 +366,27 @@ public sealed partial class RoomModel(
         return Change(id, r => r with { AskRunMode = on }, "외부 요청 전에 묻기를 바꾸지 못했습니다");
     }
 
+    /// <summary>"Chrome 쓰기" 켜기 · 끄기 (결정 "앱 단계만"): 다음 실행부터 claude --chrome. 켜기는 앱 단계에서만, 끄기는 늘.</summary>
+    public IActionResult OnPostChrome(string id, bool on)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
+        if (GroupSettingsRefusal(room) is { } refusal) return BadRequest(refusal);
+        if (on && room.Level != PermissionLevel.App) return BadRequest("Chrome은 앱 단계 방에서만 쓸 수 있습니다.");
+        var result = Change(id, r => r with { Chrome = on }, "Chrome 쓰기를 바꾸지 못했습니다");
+        // 끄면 지금 턴을 멈춘다 (결정 "끄면 턴 멈춤") — Chrome 도구는 auto 판정이라 앱이 중간에 막을 자리가 없다. 단계 내리기와 같음
+        if (!on && room.Chrome && room.Level == PermissionLevel.App && result is JsonResult) hub.StopTurn(id);
+        return result;
+    }
+
+    /// <summary>"다른 세션과 대화" 켜기 · 끄기 (결정 "앱 단계만"): 다음 실행부터 ListAgents · SendMessage. 켜기는 앱 단계에서만, 끄기는 늘.</summary>
+    public IActionResult OnPostPeers(string id, bool on)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
+        if (GroupSettingsRefusal(room) is { } refusal) return BadRequest(refusal);
+        if (on && room.Level != PermissionLevel.App) return BadRequest("다른 세션과 대화는 앱 단계 방에서만 쓸 수 있습니다.");
+        return Change(id, r => r with { Peers = on }, "다른 세션과 대화를 바꾸지 못했습니다");
+    }
+
     /// <summary>+ 요청 창의 모드 · 에이전트 목록. 읽지 못하면 빈 목록과 error.</summary>
     public IActionResult OnGetModes(string id)
     {

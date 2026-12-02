@@ -69,6 +69,12 @@ public sealed record Room
     /// </summary>
     public bool AskRunMode { get; init; }
 
+    /// <summary>"Chrome 쓰기" (결정 "앱 단계만"): 켜면 다음 실행부터 claude --chrome — 사용자의 실제 Chrome(확장)을 지휘자가 쓴다. 앱 단계에서만 붙는다.</summary>
+    public bool Chrome { get; init; }
+
+    /// <summary>"다른 세션과 대화" (결정 "앱 단계만"): 켜면 다음 실행부터 ListAgents · SendMessage — 이 PC의 다른 Claude 세션에 말을 보낸다 (보낼 때마다 카드).</summary>
+    public bool Peers { get; init; }
+
     /// <summary>
     /// 이 방에 더 붙일 작업 폴더 .mcp.json의 MCP 서버 이름 (Notion E). 읽기 이상 단계에서만 붙는다.
     /// 기본 서버(hb-orchestration)는 여기 넣지 않는다 — 늘 붙고, 끄려면 <see cref="McpOff"/>.

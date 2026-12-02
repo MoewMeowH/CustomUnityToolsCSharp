@@ -140,8 +140,10 @@
         @* 계획 먼저 (Claude 앱 기능 C, 결정 "입력칸 토글" · "명령 방만"): 다음 말을 계획 모드로 — 계획을 승인하면 저절로 꺼진다 *@
         @{
             var showPlan = ClaudeArgs.PlanMode(room.Level) is not null && room.DeletedAt is null;
+            // Chrome · 다른 세션과 대화 (결정 "앱 단계만" · "스위치 둘"): 앱 단계 보통 방에서만 — 다음 실행부터
+            var showAppSwitches = room.Level == PermissionLevel.App && room.DeletedAt is null && !room.IsGroup && room.GroupId is null && room.Engine is null;
         }
-        @if (showPlan || Model.CanModeRequest)
+        @if (showPlan || Model.CanModeRequest || showAppSwitches)
         {
             <div class="plan-row">
                 @if (showPlan)
@@ -159,6 +161,19 @@
                         <input type="checkbox" id="ask-run-mode" checked="@room.AskRunMode" />
                         <span class="track"></span>
                         외부 요청 전에 묻기
+                    </label>
+                }
+                @if (showAppSwitches)
+                {
+                    <label class="switch" title="켜면 지휘자가 사용자의 실제 Chrome(Claude in Chrome 확장, 로그인된 상태)을 씁니다 — 탭을 열고 읽고 누를 수 있습니다(이 앱 · 대시보드 주소는 열지 않음). 켜기는 다음 실행부터, 끄면 지금 턴도 멈춥니다.">
+                        <input type="checkbox" id="room-chrome" checked="@room.Chrome" />
+                        <span class="track"></span>
+                        Chrome 쓰기
+                    </label>
+                    <label class="switch" title="켜면 지휘자가 이 PC의 다른 Claude 세션(터미널 CLI · 데스크톱 앱 Code 세션)을 보고 말을 보낼 수 있습니다 — 보낼 때마다 카드로 묻습니다. 켠 방만 다른 세션의 말을 받고(도는 동안), 끈 방은 받지 않습니다. 다음 실행부터 적용됩니다.">
+                        <input type="checkbox" id="room-peers" checked="@room.Peers" />
+                        <span class="track"></span>
+                        다른 세션과 대화
                     </label>
                 }
             </div>

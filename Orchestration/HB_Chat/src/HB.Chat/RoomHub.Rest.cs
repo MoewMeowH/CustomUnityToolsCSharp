@@ -14,7 +14,7 @@ public sealed partial class RoomHub
 
     /// <summary>이 방 실행 준비 중 규칙 글을 만드는 재료 — 이어 쓰는 턴이 같은 규칙을 다시 만든다.</summary>
     internal sealed record RunSetup(bool Terminal, string? Unity, IReadOnlyList<string> Extras, bool McpOn, bool AskWrites, string Workspace, bool AppAskWrites,
-        bool Agy = false);
+        bool Agy = false, bool Chrome = false, bool Peers = false);
 
     /// <summary>실행 하나가 만든 자원 (터미널 토큰 · 설정 파일 · 방 MCP 설정 파일). 쉬는 실행이 가져가면(Adopted) 프로세스가 끝날 때 정리한다.</summary>
     private sealed class RunResources(Terminals? terminals)
@@ -241,6 +241,7 @@ public sealed partial class RoomHub
             room.SessionId, room.Level, room.Workspace, room.UnityProject ?? "",
             string.Join(",", room.McpOff.Order(StringComparer.Ordinal)), string.Join(",", room.McpExtra.Order(StringComparer.Ordinal)),
             room.AskRunMode,
+            app && room.Chrome, app && room.Peers, // Chrome · 다른 세션과 대화 — 앱 단계 인자에만 쓰인다. 세션 이름(-n)은 넣지 않는다: 제목만 바꿔도 작업이 끝나지 않게
             app && o.AskAppWrites, ClaudeArgs.AllowsAgents(room.Level) ? o.SubagentEffort ?? "" : "",
             Directory.Exists(Attachments.Folder(o.DataFolder, room.Id)), string.Join(",", room.AttachFrom),
             app ? string.Join(",", o.AllWorkspaces.Select(w => w.Path)) : "");
@@ -635,7 +636,9 @@ public sealed partial class RoomHub
                 askWrites: s.AppAskWrites, rest: room.GroupId is null, memory: s.Terminal && room.GroupId is null, agy: s.Agy,
                 extras: [.. s.Extras.Where(x => x != McpConfigFile.UnityServer)],
                 // 모델 선택창 안내는 기본 서버가 붙고 요청 창 · 스위치가 있는 방에만
-                modeCard: s.McpOn && !room.McpOff.Contains(options.Value.McpServer) && room.GroupId is null))
+                modeCard: s.McpOn && !room.McpOff.Contains(options.Value.McpServer) && room.GroupId is null,
+                // 기본 Chrome 브라우저는 스티커처럼 지금 값 — 설정을 바꾸면 지문이 바뀌어 다음 말에 다시 붙는다
+                chrome: s.Chrome, chromeBrowser: s.Chrome ? ChromeBrowser?.Invoke() : null, peers: s.Peers))
         + StickerRules.For(Stickers?.Options) // 설정 태그 · Hints가 바뀌면 지문이 바뀌어 다음 말에 다시 붙는다
         + GroupRules.For(store, room, options.Value.WorkspacePath); // 단톡방 구성원 방이면 역할 · 다른 구성원
 }

@@ -140,6 +140,81 @@ public sealed class ClaudeArgsTests
         Assert.DoesNotContain("--disallowedTools", ClaudeArgs.Build(Spec(PermissionLevel.Read), Models));
     }
 
+    /// <summary>Chrome 쓰기 (결정 "앱 단계만"): 켠 앱 방만 --chrome, 그 밖은 모두 --no-chrome (사용자 설정 기본값이 켜져 있어도).</summary>
+    [Fact]
+    public void Chrome_OnlyAppLevel_OthersNoChrome()
+    {
+        Assert.Contains("--chrome", ClaudeArgs.Build(Spec(PermissionLevel.App) with { Chrome = true }, Models));
+        Assert.DoesNotContain("--no-chrome", ClaudeArgs.Build(Spec(PermissionLevel.App) with { Chrome = true }, Models));
+        foreach (var spec in new[] { Spec(PermissionLevel.App), Spec(PermissionLevel.Read) with { Chrome = true }, Spec(PermissionLevel.Command) with { Chrome = true } })
+        {
+            var args = ClaudeArgs.Build(spec, Models);
+            Assert.Contains("--no-chrome", args);
+            Assert.DoesNotContain("--chrome", args);
+        }
+    }
+
+    /// <summary>다른 세션과 대화 (결정 "앱 단계만" · "보낼 때마다 카드"): 켠 앱 방만 ListAgents · SendMessage, SendMessage는 ask 규칙.</summary>
+    [Fact]
+    public void Peers_OnlyAppLevel_SendMessageAsked()
+    {
+        var on = ClaudeArgs.Build(Spec(PermissionLevel.App) with { Peers = true }, Models).ToList();
+        var tools = on[on.IndexOf("--tools") + 1].Split(',');
+        Assert.Contains("ListAgents", tools);
+        Assert.Contains("SendMessage", tools);
+        Assert.Contains("\"SendMessage\"", on[on.IndexOf("--settings") + 1]);
+        var off = ClaudeArgs.Build(Spec(PermissionLevel.App), Models).ToList();
+        Assert.DoesNotContain("SendMessage", off[off.IndexOf("--tools") + 1]);
+        Assert.DoesNotContain("SendMessage", off[off.IndexOf("--settings") + 1]);
+        foreach (var level in new[] { PermissionLevel.Read, PermissionLevel.Command })
+            Assert.DoesNotContain(ClaudeArgs.Build(Spec(level) with { Peers = true }, Models), a => a.Contains("SendMessage", StringComparison.Ordinal));
+    }
+
+    /// <summary>받기 끄기 (결정 4): 다른 세션과 대화를 켠 앱 방만 받고, 그 밖은 crossSessionInbound refuse — 앱 단계는 --settings 하나 안에.</summary>
+    [Fact]
+    public void Inbound_RefusedUnlessAppPeers()
+    {
+        foreach (var level in new[] { PermissionLevel.Read, PermissionLevel.Command })
+        {
+            var args = ClaudeArgs.Build(Spec(level) with { Peers = true }, Models).ToList();
+            Assert.Equal(ClaudeArgs.InboundRefuse, args[args.IndexOf("--settings") + 1]);
+        }
+        var appOff = ClaudeArgs.Build(Spec(PermissionLevel.App), Models).ToList();
+        Assert.Single(appOff, a => a == "--settings");
+        Assert.Contains("\"crossSessionInbound\":\"refuse\"", appOff[appOff.IndexOf("--settings") + 1]);
+        var appOn = ClaudeArgs.Build(Spec(PermissionLevel.App) with { Peers = true }, Models).ToList();
+        Assert.DoesNotContain("crossSessionInbound", appOn[appOn.IndexOf("--settings") + 1]);
+    }
+
+    /// <summary>Chrome 주소 도구 (security C1): Chrome을 켠 앱 방은 navigate · browser_batch를 ask 규칙으로 앱에 보낸다 (앱이 주소만 검사).</summary>
+    [Fact]
+    public void Chrome_AddressToolsAsked()
+    {
+        var on = ClaudeArgs.Build(Spec(PermissionLevel.App) with { Chrome = true }, Models).ToList();
+        var settings = on[on.IndexOf("--settings") + 1];
+        Assert.Contains(ClaudeArgs.ChromeNavigateTool, settings);
+        Assert.Contains(ClaudeArgs.ChromeBatchTool, settings);
+        Assert.DoesNotContain("claude-in-chrome", ClaudeArgs.AppSettings(Spec(PermissionLevel.App)));
+    }
+
+    /// <summary>방 규칙: Chrome · 다른 세션 안내는 켠 실행에만, 기본 브라우저가 있으면 그 deviceId로 select_browser.</summary>
+    [Fact]
+    public void Rules_ChromeAndPeers_OnlyWhenOn()
+    {
+        var off = RoomRules.For(PermissionLevel.App);
+        Assert.DoesNotContain("claude-in-chrome", off);
+        Assert.DoesNotContain("SendMessage", off);
+        var chrome = RoomRules.For(PermissionLevel.App, chrome: true);
+        Assert.Contains("mcp__claude-in-chrome__", chrome);
+        Assert.Contains("list_connected_browsers", chrome);
+        Assert.Contains("deviceId 7b91b95c-78b3-4fa0-9d98-d6614c4c470d", RoomRules.For(PermissionLevel.App, chrome: true, chromeBrowser: "7b91b95c-78b3-4fa0-9d98-d6614c4c470d"));
+        var peers = RoomRules.For(PermissionLevel.App, peers: true);
+        Assert.Contains("SendMessage", peers);
+        Assert.Contains("ListAgents", peers);
+        Assert.Contains(RoomRules.PeerMessageRule, peers); // 받는 방만
+        Assert.DoesNotContain(RoomRules.PeerMessageRule, off);
+    }
+
     /// <summary>앱 단계: auto로 돌되 카드를 남길 도구는 ask 규칙으로 호스트에 보내고, 훅 · MCP 설정만 편집을 막는다.</summary>
     [Fact]
     public void App_AutoMode_KeepsCardsByAskRules_AndGuardsHooks()
@@ -167,7 +242,8 @@ public sealed class ClaudeArgsTests
         Assert.DoesNotContain(allowed, a => a.Contains("run_mode", StringComparison.Ordinal));
 
         Assert.Contains("--permission-mode | plan", Joined(ClaudeArgs.Build(Spec(PermissionLevel.App) with { Plan = true }, Models)));
-        Assert.DoesNotContain("--settings", ClaudeArgs.Build(Spec(PermissionLevel.Command), Models));
+        var command = ClaudeArgs.Build(Spec(PermissionLevel.Command), Models).ToList();
+        Assert.Equal(ClaudeArgs.InboundRefuse, command[command.IndexOf("--settings") + 1]); // 명령 단계 --settings는 받기 끄기뿐 (ask 규칙 없음)
     }
 
     [Fact]

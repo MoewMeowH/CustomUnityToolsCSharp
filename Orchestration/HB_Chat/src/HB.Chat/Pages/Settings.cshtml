@@ -239,6 +239,20 @@
                     }
                 </section>
 
+                @* 기본 Chrome 브라우저 (결정 "설정에 기본 브라우저 칸"): Chrome 쓰기 방이 처음에 이 deviceId로 select_browser *@
+                <section class="u-panel-pad panel">
+                    <h3 class="u-sub-title">기본 Chrome 브라우저</h3>
+                    <p class="u-hint muted">
+                        앱 단계 방의 곁칸 '<b>Chrome 쓰기</b>'를 켜면 지휘자가 Claude in Chrome 확장으로 사용자의 실제 Chrome을 씁니다. Chrome이 여러 개(프로필 등) 연결돼 있으면
+                        실행마다 하나를 골라야 합니다 — 여기 deviceId를 적으면 지휘자가 그 브라우저를 바로 고르고, 비우면 질문 카드로 묻습니다.
+                        deviceId는 Chrome 쓰기 방에서 "연결된 Chrome 목록 보여 줘"라고 하면 지휘자가 알려 줍니다.
+                    </p>
+                    <form method="post" asp-page-handler="ChromeBrowser" class="settings-add">
+                        <input type="text" name="deviceId" value="@Model.Profiles.Store.ChromeBrowser()" placeholder="비우면 질문 카드 (예: 7b91b95c-…)" maxlength="40" class="mono" aria-label="기본 Chrome 브라우저 deviceId" />
+                        <button class="btn" type="submit">저장</button>
+                    </form>
+                </section>
+
                 @* Unity 프로젝트: 명령 방이 곁칸 '연결'에서 하나를 고르면 그 실행에 unity mcp가 붙는다 *@
                 <section class="u-panel-pad panel">
                     <h3 class="u-sub-title">Unity 프로젝트</h3>

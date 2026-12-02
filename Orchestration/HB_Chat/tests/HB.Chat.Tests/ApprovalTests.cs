@@ -142,7 +142,8 @@ public sealed class ApprovalTests
 
         // 승인은 stdio 호스트 한 곳 — HTTP 훅을 붙이지 않는다 (훅의 거절을 호스트의 허용이 이긴다, 3차 0번 실측)
         Assert.Equal("stdio", args[args.IndexOf("--permission-prompt-tool") + 1]);
-        Assert.DoesNotContain("--settings", args);
+        Assert.Equal(ClaudeArgs.InboundRefuse, args[args.IndexOf("--settings") + 1]); // --settings는 다른 세션 말 받지 않기뿐 (권한 규칙 · 훅 없음)
+        Assert.Single(args, a => a == "--settings");
         Assert.DoesNotContain("--permission-prompts", args);
     }
 
@@ -150,7 +151,8 @@ public sealed class ApprovalTests
     public void OtherLevels_HaveNoCommandToolsOrHook()
     {
         var args = ClaudeArgs.Build(CommandSpec() with { Level = PermissionLevel.Read }, ["opus"]);
-        Assert.DoesNotContain("--settings", args);
+        Assert.Equal(ClaudeArgs.InboundRefuse, args[args.ToList().IndexOf("--settings") + 1]); // 다른 세션 말 받지 않기뿐
+        Assert.Single(args, a => a == "--settings");
         Assert.DoesNotContain(args, a => a.Contains("Bash", StringComparison.Ordinal));
         Assert.Equal("stdio", args[args.ToList().IndexOf("--permission-prompt-tool") + 1]); // 거절도 호스트가 한다
     }

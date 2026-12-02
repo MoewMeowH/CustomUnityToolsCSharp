@@ -1927,6 +1927,19 @@
             else await endRest();
             askRunMode.disabled = false;
         });
+        // Chrome 쓰기 · 다른 세션과 대화 — 외부 요청 전에 묻기와 같은 길 (인자가 바뀌어 쉬는 실행을 끝낸다)
+        for (const [id, handler] of [["#room-chrome", "Chrome"], ["#room-peers", "Peers"]]) {
+            const box = $(id);
+            box?.addEventListener("change", async () => {
+                const data = new FormData(); data.append("on", box.checked ? "true" : "false");
+                const endRest = confirmRestChange();
+                if (!endRest) { box.checked = !box.checked; return; }
+                box.disabled = true;
+                if (!await post(handler, data)) box.checked = !box.checked;
+                else await endRest();
+                box.disabled = false;
+            });
+        }
         const modePick = $("#mode-pick"), modeChip = $("#mode-chip"), modeChipText = $("#mode-chip-text");
         let modeReq = null; // { mode, picks, label }
         function setModeReq(req) {

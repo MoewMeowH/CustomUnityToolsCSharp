@@ -501,6 +501,108 @@ public sealed class ApprovalFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task SendMessage_PeersOn_CardShowsRecipientAndText_AllowCarriesOnlyShownKeys()
+    {
+        // 다른 세션과 대화 (결정 "보낼 때마다 카드"): 받는 이 · 글을 카드에, 허용 답은 to · message만 (가짜가 summary · notify_when_idle · extra 확인)
+        var room = _store.Update(_store.Create("ws", PermissionLevel.App, "opus", null).Id, r => r with { Peers = true })!;
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "peersend please");
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Equal(RoomHub.PeerCardTool, card.Tool);
+        Assert.Equal("받는 이: desk [6e6da5]\n\nhello peer", card.Summary);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
+        Assert.True(end.Ok, end.Text);
+        Assert.Contains("\"tool\":\"다른 세션에 보내기\"", Log());
+    }
+
+    [Fact]
+    public async Task SendMessage_SwitchOffWhileCardOpen_AllowDenied()
+    {
+        // 카드에 답한 사이 스위치를 끄면 허용을 눌러도 보내지 않는다 (/cross-review d0d314549e 1-F2)
+        var room = _store.Update(_store.Create("ws", PermissionLevel.App, "opus", null).Id, r => r with { Peers = true })!;
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "peersend please");
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        _store.Update(room.Id, r => r with { Peers = false });
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
+        Assert.False(end.Ok);
+        Assert.Contains("다른 세션과 대화", end.Text);
+    }
+
+    [Fact]
+    public async Task SendMessage_RecipientWithLineBreak_DeniedWithoutCard()
+    {
+        // 받는 이에 줄바꿈 — 카드 모양을 흉내 낼 수 있어 카드 없이 거절 (security C6)
+        var room = _store.Update(_store.Create("ws", PermissionLevel.App, "opus", null).Id, r => r with { Peers = true })!;
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "peersend nl");
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.Contains("제어 글자", seen.Single(e => e.Kind == "end").Text);
+    }
+
+    [Fact]
+    public void ChromeAddress_ThisAppAndNonHttpRefused_OthersAllowed()
+    {
+        // Chrome 주소 (security C1): 이 앱 · 대시보드 포트(로컬 변형 포함)와 http · https 밖은 거절, 그 밖 · 기록 이동은 받는다
+        using var browser = new AgentBrowser(() => _options.DataFolder, () => null, () => [5290, 5280]);
+        using var hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options)) { Browser = browser };
+        string? Nav(string url) => hub.ChromeAddressProblem(ClaudeArgs.ChromeNavigateTool, System.Text.Json.JsonSerializer.Serialize(new { url }));
+        foreach (var bad in new[] { "http://localhost:5290/Room/x", "localhost:5290", "http://127.0.0.1:5280/", "http://[::1]:5290", "http://localhost.:5290", "javascript:alert(1)", "file:///C:/x", "chrome://settings", "" })
+            Assert.NotNull(Nav(bad));
+        foreach (var ok in new[] { "https://example.com", "example.com/a", "http://localhost:3000/", "forward", "back" })
+            Assert.Null(Nav(ok));
+        // browser_batch: navigate 항목 하나라도 막힌 주소면 거절, 다른 항목은 보지 않는다
+        string? Batch(object actions) => hub.ChromeAddressProblem(ClaudeArgs.ChromeBatchTool, System.Text.Json.JsonSerializer.Serialize(new { actions }));
+        Assert.NotNull(Batch(new object[] { new { name = "computer", input = new { action = "left_click" } }, new { name = "navigate", input = new { url = "http://localhost:5290" } } }));
+        Assert.Null(Batch(new object[] { new { name = "navigate", input = new { url = "https://example.com" } }, new { name = "find", input = new { query = "x" } } }));
+        Assert.NotNull(hub.ChromeAddressProblem(ClaudeArgs.ChromeBatchTool, "{}"));
+    }
+
+    [Fact]
+    public async Task SendMessage_PeersOff_DeniedWithoutCard()
+    {
+        // 스위치를 끈 방(실행 중에 끈 경우와 같은 길)은 카드 없이 거절 — 방 기록 줄도
+        var room = _store.Create("ws", PermissionLevel.App, "opus", null);
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "peersend please");
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.False(seen.Single(e => e.Kind == "end").Ok);
+        Assert.Contains(seen, e => e.Kind == "denied" && e.Logged == true);
+        Assert.Contains("\"decision\":\"거절 (다른 세션과 대화를 끔)\"", Log());
+    }
+
+    [Fact]
+    public async Task ChromePeers_ReachSpec_OnlyAtAppLevel()
+    {
+        // 방 설정 → 실행 값: 앱 단계면 Chrome · Peers가 실리고 규칙 글에 안내가 붙는다 (다른 세션 말 규칙은 받는 방만). 명령 단계로 내리면 안내가 빠지고 받기도 끈다
+        var room = _store.Update(_store.Create("ws", PermissionLevel.App, "opus", null).Id, r => r with { Chrome = true, Peers = true })!;
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "echo hi");
+        await Until(ch, e => e.Kind == "idle");
+        RunSpec app;
+        lock (_specs) app = _specs.Last();
+        Assert.Equal((true, true), (app.Chrome, app.Peers));
+        Assert.Contains("mcp__claude-in-chrome__", app.AppendSystemPrompt);
+        Assert.Contains("SendMessage", app.AppendSystemPrompt);
+        Assert.Contains(RoomRules.PeerMessageRule, app.AppendSystemPrompt);
+
+        _store.Update(room.Id, r => r with { Level = PermissionLevel.Command });
+        _hub.Send(room.Id, "echo again");
+        await Until(ch, e => e.Kind == "idle");
+        RunSpec command;
+        lock (_specs) command = _specs.Last();
+        Assert.DoesNotContain("--chrome", ClaudeArgs.Build(command, ["opus"]));
+        Assert.DoesNotContain("mcp__claude-in-chrome__", command.AppendSystemPrompt);
+        Assert.DoesNotContain("SendMessage", command.AppendSystemPrompt);
+        Assert.DoesNotContain(RoomRules.PeerMessageRule, command.AppendSystemPrompt);
+        Assert.Contains(ClaudeArgs.InboundRefuse, ClaudeArgs.Build(command, ["opus"]));
+    }
+
+    [Fact]
     public async Task TerminalStart_Denied_LeavesNoTicket()
     {
         var room = CommandRoom();

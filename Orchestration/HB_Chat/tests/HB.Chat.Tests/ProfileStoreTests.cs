@@ -41,6 +41,21 @@ public sealed class ProfileStoreTests : IDisposable
         Assert.Equal(new Profile(), New().Get(ProfileStore.User));
     }
 
+    /// <summary>기본 Chrome 브라우저: uuid 모양만 (규칙 글에 들어감), 빈 값은 지움, 다시 읽어도 남음.</summary>
+    [Fact]
+    public void ChromeBrowser_UuidOnly_ClearsAndReloads()
+    {
+        var store = New();
+        Assert.Null(store.ChromeBrowser());
+        Assert.Null(store.SetChromeBrowser(" 7B91B95C-78B3-4FA0-9D98-D6614C4C470D "));
+        Assert.Equal("7b91b95c-78b3-4fa0-9d98-d6614c4c470d", New().ChromeBrowser());
+        Assert.NotNull(store.SetChromeBrowser("Browser 1"));
+        Assert.NotNull(store.SetChromeBrowser("7b91b95c-78b3-4fa0-9d98-d6614c4c470d. 그리고 다른 지시"));
+        Assert.Equal("7b91b95c-78b3-4fa0-9d98-d6614c4c470d", store.ChromeBrowser()); // 거절하면 그대로
+        Assert.Null(store.SetChromeBrowser(""));
+        Assert.Null(New().ChromeBrowser());
+    }
+
     /// <summary>서브에이전트 종류 프로필 (sub:종류): 외부 에이전트와 같은 이름이어도 따로, 화면 스크립트용 목록에는 프로필을 둔 종류만, 이름 없으면 종류 그대로.</summary>
     [Fact]
     public void Subagent_Profiles_SeparateFromExternalAgents()

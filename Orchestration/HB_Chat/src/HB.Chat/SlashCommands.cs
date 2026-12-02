@@ -61,5 +61,7 @@ public static class SlashCommands
         McpOff = from.McpOff,
         UnityProject = from.UnityProject,
         AskRunMode = from.AskRunMode,
+        Chrome = from.Chrome,
+        Peers = from.Peers,
     };
 }

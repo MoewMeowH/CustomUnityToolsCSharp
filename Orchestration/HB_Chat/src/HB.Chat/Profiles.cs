@@ -34,6 +34,7 @@ public sealed partial class ProfileStore
     private string? _stickerPack;
     private string _theme = DefaultTheme;
     private bool _notifyBody;
+    private string? _chromeBrowser;
 
     /// <summary>화면 테마 (5차 a): 시스템 따름 · 밝게 · 디코 다크. 기본은 디코 다크 (결정 "모두 추천대로").</summary>
     public const string ThemeSystem = "system", ThemeLight = "light", ThemeDiscord = "discord", DefaultTheme = ThemeDiscord;
@@ -57,6 +58,7 @@ public sealed partial class ProfileStore
                 _stickerPack = StickerPacks.IsPackName(saved.StickerPack) ? saved.StickerPack : null;
                 _theme = saved.Theme is { } t && Themes.Contains(t) ? t : DefaultTheme;
                 _notifyBody = saved.NotifyBody;
+                _chromeBrowser = CleanChromeBrowser(saved.ChromeBrowser, out _);
                 foreach (var (face, tag) in saved.Faces ?? [])
                     if (IsFaceName(face) && !string.IsNullOrWhiteSpace(tag) && tag.Length <= 40) _faces[face] = tag.Trim();
             }
@@ -128,6 +130,39 @@ public sealed partial class ProfileStore
             _notifyBody = on;
             return TrySave(() => _notifyBody = before);
         }
+    }
+
+    /// <summary>
+    /// 기본 Chrome 브라우저 (Claude in Chrome의 deviceId, 결정 "설정에 기본 브라우저 칸"). Chrome 쓰기 방의 규칙 글이 처음에 이 값으로 select_browser를 부르게 한다.
+    /// null이면 지휘자가 브라우저가 여럿일 때 질문 카드로 묻는다.
+    /// </summary>
+    public string? ChromeBrowser()
+    {
+        lock (_lock) return _chromeBrowser;
+    }
+
+    /// <summary>기본 Chrome 브라우저 저장 (빈 값이면 지움). 규칙 글에 들어가므로 uuid 모양만 받는다. 오류 문구(null이면 저장).</summary>
+    public string? SetChromeBrowser(string? deviceId)
+    {
+        var clean = CleanChromeBrowser(deviceId, out var bad);
+        if (bad) return "deviceId는 uuid 모양이어야 합니다 (list_connected_browsers 결과의 deviceId).";
+        lock (_lock)
+        {
+            if (LoadError is not null) return $"profiles.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            var before = _chromeBrowser;
+            _chromeBrowser = clean;
+            return TrySave(() => _chromeBrowser = before);
+        }
+    }
+
+    /// <summary>빈 값은 null, uuid 모양이면 소문자 D 형식, 그 밖은 bad.</summary>
+    private static string? CleanChromeBrowser(string? value, out bool bad)
+    {
+        bad = false;
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (Guid.TryParseExact(value.Trim(), "D", out var id)) return id.ToString("D");
+        bad = true;
+        return null;
     }
 
     /// <summary>전체 스티커 팩 (4차 D2 — 폴더 이름, null이면 기본). 방에 고른 팩이 먼저 (StickerPacks.Effective).</summary>
@@ -281,7 +316,7 @@ public sealed partial class ProfileStore
     {
         try
         {
-            AtomicFile.WriteAllText(_file, JsonSerializer.Serialize(new ProfileFile { Profiles = new(_profiles), Faces = new(_faces), StickerPack = _stickerPack, Theme = _theme, NotifyBody = _notifyBody }, Json));
+            AtomicFile.WriteAllText(_file, JsonSerializer.Serialize(new ProfileFile { Profiles = new(_profiles), Faces = new(_faces), StickerPack = _stickerPack, Theme = _theme, NotifyBody = _notifyBody, ChromeBrowser = _chromeBrowser }, Json));
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -329,6 +364,7 @@ public sealed partial class ProfileStore
         public string? StickerPack { get; set; }
         public string? Theme { get; set; }
         public bool NotifyBody { get; set; }
+        public string? ChromeBrowser { get; set; }
         public Dictionary<string, string>? Faces { get; set; }
     }
 

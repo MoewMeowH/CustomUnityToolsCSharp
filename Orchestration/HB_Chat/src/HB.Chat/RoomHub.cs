@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 
@@ -290,6 +291,57 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         return $"보낼 파일 {files.Count}개{(files.Count > 0 ? ":\n" + string.Join("\n", files.Select(f => "- " + f)) : "")}\n\n요청 글:\n{text}";
     }
 
+    /// <summary>SendMessage 카드의 도구 이름 (방 기록 줄: "승인 허용 — 다른 세션에 보내기: 받는 이 · 글").</summary>
+    public const string PeerCardTool = "다른 세션에 보내기";
+
+    /// <summary>
+    /// SendMessage 입력 → (받는 이, 글). to · message가 문자열이 아니면 null. summary · notify_when_idle 같은 다른 키는 돌려주지 않는다 —
+    /// 허용 답은 카드에 보인 값만 다시 담는다 (claude 2.1.332 스키마: to · message 필수, 나머지 선택 — /cross-review d0d314549e self C3).
+    /// </summary>
+    internal static (string To, string Message)? ParsePeerMessage(string inputJson) =>
+        TerminalMcp.ParseString(inputJson, "to") is { } to && TerminalMcp.ParseString(inputJson, "message") is { } message ? (to, message) : null;
+
+    /// <summary>지금 그 방이 다른 세션과 대화를 쓸 수 있는지 (앱 단계 + 스위치 켬) — 카드 앞뒤로 본다.</summary>
+    private bool PeersOn(string roomId) => store.Get(roomId) is { Level: PermissionLevel.App, Peers: true };
+
+    /// <summary>
+    /// Chrome 주소 도구(navigate · browser_batch의 navigate 항목) 입력의 문제 — 없으면 null. 열지 않는 것: 이 앱 · 대시보드 주소(지휘자 브라우저와 같은
+    /// <see cref="AgentBrowser.IsForbidden"/>, 브라우저가 없으면 로컬 전부), http · https 밖 주소. "forward" · "back"(기록 이동)은 받는다.
+    /// 프로토콜 없는 주소는 확장처럼 https로 본다 (2.1.332 스키마 설명).
+    /// </summary>
+    internal string? ChromeAddressProblem(string tool, string inputJson)
+    {
+        JsonNode? input;
+        try { input = JsonNode.Parse(inputJson); }
+        catch (System.Text.Json.JsonException) { return "입력을 읽지 못함"; }
+        var urls = new List<string?>();
+        if (tool == ClaudeArgs.ChromeNavigateTool) urls.Add(TerminalMcp.ParseString(inputJson, "url"));
+        else if (input?["actions"] is JsonArray actions)
+        {
+            foreach (var action in actions)
+                if (action?["name"] is JsonValue name && name.TryGetValue<string>(out var n) && n.EndsWith("navigate", StringComparison.Ordinal))
+                    urls.Add(action["input"]?["url"] is JsonValue u && u.TryGetValue<string>(out var s) ? s : null);
+        }
+        else return "browser_batch 입력에 actions 목록이 없음";
+        foreach (var raw in urls)
+        {
+            var url = raw?.Trim();
+            if (string.IsNullOrEmpty(url)) return "주소가 비었음";
+            if (url.Equals("forward", StringComparison.OrdinalIgnoreCase) || url.Equals("back", StringComparison.OrdinalIgnoreCase)) continue;
+            // 'javascript:' · 'file:' · 'chrome:'처럼 프로토콜만 있는 주소는 거절, 'localhost:5290'처럼 포트가 붙은 이름은 https로
+            if (!url.Contains("://", StringComparison.Ordinal) && ChromeSchemeOnly().IsMatch(url)) return $"http · https 주소가 아님 ({Short(url)})";
+            var full = url.Contains("://", StringComparison.Ordinal) ? url : "https://" + url;
+            if (AgentBrowser.ParseUrl(full) is not { } uri) return $"http · https 주소가 아님 ({Short(url)})";
+            if (_browser?.IsForbidden(uri) ?? AgentBrowser.IsLocalHost(uri.Host)) return $"이 앱 · 대시보드 주소 ({Short(url)})";
+        }
+        return null;
+
+        static string Short(string s) => s.Length > 120 ? s[..120] + "…" : s;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*:(?!\d)")]
+    private static partial System.Text.RegularExpressions.Regex ChromeSchemeOnly();
+
     /// <summary>방마다 웹 가져오기로 허용한 사이트 — 앱을 다시 켤 때까지 (사용자 결정).</summary>
     private readonly WebFetchSites _webSites = new();
 
@@ -464,6 +516,9 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
 
     /// <summary>agy 헤드리스 실행 — 켜져 있으면 명령 · 앱 방에 agy 도구 · 안내를 붙인다. 없으면(시험) 붙이지 않는다.</summary>
     public AgyRelay? Agy { get; init; }
+
+    /// <summary>설정의 기본 Chrome 브라우저 deviceId (<see cref="ProfileStore.ChromeBrowser"/>) — Chrome 쓰기 방 규칙 글에 넣는다. 없으면 질문 카드 안내.</summary>
+    public Func<string?>? ChromeBrowser { get; init; }
 
     /// <summary>
     /// 방을 열어 둔 화면이 있을 때만 그 방 알림으로 — 없으면 알림을 만들지도 않는다(터미널 출력 base64, /self-review 57b59ef134 C4).
@@ -1321,7 +1376,9 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         // agy 중계: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방(단톡방 구성원 아님) — 규칙 글과 도구 허용이 같은 값
         var agy = AgyOn(room, terminalConfig is not null);
         var setup = new RunSetup(Terminal: terminalConfig is not null, Unity: unityName, Extras: extraServers, McpOn: mcpConfig is not null,
-            AskWrites: room.Level == PermissionLevel.App && askWrites, Workspace: workspace, AppAskWrites: askWrites, Agy: agy);
+            AskWrites: room.Level == PermissionLevel.App && askWrites, Workspace: workspace, AppAskWrites: askWrites, Agy: agy,
+            // 인자(ClaudeArgs)와 같은 조건 — 앱 단계에서만 붙는다
+            Chrome: room.Chrome && room.Level == PermissionLevel.App && !playground, Peers: room.Peers && room.Level == PermissionLevel.App && !playground);
         var rules = RulesFor(room, setup);
         // 이어 쓰는 세션은 CLI가 압축 전까지 처음 시스템 프롬프트를 쓴다 (단계 실측: resume에 넣은 새 규칙은 안 보임).
         // 지휘자가 마지막으로 받은 규칙과 다르면 이번 말 앞에 새 규칙을 붙인다 — 갈래 첫 실행 · 이 칸 전에 만든 방도 한 번 받는다.
@@ -1359,6 +1416,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             TerminalMcpConfigPath = terminalConfig, // 명령 방: 앱 MCP(터미널 도구)
             RoomMemory = terminalConfig is not null && room.GroupId is null, // 방 기억 도구 — 규칙 글(RulesFor)과 같은 조건
             AgyRelay = agy,
+            Chrome = room.Chrome, // Chrome 쓰기 — 앱 단계에서만 붙는다 (ClaudeArgs)
+            Peers = room.Peers, // 다른 세션과 대화 — 앱 단계에서만, 끈 방은 받기도 끔
         };
         ProcessSpec process;
         try

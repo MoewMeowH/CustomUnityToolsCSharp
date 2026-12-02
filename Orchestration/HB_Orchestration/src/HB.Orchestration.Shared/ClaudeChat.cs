@@ -249,8 +249,12 @@ public static partial class ClaudeChatReader
                 if (Bool(root, "isMeta"))
                 {
                     if (Str(root, "type") == "user" && root.TryGetProperty("message", out var meta) && meta.ValueKind == JsonValueKind.Object
-                        && Str(meta, "content") is { } metaText && AgentMessageRegex().Match(metaText) is { Success: true } metaMessage)
-                        AddAgentMessage(metaMessage, lineNo, TimeOf(root), s);
+                        && Str(meta, "content") is { } metaText)
+                    {
+                        if (AgentMessageRegex().Match(metaText) is { Success: true } metaMessage) AddAgentMessage(metaMessage, lineNo, TimeOf(root), s);
+                        // 다른 세션이 SendMessage로 보낸 말 (쉬는 중에 받으면 메타 줄 — claude 2.1.330 데스크톱 세션 기록 확인)
+                        else if (CrossSessionRegex().Match(metaText) is { Success: true } peer) AddPeerMessage(peer, metaText, lineNo, TimeOf(root), s);
+                    }
                     return;
                 }
                 var ts = TimeOf(root);
@@ -269,8 +273,9 @@ public static partial class ClaudeChatReader
                             && Str(att, "type") == "queued_command" && Str(att, "commandMode") is null or "prompt"
                             && Str(att, "prompt") is { } queued)
                         {
-                            // 작업 중에 큐로 들어온 백그라운드 알림 · 서브에이전트 답도 같은 모양으로 온다 — 사용자 글이 아니다
-                            if (queued.TrimStart().StartsWith("<task-notification>", StringComparison.Ordinal) || AgentMessageRegex().IsMatch(queued))
+                            // 작업 중에 큐로 들어온 백그라운드 알림 · 서브에이전트 답 · 다른 세션 말(claude 2.1.332 확인)도 같은 모양으로 온다 — 사용자 글이 아니다
+                            if (queued.TrimStart().StartsWith("<task-notification>", StringComparison.Ordinal) || AgentMessageRegex().IsMatch(queued)
+                                || CrossSessionRegex().IsMatch(queued))
                                 ReadUserString(queued, lineNo, ts, s);
                             else
                                 s.Add(lineNo, ts, ChatSpeaker.User, CleanUserText(queued));
@@ -437,6 +442,18 @@ public static partial class ClaudeChatReader
         s.AddSubagent(lineNo, ts, who, HandBack(m.Groups[2].Value), interim: false, id);
     }
 
+    /// <summary>
+    /// 다른 세션에서 온 말 — 사용자 글이 아니므로 시스템 줄로 (보낸 세션 이름 · 글). 이름(from-name)이 없으면 "?".
+    /// 닫는 태그 뒤에 남은 글은 숨기지 않고 붙인다 — 지휘자는 그 글까지 받는다 (메타 줄의 하네스 안내 문단만 뺀다, /cross-review d0d314549e security C3).
+    /// </summary>
+    private static void AddPeerMessage(Match m, string raw, int lineNo, DateTimeOffset? ts, State s)
+    {
+        var name = FromNameRegex().Match(m.Groups[1].Value) is { Success: true } n && n.Groups[1].Value.Trim() is { Length: > 0 } given ? given : "?";
+        var after = raw[(m.Index + m.Length)..].Trim();
+        if (after.StartsWith("This came from another Claude session", StringComparison.Ordinal)) after = "";
+        s.Add(lineNo, ts, ChatSpeaker.System, $"다른 세션({name})에서 온 말: {m.Groups[2].Value.Trim()}" + (after.Length > 0 ? $"\n(태그 뒤 글) {after}" : ""));
+    }
+
     private static DateTimeOffset? TimeOf(JsonElement root) =>
         Str(root, "timestamp") is { } t && DateTimeOffset.TryParse(t, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : null;
@@ -447,6 +464,17 @@ public static partial class ClaudeChatReader
     /// </summary>
     [GeneratedRegex(@"\A\s*(?:Another Claude session sent a message[^\n]*\n)?\s*<agent-message from=""([0-9A-Za-z_-]{1,80})"">\n?(.*?)\n?</agent-message>", RegexOptions.Singleline)]
     private static partial Regex AgentMessageRegex();
+
+    /// <summary>
+    /// 다른 Claude 세션이 SendMessage로 보낸 말 (claude 2.1.330 · 2.1.332): <c>&lt;cross-session-message from="…" from-name="이름" from-mode="…"&gt;글&lt;/cross-session-message&gt;</c>.
+    /// 메타 줄은 앞에 "Another Claude session sent a message:" 줄, 뒤에 하네스 안내 문단이 붙는다 — 본문은 첫 닫는 태그까지 (뒤 글은 <see cref="AddPeerMessage"/>가 붙인다).
+    /// 1번 그룹 = 속성들 (from-name은 없을 수 있다 — <see cref="FromNameRegex"/>).
+    /// </summary>
+    [GeneratedRegex(@"\A\s*(?:Another Claude session sent a message[^\n]*\n)?\s*<cross-session-message\b([^>]{0,2000})>\n?(.*?)\n?</cross-session-message>", RegexOptions.Singleline)]
+    private static partial Regex CrossSessionRegex();
+
+    [GeneratedRegex(@"\bfrom-name=""([^""]{0,200})""")]
+    private static partial Regex FromNameRegex();
 
     [GeneratedRegex(@"This agent's report was delivered to you as a message from ""([0-9A-Za-z_-]{1,80})""")]
     private static partial Regex DeliveredRegex();
@@ -539,6 +567,11 @@ public static partial class ClaudeChatReader
         if (AgentMessageRegex().Match(raw) is { Success: true } agentMessage)
         {
             AddAgentMessage(agentMessage, lineNo, ts, s);
+            return;
+        }
+        if (CrossSessionRegex().Match(raw) is { Success: true } peer)
+        {
+            AddPeerMessage(peer, raw, lineNo, ts, s);
             return;
         }
         if (trimmed.StartsWith("<command-name>", StringComparison.Ordinal) || trimmed.StartsWith("<command-message>", StringComparison.Ordinal))

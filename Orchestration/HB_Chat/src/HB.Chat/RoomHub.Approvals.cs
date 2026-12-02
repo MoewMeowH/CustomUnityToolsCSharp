@@ -146,6 +146,41 @@ public sealed partial class RoomHub
             if (answer is not { Allow: true }) return (answer ?? new ApprovalAnswer(false, "실행이 이미 끝나 거절했습니다.")).ToDecisionJson(ask.InputJson);
             return PermissionDecision.Allow(AgyTools.RunInput(request, files));
         }
+        if (room.Level == PermissionLevel.App && ask.Tool is ClaudeArgs.ChromeNavigateTool or ClaudeArgs.ChromeBatchTool)
+        {
+            // Chrome 주소 (결정 "auto 판정에 맡김" + /cross-review d0d314549e security C1): 카드는 없다 — 이 앱 · 대시보드 주소와 http · https 밖 주소만 거절.
+            // 이 앱을 열면 같은 출처라 자기 승인 카드를 누를 수 있다 (지휘자 브라우저의 IsForbidden과 같은 막음). 입력은 그대로 돌려준다
+            if (ChromeAddressProblem(ask.Tool, ask.InputJson) is { } why)
+            {
+                HostDenied(room, live, generation, "Chrome", "", "열지 않는 주소", $"Chrome {why} — 거절");
+                return PermissionDecision.Deny($"{why} — 이 주소는 Chrome으로 열지 않습니다. 같은 요청을 다시 하지 마세요.");
+            }
+            return PermissionDecision.Allow(ask.InputJson);
+        }
+        if (room.Level == PermissionLevel.App && ask.Tool == ClaudeArgs.SendMessageTool)
+        {
+            // 다른 세션에 보내기 (결정 "보낼 때마다 카드"): 받는 이 · 글을 카드에 보이고, 허용하면 그 to · message만 돌려준다
+            if (ParsePeerMessage(ask.InputJson) is not var (to, message))
+                return PermissionDecision.Deny("SendMessage 입력은 to · message 문자열이어야 합니다.");
+            // 받는 이에 줄바꿈 · 제어 글자가 있으면 카드 모양을 흉내 낼 수 있다 (security C6) — 카드 없이 거절
+            if (to.Any(char.IsControl)) return PermissionDecision.Deny("받는 이(to)에 줄바꿈 · 제어 글자가 있어 거절했습니다 — ListAgents의 '이름 [짧은 id]'를 그대로 쓰세요.");
+            // 실행 중에 스위치를 끄거나 단계를 내렸으면 카드 없이 거절 (도구는 띄울 때 인자로 붙었다)
+            if (!PeersOn(room.Id))
+            {
+                HostDenied(room, live, generation, PeerCardTool, to, "다른 세션과 대화를 끔", $"다른 세션에 보내기 {to}: 이 방의 '다른 세션과 대화'를 끄거나 단계를 내려 거절");
+                return PermissionDecision.Deny("사용자가 이 방의 '다른 세션과 대화'를 끄거나 권한을 내렸습니다 — 보내지 않습니다.");
+            }
+            var text = $"받는 이: {to}\n\n{message}";
+            var cut = text.Length > ApprovalRequest.MaxSummaryChars;
+            var card = new ApprovalRequest(PeerCardTool, cut ? text[..ApprovalRequest.MaxSummaryChars] : text,
+                "이 PC의 다른 Claude 세션에 이 글을 보냅니다 — 받은 세션은 자기 권한으로 처리합니다(그 세션이 묻지 않고 명령을 돌리는 모드면 그대로 돌 수 있음). " +
+                "보낸 뒤에는 되돌릴 수 없고, 답장은 이 방이 도는 동안(답하는 중 · 백그라운드 작업이 남은 동안)에만 받습니다.", Truncated: cut);
+            var answer = await RequestApprovalAsync(room.Id, live, generation, card, aborted);
+            if (answer is not { Allow: true }) return (answer ?? new ApprovalAnswer(false, "실행이 이미 끝나 거절했습니다.")).ToDecisionJson(ask.InputJson);
+            // 카드에 답한 사이 스위치를 끄거나 단계를 내렸으면 거절 (계획 카드와 같음 — /cross-review d0d314549e 1-F2)
+            if (!PeersOn(room.Id)) return PermissionDecision.Deny("사용자가 이 방의 '다른 세션과 대화'를 끄거나 권한을 내렸습니다 — 보내지 않습니다.");
+            return PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { to, message }));
+        }
         if (ClaudeArgs.RunsCommands(room.Level) && ClaudeArgs.CommandTools.Contains(ask.Tool))
         {
             // 실행 중에 곁칸에서 단계를 내렸으면(명령 → 그 아래) 이 턴의 명령도 카드 없이 거절한다 — 내리기는 바로 막힌다

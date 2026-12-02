@@ -12,6 +12,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 - **곁칸**: 단계(할 일) · 방 정보 · 외부 실행 · 첨부 · 문서(작업 폴더의 계획서 · 작업 로그) · 연결(MCP) · 터미널 · 브라우저(명령 방, 지휘자 전용 Chrome 화면).
 - **그려 보이기**: 답 속 ` ```widget ` · ` ```chart ` · ` ```slides ` · ` ```mermaid ` 코드 블록을 격리된 틀 · Chart.js · 슬라이드 · Mermaid 도표로. 곁칸 문서 탭(계획서 · 작업 로그)은 ` ```mermaid ` · ` ```chart `만 그린다.
 - **연결**: 방마다 MCP 서버 켜기 · 끄기, 앱에서 MCP 서버 더하기, Unity 프로젝트 연결.
+- **Chrome · 다른 세션** (앱 단계 방 스위치, 기본 끔): **Chrome 쓰기**는 `claude --chrome`으로 사용자의 실제 Chrome(Claude in Chrome 확장, 로그인된 상태)을 지휘자가 쓴다 — 설정의 '기본 Chrome 브라우저'(deviceId)가 있으면 그 브라우저를 바로 고른다. **다른 세션과 대화**는 `ListAgents` · `SendMessage`로 이 PC의 다른 Claude 세션(터미널 CLI · 데스크톱 앱 Code 세션)에 말을 보낸다 — 보낼 때마다 카드. 켠 방만 다른 세션의 말을 받고(답하는 중 · 백그라운드 작업이 남은 동안), 그 밖의 방은 `crossSessionInbound: refuse`로 받지 않는다. 받은 말은 '다른 세션(이름)에서 온 말' 줄로 보인다 (사용자 말풍선이 아님). Chrome 쓰기 방도 이 앱 · 대시보드 주소로는 이동하지 않는다(navigate를 앱이 거절).
 - **사용량 한도**: Claude · Codex 구독 한도를 사이드바 아래에.
 - **데스크톱 앱** (`HB.Chat.Desktop`, WebView2): 채팅 · 대시보드 · 앱(Claude · ChatGPT · Gemini 웹, 따로 된 로그인)을 한 창에, 트레이 · Windows 알림 · 미니 창 · 전역 단축키 · 바탕화면 펫.
 
