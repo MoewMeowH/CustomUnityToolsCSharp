@@ -53,6 +53,87 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
+    /// <summary>
+    /// 왼쪽 방 목록 접기 · 펴기 (넓은 폭): 단추 · Ctrl+B(입력칸 · 한글 입력 포함, 곁칸 터미널 안은 넘김), 방 전환 뒤 방 머리 펴기 단추,
+    /// 새로 읽어도 기억(그리기 전 클래스), 첫 화면 펴기 단추. 좁은 폭은 목록 ↔ 방 규칙 그대로 — 접힘 기억이 목록 화면을 비우지 않는다.
+    /// </summary>
+    [Fact]
+    public async Task RoomList_HideShow_ButtonsCtrlB_Remembered()
+    {
+        if (!browser.Available) return;
+        const string ListShown = "getComputedStyle(document.querySelector('.sidebar')).display !== 'none'";
+        const string HeadShowBtn = "getComputedStyle(document.querySelector('.room-head .rooms-show')).display !== 'none'";
+        static string CtrlB(string target, string key = "b", bool repeat = false) =>
+            $"{target}.dispatchEvent(new KeyboardEvent('keydown', {{ code: 'KeyB', key: '{key}', ctrlKey: true, repeat: {(repeat ? "true" : "false")}, bubbles: true, cancelable: true }}))";
+        var room = app.Room("rooms-toggle", ChatApp.User("q", 0), ChatApp.Conductor("답", 1));
+        var other = app.Room("rooms-toggle-2", ChatApp.User("q", 0), ChatApp.Conductor("다른 방", 1));
+        await using (var page = await browser.OpenAsync(app.RoomUrl(room)))
+        {
+            // 시험들이 브라우저 저장을 같이 쓴다 — 펼친 상태에서 시작
+            await page.EvalAsync("localStorage.setItem('hbchat.rooms', '1'); document.documentElement.classList.remove('rooms-hidden')");
+            Assert.True(await page.EvalAsync<bool>(ListShown));
+            Assert.False(await page.EvalAsync<bool>(HeadShowBtn));
+
+            await page.EvalAsync("const b = document.querySelector('.sidebar .rooms-hide'); b.focus(); b.click()");
+            Assert.False(await page.EvalAsync<bool>(ListShown));
+            Assert.True(await page.EvalAsync<bool>(HeadShowBtn));
+            Assert.Equal("0", await page.EvalAsync<string>("localStorage.getItem('hbchat.rooms')"));
+            Assert.True(await page.EvalAsync<bool>("document.activeElement === document.querySelector('.room-head .rooms-show')")); // 사라진 단추에 초점이 남지 않음
+
+            // 입력칸에서 Ctrl+B (한글 입력이면 key가 'ㅠ') — 펴지고 초점은 입력칸 그대로
+            await page.EvalAsync("document.querySelector('#text').focus(); " + CtrlB("document.querySelector('#text')", "ㅠ"));
+            Assert.True(await page.EvalAsync<bool>(ListShown));
+            Assert.True(await page.EvalAsync<bool>("document.activeElement === document.querySelector('#text')"));
+
+            // 곁칸 터미널 안의 Ctrl+B는 터미널 입력 — 바꾸지 않는다
+            await page.EvalAsync("const h = document.createElement('div'); h.className = 'term-host'; document.body.append(h); " + CtrlB("h") + "; h.remove()");
+            Assert.True(await page.EvalAsync<bool>(ListShown));
+
+            await page.EvalAsync(CtrlB("document.body"));
+            Assert.False(await page.EvalAsync<bool>(ListShown));
+            // 누르고 있어 자동 반복된 keydown은 바꾸지 않는다 (번갈아 깜빡이지 않게)
+            await page.EvalAsync(CtrlB("document.body", repeat: true));
+            Assert.False(await page.EvalAsync<bool>(ListShown));
+            Assert.Equal("0", await page.EvalAsync<string>("localStorage.getItem('hbchat.rooms')"));
+
+            // 접힌 채 다른 방으로 (목록 칸은 숨었어도 항목 클릭은 그대로) — 새로 그린 방 머리의 펴기 단추가 듣는다
+            await page.EvalAsync($"document.querySelector('a.room-item[data-room=\"{other.Id}\"]').click()");
+            await page.WaitForAsync(HasConductor("다른 방"), "다른 방으로 전환");
+            Assert.True(await page.EvalAsync<bool>(HeadShowBtn));
+            await page.EvalAsync("document.querySelector('.room-head .rooms-show').click()");
+            Assert.True(await page.EvalAsync<bool>(ListShown));
+            await page.EvalAsync(CtrlB("document.body"));
+            page.AssertNoErrors();
+        }
+        // 새로 읽어도 접힘 — 스크립트 전에 html에 클래스가 달려 있다
+        await using (var page = await browser.OpenAsync(app.RoomUrl(room)))
+        {
+            Assert.True(await page.EvalAsync<bool>("document.documentElement.classList.contains('rooms-hidden')"));
+            Assert.False(await page.EvalAsync<bool>(ListShown));
+            page.AssertNoErrors();
+        }
+        // 좁은 폭: 첫 화면은 목록 화면 그대로, 펴기 단추 없음, Ctrl+B는 아무것도 안 함
+        await using (var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/"), width: 600, ready: ".welcome"))
+        {
+            Assert.True(await page.EvalAsync<bool>(ListShown));
+            Assert.Equal("none", await page.EvalAsync<string>("getComputedStyle(document.querySelector('.welcome > .rooms-show')).display"));
+            Assert.Equal("none", await page.EvalAsync<string>("getComputedStyle(document.querySelector('.sidebar .rooms-hide')).display"));
+            await page.EvalAsync(CtrlB("document.body"));
+            Assert.Equal("0", await page.EvalAsync<string>("localStorage.getItem('hbchat.rooms')"));
+            page.AssertNoErrors();
+        }
+        // 넓은 첫 화면: 오른쪽 칸 맨 위 펴기 단추로 편다 (펼친 상태로 끝냄)
+        await using (var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/"), ready: ".welcome"))
+        {
+            Assert.False(await page.EvalAsync<bool>(ListShown));
+            await page.EvalAsync("const b = document.querySelector('.welcome > .rooms-show'); b.focus(); b.click()");
+            Assert.True(await page.EvalAsync<bool>(ListShown));
+            Assert.True(await page.EvalAsync<bool>("document.activeElement === document.querySelector('#search')"));
+            Assert.Equal("1", await page.EvalAsync<string>("localStorage.getItem('hbchat.rooms')"));
+            page.AssertNoErrors();
+        }
+    }
+
     // 곁칸을 열고 그 탭으로. 시험들이 브라우저 프로필(localStorage)을 같이 써서, 앞 시험이 곁칸을 연 채 끝나면 "열림"이 되살아난다
     // — 닫혀 있을 때만 누른다 (무조건 누르면 도로 닫혀 실행 순서에 따라 깨진다)
     private static string OpenSideTab(string tab) =>

@@ -437,6 +437,15 @@ input.rename { font-size: 15px; font-weight: 600; min-width: 200px; }
 .company .avatar.face, .company .room-item .avatar { background: #c26b3a !important; }
 .room-head .head-session { font-size: 11px; }
 .back { display: none; text-decoration: none; font-size: 18px; }
+/* 방 목록 접기 (넓은 폭만): 접힘은 _Layout이 그리기 전에 html.rooms-hidden으로 단다. 좁은 폭 · 미니 창은 원래 목록 규칙 그대로 */
+.rooms-show { display: none; }
+.welcome > .rooms-show { margin-bottom: 12px; }
+@media (min-width: 768px) {
+    html.rooms-hidden .app:not(.mini) { grid-template-columns: minmax(0, 1fr); }
+    html.rooms-hidden .app:not(.mini) .sidebar { display: none; }
+    html.rooms-hidden .app:not(.mini) .rooms-show { display: inline-flex; }
+}
+@media (max-width: 767px) { .rooms-hide { display: none; } }
 .mobile-only { display: none; }
 .scroll { flex: 1; overflow-y: auto; min-height: 0; padding: 12px 16px; }
 

@@ -232,6 +232,31 @@
         document.documentElement.classList.toggle("company", on);
         if (company) company.checked = on;
     });
+
+    // ---- 방 목록 접기 (넓은 폭만): 접힘은 브라우저 저장, 그리기 전 클래스는 _Layout이 단다. 방 머리는 방마다 새로 그려져 문서에 위임 ----
+    const roomsWide = () => window.matchMedia("(min-width: 768px)").matches; // chat.css 767px 규칙과 같은 값
+    function setRooms(show) {
+        const was = document.activeElement;
+        document.documentElement.classList.toggle("rooms-hidden", !show);
+        try { localStorage.setItem("hbchat.rooms", show ? "1" : "0"); } catch { /* 저장 못 해도 이번 화면에는 적용 */ }
+        // 사라진 단추에 초점이 남지 않게만 옮긴다 — 입력칸에서 Ctrl+B를 누른 경우는 그대로
+        if (!show && was?.closest?.(".sidebar")) document.querySelector(".pane .rooms-show")?.focus();
+        if (show && was?.matches?.(".rooms-show")) searchBox?.focus();
+    }
+    document.addEventListener("click", (e) => {
+        const b = e.target instanceof Element ? e.target.closest(".rooms-hide, .rooms-show") : null;
+        if (b) setRooms(b.matches(".rooms-show"));
+    });
+    // Ctrl+B — 입력칸에서도 (사용자 결정). 한글 입력 중에도 되게 e.code로 본다. 곁칸 터미널 안이면 그 프로세스 입력이라 넘긴다
+    document.addEventListener("keydown", (e) => {
+        if (e.code !== "KeyB" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+        if (app.classList.contains("mini") || !roomsWide()) return;
+        if (e.target instanceof Element && e.target.closest(".term-host")) return;
+        e.preventDefault();
+        if (e.repeat) return; // 누르고 있으면 자동 반복 — 번갈아 깜빡이지 않게 (9c2691ecde C1)
+        setRooms(document.documentElement.classList.contains("rooms-hidden"));
+    });
+
     window.addEventListener("popstate", () => {
         const m = location.pathname.match(/^\/Room\/([0-9a-f]{12})$/);
         if (m) openRoom(m[1], false); else location.reload();

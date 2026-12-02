@@ -10,6 +10,7 @@
 <div class="room group" data-room="@room.Id" data-group="1" data-title="@Model.Title">
     <div class="room-main">
     <section class="room-head">
+        <button type="button" class="btn icon-only rooms-show" title="방 목록 펴기 (Ctrl+B)" aria-label="방 목록 펴기">@Icons.Svg("sidebar")</button>
         <a class="back" href="/" title="방 목록" aria-label="방 목록">@Icons.Svg("back")</a>
         <div class="head-title">
             <h2 id="room-title">@Model.Title</h2>

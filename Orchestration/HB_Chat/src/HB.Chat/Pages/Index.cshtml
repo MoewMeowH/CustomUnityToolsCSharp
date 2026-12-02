@@ -8,6 +8,7 @@
     <partial name="_Sidebar" model="Model.Sidebar" />
     <section class="pane" id="pane">
         <div class="welcome">
+            <button type="button" class="btn rooms-show" title="방 목록 펴기 (Ctrl+B)">@Icons.Svg("sidebar") 방 목록</button>
             <p class="u-gap-below mobile-only"><a class="back" href="/">@Icons.Svg("back") 방 목록</a></p>
             @if (Model.LoadError is not null)
             {
