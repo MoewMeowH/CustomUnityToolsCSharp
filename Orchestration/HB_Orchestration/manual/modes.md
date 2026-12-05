@@ -130,6 +130,7 @@
 | 조사 | `research_main` | luna(웹) → sol | `/mode` |
 | 크래시 | `crash_main` → `crash_check` | carbon → luna(웹) · sol | `/mode` |
 | 구현 | `parallel_main` | sol \| hydrogen | `/mode` (요청할 때만) |
+| 작업 | `work_main` (+ 도구 `work_revert`) | sol(Codex, 실제 작업 폴더에 씀) | `/mode` (요청할 때만, HB_Chat 방만 — 아래 [작업 모드](#작업-모드-work_main--work_revert)) |
 | 지시서 | `work_order_main` | sol \| hydrogen | `/work-order` |
 | 실행 전 점검 | `preflight_p1` · `p2` · `p3` · `preflight_check` · `preflight_perf` | 단계 모드 | `/preflight` |
 
@@ -163,12 +164,13 @@ agents: "deepseek_main_flash=gemini_high_argon"
 | `RepoCopy` | `true` / 없음 | claude-cli 단계의 작업 폴더에 저장소 사본을 깝니다. codex-cli는 단계의 `CodexMaterial`을 따릅니다 |
 | `MaxRounds` (Debate) | 1~5 | 최대 회차. 1회차 = 두 토론자가 한 번씩. 기본 2, 서버 절대 상한 5 |
 | `HistoryWindow` (Debate) | 숫자 | 각 턴이 볼 직전 발언 수 (기본 2). 판정자는 항상 전체 |
+| `Work` | `true` / 없음 | 작업 모드 — 단계 하나 · Sequential · `FallbackAgent` 없음 · codex 제공사의 `Work` 에이전트만. 어기면 실행 전 설정 오류 (아래 [작업 모드](#작업-모드-work_main--work_revert)) |
 
 `PromptCache`:
 
 - 없으면 제공사 설정(`Providers.<이름>.PromptCache`)을 따릅니다. 제공사가 정책 없음(`ProviderDefault`)이면 무시합니다.
 - 같은 첨부를 30분 안에 다시 보내지 않는 모드는 `Off`로 둡니다 (쓰기 1.25배만 내지 않게).
-- 기본 modes.json에서 `Off`인 모드: preflight 단계 5개 · `parallel_main` · `work_order_main`.
+- 기본 modes.json에서 `Off`인 모드: preflight 단계 5개 · `parallel_main` · `work_order_main` · `work_main`.
 
 `RequireOwnReview`가 `true`인 기본 모드: `review_main` · `review_high` · `perf_main` · `perf_high` · `crash_main` · `crash_check` · `work_order_main` · `preflight_p1` · `preflight_check` · `preflight_perf`.
 
@@ -306,6 +308,7 @@ codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니�
 | `ownReview` | `[ownReview 필수]` 모드 | 결과를 보기 전에 완성한 자체 검토 원문 ([아래](#지휘자의-판단-근거-reason--ownreview)) |
 | `agents` | | 이번 실행만 에이전트 교체 `from=to` · `*=to` ([아래](#실행할-때만-에이전트-바꾸기)) |
 | `reasoning` | | 이번 실행만 추론 강도 `에이전트=강도` · `*=강도` ([agents.md](agents.md#추론-강도-reasoningeffort)) |
+| `work` | | 작업 모드만. `{mcpServers, workdir}` — 빼면 서버 없음 · 방 루트 ([아래](#작업-모드-work_main--work_revert)) |
 | `followUp` | | `{runId, step, requests}` 자료 보충 재질문 ([아래](#자료-보충-재질문-run_mode의-followup)) |
 
 ### 지휘자의 판단 근거 (`reason` · `ownReview`)
@@ -523,6 +526,55 @@ run_mode(mode, input, context, reason, followUp: { runId, step, requests: ["1-N1
 - followUp으로 보낸 요청은 따로 기록하지 않아도 "보충"으로 셉니다.
 - 보충 단계가 새로 낸 요청은 다시 보충할 수 없어 "처리 안 함"에 넣지 않고 따로 셉니다.
 
+### 작업 모드 (`work_main` · `work_revert`)
+
+외부 에이전트(Codex CLI, `codex_cli_work`)가 **HB_Chat 방의 실제 작업 폴더**에 씁니다. 지휘자는 바뀐 파일 · diff · 호출 기록을 받고, 되돌리기는 `work_revert`입니다.
+
+```
+run_mode(mode: "work_main", input, reason, work: { mcpServers: ["서버", …], workdir: "방 루트 기준 상대 경로" })
+work_revert(runId)
+```
+
+**어디서 되나**
+
+- HB_Chat 방 중 단계가 명령 이상이고 기본 서버(hb-orchestration)를 켠 방만. 앱이 턴마다 기본 서버에 `HB_WORK_ROOT`(방 작업 폴더) · `HB_WORK_ROOM_ID` · `HB_WORK_APPROVALS`(승인 폴더)를 env로 넣고, 이 값이 없는 서버(Claude Code 터미널 등)에서는 부를 수 없습니다. 작업 폴더 .mcp.json에 적어 둔 `HB_WORK_*`는 앱이 지웁니다.
+- 놀이터 구성원은 카드 없이 거절됩니다.
+
+**승인 (HB_Chat)**
+
+- `work_main` · `work_revert`는 외부 요청 묻기 스위치 · 단계와 상관없이 **늘 카드**입니다 (모델 교체 · 강도 없음, "이 턴 동안 묻지 않기" 없음). 작업 카드에는 모드 · 작업 폴더 · 붙일 서버(실행 명령) · 에이전트 · 함께 보내는 자료 개수(context · files · images) · 이유 · input 앞 2,000자와 한계가 보입니다.
+- 카드 전에 거절(카드 없음): followUp, `agents` · `reasoning`(작업 모드는 교체 · 강도 없음), 앞 승인이 아직 쓰이지 않음, `work_revert`의 runId가 10자 16진수가 아님, 서버 이름이 형식에 어긋남 · 제외(`unity` · `hb-orchestration` · `hb-chat`) · 방에서 켜지 않음, 서버 정의 검사 실패(url 서버 · 모르는 키 · 상대 경로 command · `${` 자리표시자 · 보호된 env 이름 · 서버끼리 env 이름 겹침), workdir이 절대 경로 · `/`로 시작 · `..` · 없는 폴더.
+- 허가 뒤 방을 다시 봅니다 — 단계 · 작업 폴더 · 켠 서버 · 서버 정의(해시)가 카드 때와 다르면 거절.
+- 허가하면 승인 파일 `<HB_Chat 데이터>\work-approvals\<방 ID>.json`을 쓰고 지휘자 입력 그대로 허용합니다. 서버는 모드 이름을 안 뒤 다른 검사(입력 길이 · 첨부 · 모드 설정)보다 먼저 읽고 바로 지우며(한 번 — 뒤 검사에서 걸려도 남지 않음), 2분이 지났거나 모드 · 서버 · workdir · 정의가 다르면 거절합니다. 쓰이지 않은 승인은 턴 시작 · 끝에 지웁니다. 승인 파일은 카드를 건너뛰는 실수 · 경로를 막는 장치이지 보안 경계가 아닙니다 (명령 이상 방의 지휘자는 셸로 같은 일을 할 수 있습니다).
+
+**실행 순서 (hb-orchestration)**
+
+1. 환경 · 승인 소비 · 서버 정의 검사(HB_Chat과 같은 규칙) · 작업 폴더 · git 판별.
+2. runId · 잠금 — 같은 대상(저장소 최상위, git 밖이면 방 루트)의 `work_main` · `work_revert`는 한 번에 하나 (다른 편집은 막지 못합니다).
+3. 제어 파일 사본 — 방 루트의 `.claude/`(`worktrees` 빼고) · `.codex/` · `.agents/` · `.mcp.json` · `CLAUDE.md` · `CLAUDE.local.md` · `AGENTS.md` · `hb-modes.json`(gitignore된 것 포함, 5,000개 · 64MB까지)을 기록 폴더 `control\`에. 실패하면 Codex를 부르지 않습니다.
+4. before 스냅샷(45초) — git 설정 · 훅 지문(`config --list --show-origin` + 훅 폴더 내용)을 적고, 임시 인덱스로 방 루트 전체(추적 + 무시되지 않은 미추적)를 커밋해 `refs/hb-work/<runId>/before`, 파일마다 작업 트리 줄 끝(`ls-files --eol`)을 기록 폴더 `eol`에 적습니다. 실패하면 Codex를 부르지 않습니다.
+5. Codex 한 단계(780초, 재시도 · 대체 없음). 역할 `WorkerWork` — 결과 형식 `## 한 일` · `## 못 한 일` · `## 확인이 필요한 것`.
+6. 마무리(60초, 취소돼도 함) — git 설정 · 훅 지문이 before와 다르면 after를 만들지 않습니다(필터를 도는 `add -A`를 서버 권한으로 돌리지 않게 — diff 없음 · 되돌리기 막힘). 같으면 after 스냅샷 `refs/hb-work/<runId>/after`, `work.diff`. 그 뒤 바뀐 제어 파일을 실행 전으로 되돌리고(새로 생긴 것은 기록 폴더 `control-added\`로 옮김) 결과 글 맨 위 `[제어 파일]`에 적습니다. `calls.json`(명령 · MCP 호출 · 파일 변경 요약), `meta.json`. 기록 폴더는 `%LOCALAPPDATA%\HB_Orchestration\work\runs\<대상키>\<runId>\`, ref · 기록은 14일 뒤 같은 대상의 다음 실행 때 정리합니다 (서버가 죽어 running으로 남은 기록 포함).
+7. 결과 글: 상태(completed · failed · timeout · cancelled) · 작업 폴더 · 서버 · 바뀐 파일(200개까지) · diff 경로 · diff 보기 명령(`git -C "<저장소>" diff refs/hb-work/<runId>/before refs/hb-work/<runId>/after` — 작업 폴더 밖 diff 파일을 못 읽는 방용) · 호출 요약 · 경고 · 되돌리기 줄, 그 아래 에이전트 응답.
+
+**되돌리기 (`work_revert`)**
+
+- 그 실행이 바꾼 파일을 before 내용으로 되돌립니다. 그 뒤 다시 고친 파일 · 확인할 수 없는 파일(읽기 전용 · 상위가 링크/정션 · 실행 전부터 있었을 수 있는 새 파일)은 덮거나 지우지 않고 충돌로 남깁니다. 사용자 인덱스(staged)는 그대로.
+- 줄 끝은 before 때 기록한 작업 트리 줄 끝(lf · crlf)으로 씁니다 (autocrlf로 checkout 모양이 달라도). 섞인 줄 끝이던 파일 · 맞추면 git이 다른 내용으로 보는 파일은 checkout 모양으로 쓰고 결과의 그 줄에 적습니다.
+- git 설정 · 훅 지문이 그 실행의 before와 다르면 되돌리지 않습니다 (되돌리기의 `cat-file --filters` · `hash-object`가 필터를 돌리므로). 설정을 확인하고 직접 되돌립니다.
+- 쓸 수 없는 실행: 다른 방의 실행, git 밖 폴더, 실행 중 HEAD · 인덱스 · hb-work ref가 바뀜, after가 불완전(시간 초과 · 취소 뒤 프로세스 종료를 확인하지 못함), 기록의 커밋과 ref가 다름, 이미 되돌림 · 실행 중, 14일이 지나 정리됨.
+
+**한계**
+
+- Codex 셸 쓰기는 workdir 안 + %TEMP%(스냅샷 · 되돌리기 밖), 네트워크 없음. 스냅샷 · diff는 방 루트 전체라 실행 중 다른 곳을 고친 것도 들어갑니다.
+- 제어 파일 자동 복원은 위 목록만 — 훅이 부르는 다른 스크립트 · 하위 폴더의 CLAUDE.md는 diff로 확인합니다. 링크 · 정션으로 바뀐 제어 파일은 되돌리지 않고 알립니다.
+- 보장 밖: gitignore 파일(제어 파일 제외) · LFS 미캐시 · 서브모듈 내부 · 링크 · 빈 폴더 · 작업 폴더 밖 · MCP 서버가 쓴 바깥 파일 · mtime과 크기를 보존한 수정 · 줄 끝만 바꾼 파일(autocrlf 등으로 git이 같은 내용으로 봄 — diff · 되돌리기에 안 잡힘).
+- MCP 서버는 샌드박스 밖에서 돌고 서버 도구는 묻지 않고 허용됩니다. 제외는 이름 기준이라 별칭으로 등록한 Unity · HB 서버는 걸러지지 않습니다 (카드에 이름이 보입니다).
+- MCP 서버의 현재 폴더는 workdir입니다 — args에 상대 경로를 쓰는 서버는 workdir을 방 루트가 아닌 곳으로 고르면 못 뜰 수 있습니다.
+- 되돌리기는 경로마다 git을 두 번 불러 약 70ms가 걸립니다 (1,010개에 71초 실측).
+- 줄 끝 기록은 before에 작업 트리 파일을 한 번 더 읽습니다 (파일 5만 5천 개 · 약 110MB 저장소에서 `add -A` 24초 + 9초 실측, before 상한 45초).
+- followUp 없음 — 더 시킬 일은 새 `work_main`.
+
 ### save_result — 응답 원문을 파일로
 
 ```
@@ -655,7 +707,7 @@ item: `findingKey`, `summary?`, `verdict`, `steps?`, `reason?`, `severity?`, `cl
 
 | 장치 | 어디서 | 효과 |
 |---|---|---|
-| 도구 5개(`list_modes`, `run_mode`, `save_result`, `record_verdicts`, 확인용 `server_info`)만 노출 | MCP | 모드가 늘어도 Claude 컨텍스트의 도구 설명이 그대로 |
+| 도구 6개(`list_modes`, `run_mode`, `save_result`, `record_verdicts`, 확인용 `server_info`, 작업 되돌리기 `work_revert`)만 노출 | MCP | 모드가 늘어도 Claude 컨텍스트의 도구 설명이 그대로 |
 | `save_result` | MCP | 응답을 파일로 남길 때 Claude가 다시 출력하지 않음 (출력 토큰 0) |
 | 실행 전 검증 | 서버 | 모드 · 에이전트 · 역할 오류, 입력 초과, 첨부 · 이미지 오류, `reason` · `ownReview` 누락이면 **토큰 0으로** 즉시 반환 |
 | 단계별 `Sees` | modes.json | 다음 단계에 필요한 것만 전달 (예: research 검증자는 후보 목록만) |

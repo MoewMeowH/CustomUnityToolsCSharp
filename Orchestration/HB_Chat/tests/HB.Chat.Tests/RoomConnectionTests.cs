@@ -72,7 +72,8 @@ public sealed class RoomConnectionTests : IDisposable
             ExtraMcpServers = ["notion", "unity"],
         };
         var args = ClaudeArgs.Build(spec, ["opus"]);
-        Assert.Contains("mcp__hb-orchestration", args);
+        Assert.Contains("mcp__hb-orchestration__list_modes", args);
+        Assert.DoesNotContain("mcp__hb-orchestration", args); // 서버 전체 · run_mode는 미리 허용하지 않는다
         Assert.DoesNotContain(args, a => a.StartsWith("mcp__notion", StringComparison.Ordinal) || a.StartsWith("mcp__unity", StringComparison.Ordinal));
         Assert.Throws<ArgumentException>(() => ClaudeArgs.Build(spec with { ExtraMcpServers = ["a b"] }, ["opus"]));
         Assert.Throws<ArgumentException>(() => ClaudeArgs.Build(spec with { ExtraMcpServers = ["my.server"] }, ["opus"])); // . : / 는 받지 않음

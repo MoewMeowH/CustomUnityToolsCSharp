@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using HB.Orchestration.Agents.Providers;
+using HB.Orchestration.Agents.Work;
 using System.Text;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.AI;
@@ -17,7 +18,7 @@ public sealed record FollowUpRequest(
 /// MAF 내장 순차 워크플로는 대화 전체를 다음 에이전트에 넘기므로, 토큰을 아끼려고
 /// 단계마다 무엇을 넘길지(Sees)를 직접 제어하는 얇은 실행기를 둔다. 각 단계 자체는 MAF 에이전트다.
 /// </summary>
-public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunner runner, SessionTracker sessions)
+public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunner runner, SessionTracker sessions, WorkRun workRun)
 {
     // 설정은 appsettings.json이 바뀌면 자동으로 다시 읽힌다 (AgentCatalog). 항상 최신 값을 쓰도록 매번 가져온다.
     private OrchestrationOptions Options => catalog.Options;
@@ -34,7 +35,8 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     public async Task<string> RunAsync(
         string modeName, string input, IReadOnlyList<string>? files, IReadOnlyList<string>? agentOverrides,
         IReadOnlyList<ContextRange>? context, IReadOnlyList<string>? images, string? reason, string? ownReview, CancellationToken ct,
-        IReadOnlyList<string>? reasoningOverrides = null, string? rootDir = null, string? tool = null, string? fallbackNote = null)
+        IReadOnlyList<string>? reasoningOverrides = null, string? rootDir = null, string? tool = null, string? fallbackNote = null,
+        WorkRequest? work = null)
     {
         // fallbackNote: 대체 에이전트로 다시 부른 실행이면 그 이유 (결과 끝에 붙고, 다시 대체하지 않는다).
         // rootDir: context · images 경로의 기준 (기본 = 현재 폴더). 골든 리플레이는 사례의 files/ 폴더를 준다.
@@ -47,6 +49,17 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
 
         if (!loaded.File.Modes.TryGetValue(modeName, out var mode))
             return UnknownMode(modeName, loaded);
+
+        // 작업 모드: 승인 파일을 다른 검사보다 먼저 소비한다 (뒤 검사에서 걸려도 파일이 남아 다음 요청을 막지 않게).
+        WorkRun.Admission? admitted = null;
+        if (mode.Work)
+        {
+            var (admission, admitError) = workRun.Admit(modeName, work);
+            if (admitError is not null) return admitError;
+            if (agentOverrides is { Count: > 0 } || reasoningOverrides is { Count: > 0 })
+                return $"[모드 '{modeName}'] 작업 모드는 에이전트 · 추론 강도를 바꾸지 않습니다 — agents · reasoning 없이 다시 호출하세요.";
+            admitted = admission;
+        }
 
         if (mode.Steps.Count == 0)
             return $"[모드 '{modeName}'] Steps가 비어 있습니다.";
@@ -71,6 +84,11 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         var (prepared, planError) = BuildPlan(loaded, modeName, mode, agentOverrides, reasoningOverrides: reasoningOverrides);
         if (planError is not null) return planError;
         var (swap, plan) = (prepared!.Swap, prepared.Steps);
+
+        // 작업 모드 (work_main): 사본 · 빈 폴더 · 한도 소진 대체 경로를 타지 않고 WorkRun으로 넘긴다.
+        if (WorkPlanError(modeName, mode, plan, work) is { } workError) return workError;
+        if (mode.Work)
+            return await RunWorkModeAsync(modeName, prepared, admitted!, work, input, files, context, images, reason, ownReview, root, maxChars, tool, ct);
 
         // 단계마다 자료를 받는 길 (StepKind). 작업 폴더 제공사(claude-cli · codex-cli)와 API 제공사는 한 모드에 섞을 수 있다 —
         // 단계마다 프롬프트 입력 · 호출 정보를 따로 만든다. 작업 폴더 제공사끼리는 폴더 모양이 달라 섞지 않는다.
@@ -259,6 +277,66 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             var result = await RunAsync(modeName, input, files, swaps, context, images, reason, ownReview, ct, moved, rootDir, tool, why);
             return result.StartsWith('[') ? $"{why}\n{result}" : result;
         }
+    }
+
+    private const string WorkNoFollowUp = "work_main 결과에는 followUp을 쓸 수 없습니다 — 더 시킬 일은 새 work_main으로.";
+
+    /// <summary>modes.json에서 그 모드가 작업 모드인지. 읽기 실패 · 없는 모드면 false (뒤 검사가 그 오류를 돌려준다).</summary>
+    private bool IsWorkMode(string modeName)
+    {
+        try { return store.Load().File.Modes.TryGetValue(modeName, out var mode) && mode.Work; }
+        catch (ModeConfigException) { return false; }
+    }
+
+    /// <summary>
+    /// 작업 모드 검사: 모드 Work ↔ 모든 단계 에이전트 Work (1:1, 교체 반영 뒤), 작업 모드는 단계 하나 · 순차 · FallbackAgent 없음 · codex-cli,
+    /// work 인자는 작업 모드에서만. 걸리면 '['로 시작하는 문구.
+    /// </summary>
+    private static string? WorkPlanError(string modeName, ModeDefinition mode, List<PlannedStep> plan, WorkRequest? work)
+    {
+        if (plan.Any(p => p.Agent.Options.Work != mode.Work))
+            return $"[모드 '{modeName}'] 작업 모드에는 Work 에이전트만, Work 에이전트는 작업 모드에서만 쓸 수 있습니다.";
+        if (work is not null && !mode.Work)
+            return $"[모드 '{modeName}'] work 인자는 작업 모드(work_main)에서만 씁니다.";
+        if (mode.Work && (mode.Steps.Count != 1 || mode.Flow != ModeFlow.Sequential || mode.Steps[0].FallbackAgent is not null
+            || !string.Equals(plan[0].Agent.ProviderOptions?.Type, CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)))
+            return $"[모드 설정 오류] '{modeName}': 작업 모드는 단계 하나 · Sequential · FallbackAgent 없음 · codex-cli 에이전트여야 합니다.";
+        return null;
+    }
+
+    /// <summary>
+    /// work_main: context는 사본 없이 첨부 본문으로 (기준 폴더 = root, 지금처럼 방 루트), images는 Codex 경로 그대로.
+    /// 실행 순서 · 마무리 · 결과 글은 <see cref="WorkRun"/>이 하고, 여기서는 Codex 한 단계 호출(CallMeta.Work)만 만들어 넘긴다.
+    /// </summary>
+    private async Task<string> RunWorkModeAsync(string modeName, PreparedPlan prepared, WorkRun.Admission admitted, WorkRequest? work, string input, IReadOnlyList<string>? files,
+        IReadOnlyList<ContextRange>? context, IReadOnlyList<string>? images, string? reason, string? ownReview, string root, int maxChars, string? tool,
+        CancellationToken ct)
+    {
+        var step = prepared.Steps[0];
+        var (attached, contextError) = ContextLoader.Load(context, Options.Context, root, maxChars, ct);
+        if (contextError is not null) return $"[첨부 코드 오류] {contextError}";
+        if (maxChars > 0 && input.Length + attached!.Text.Length > maxChars)
+            return $"[입력이 너무 깁니다] input {input.Length:N0}자 + 첨부 코드 {attached.Text.Length:N0}자 / 상한 {maxChars:N0}자. " +
+                   "context 범위를 줄여 다시 호출하세요.";
+        var (loadedImages, imageError) = ImageLoader.Load(images, Options.Images, Options.Context, root, ct);
+        if (imageError is not null) return $"[첨부 이미지 오류] {imageError}";
+        if (loadedImages!.Count > 0 && !step.Agent.Options.Vision)
+            return $"[모드 '{modeName}'] 이미지를 받지 않는 에이전트(Vision=false): {step.Agent.Name}. images 없이 호출하세요.";
+
+        var prompt = BuildPrompt(new PromptInput(input, attached!.Text, loadedImages), [], includeInput: true);
+        var meta = new CallMeta(files, attached.Sources)
+        {
+            ContextRoots = MergeRoots(attached.Roots, loadedImages),
+            Reason = reason,
+            OwnReview = string.IsNullOrWhiteSpace(ownReview) ? null : ownReview,
+            Provenance = RunProvenance(prepared),
+        };
+        var result = await workRun.ExecuteAsync(admitted, work, (runId, spec, stepCt) =>
+        {
+            sessions.Count(modeName); // 실행 전 검사 · before를 다 통과한 실행만 센다
+            return runner.RunStepAsync(NewCall(runId, modeName, 1, step, step.Instructions, prompt, meta with { Work = spec }) with { Tool = tool }, stepCt);
+        }, ct);
+        return result;
     }
 
     /// <summary>
@@ -618,6 +696,8 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         IReadOnlyList<ContextRange>? context, string? reason, CancellationToken ct)
     {
         const string Fail = "[followUp 불가] ";
+        // 작업 모드는 실제 폴더에 쓴 실행이라 보충 재질문으로 다시 돌리지 않는다 (요청한 모드 · 원래 실행의 에이전트 둘 다 본다 — 아래).
+        if (IsWorkMode(modeName)) return Fail + WorkNoFollowUp;
         var records = Options.Records;
         if (string.IsNullOrWhiteSpace(reason))
             return "[reason 필요] 보충 재질문을 부른 이유를 reason에 한 줄로 넣어 다시 호출하세요.";
@@ -643,6 +723,8 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
                 return Fail + "이 실행은 이미 보충 재질문을 했습니다 (실행마다 1회). 더 필요하면 context를 넓혀 새로 run_mode를 부르세요.";
             var original = run.Where(r => r.Step == followUp.Step && r.Success && r.FollowUpOf is null).MaxBy(r => r.Attempt ?? 1);
             if (original is null) return Fail + $"runId '{runId}'에 성공한 {followUp.Step}단계가 없습니다.";
+            if (original.Agent is { } originalAgent && catalog.TryGet(originalAgent, out var originalEntry) && originalEntry.Options.Work)
+                return Fail + WorkNoFollowUp;
             if (!string.Equals(original.Mode, modeName, StringComparison.OrdinalIgnoreCase))
                 return Fail + $"그 실행의 모드는 '{original.Mode}'입니다 (mode에 같은 이름을 넣으세요).";
             if (original.Images is { Count: > 0 }) return Fail + "이미지를 받은 단계는 보충 재질문을 하지 않습니다.";

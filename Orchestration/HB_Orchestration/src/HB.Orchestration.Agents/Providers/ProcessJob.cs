@@ -11,6 +11,7 @@ namespace HB.Orchestration.Agents.Providers;
 /// </summary>
 public sealed class ProcessJob : IDisposable
 {
+    private const int JobObjectBasicAccountingInformation = 1;
     private const int JobObjectExtendedLimitInformation = 9;
     private const uint JobObjectLimitKillOnJobClose = 0x2000;
 
@@ -52,6 +53,29 @@ public sealed class ProcessJob : IDisposable
         }
     }
 
+    /// <summary>
+    /// Job 안에서 아직 도는 프로세스 수. 닫혔거나 조회 실패면 null.
+    /// 버퍼 길이는 구조체 크기(48) 그대로 — 더 크게 주면 실패한다 (2026-12-05 관문 실측).
+    /// </summary>
+    public int? ActiveProcessCount()
+    {
+        lock (_gate)
+        {
+            if (_handle == IntPtr.Zero) return null;
+            var size = Marshal.SizeOf<JobObjectBasicAccounting>();
+            var ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (!QueryInformationJobObject(_handle, JobObjectBasicAccountingInformation, ptr, (uint)size, IntPtr.Zero)) return null;
+                return (int)Marshal.PtrToStructure<JobObjectBasicAccounting>(ptr).ActiveProcesses;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)
@@ -74,6 +98,13 @@ public sealed class ProcessJob : IDisposable
         public UIntPtr Affinity;
         public uint PriorityClass;
         public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobObjectBasicAccounting
+    {
+        public long TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime;
+        public uint TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -104,6 +135,9 @@ public sealed class ProcessJob : IDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length, IntPtr returnLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);

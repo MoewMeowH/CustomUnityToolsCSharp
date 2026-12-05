@@ -4,6 +4,8 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HB.Orchestration.Agents.Work;
+using HB.Orchestration.Shared;
 using Microsoft.Extensions.AI;
 
 namespace HB.Orchestration.Agents.Providers;
@@ -32,8 +34,8 @@ public sealed class CodexCliProvider : IChatClientProvider
             Executable: ResolveExecutable(providerName, options.ExecutablePath),
             Model: agent.Model,
             Timeout: agent.TimeoutSeconds is > 0 || options.TimeoutSeconds is > 0 ? AgentSettings.ResolveTimeout(agent, options) : CodexCliSettings.DefaultTimeout,
-            EvidenceTools: options.CodexEvidenceTools, EvidenceOriginalRoot: options.CodexEvidenceOriginalRoot);
-        return new CodexCliChatClient(settings, CodexCliProcess.RunAsync, CodexCliProcess.VersionAsync);
+            EvidenceTools: options.CodexEvidenceTools, EvidenceOriginalRoot: options.CodexEvidenceOriginalRoot, Work: agent.Work);
+        return new CodexCliChatClient(settings, CodexCliProcess.RunAsync, CodexCliProcess.VersionAsync, CodexCliProcess.RunWorkAsync);
     }
 
     /// <summary>
@@ -73,16 +75,26 @@ public sealed class CodexCliProvider : IChatClientProvider
 }
 
 /// <param name="Timeout">프로세스 전체 시간 상한 (에이전트 → 제공사 TimeoutSeconds).</param>
-public sealed record CodexCliSettings(string Executable, string Model, TimeSpan Timeout, bool EvidenceTools = false, bool EvidenceOriginalRoot = false)
+/// <param name="Work">작업 에이전트 (AgentOptions.Work) — 실제 작업 폴더에 workspace-write 샌드박스로 쓴다. WorkSpecKey 없이는 돌지 않는다.</param>
+public sealed record CodexCliSettings(string Executable, string Model, TimeSpan Timeout, bool EvidenceTools = false, bool EvidenceOriginalRoot = false, bool Work = false)
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(15);
 }
 
-public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunner run, Func<string, Task<string?>>? version = null) : IChatClient
+/// <summary>작업 실행 (테스트에서 바꿔 끼운다): stdout을 모으지 않고 줄마다 수집기로 넘기고, 끝나면 Job 종료를 확인해 수집기에 적는다. 결과의 Stdout은 비어 있다.</summary>
+public delegate Task<ClaudeCliProcessResult> CodexWorkRunner(ClaudeCliInvocation invocation, CodexEventCollector events, TimeSpan timeout, CancellationToken ct);
+
+public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunner run, Func<string, Task<string?>>? version = null, CodexWorkRunner? workRun = null) : IChatClient
 {
     /// <summary>ChatOptions.AdditionalProperties 키: 구조화 출력 스키마 JSON (AgentRunner가 Schema 모드일 때 넣는다 → --output-schema).</summary>
     public const string OutputSchemaKey = "hb.outputSchema";
     public const string EvidenceSourceKey = "hb.evidenceSource";
+
+    /// <summary>ChatOptions.AdditionalProperties 키: 작업 실행 묶음 (<see cref="WorkExecSpec"/>). 작업 에이전트에만, 작업 에이전트에는 늘.</summary>
+    public const string WorkSpecKey = "hb.workSpec";
+
+    /// <summary>작업 실행의 명령줄 전체(실행 파일 + 인자, Windows 인코딩 길이) 상한 — Windows 상한 32,767자 전에 실행 전 거절.</summary>
+    public const int MaxWorkCommandLineChars = 30_000;
 
     /// <summary>ChatOptions.AdditionalProperties 키: true면 작업 폴더가 빈 폴더다 (원본 자료 정책을 쓰지 않고, 도구를 부르지 말라고 안내한다).</summary>
     public const string EmptyWorkFolderKey = "hb.emptyWorkFolder";
@@ -94,22 +106,8 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
     public static readonly IReadOnlyList<string> DisabledFeatures =
         ["apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "multi_agent", "image_generation"];
 
-    /// <summary>
-    /// 자식 프로세스에 남기는 환경 변수 (허용 목록, 대소문자 무시). 나머지는 모두 지운다 — Codex는 셸 명령을 쓸 수 있어
-    /// 이름 끝 금지 목록으로는 AWS_SECRET_ACCESS_KEY · *_PASSWORD · DATABASE_URL 같은 값이 모델 문맥에 들어갈 수 있다
-    /// (/cross-review 90978dee2f C6 · e37c6e41c9 C2). 프록시 변수는 Codex가 OpenAI에 닿는 데 필요해 남긴다.
-    /// </summary>
-    public static readonly IReadOnlySet<string> KeptEnvironment = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        "PATH", "PATHEXT", "SystemRoot", "SystemDrive", "windir", "ComSpec", "TEMP", "TMP",
-        "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME", "APPDATA", "LOCALAPPDATA", "ProgramData", "ALLUSERSPROFILE", "PUBLIC",
-        "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432",
-        "USERNAME", "USERDOMAIN", "COMPUTERNAME", "OS", "NUMBER_OF_PROCESSORS",
-        "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION", "PSModulePath", "DriverData",
-        "LANG", "LC_ALL", "TERM", "NO_COLOR", "CODEX_HOME",
-        "DOTNET_ROOT", "DOTNET_ROOT_X64", "DOTNET_ROOT_X86", "DOTNET_ROOT_ARM64",
-        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
-    };
+    /// <summary>자식 프로세스에 남기는 환경 변수 (허용 목록, 대소문자 무시) — 목록과 까닭은 <see cref="CodexEnvironment.Kept"/>.</summary>
+    public static readonly IReadOnlySet<string> KeptEnvironment = CodexEnvironment.Kept;
 
     /// <summary>
     /// developer_instructions는 명령줄 인자로 간다 — Windows 명령줄 상한(32,767자)에 닿기 전에 막는다.
@@ -150,6 +148,15 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
             .Concat(list.Where(m => m.Role == ChatRole.System).Select(m => m.Text))
             .Where(t => !string.IsNullOrWhiteSpace(t)));
         var (user, images) = UserContent(list.Where(m => m.Role == ChatRole.User));
+
+        // 작업 에이전트는 작업 묶음이 있을 때만, 작업 묶음은 작업 에이전트에만 — 작업 에이전트가 사본 경로로, 일반 에이전트가 실제 폴더 경로로 돌지 않게.
+        var spec = options?.AdditionalProperties?.TryGetValue(WorkSpecKey, out var w) == true ? w as WorkExecSpec : null;
+        if (settings.Work != spec is not null)
+            throw new ClaudeCliException(settings.Work
+                ? "[codex-cli] 작업 에이전트(Work)는 work_main 작업 실행으로만 돕니다."
+                : "[codex-cli] 작업 실행은 작업 에이전트(Work=true)로만 돕니다.", ErrorKind.Client, retryable: false);
+        if (spec is not null) return await WorkResponseAsync(spec, system, user, images, options?.Reasoning?.Effort, cancellationToken);
+
         if (CommandLineLength(TomlString(system)) > MaxInstructionsChars)
             throw new ClaudeCliException($"[codex-cli] 시스템 프롬프트가 {MaxInstructionsChars:N0}자(명령줄로 넘기는 상한)를 넘습니다 — 리뷰 지침 · 모델별 덧붙임을 줄이세요.",
                 ErrorKind.Client, retryable: false);
@@ -218,6 +225,139 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
         {
             try { Directory.Delete(temp, recursive: true); } catch (Exception) { /* 임시 파일 정리 실패는 무시 */ }
         }
+    }
+
+    /// <summary>
+    /// 작업 실행: 실제 작업 폴더(spec.Workdir)에서 workspace-write 샌드박스 셸 + 붙인 MCP 서버로 돈다. 사본 · 빈 폴더 · 자료 도구 · 셸 읽기 안내 없음.
+    /// stdout은 줄마다 spec.Events로 가고(전체를 모으지 않는다), 결과 해석도 그 수집기로 한다 — 예외로 끝나도 부분 기록이 수집기에 남는다.
+    /// </summary>
+    private async Task<ChatResponse> WorkResponseAsync(WorkExecSpec spec, string system, string user, List<DataContent> images, ReasoningEffort? effort, CancellationToken ct)
+    {
+        if (workRun is null) throw new ClaudeCliException("[codex-cli] 작업 실행기가 없습니다.", ErrorKind.Client, retryable: false);
+        if (!Directory.Exists(spec.Workdir)) throw new ClaudeCliException("[codex-cli] 작업 폴더가 없습니다.", ErrorKind.Client, retryable: false);
+        var temp = Directory.CreateTempSubdirectory("hb-codex-work-").FullName;
+        try
+        {
+            var imageFiles = new List<string>(images.Count);
+            for (var i = 0; i < images.Count; i++)
+            {
+                var path = Path.Combine(temp, $"image_{i + 1:D2}{ImageExtension(images[i].MediaType)}");
+                await File.WriteAllBytesAsync(path, images[i].Data, ct);
+                imageFiles.Add(path);
+            }
+            var args = WorkArguments(settings, effort, system, spec, imageFiles);
+            var length = WorkCommandLineLength(settings.Executable, args);
+            if (length > MaxWorkCommandLineChars)
+                throw new ClaudeCliException($"[codex-cli] 명령줄이 {length:N0}자로 상한 {MaxWorkCommandLineChars:N0}자를 넘습니다 — 붙일 서버 · 시스템 프롬프트를 줄이세요.",
+                    ErrorKind.Client, retryable: false);
+            var invocation = new ClaudeCliInvocation(settings.Executable, args, spec.Workdir, WorkEnvironment(spec), user);
+            var result = await workRun(invocation, spec.Events, settings.Timeout, ct);
+            var codexVersion = version is null ? null : await version(settings.Executable);
+            return ParseWork(spec.Events.Snapshot(), result, settings.Model, codexVersion);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, recursive: true); } catch (Exception) { /* 임시 파일 정리 실패는 무시 */ }
+        }
+    }
+
+    /// <summary>
+    /// 작업 실행 인자. 지금 <see cref="Arguments"/>와 다른 것: -s workspace-write · 네트워크 끔 · 셸 켬(features.shell_tool=false 없음) · 자료 도구 없음 · 붙일 서버.
+    /// %TEMP% 쓰기는 막지 않는다 (확정 P4 이후 2 — 카드 · 결과에 경고). 서버 env 값은 명령줄에 싣지 않는다 — 이름만 env_vars로, 값은 Codex 환경으로
+    /// (<see cref="WorkEnvironment"/>), 그리고 셸에서는 shell_environment_policy.exclude로 가린다 (2026-12-05 실측 M2-b3).
+    /// 쓰기 MCP 도구는 default_tools_approval_mode="approve"가 있어야 exec에서 돈다 (실측 R1), 서버는 required로 — 안 뜨면 작업 전에 멈춘다 (실측 M4).
+    /// </summary>
+    public static List<string> WorkArguments(CodexCliSettings s, ReasoningEffort? effort, string system, WorkExecSpec spec, IReadOnlyList<string>? imageFiles = null)
+    {
+        var args = new List<string>
+        {
+            "exec", "--json", "--ephemeral", "--ignore-user-config",
+            "-c", "windows.sandbox=\"unelevated\"",
+            "-c", "web_search=\"disabled\"",
+            "-c", "forced_login_method=\"chatgpt\"",
+            "-c", "tool_output_token_limit=120000",
+            "-s", "workspace-write", "--skip-git-repo-check", "-C", spec.Workdir,
+            "-c", "sandbox_workspace_write.network_access=false",
+            // --ignore-user-config여도 git 루트 ~ workdir의 AGENTS.md를 읽는다 (0.174.0 실측) — 방 규칙 사본이 역할 프롬프트와 부딪히지 않게 끈다
+            "-c", "project_doc_max_bytes=0",
+        };
+        foreach (var image in imageFiles ?? []) args.AddRange(["-i", image]);
+        args.AddRange(["-m", s.Model]);
+        foreach (var feature in DisabledFeatures) args.AddRange(["--disable", feature]);
+        var envNames = new List<string>();
+        foreach (var server in spec.Servers)
+        {
+            var key = "mcp_servers." + server.Name;
+            args.AddRange(["-c", $"{key}.command={TomlString(server.Command)}",
+                "-c", $"{key}.args=[{string.Join(",", server.Args.Select(TomlString))}]",
+                "-c", $"{key}.required=true",
+                "-c", $"{key}.default_tools_approval_mode=\"approve\""]);
+            if (server.StartupTimeoutSec is { } startup) args.AddRange(["-c", $"{key}.startup_timeout_sec={startup}"]);
+            if (server.Env.Count > 0)
+            {
+                args.AddRange(["-c", $"{key}.env_vars=[{string.Join(",", server.Env.Keys.Select(TomlString))}]"]);
+                envNames.AddRange(server.Env.Keys);
+            }
+        }
+        if (envNames.Count > 0) args.AddRange(["-c", $"shell_environment_policy.exclude=[{string.Join(",", envNames.Select(TomlString))}]"]);
+        if (ClaudeCliChatClient.EffortName(effort) is { } e) args.AddRange(["-c", "model_reasoning_effort=" + TomlString(e)]);
+        if (!string.IsNullOrWhiteSpace(system)) args.AddRange(["-c", "developer_instructions=" + TomlString(system)]);
+        args.Add("-");
+        return args;
+    }
+
+    /// <summary>작업 실행 환경: <see cref="ChildEnvironment"/>(허용 목록) + 붙일 서버의 env 값 (서버끼리 이름이 겹치지 않는 것은 WorkServerRules가 확인했다).</summary>
+    public static Dictionary<string, string?> WorkEnvironment(WorkExecSpec spec, IEnumerable<string>? currentNames = null)
+    {
+        var env = ChildEnvironment(currentNames);
+        foreach (var server in spec.Servers)
+            foreach (var (name, value) in server.Env) env[name] = value;
+        return env;
+    }
+
+    /// <summary>실행 파일 + 인자의 Windows 명령줄 길이 (인자마다 따옴표 · 이스케이프를 넉넉히 센 상한 + 구분 공백).</summary>
+    public static int WorkCommandLineLength(string executable, IReadOnlyList<string> args) =>
+        CommandLineLength(executable) + args.Sum(a => CommandLineLength(a) + 1);
+
+    /// <summary>
+    /// 작업 실행 결과 해석 — 수집기 기록으로 (<see cref="Parse"/>와 같은 실패 규칙: turn.failed · 답 없음 · usage 없음은 실패).
+    /// "자료 도구 실행인데 셸이 돌았다" 검사는 하지 않는다 (셸을 켠 실행).
+    /// </summary>
+    public static ChatResponse ParseWork(WorkCalls calls, ClaudeCliProcessResult result, string model, string? codexVersion = null)
+    {
+        var rawJson = new JsonObject
+        {
+            ["usage"] = calls.Usage?.DeepClone(),
+            ["thread_id"] = calls.ThreadId,
+            ["command_count"] = calls.CommandCount,
+            ["mcp_call_count"] = calls.McpCallCount,
+            ["file_change_count"] = calls.FileChangeCount,
+            ["exit_code"] = result.ExitCode,
+            ["codex_version"] = codexVersion,
+            ["work"] = true,
+        }.ToJsonString();
+        var spent = SpentOf(calls.Usage, rawJson);
+        if (calls.TurnFailed is not null || calls.Answer is null)
+        {
+            var why = calls.TurnFailed ?? calls.LastError ?? (LastLine(result.Stderr) is { Length: > 0 } tail ? tail : null)
+                      ?? calls.ItemWarning ?? $"답 없이 끝났습니다 (종료 코드 {result.ExitCode})";
+            throw Failure(why, spent, started: calls.WorkStarted || spent is not null || calls.Answer is not null);
+        }
+        if (spent is null)
+            throw new ClaudeCliException("[codex-cli] turn.completed의 usage가 없습니다 (Codex CLI 판이 바뀌었을 수 있음).", null, retryable: false);
+        return new ChatResponse(new ChatMessage(ChatRole.Assistant, calls.Answer))
+        {
+            ModelId = model,
+            Usage = new UsageDetails
+            {
+                InputTokenCount = spent.InputTokens,
+                CachedInputTokenCount = spent.CachedInputTokens,
+                OutputTokenCount = spent.OutputTokens,
+                ReasoningTokenCount = spent.ReasoningTokens,
+            },
+            FinishReason = ChatFinishReason.Stop,
+            RawRepresentation = new ClaudeCliRawResponse(rawJson),
+        };
     }
 
     /// <summary>
@@ -749,6 +889,135 @@ public static class CodexCliProcess
         try { tail = await stderr.WaitAsync(TimeSpan.FromSeconds(5)); }
         catch (TimeoutException) { tail = ""; KillAll(); }
         return new ClaudeCliProcessResult(process.ExitCode, output, note is null ? tail : $"{tail}\n{note}");
+    }
+
+    /// <summary>작업 실행 끝의 Job 종료 확인 대기 (호출자 ct가 아닌 자체 상한 — 취소된 실행에서도 확인이 돈다).</summary>
+    public static readonly TimeSpan TreeEndWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// 작업 실행. <see cref="RunAsync"/>와 다른 것: stdout을 문자 단위로 줄로 끊어 수집기에 넘긴다 (모으지 않는다, 한 줄 상한을 넘으면 앞 64K만 보고 줄 끝까지 버린다).
+    /// 종료 순서는 정상 · 시간 초과 · 취소 모두: 부모 종료 대기(정상이면 ExitGrace 유예 — 자손 정리 기회) → Job째 끝냄 → 출력 리더 끝 대기 →
+    /// Job 안 프로세스가 0이 될 때까지 100ms 간격 최대 <see cref="TreeEndWait"/> → events.ProcessTreeEnded (Job 없음 · 확인 못 함이면 false).
+    /// 그 뒤 시간 초과 · 취소 예외를 던지거나 결과(Stdout 빈 글)를 돌려준다. 셸이 Start-Process로 띄운 손자는 codex가 끝난 뒤에도 남는다 (2026-12-05 관문 실측).
+    /// </summary>
+    public static async Task<ClaudeCliProcessResult> RunWorkAsync(ClaudeCliInvocation inv, CodexEventCollector events, TimeSpan timeout, CancellationToken ct)
+    {
+        var utf8 = new UTF8Encoding(false);
+        var psi = new ProcessStartInfo(inv.Executable)
+        {
+            WorkingDirectory = inv.WorkingDirectory,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = utf8,
+            StandardOutputEncoding = utf8,
+            StandardErrorEncoding = utf8,
+            CreateNoWindow = true,
+        };
+        foreach (var a in inv.Arguments) psi.ArgumentList.Add(a);
+        foreach (var (k, v) in inv.Environment)
+        {
+            if (v is null) psi.Environment.Remove(k);
+            else psi.Environment[k] = v;
+        }
+
+        using var process = new Process { StartInfo = psi };
+        try { process.Start(); }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            events.ProcessTreeEnded = true; // 띄우지 못했다 — 남은 프로세스 없음
+            throw new ClaudeCliException($"[codex-cli] '{inv.Executable}'를 실행하지 못했습니다 ({ex.Message}). Codex CLI 설치 · 제공사 ExecutablePath를 확인하세요.", null, false);
+        }
+
+        using var job = ProcessJob.Attach(process);
+        void KillAll()
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (Exception) { /* 이미 끝남 */ }
+            job?.Terminate();
+        }
+
+        using var timeoutCts = new CancellationTokenSource(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+        var stdout = Task.Run(() => PumpLines(process.StandardOutput, events), CancellationToken.None);
+        var stderr = ReadTail(process.StandardError);
+        try
+        {
+            await process.StandardInput.WriteAsync(inv.Stdin.AsMemory(), linked.Token);
+            process.StandardInput.Close();
+        }
+        catch (IOException) { /* 바로 끝난 프로세스 — 아래에서 본다 */ }
+        catch (OperationCanceledException) { /* 아래에서 시간 초과 · 취소로 본다 */ }
+
+        var stopped = false;
+        try { await process.WaitForExitAsync(linked.Token); }
+        catch (OperationCanceledException) { stopped = true; }
+
+        if (stopped) KillAll();
+        else
+        {
+            await Task.Delay(ExitGrace, CancellationToken.None);
+            job?.Terminate();
+        }
+        await WaitExitQuietly(process);
+        try { await stdout.WaitAsync(ExitWait, CancellationToken.None); } catch (TimeoutException) { KillAll(); }
+        string tail;
+        try { tail = await stderr.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None); }
+        catch (TimeoutException) { tail = ""; }
+
+        using (var treeWait = new CancellationTokenSource(TreeEndWait))
+        {
+            var active = job?.ActiveProcessCount();
+            while (active is > 0 && !treeWait.IsCancellationRequested)
+            {
+                try { await Task.Delay(100, treeWait.Token); } catch (OperationCanceledException) { }
+                active = job!.ActiveProcessCount();
+            }
+            events.ProcessTreeEnded = active == 0;
+        }
+
+        if (stopped)
+        {
+            if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
+            throw new ClaudeCliException($"[codex-cli] {timeout.TotalSeconds:0}초 안에 끝나지 않아 멈췄습니다 (작업 실행 상한).", ErrorKind.Timeout, retryable: false);
+        }
+        return new ClaudeCliProcessResult(process.ExitCode, "", tail);
+    }
+
+    /// <summary>stdout을 문자 단위로 줄로 끊어 수집기에 넘긴다. 파이프는 상한과 상관없이 끝까지 읽는다.</summary>
+    internal static async Task PumpLines(StreamReader reader, CodexEventCollector events)
+    {
+        var line = new StringBuilder();
+        var discarding = false;
+        var buf = new char[8192];
+        int n;
+        try
+        {
+            while ((n = await reader.ReadAsync(buf)) > 0)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    var c = buf[i];
+                    if (c == '\n')
+                    {
+                        if (!discarding) events.OnLine(line.ToString());
+                        line.Clear();
+                        discarding = false;
+                        continue;
+                    }
+                    if (discarding) continue;
+                    line.Append(c);
+                    if (line.Length > CodexEventCollector.MaxLineChars)
+                    {
+                        events.OnOversizedLine(line.ToString(0, CodexEventCollector.OversizedHeadChars));
+                        line.Clear();
+                        discarding = true;
+                    }
+                }
+            }
+            if (!discarding && line.Length > 0) events.OnLine(line.ToString());
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     private static readonly ConcurrentDictionary<string, string> Versions = new(StringComparer.OrdinalIgnoreCase);

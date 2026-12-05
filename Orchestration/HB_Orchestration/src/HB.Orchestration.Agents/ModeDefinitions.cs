@@ -68,6 +68,12 @@ public sealed class ModeDefinition
     public bool RequireContext { get; set; }
 
     /// <summary>
+    /// true면 작업 모드 (work_main) — 외부 에이전트가 방의 실제 작업 폴더에 쓴다. 단계 에이전트의 Work와 1:1로 맞아야 하고,
+    /// 단계 하나 · 순차 · FallbackAgent 없음 · codex-cli만. HB_Chat 승인 카드를 거친 호출만 돈다.
+    /// </summary>
+    public bool Work { get; set; }
+
+    /// <summary>
     /// 이 모드의 프롬프트 캐시 방식. 비우면 제공사 설정(Providers.*.PromptCache).
     /// 제공사가 ProviderDefault(캐시 정책 없음)면 무시한다. 같은 앞부분을 30분 안에 다시 보내지 않는 모드는 Off.
     /// </summary>

@@ -28,6 +28,9 @@ public sealed record CallMeta(IReadOnlyList<string>? Files, IReadOnlyList<string
 
     /// <summary>true면 WorkFolder는 빈 폴더다 (codex-cli: 첨부 본문을 프롬프트로 받는 단계 · context 없는 실행).</summary>
     public bool EmptyWorkFolder { get; init; }
+
+    /// <summary>work_main 실행 묶음 (작업 폴더 · 붙일 서버 · 이벤트 수집기). codex-cli 작업 에이전트만, 다른 호출은 null.</summary>
+    public Work.WorkExecSpec? Work { get; init; }
 }
 
 /// <summary>모드의 한 단계 실행 정보.</summary>
@@ -129,6 +132,9 @@ public sealed record StepResult(int Step, string Role, string Agent, bool Succes
     /// <summary>구조화 출력 해석 결과 (Output이 있는 역할이 성공했을 때). 겹침 후보 계산에 쓴다.</summary>
     public StructuredOutputRecord? Structured { get; init; }
 
+    /// <summary>마지막 시도의 실패 종류 (호출 기록 ErrorKind — Timeout 등). 성공이면 null. work_main이 상태(timeout · failed)를 가른다.</summary>
+    public string? ErrorKind { get; init; }
+
     /// <summary>결과에 붙일 안내 줄: 재시도 알림 + 경고.</summary>
     public IEnumerable<string> Notices => RetryNote is null ? Warnings : Warnings.Prepend(RetryNote);
 
@@ -213,6 +219,7 @@ public sealed class AgentRunner
                     ElapsedMs = stepWatch.ElapsedMilliseconds,
                     Warnings = record.Warnings,
                     Structured = record.Structured,
+                    ErrorKind = record.ErrorKind,
                 };
             }
 
@@ -265,6 +272,8 @@ public sealed class AgentRunner
                 ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.EvidenceSourceKey] = evidenceSource;
             if (call.Meta.EmptyWorkFolder && isCodex)
                 ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.EmptyWorkFolderKey] = true;
+            if (call.Meta.Work is { } workSpec && isCodex)
+                ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.WorkSpecKey] = workSpec;
             // codex-cli: 구조화 출력 스키마는 OpenAI 요청 옵션(StructuredRequest)으로는 닿지 않는다 → 원문 스키마를 넘겨 --output-schema로.
             if (call.Output is { } cliFormat && call.OutputMode == StructuredOutputMode.Schema
                 && string.Equals(call.Agent.ProviderOptions?.Type, Providers.CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase))

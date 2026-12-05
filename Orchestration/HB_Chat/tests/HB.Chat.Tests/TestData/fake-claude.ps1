@@ -339,6 +339,16 @@ switch ($mode) {
             Emit ('{"type":"result","subtype":"error_during_execution","is_error":true,"result":' + (ConvertTo-Json ('ALLOWED ' + ($d.updatedInput | ConvertTo-Json -Compress -Depth 5)) -Compress) + ',"total_cost_usd":0.001,"permission_denials":[]}')
         } else { Finish $d 'mcp__hb-orchestration__run_mode' 'ran' }
     }
+    'mcpask' {
+        # work mode tests: 'mcpask <tool> <input JSON>' asks mcp__hb-orchestration__<tool> with that input. allow -> a Bash card holds the turn
+        # (the test reads the approval file meanwhile; its answer is ignored), then 'ALLOWED ' + updatedInput like runmode. deny -> Finish
+        $parts = $body.Trim() -split '\s+', 3
+        $d = Ask 'req_mcp' ('{"subtype":"can_use_tool","tool_name":"mcp__hb-orchestration__' + $parts[1] + '","display_name":"' + $parts[1] + '","input":' + $parts[2] + ',"tool_use_id":"toolu_mcp1"}')
+        if ($d -and $d.behavior -eq 'allow') {
+            $null = Ask 'req_mcphold' '{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"echo hold"},"tool_use_id":"toolu_mcphold"}'
+            Emit ('{"type":"result","subtype":"error_during_execution","is_error":true,"result":' + (ConvertTo-Json ('ALLOWED ' + ($d.updatedInput | ConvertTo-Json -Compress -Depth 5)) -Compress) + ',"total_cost_usd":0.001,"permission_denials":[]}')
+        } else { Finish $d ('mcp__hb-orchestration__' + $parts[1]) 'ran' }
+    }
     'agent' {
         # subagent (feature D, 2.1.312 shape): task_started -> task_progress -> subagent Bash approval with agent_id -> task_notification
         Emit '{"type":"system","subtype":"task_started","task_id":"t_sub1","tool_use_id":"toolu_a","description":"Make dir","subagent_type":"general-purpose","is_backgrounded":false}'

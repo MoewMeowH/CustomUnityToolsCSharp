@@ -1,19 +1,21 @@
 using System.ComponentModel;
 using HB.Orchestration.Agents;
+using HB.Orchestration.Agents.Work;
 using ModelContextProtocol.Server;
 
 namespace HB.Orchestration.Mcp;
 
 /// <summary>
-/// MCP 도구는 list_modes, run_mode, save_result, record_verdicts와 확인용 server_info 다섯뿐이다. 모드를 추가·수정해도 도구 목록이 바뀌지 않으므로
+/// MCP 도구는 list_modes, run_mode, save_result, record_verdicts, work_revert와 확인용 server_info 여섯뿐이다. 모드를 추가·수정해도 도구 목록이 바뀌지 않으므로
 /// modes.json만 고치면 재시작 없이 반영되고, Claude 컨텍스트에 올라가는 도구 설명도 최소로 유지된다.
 /// save_result는 설명이 컨텍스트에 늘 올라가는 비용을 감수하고 추가했다: 지휘자가 응답을 다시 출력해 옮겨 적는
 /// 토큰과 옮겨 적기 오류를 없애고, 저장 위치를 기록의 프로젝트 폴더로 고정한다.
 /// record_verdicts도 같은 비용을 감수했다: 지적마다 채택·기각을 남겨야 에이전트·모드의 가치를 데이터로 볼 수 있다 (대시보드 판정 화면).
 /// /self-review 판정도 새 도구 없이 record_verdicts의 selfReview 인자로 남긴다 (도구 설명 비용을 늘리지 않게).
+/// work_revert는 work_main(실제 작업 폴더에 쓰는 모드)의 되돌리기라 따로 둔다 — HB_Chat이 run_mode와 다른 승인 카드를 띄운다.
 /// </summary>
 [McpServerToolType]
-public sealed class ModeTools(ModeRunner modes)
+public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
 {
     [McpServerTool(Name = "list_modes")]
     [Description("사용 가능한 모드 목록과 구성(역할@에이전트)을 본다. run_mode 전에 모드 이름을 모를 때만 호출.")]
@@ -33,14 +35,17 @@ public sealed class ModeTools(ModeRunner modes)
         [Description("결과를 보기 전에 완성한 자체 검토 원문. [ownReview 필수] 모드에서 필수. 기록용이며 에이전트에게 전달되지 않음.")] string? ownReview = null,
         [Description("이번 실행만 추론 강도 변경 (선택). '에이전트=강도' 또는 '*=강도', 강도는 none·low·medium·high·xhigh. 에이전트는 agents 교체 뒤 이름. 사용자가 강도를 요청했을 때만 사용. 지금 값은 list_modes 에이전트 줄 참고.")] string[]? reasoning = null,
         [Description("자료 보충 재질문 (선택). 앞 결과의 '자료 요청 1-N1'에 대해 찾은 코드를 context로, 메모를 input으로 같은 에이전트에게 1회 다시 묻는다. 실행마다 1회.")] FollowUpRequest? followUp = null,
+        [Description("work_main 전용 (선택): 붙일 MCP 서버 · 작업 폴더. 생략하면 서버 없이 방 루트")] WorkRequest? work = null,
         CancellationToken cancellationToken = default)
     {
         // followUp은 원래 단계의 에이전트로 보내고 이미지·ownReview를 받지 않는다 — 같이 오면 말없이 버리지 않고 거절한다.
-        var result = followUp is not null && (agents is { Length: > 0 } || reasoning is { Length: > 0 } || images is { Length: > 0 } || !string.IsNullOrWhiteSpace(ownReview))
+        var result = followUp is not null && work is not null
+            ? "[followUp 불가] work_main 결과에는 followUp을 쓸 수 없습니다 — 더 시킬 일은 새 work_main으로."
+            : followUp is not null && (agents is { Length: > 0 } || reasoning is { Length: > 0 } || images is { Length: > 0 } || !string.IsNullOrWhiteSpace(ownReview))
             ? "[followUp 불가] followUp에는 agents · reasoning · images · ownReview를 함께 쓸 수 없습니다 (원래 단계의 에이전트·추론 강도로 보내고, 이미지는 보충하지 않습니다)."
             : followUp is not null
             ? await modes.RunFollowUpAsync(mode, followUp, input, files, context, reason, cancellationToken)
-            : await modes.RunAsync(mode, input, files, agents, context, images, reason, ownReview, cancellationToken, reasoning);
+            : await modes.RunAsync(mode, input, files, agents, context, images, reason, ownReview, cancellationToken, reasoning, work: work);
         modes.DumpToolResult("run_mode", mode, result); // Debug.DumpToolResults가 켜졌을 때만 (반환 직전 문자열 그대로)
         return result;
     }
@@ -68,6 +73,17 @@ public sealed class ModeTools(ModeRunner modes)
         return selfReview is not null
             ? await modes.RecordSelfReviewAsync(selfReview, items)
             : modes.RecordVerdicts(runId ?? "", items);
+    }
+
+    [McpServerTool(Name = "work_revert")]
+    [Description("work_main 실행이 바꾼 파일을 실행 전으로 되돌린다 (그 뒤 고친 파일은 건너뜀). HB_Chat 승인 카드를 거친다.")]
+    public async Task<string> WorkRevert(
+        [Description("work_main 결과 첫 줄의 runId")] string runId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await reverter.RevertAsync(runId, cancellationToken);
+        modes.DumpToolResult("work_revert", runId, result);
+        return result;
     }
 
     [McpServerTool(Name = "server_info")]

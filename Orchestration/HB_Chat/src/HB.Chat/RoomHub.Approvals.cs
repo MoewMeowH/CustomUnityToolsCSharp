@@ -15,14 +15,24 @@ public sealed partial class RoomHub
     /// <param name="unity">이 실행에 붙인 Unity 프로젝트 이름.</param>
     /// <param name="workspace">작업 폴더 — run_mode 모델 선택 카드가 모드 목록을 읽는다 (<see cref="ModeCatalog"/>).</param>
     /// <param name="askWrites">이 실행을 앱 단계 "폴더 밖 쓰기 묻기"(ask 규칙)로 띄웠는지 — 실행 중에 설정을 바꿔도 띄운 값으로 가른다.</param>
+    /// <param name="askRunMode">이 실행을 "외부 요청 전에 묻기" · + 요청 창 값으로 띄웠는지 — 일반 run_mode의 모델 선택 카드 여부.</param>
     private async Task<string> DecideToolAsync(Room room, Live live, int generation, ToolPermission ask, CancellationToken aborted,
-        IReadOnlyCollection<string>? attached = null, string? unity = null, string? workspace = null, bool askWrites = false)
+        IReadOnlyCollection<string>? attached = null, string? unity = null, string? workspace = null, bool askWrites = false, bool askRunMode = false)
     {
         // 놀이터 구성원: 사람 없이 도는 판 — 웹 검색 · 웹 페이지 읽기(주소 검사)만 받고 나머지 승인 요청(폴더 밖 쓰기 등)은 카드 없이 거절 (설계 검토 b420efd860 R3).
         // 부모를 못 찾아도 놀이터로 본다(일반 권한으로 돌아가지 않게)
         if (GroupChat.IsPlaygroundMember(store, room))
         {
             if (ask.Tool == ClaudeArgs.WebSearchTool) return PermissionDecision.Allow(ask.InputJson);
+            // run_mode는 예전처럼 카드 없이 (CLI가 미리 허용하던 것), 작업 모드 · 되돌리기는 거절 — 사람 없는 판에서 실제 폴더에 쓰지 않는다
+            var orchestration = $"mcp__{options.Value.McpServer}__";
+            if (ask.Tool == orchestration + ClaudeArgs.WorkRevertTool
+                || ask.Tool == orchestration + ClaudeArgs.RunModeTool && (workspace is null || ModeCatalog.Read(workspace, options.Value.McpServer).Find(ModeNameOf(ask.InputJson)) is { Work: true }))
+            {
+                HostDenied(room, live, generation, WorkCardTool, "", "놀이터", "작업 모드: 놀이터에서는 작업 모드를 쓰지 않아 거절");
+                return PermissionDecision.Deny("놀이터에서는 작업 모드를 쓰지 않습니다.");
+            }
+            if (ask.Tool == orchestration + ClaudeArgs.RunModeTool) return PermissionDecision.Allow(ask.InputJson);
             // 웹 페이지 읽기: 주소 검사(로컬 · 사설망 등)만 통과하면 카드 없이 — 사람 없는 판 (사용자 결정 "허용, Codex도"). 기록에는 남긴다
             if (ask.Tool == ClaudeArgs.WebFetchTool)
             {
@@ -204,8 +214,13 @@ public sealed partial class RoomHub
                 ? PermissionDecision.Allow(question.WithAnswers(given))
                 : PermissionDecision.Deny($"사용자가 질문 카드에 답하지 않았습니다 ({answers.Label}). 필요하면 채팅 글로 다시 물어 주세요.");
         }
+        // run_mode: 작업 모드면 늘 작업 카드, 아니면 모델 선택 카드(묻기를 켰거나 앱 단계일 때만). work_revert는 늘 카드
         if (workspace is not null && ask.Tool == $"mcp__{options.Value.McpServer}__{ClaudeArgs.RunModeTool}")
-            return await DecideRunModeAsync(room, live, generation, ask, aborted, workspace);
+            return ModeCatalog.Read(workspace, options.Value.McpServer).Find(ModeNameOf(ask.InputJson)) is { Work: true } workMode
+                ? await DecideWorkModeAsync(room, live, generation, ask, aborted, workspace, workMode)
+                : await DecideRunModeAsync(room, live, generation, ask, aborted, workspace, askRunMode);
+        if (workspace is not null && ask.Tool == $"mcp__{options.Value.McpServer}__{ClaudeArgs.WorkRevertTool}")
+            return await DecideWorkRevertAsync(room, live, generation, ask, aborted);
         // 호스트가 거절하면 CLI는 system/permission_denied를 내지 않는다 (3차 a 실제 확인) — 그 전처럼 "거절됨" 줄을 화면에 남긴다.
         var summary = ApprovalRequest.Parse(ask.RequestJson)?.Summary ?? "";
         var target = summary is { Length: > 0 } s ? $" {(s.Length > 120 ? s[..120] + "…" : s)}" : "";
@@ -348,11 +363,14 @@ public sealed partial class RoomHub
     }
 
     /// <summary>
-    /// run_mode 모델 선택 카드: 외부 요청 전에 묻기를 켰거나 + 요청 창 값을 싣고 시작한 실행에서만 온다 (그 밖은 미리 허용).
+    /// run_mode 모델 선택 카드 (작업 모드가 아닌 모드): 외부 요청 전에 묻기를 켰거나 + 요청 창 값을 싣고 시작한 실행 · 앱 단계에서만 카드,
+    /// 그 밖은 카드 없이 허용 (예전에 CLI가 미리 허용하던 경우 그대로).
     /// 허가하면 고른 교체 · 강도를 agents · reasoning에 다시 써서 돌려준다. + 요청 창 값은 같은 모드의 첫 카드 한 번만 미리 채운다.
     /// </summary>
-    private async Task<string> DecideRunModeAsync(Room room, Live live, int generation, ToolPermission ask, CancellationToken aborted, string workspace)
+    private async Task<string> DecideRunModeAsync(Room room, Live live, int generation, ToolPermission ask, CancellationToken aborted, string workspace,
+        bool askRunMode)
     {
+        if (!askRunMode && room.Level != PermissionLevel.App) return PermissionDecision.Allow(ask.InputJson);
         var list = ModeCatalog.Read(workspace, options.Value.McpServer);
         ModePick? pick;
         lock (live.Gate) pick = live.Generation == generation && !live.PickUsed ? live.CurrentPick : null;

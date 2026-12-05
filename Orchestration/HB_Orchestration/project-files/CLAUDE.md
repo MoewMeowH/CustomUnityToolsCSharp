@@ -6,14 +6,14 @@
 
 너(Claude)는 지휘자다. 외부 에이전트(GPT·Gemini·로컬)는 `run_mode`로만 부른다.
 모드 이름은 `{종류}_{등급}`(lite · main · high — high는 비싸거나 두 회사 동시), 단계 모드는 `{종류}_{단계}`다. 모를 때만 `list_modes`를 부른다.
-**`run_mode`를 부르기 전에 `/mode` 명령 파일(`.claude/commands/mode.md`)의 "run_mode 공통 규칙"을 읽는다**. `design_high` · `research_main` · `crash_main`은 같은 파일 "모드별 절차"도, 모델 교체(사용자가 명시적으로 요청했을 때만)는 "에이전트(모델) 교체"도.
+**`run_mode`를 부르기 전에 `/mode` 명령 파일(`.claude/commands/mode.md`)의 "run_mode 공통 규칙"을 읽는다**. `design_high` · `research_main` · `crash_main` · `work_main`은 같은 파일 "모드별 절차"도, 모델 교체(사용자가 명시적으로 요청했을 때만)는 "에이전트(모델) 교체"도.
 
 ### 언제 부르나 — 기본은 부르지 않는다
 
 * 리뷰: 50줄 이상 변경, 스레딩/비동기/메모리 관련 변경, 사용자가 교차 리뷰를 요청했을 때 — **자동으로 부르지 않고 사용자에게 묻는다**. 선택지 · 추천은 `/self-review` 명령 파일의 "리뷰 고르기"를 읽고 보인다. 사용자가 명령을 직접 입력했으면 묻지 않는다. `review_*` 모드는 `/cross-review`로만 부른다.
 * `/self-review` · `/cross-review` · `/preflight`는 자동 호출을 꺼 두었다 — 사용자가 고르면 명령 파일을 Read 해서 따른다 (`Skill` 도구로는 거절된다).
 * 설계 결정(두 가지 이상 방식 중 선택)은 `design_*`, 핫패스 · 할당 · 동기화가 걸린 변경은 `perf_*`. 등급은 무게대로 — `high`는 되돌리기 어려운 것 · 사용자가 명시적으로 요청한 것만. 여러 파일 · 구조를 바꾸는 큰 작업은 `/preflight`를 제안한다 (`preflight_*` 모드는 그 명령으로만).
-* 사용자가 요청했을 때만: `research_main`(기능 · 도구 조사) · `crash_main`(크래시 조사, 마무리 `crash_check`) · `parallel_main`.
+* 사용자가 요청했을 때만: `research_main`(기능 · 도구 조사) · `crash_main`(크래시 조사, 마무리 `crash_check`) · `parallel_main` · `work_main`(외부 에이전트가 HB_Chat 방 작업 폴더에 직접 씀, 되돌리기 `work_revert`).
 * 사소한 변경, 단순 질문에는 쓰지 않는다.
 
 ### input — 독립성

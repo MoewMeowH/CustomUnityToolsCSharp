@@ -115,7 +115,7 @@ public static partial class ClaudeArgs
     /// 방별 서버는 서버 단위로 — 호스트가 지금 연결을 다시 보고 허용 · 거절한다 (<see cref="RunSpec.ExtraMcpServers"/>, /cross-review a30ebb2d3a 1-F1).
     /// </summary>
     public static IReadOnlyList<string> AppAskTools(RunSpec spec) =>
-        [$"mcp__{spec.McpServer}__{RunModeTool}", TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, RoomOpen.Tool, WebFetchTool, .. spec.AgyRelay ? [AgyTools.RunTool] : Array.Empty<string>(),
+        [$"mcp__{spec.McpServer}__{RunModeTool}", $"mcp__{spec.McpServer}__{WorkRevertTool}", TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, RoomOpen.Tool, WebFetchTool, .. spec.AgyRelay ? [AgyTools.RunTool] : Array.Empty<string>(),
             .. spec.Peers ? [SendMessageTool] : Array.Empty<string>(), .. spec.Chrome ? ChromeAddressTools : Array.Empty<string>(),
             .. spec.ExtraMcpServers.Select(s => $"mcp__{s}")];
 
@@ -387,11 +387,17 @@ public static partial class ClaudeArgs
     /// <summary>스킬 도구 — 앱 단계만. 스킬 목록이 시스템 프롬프트에 실려 세션마다 토큰이 는다 (빈 폴더 · 스킬 72개 실측 +9,777).</summary>
     public const string SkillTool = "Skill";
 
-    /// <summary>모델 선택 카드 (<see cref="RunSpec.AskRunMode"/>)일 때 묻지 않는 기본 서버 도구. 서버에 도구가 늘면 목록에 없어 카드 없이 거절된다.</summary>
+    /// <summary>
+    /// 묻지 않는 기본 서버 도구 (모든 단계). run_mode · work_revert는 미리 허용하지 않고 앱 판정으로 간다 — 작업 모드는 늘 카드.
+    /// 서버에 도구가 늘면 목록에 없어 카드 없이 거절된다.
+    /// </summary>
     public static readonly IReadOnlyList<string> QuietOrchestrationTools = ["list_modes", "save_result", "record_verdicts", "server_info"];
 
     /// <summary>모델 선택 카드로 묻는 도구 이름 (기본 서버의 run_mode).</summary>
     public const string RunModeTool = "run_mode";
+
+    /// <summary>작업 모드 되돌리기 도구 (기본 서버의 work_revert) — 늘 카드.</summary>
+    public const string WorkRevertTool = "work_revert";
 
     /// <summary>agy 중계를 켜지 않은 실행은 agy 도구를 목록에서 뺀다 (--disallowedTools 가변 인자 안에서 부른다).</summary>
     private static void AddAgyDenied(List<string> args, RunSpec spec)
@@ -409,9 +415,8 @@ public static partial class ClaudeArgs
         args.AddRange(["--strict-mcp-config", "--mcp-config", spec.McpConfigPath]);
         if (terminal) args.Add(spec.TerminalMcpConfigPath!);
         args.Add("--allowedTools");
-        // 앱 단계는 서버 전체를 미리 허용하지 않는다 — run_mode가 모델 선택 카드로 가게
-        if (spec.AskRunMode || spec.Level == PermissionLevel.App) args.AddRange(QuietOrchestrationTools.Select(t => $"mcp__{spec.McpServer}__{t}"));
-        else args.Add($"mcp__{spec.McpServer}");
+        // 서버 전체를 미리 허용하지 않는다 — run_mode · work_revert는 앱 판정으로 (작업 모드 카드, 묻기를 켰으면 모델 선택 카드, 아니면 카드 없이 허용)
+        args.AddRange(QuietOrchestrationTools.Select(t => $"mcp__{spec.McpServer}__{t}"));
         foreach (var extra in spec.ExtraMcpServers)
             if (!IsServerName(extra) || extra == TerminalMcp.Server) throw new ArgumentException($"MCP 서버 이름 형식이 올바르지 않다: {extra}");
         if (terminal && RunsCommands(spec.Level)) args.AddRange(TerminalMcp.QuietTools);

@@ -211,6 +211,22 @@ public sealed class PlaygroundTests : IDisposable
         Assert.Contains(ClaudeArgs.WebFetchTool, ClaudeArgs.PlaygroundTools);
     }
 
+    /// <summary>놀이터 구성원: 일반 run_mode는 예전처럼 카드 없이 허용, 작업 되돌리기(작업 모드)는 카드 없이 거절.</summary>
+    [Theory]
+    [InlineData("""mcpask run_mode {"mode":"design_main","input":"x"}""", "ALLOWED")]
+    [InlineData("""mcpask work_revert {"runId":"abc123def0"}""", "놀이터에서는 작업 모드를 쓰지 않습니다")]
+    public async Task MemberRunMode_NoCard_WorkRefused(string message, string expected)
+    {
+        var group = NewPlayground();
+        var child = group.Members[0].RoomId;
+        var ended = new TaskCompletionSource<RunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _hub.TurnEnded += (roomId, result) => { if (roomId == child) ended.TrySetResult(result); };
+        Assert.Null(_hub.Send(child, message));
+        var result = await ended.Task.WaitAsync(Wait);
+        Assert.Contains(expected, result.Error + result.Text);
+        Assert.Empty(_hub.WaitingCards(child).Approvals);
+    }
+
     [Fact]
     public async Task WhyNotResolved_LoopbackName_Refused_IpSkipped()
     {

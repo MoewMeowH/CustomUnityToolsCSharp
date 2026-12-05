@@ -30,6 +30,7 @@
 | `codex_cli_sol` | codex | gpt-6.1-sol | 웹검색 밖 기본 모드의 sol 자리 전부 — 리뷰 · sub_* · 반박 · 판정 · 성능 · preflight A · 지시서 검토 (ChatGPT 구독, [codex-cli 제공사](#codex-cli-제공사-sol-자리)) |
 | `codex_cli_sol62` | codex | gpt-6.2-sol | 교체용 (기본 모드에는 없음) |
 | `codex_cli_astra62` | codex | gpt-6.2-astra | 교체용 (기본 모드에는 없음) |
+| `codex_cli_work` | codex | gpt-6.1-sol | `work_main` 전용 — HB_Chat 방의 실제 작업 폴더에 씀 (`Work`, 780초, 1회, [작업 모드](#작업-모드-work)) |
 
 제공사는 일곱입니다.
 
@@ -116,6 +117,7 @@
 | `Vision` | `true` | 이미지 입력을 받는 모델인지. `false`인 에이전트가 낀 모드에 `images`가 오면 실행 전에 거절합니다 |
 | `StructuredOutput` | 제공사 값 → `Prompt` | 아래 [구조화 출력](#구조화-출력-structuredoutput) |
 | `ReasoningEffort` | 보내지 않음 | 추론 강도. 아래 [추론 강도](#추론-강도-reasoningeffort) |
+| `Work` | 끔 | `true`면 작업 모드(`Work` 모드, `work_main`) 전용 에이전트 — codex 제공사만, 시도는 1회로 고정. Work 에이전트는 작업 모드에서만, 작업 모드는 Work 에이전트만 씁니다 (교체 `agents`도 같은 규칙). 아래 [작업 모드](#작업-모드-work) |
 
 ### 프롬프트 캐시 (`PromptCache`)
 
@@ -450,6 +452,24 @@ codex exec --json --ephemeral --ignore-user-config
   - 까닭: API 과금으로 넘어가거나, 셸 명령(`Get-ChildItem Env:`)으로 비밀이 모델 문맥에 들어가지 않게.
   - git ls-files · `--version`도 같은 환경에서 돕니다.
 - 제공사 `codex`는 `Budget.FreeProviders`에 있어 비용 0이고 사용량 집계에서 빠집니다. 대신 구독 한도(5시간 · 주간)를 씁니다. `exec --json`에는 한도 %가 없어 기록하지 않습니다.
+
+### 작업 모드 (`Work`)
+
+`Work: true` 에이전트(`codex_cli_work`)는 읽기 전용 사본이 아니라 **HB_Chat 방의 실제 작업 폴더**에서 쓰기 셸로 돕니다. 승인 · 스냅샷 · 되돌리기 흐름은 [modes.md](modes.md) "작업 모드". 위 "실행"과 다른 인자:
+
+```
+-s workspace-write -C <workdir> -c sandbox_workspace_write.network_access=false -c project_doc_max_bytes=0
+-c mcp_servers.<이름>.command=… .args=[…] .required=true .default_tools_approval_mode="approve" [.startup_timeout_sec=…] [.env_vars=[이름…]]
+[-c shell_environment_policy.exclude=[서버 env 이름…]]
+```
+
+- 셸 쓰기는 workdir 안과 %TEMP%(Codex 기본 허용)만, 네트워크 없음. 자료 도구(`hb_evidence`) · 셸 읽기 안내는 붙지 않습니다.
+- `project_doc_max_bytes=0`: `--ignore-user-config`여도 Codex는 git 루트부터 workdir까지의 `AGENTS.md`를 읽습니다 (0.174.0 실측). 방의 규칙 사본(지휘자용)이 역할 프롬프트와 부딪히지 않게 끕니다 — 프로젝트 규칙이 필요하면 지휘자가 input에 적습니다.
+- MCP 서버의 현재 폴더는 workdir입니다 (0.174.0 실측). args에 상대 경로를 쓰는 서버는 workdir이 방 루트가 아니면 못 뜰 수 있습니다.
+- 붙일 MCP 서버는 방에서 켠 stdio 서버 중 지휘자가 고른 것만 (`unity` · `hb-orchestration` · `hb-chat` 제외). 서버는 Codex 샌드박스 밖에서 돌고 서버 도구는 묻지 않고 허용됩니다.
+- 서버 env 값은 인자에 넣지 않습니다 — 자식 환경(허용 목록 + 서버 env)에 넣고 인자에는 이름만(`env_vars`), 셸 환경에서는 그 이름을 뺍니다(`shell_environment_policy.exclude`).
+- 명령줄이 30,000자를 넘으면 띄우기 전에 거절합니다.
+- 시간 초과 · 취소면 Job째 끝내고 프로세스가 모두 끝났는지 5초까지 확인합니다. 확인하지 못하면 after 스냅샷을 "불완전"으로 적고 되돌리기를 막습니다.
 
 ### 실행 중 자료 도구 (`hb_evidence`)
 

@@ -9,8 +9,8 @@ public sealed record ModeAgent(string Name, string Provider, string Model, strin
 /// <summary>모드의 단계 하나 (역할 @ 에이전트, 실패 때 대신 부를 에이전트).</summary>
 public sealed record ModeStep(string Role, string Agent, string? Fallback);
 
-/// <summary>modes.json의 모드 하나. Flow는 Sequential · Concurrent · Debate 글자 그대로.</summary>
-public sealed record ModeInfo(string Name, string Description, string Flow, IReadOnlyList<ModeStep> Steps, bool OwnReview);
+/// <summary>modes.json의 모드 하나. Flow는 Sequential · Concurrent · Debate 글자 그대로. Work면 작업 모드(work_main) — 늘 작업 카드.</summary>
+public sealed record ModeInfo(string Name, string Description, string Flow, IReadOnlyList<ModeStep> Steps, bool OwnReview, bool Work = false);
 
 /// <summary>모드 · 에이전트 목록 한 시점. 읽지 못했으면 목록이 비고 Error에 이유.</summary>
 public sealed record ModeList(IReadOnlyList<ModeInfo> Modes, IReadOnlyList<ModeAgent> Agents, string? Error)
@@ -134,7 +134,8 @@ public static class ModeCatalog
                     if (Str(s, "Agent") is { Length: > 0 } agent)
                         steps.Add(new ModeStep(Str(s, "Role") ?? "", agent, Str(s, "FallbackAgent") is { Length: > 0 } f ? f : null));
             var own = m.Value.TryGetProperty("RequireOwnReview", out var r) && r.ValueKind == JsonValueKind.True;
-            list.Add(new ModeInfo(m.Name, Str(m.Value, "Description") ?? "", Str(m.Value, "Flow") ?? "Sequential", steps, own));
+            var work = m.Value.TryGetProperty("Work", out var w) && w.ValueKind == JsonValueKind.True;
+            list.Add(new ModeInfo(m.Name, Str(m.Value, "Description") ?? "", Str(m.Value, "Flow") ?? "Sequential", steps, own, work));
         }
         return list;
     }

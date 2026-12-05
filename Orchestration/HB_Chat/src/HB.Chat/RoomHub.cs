@@ -935,6 +935,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 SetFace(live, Face.Thinking);
             }
 
+            DeleteWorkApproval(roomId); // 쓰이지 않은 작업 승인은 턴을 넘기지 않는다 (앱이 죽었다 켜진 뒤 남은 것도)
             RunResult result;
             try
             {
@@ -993,6 +994,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
                 SubagentLines(live);
             }
+            DeleteWorkApproval(roomId);
             try { TurnEnded?.Invoke(roomId, result); } catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
             cts.Dispose();
             wrapUp.Dispose();
@@ -1195,16 +1197,24 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                     [AgyExeVariable] = agyExe, [AgyVersionVariable] = agyVersion,
                 })
                 : null;
+        // 작업 모드(work_main): 명령 이상 · 기본 서버 켬 방이면 기본 서버에 방 작업 폴더 · 방 ID · 승인 폴더를 env로 (agy env와 한 serverEnv로)
+        (string, IReadOnlyDictionary<string, string>)? serverEnv = null;
+        if (WorkEnv(room, workspace) is { } workEnv)
+        {
+            if (agyEnv is { } agy) foreach (var (k, v) in agy.Item2) workEnv[k] = v;
+            serverEnv = (o.McpServer, workEnv);
+        }
+        else serverEnv = agyEnv;
         try
         {
-            if (baseOn && room.McpExtra.Count == 0 && unity is null && agyEnv is null)
+            if (baseOn && room.McpExtra.Count == 0 && unity is null && serverEnv is null)
                 mcpConfig = McpConfigFile.Write(workspace, o.McpServer, o.DataFolder);
             else
             {
                 var servers = room.McpExtra.Where(s => s != o.McpServer && ClaudeArgs.IsServerName(s)).ToList();
                 if (baseOn) servers.Insert(0, o.McpServer);
                 // 작업 폴더 .mcp.json에 없는 이름은 앱에서 더한 서버에서
-                var (path, missing) = McpConfigFile.WriteRoom(workspace, servers, unity, o.DataFolder, room.Id, o.AppMcp is { } app ? app.Get : null, agyEnv);
+                var (path, missing) = McpConfigFile.WriteRoom(workspace, servers, unity, o.DataFolder, room.Id, o.AppMcp is { } app ? app.Get : null, serverEnv);
                 mcpConfig = roomConfig = resources.RoomConfig = path;
                 if (baseOn && missing.Contains(o.McpServer))
                     throw new InvalidOperationException($"{Path.Combine(workspace, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없습니다.");
@@ -1443,7 +1453,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         var state = new RunView(room, live, generation, unityName, stopOnMismatch);
         Action<StreamEvent> view = ev => ShowRunEvent(state, ev);
         Func<ToolPermission, CancellationToken, Task<string>> decide =
-            (ask, aborted) => DecideToolAsync(room, live, generation, ask, aborted, extraServers, unityName, workspace, spec.AskWrites);
+            (ask, aborted) => DecideToolAsync(room, live, generation, ask, aborted, extraServers, unityName, workspace, spec.AskWrites, spec.AskRunMode);
         var result = rest
             ? await StartRunAsync(room.Id, live, generation, RunKey(room), spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
                 stopOnMismatch.Token)

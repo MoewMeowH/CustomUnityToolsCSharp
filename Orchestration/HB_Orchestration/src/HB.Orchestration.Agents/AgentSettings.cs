@@ -22,9 +22,13 @@ public static class AgentSettings
     public const int DefaultMaxAttempts = 2;
     public const int MaxAttemptsCap = 5;
 
-    /// <summary>한 단계의 최대 시도 횟수 (첫 시도 포함). 0 이하는 설정하지 않은 것으로 보고, 상한을 넘으면 상한으로 자른다.</summary>
+    /// <summary>
+    /// 한 단계의 최대 시도 횟수 (첫 시도 포함). 0 이하는 설정하지 않은 것으로 보고, 상한을 넘으면 상한으로 자른다.
+    /// 작업 에이전트(Work)는 늘 1 — 실제 폴더에 쓴 뒤 다시 돌리면 쓰기가 겹친다.
+    /// </summary>
     public static int ResolveMaxAttempts(AgentOptions agent, ProviderOptions? provider)
     {
+        if (agent.Work) return 1;
         var value = Positive(agent.MaxAttempts) ?? Positive(provider?.MaxAttempts) ?? DefaultMaxAttempts;
         return Math.Min(value, MaxAttemptsCap);
     }

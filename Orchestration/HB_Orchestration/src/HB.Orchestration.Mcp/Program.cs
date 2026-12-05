@@ -99,6 +99,8 @@ builder.Services.AddSingleton<IChatClientProvider, AgyCliProvider>(); // agy -p 
 builder.Services.AddSingleton<AgentCatalog>();
 builder.Services.AddSingleton<AgentRunner>();
 builder.Services.AddSingleton<ModeStore>();
+builder.Services.AddSingleton(_ => new HB.Orchestration.Agents.Work.WorkRun()); // work_main (HB_Chat 방 환경 · 승인 파일)
+builder.Services.AddSingleton(_ => new HB.Orchestration.Agents.Work.WorkReverter()); // work_revert
 builder.Services.AddSingleton<ModeRunner>();
 
 if (golden)

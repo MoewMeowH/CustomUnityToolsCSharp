@@ -138,7 +138,8 @@ public sealed class ApprovalTests
         Assert.Contains("Edit(**/CLAUDE.md)", args); // 편집 금지는 그대로
 
         var allowed = args.Skip(args.IndexOf("--allowedTools") + 1).TakeWhile(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
-        Assert.Equal(["mcp__hb-orchestration", ClaudeArgs.CommandEditAllow], allowed); // 작업 폴더 안 편집
+        // 기본 서버는 묻지 않는 도구만 — run_mode · work_revert는 앱 판정 (작업 모드는 늘 카드)
+        Assert.Equal([.. ClaudeArgs.QuietOrchestrationTools.Select(t => $"mcp__hb-orchestration__{t}"), ClaudeArgs.CommandEditAllow], allowed); // 작업 폴더 안 편집
 
         // 승인은 stdio 호스트 한 곳 — HTTP 훅을 붙이지 않는다 (훅의 거절을 호스트의 허용이 이긴다, 3차 0번 실측)
         Assert.Equal("stdio", args[args.IndexOf("--permission-prompt-tool") + 1]);

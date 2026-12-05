@@ -522,6 +522,12 @@ public sealed class AgentOptions
 
     /// <summary>claude-cli 전용: 실행 1회 비용 상한 USD (--max-budget-usd, CLI의 추정 기준이라 한 응답만큼 넘을 수 있다). 비우면 걸지 않는다.</summary>
     public decimal? MaxBudgetUsd { get; set; }
+
+    /// <summary>
+    /// codex-cli 전용: 이 에이전트는 실제 작업 폴더에 쓴다 (work_main — 샌드박스 셸 · 방 MCP 서버). 작업 모드(ModeDefinition.Work)에서만 쓰이고,
+    /// 작업 모드에는 이 에이전트만 쓴다. 시도는 늘 1회 (다시 돌리면 쓰기가 겹친다).
+    /// </summary>
+    public bool Work { get; set; }
 }
 
 /// <summary>

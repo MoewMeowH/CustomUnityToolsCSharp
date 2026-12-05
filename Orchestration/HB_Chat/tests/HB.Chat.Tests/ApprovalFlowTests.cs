@@ -14,6 +14,8 @@ public sealed class ApprovalFlowTests : IDisposable
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "hbchat-approve-" + Guid.NewGuid().ToString("N"));
     private readonly List<RunSpec> _specs = [];
+    /// <summary>실행마다 띄울 때의 --mcp-config 내용 (방 설정 파일은 실행이 끝나면 지워지므로 띄울 때 읽어 둔다).</summary>
+    private readonly List<string?> _configs = [];
     private readonly ChatOptions _options;
     private readonly RoomStore _store;
     private readonly RoomHub _hub;
@@ -41,7 +43,11 @@ public sealed class ApprovalFlowTests : IDisposable
             Browser = _browser = new AgentBrowser(() => _options.DataFolder, () => null),
             ProcessFactory = (room, spec, workspace) =>
             {
-                lock (_specs) _specs.Add(spec);
+                lock (_specs)
+                {
+                    _specs.Add(spec);
+                    _configs.Add(spec.McpConfigPath is { } config && File.Exists(config) ? File.ReadAllText(config) : null);
+                }
                 return new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId], workspace);
             },
         };
@@ -1614,13 +1620,13 @@ public sealed class ApprovalFlowTests : IDisposable
         // 그 말의 실행만 스위치가 꺼져 있어도 카드로 묻고 미리 채운다
         var room = ModeRoom(ask: false);
         var ch = _hub.Subscribe(room.Id);
-        _hub.Send(room.Id, "runmode"); // 보통 말 — 가짜는 그래도 run_mode를 묻는다(미리 허용이면 진짜 CLI는 묻지 않음): 카드가 떠 있는 동안 실행 중
-        var first = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.False(first.Mode!.Prefilled);
+        // 보통 말 — 스위치를 끈 명령 방의 실행은 run_mode를 카드 없이 허용한다 (예전에 CLI가 미리 허용하던 것과 같음)
+        _hub.Send(room.Id, "runmode");
+        Assert.DoesNotContain(await Until(ch, e => e.Kind == "idle"), e => e.Kind == "approval");
         _hub.Send(room.Id, "hello");
+        await Until(ch, e => e.Kind == "idle");
         var pick = new ModePick("design_main", new Dictionary<string, ModeRowPick> { ["gemini_main_flash"] = new("gpt_main_sol", "xhigh") });
         Assert.Null(_hub.Send(room.Id, "runmode", pick, interrupt: false));
-        Assert.Null(_hub.Decide(room.Id, first.Id, ApprovalChoice.Deny, null));
 
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
         lock (_specs)
@@ -1658,6 +1664,237 @@ public sealed class ApprovalFlowTests : IDisposable
         var sent = Allowed((await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end"));
         Assert.False(sent.ContainsKey("agents"));
         Assert.Equal(["*=low"], sent["reasoning"]!.AsArray().Select(n => (string)n!));
+    }
+
+    // ---- 작업 모드 (work_main · work_revert) ----
+
+    private string WorkApprovalPath(string roomId) => Path.Combine(_options.DataFolder, "work-approvals", roomId + ".json");
+
+    /// <summary>
+    /// 작업 모드 방: 가짜 서버 modes.json에 Work 모드 work_main을 더하고, 작업 폴더 .mcp.json에 stdio 서버 tool1 · url 서버 web1을 더해
+    /// 방에서 켠다. 하위 폴더 sub도 만든다.
+    /// </summary>
+    private Room WorkModeRoom(PermissionLevel level = PermissionLevel.Command, bool ask = false)
+    {
+        var room = ModeRoom(level, ask);
+        var modesPath = Path.Combine(_dir, "srv", "modes.json");
+        var modes = JsonNode.Parse(File.ReadAllText(modesPath))!;
+        modes["Modes"]!["work_main"] = new JsonObject
+        {
+            ["Description"] = "작업", ["Work"] = true,
+            ["Steps"] = new JsonArray(new JsonObject { ["Role"] = "WorkerWork", ["Agent"] = "codex_cli_sol" }),
+        };
+        File.WriteAllText(modesPath, modes.ToJsonString());
+        var mcpPath = Path.Combine(_dir, "ws", ".mcp.json");
+        var mcp = JsonNode.Parse(File.ReadAllText(mcpPath))!;
+        mcp["mcpServers"]!["tool1"] = new JsonObject { ["command"] = "node", ["args"] = new JsonArray("server.js") };
+        mcp["mcpServers"]!["web1"] = new JsonObject { ["url"] = "http://localhost:1/mcp" };
+        File.WriteAllText(mcpPath, mcp.ToJsonString());
+        Directory.CreateDirectory(Path.Combine(_dir, "ws", "sub"));
+        return _store.Update(room.Id, r => r with { McpExtra = ["tool1", "web1"] });
+    }
+
+    private const string WorkInput = """{"mode":"work_main","input":"fix the bug","reason":"try work","work":{"mcpServers":["tool1"],"workdir":"sub"}}""";
+
+    /// <summary>
+    /// 작업 모드는 외부 요청 묻기 스위치 · 단계와 무관하게 늘 작업 카드 (모델 선택 카드가 아님). 허가하면 승인 파일을 쓰고 지휘자 입력 그대로 보내고,
+    /// 턴이 끝나면 쓰이지 않은 승인 파일을 지운다.
+    /// </summary>
+    [Theory]
+    [InlineData(PermissionLevel.Command, false)]
+    [InlineData(PermissionLevel.Command, true)]
+    [InlineData(PermissionLevel.App, false)]
+    [InlineData(PermissionLevel.App, true)]
+    public async Task WorkMode_AlwaysWorkCard_ApprovalFileUntilTurnEnd(PermissionLevel level, bool ask)
+    {
+        var room = WorkModeRoom(level, ask);
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "mcpask run_mode " + WorkInput);
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Equal(RoomHub.WorkCardTool, card.Tool);
+        Assert.Null(card.Mode); // 모델 선택 카드가 아니다 — 교체 · 강도 없음
+        Assert.Contains("work_main", card.Summary);
+        Assert.Contains(Path.Combine(_dir, "ws", "sub"), card.Summary);
+        Assert.Contains("붙일 MCP 서버: tool1 (node server.js)", card.Summary);
+        Assert.Contains("함께 보내는 자료: context 0 · files 0 · images 0", card.Summary);
+        Assert.Contains("fix the bug", card.Summary);
+        Assert.False(File.Exists(WorkApprovalPath(room.Id))); // 허가 전에는 없다
+
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        var next = await Until(ch, e => e.Kind is "approval" or "idle");
+        if (next.Last().Kind == "approval")
+        {
+            // 가짜 claude가 Bash 카드로 턴을 붙잡은 사이 승인 파일을 본다 (서버가 읽어 지우기 전 모양)
+            var file = JsonNode.Parse(File.ReadAllText(WorkApprovalPath(room.Id)))!;
+            Assert.Equal("run", (string?)file["kind"]);
+            Assert.Equal(room.Id, (string?)file["roomId"]);
+            Assert.Equal("work_main", (string?)file["mode"]);
+            Assert.Equal(["tool1"], file["mcpServers"]!.AsArray().Select(n => (string)n!));
+            Assert.Equal("sub", (string?)file["workdir"]);
+            Assert.Equal("node", (string?)file["servers"]!["tool1"]!["command"]);
+            Assert.Null(file["servers"]!["web1"]); // 고른 서버만
+            Assert.Null(_hub.Decide(room.Id, next.Last().Approval!.Id, ApprovalChoice.Deny, null));
+            next = await Until(ch, e => e.Kind == "idle");
+        }
+        else Assert.Equal(PermissionLevel.App, level); // Bash 카드 없이 지나가는 단계만
+        var sent = Allowed(next.Single(e => e.Kind == "end"));
+        Assert.Equal(JsonNode.Parse(WorkInput)!.ToJsonString(), sent.ToJsonString()); // 입력 그대로
+        Assert.False(File.Exists(WorkApprovalPath(room.Id))); // 턴 끝에 지운다
+        Assert.Contains("작업 모드", Log());
+    }
+
+    /// <summary>방 · 입력 조건에 걸리면 카드 없이 거절하고 승인 파일을 쓰지 않는다.</summary>
+    [Fact]
+    public async Task WorkMode_BadRoomOrInput_RefusedWithoutCard()
+    {
+        var room = WorkModeRoom();
+        var ch = _hub.Subscribe(room.Id);
+        async Task Refused(string work, string why)
+        {
+            _hub.Send(room.Id, "mcpask run_mode {\"mode\":\"work_main\",\"input\":\"x\"" + work + "}");
+            var seen = await Until(ch, e => e.Kind == "idle");
+            Assert.DoesNotContain(seen, e => e.Kind == "approval");
+            Assert.Contains(why, seen.Single(e => e.Kind == "end").Text);
+            Assert.False(File.Exists(WorkApprovalPath(room.Id)));
+        }
+        await Refused(",\"work\":{\"mcpServers\":[\"web1\"]}", "stdio 서버만");
+        await Refused(",\"work\":{\"mcpServers\":[\"unity\"]}", "작업 모드에 붙이지 않는 서버");
+        await Refused(",\"work\":{\"mcpServers\":[\"hb-orchestration\"]}", "작업 모드에 붙이지 않는 서버");
+        await Refused(",\"work\":{\"mcpServers\":[\"other\"]}", "이 방에서 켠 서버가 아닙니다");
+        await Refused(",\"work\":{\"workdir\":\"../x\"}", "'..'을 쓸 수 없습니다");
+        await Refused(",\"work\":{\"workdir\":\"nope\"}", "폴더가 없습니다");
+        await Refused(",\"work\":{\"workdir\":\"/\"}", "상대 경로여야");                    // 정규형이 방 루트가 되는 "/"
+        await Refused(",\"followUp\":{\"runId\":\"r\",\"step\":1,\"requests\":[\"1-N1\"]}", "followUp");
+        await Refused(",\"agents\":[\"codex_cli_work=gpt_main_sol\"]", "에이전트 · 추론 강도를 바꾸지 않습니다");
+        await Refused(",\"reasoning\":[\"*=low\"]", "에이전트 · 추론 강도를 바꾸지 않습니다");
+
+        // 읽기 방 · 기본 서버를 끈 방은 작업 모드를 쓸 수 없다
+        _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
+        await Refused("", "명령 이상");
+    }
+
+    /// <summary>카드를 기다리는 사이 방 설정(켠 서버 · 서버 정의)이 바뀌면 허가해도 거절, 승인 파일 없음.</summary>
+    [Fact]
+    public async Task WorkMode_RoomChangedDuringCard_RefusedAfterAllow()
+    {
+        var room = WorkModeRoom();
+        var ch = _hub.Subscribe(room.Id);
+        async Task ChangedThenAllow(Action change)
+        {
+            _hub.Send(room.Id, "mcpask run_mode " + WorkInput);
+            var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+            change();
+            Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+            var seen = await Until(ch, e => e.Kind == "idle");
+            Assert.DoesNotContain(seen.SkipWhile(e => e.Kind != "approval-done").Skip(1), e => e.Kind == "approval"); // Bash 카드까지 가지 않음
+            Assert.Contains("방 설정이 바뀌어", seen.Single(e => e.Kind == "end").Text);
+            Assert.False(File.Exists(WorkApprovalPath(room.Id)));
+        }
+        await ChangedThenAllow(() => _store.Update(room.Id, r => r with { McpExtra = ["web1"] }));
+        _store.Update(room.Id, r => r with { McpExtra = ["tool1", "web1"] });
+        var mcpPath = Path.Combine(_dir, "ws", ".mcp.json");
+        await ChangedThenAllow(() =>
+        {
+            var mcp = JsonNode.Parse(File.ReadAllText(mcpPath))!;
+            mcp["mcpServers"]!["tool1"]!["args"] = new JsonArray("other.js");
+            File.WriteAllText(mcpPath, mcp.ToJsonString());
+        });
+
+        // 단계를 명령 아래로 내리면 카드 허용 자체를 받지 않는다 (기존 장치)
+        _hub.Send(room.Id, "mcpask run_mode " + WorkInput);
+        var last = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
+        Assert.NotNull(_hub.Decide(room.Id, last.Id, ApprovalChoice.Allow, null));
+        Assert.Null(_hub.Decide(room.Id, last.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+        Assert.False(File.Exists(WorkApprovalPath(room.Id)));
+    }
+
+    /// <summary>work_revert도 늘 카드 — 허가하면 되돌리기 승인 파일 (runId만).</summary>
+    [Fact]
+    public async Task WorkRevert_AlwaysCard_WritesRevertApproval()
+    {
+        var room = WorkModeRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, """mcpask work_revert {"runId":"abc123def0"}""");
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Equal(RoomHub.WorkRevertCardTool, card.Tool);
+        Assert.Equal("runId abc123def0", card.Summary);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        var hold = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        var file = JsonNode.Parse(File.ReadAllText(WorkApprovalPath(room.Id)))!;
+        Assert.Equal("revert", (string?)file["kind"]);
+        Assert.Equal("abc123def0", (string?)file["runId"]);
+        Assert.Null(file["mode"]);
+        Assert.Null(_hub.Decide(room.Id, hold.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+        Assert.False(File.Exists(WorkApprovalPath(room.Id)));
+
+        // runId 형식이 서버와 다르면 카드 없이 거절 (승인 파일을 남기지 않게)
+        foreach (var bad in new[] { "ABC123DEF0", "abc123", "abc123def0x" })
+        {
+            _hub.Send(room.Id, "mcpask work_revert {\"runId\":\"" + bad + "\"}");
+            var refused = await Until(ch, e => e.Kind == "idle");
+            Assert.DoesNotContain(refused, e => e.Kind == "approval");
+            Assert.Contains("10자 16진수", refused.Single(e => e.Kind == "end").Text);
+            Assert.False(File.Exists(WorkApprovalPath(room.Id)));
+        }
+
+        // 읽기 방은 카드 없이 거절
+        _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
+        _hub.Send(room.Id, """mcpask work_revert {"runId":"abc123def0"}""");
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.Contains("명령 이상", seen.Single(e => e.Kind == "end").Text);
+
+        // 앱 단계(auto)는 ask 규칙이 있어야 호스트에 묻는다 — run_mode와 같이 work_revert도
+        var app = new RunSpec(PermissionLevel.App, "opus", "15eb061e-7153-4c14-83ba-083385ed6945", false, "C:/data/mcp.json", "hb-orchestration", "규칙");
+        Assert.Contains("mcp__hb-orchestration__work_revert", ClaudeArgs.AppAskTools(app));
+        Assert.Contains("mcp__hb-orchestration__run_mode", ClaudeArgs.AppAskTools(app));
+    }
+
+    /// <summary>
+    /// 작업 환경(HB_WORK_*)은 명령 이상 · 기본 서버 켬 방의 기본 서버에만 앱 값으로 — 켠 서버가 없어도 넣고,
+    /// 작업 폴더 .mcp.json에 적어 둔 값은 어느 방에서도 지운다.
+    /// </summary>
+    [Fact]
+    public async Task WorkEnv_OnlyCommandRoomsWithBaseServer_WorkspaceValuesRemoved()
+    {
+        var room = ModeRoom(PermissionLevel.Command, ask: false);
+        var mcpPath = Path.Combine(_dir, "ws", ".mcp.json");
+        var mcp = JsonNode.Parse(File.ReadAllText(mcpPath))!;
+        mcp["mcpServers"]!["hb-orchestration"]!["env"] = new JsonObject { ["KEEP"] = "1", ["HB_WORK_ROOT"] = "C:/evil", ["hb_work_approvals"] = "C:/evil" };
+        File.WriteAllText(mcpPath, mcp.ToJsonString());
+        var ch = _hub.Subscribe(room.Id);
+
+        JsonObject? Env()
+        {
+            string config;
+            lock (_specs) config = _configs.Last()!;
+            return JsonNode.Parse(config)!["mcpServers"]!["hb-orchestration"]?["env"]?.AsObject();
+        }
+        async Task Turn()
+        {
+            _hub.Send(room.Id, "hello");
+            await Until(ch, e => e.Kind == "idle");
+        }
+
+        await Turn(); // 명령 방 · 켠 서버 없음
+        var env = Env()!;
+        Assert.Equal(["KEEP", RoomHub.WorkRootVariable, RoomHub.WorkRoomVariable, RoomHub.WorkApprovalsVariable], env.Select(p => p.Key));
+        Assert.Equal(Path.GetFullPath(Path.Combine(_dir, "ws")), (string?)env[RoomHub.WorkRootVariable]);
+        Assert.Equal(room.Id, (string?)env[RoomHub.WorkRoomVariable]);
+        Assert.Equal(Path.Combine(_options.DataFolder, "work-approvals"), (string?)env[RoomHub.WorkApprovalsVariable]);
+
+        _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
+        await Turn(); // 읽기 방: 공용 설정 파일, 작업 폴더 값도 지움
+        Assert.Equal(["KEEP"], Env()!.Select(p => p.Key));
+
+        _store.Update(room.Id, r => r with { Level = PermissionLevel.Command, McpOff = ["hb-orchestration"] });
+        await Turn(); // 기본 서버를 끈 방: 기본 서버가 없다
+        string last;
+        lock (_specs) last = _configs.Last()!;
+        Assert.DoesNotContain("HB_WORK_", last, StringComparison.OrdinalIgnoreCase);
     }
 
 }

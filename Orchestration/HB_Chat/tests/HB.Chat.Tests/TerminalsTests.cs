@@ -281,7 +281,7 @@ public sealed class TerminalsTests : IDisposable
         var spec = new RunSpec(PermissionLevel.Command, "opus", "15eb061e-7153-4c14-83ba-083385ed6945", false, "C:/data/mcp.json", "hb-orchestration", "규칙")
             { TerminalMcpConfigPath = "C:/data/mcp-terminal-r.json" };
         var args = string.Join(" | ", ClaudeArgs.Build(spec, ["opus"]));
-        Assert.Contains("--mcp-config | C:/data/mcp.json | C:/data/mcp-terminal-r.json | --allowedTools | mcp__hb-orchestration | " +
+        Assert.Contains("--mcp-config | C:/data/mcp.json | C:/data/mcp-terminal-r.json | --allowedTools | mcp__hb-orchestration__list_modes | mcp__hb-orchestration__save_result | mcp__hb-orchestration__record_verdicts | mcp__hb-orchestration__server_info | " +
             "mcp__hb-chat__terminal_list | mcp__hb-chat__terminal_read | mcp__hb-chat__terminal_stop | mcp__hb-chat__browser_click", args);
         Assert.Contains("mcp__hb-chat__browser_read | Edit(**)", args);
         Assert.DoesNotContain("terminal_start", args);

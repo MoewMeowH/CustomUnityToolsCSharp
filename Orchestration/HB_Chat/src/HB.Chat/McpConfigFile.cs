@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using HB.Orchestration.Shared;
 
 namespace HB.Chat;
 
@@ -30,6 +31,7 @@ public static class McpConfigFile
 
         var copy = (JsonObject)entry.DeepClone();
         WithoutAgyEnv(copy);
+        WithoutWorkEnv(copy);
         var config = new JsonObject { ["mcpServers"] = new JsonObject { [server] = copy } };
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(workspaceDir).ToLowerInvariant())))[..12];
         var path = Path.Combine(dataDir, $"mcp-{server}-{hash}.json");
@@ -76,6 +78,67 @@ public static class McpConfigFile
             env.Remove(key);
     }
 
+    /// <summary>
+    /// 옮긴 서버 항목의 env에서 앱만 넣는 작업 모드 변수(<see cref="RoomHub.WorkVariablePrefix"/>, 대소문자 무시)를 지운다 — .mcp.json에 적어 두면
+    /// 방 단계 · 기본 서버 조건 없이 work_main 환경이 생기기 때문 (값은 조건이 맞는 방에서만 serverEnv로 다시 넣는다).
+    /// </summary>
+    private static void WithoutWorkEnv(JsonObject server)
+    {
+        if (server["env"] is not JsonObject env) return;
+        foreach (var key in env.Select(p => p.Key).Where(k => k.StartsWith(RoomHub.WorkVariablePrefix, StringComparison.OrdinalIgnoreCase)).ToList())
+            env.Remove(key);
+    }
+
+    /// <summary>
+    /// 서버 이름들의 항목: 작업 폴더 .mcp.json 먼저, 없으면 appServer(앱에서 더한 서버). 둘 다 없으면 Missing.
+    /// 항목은 고치지 않은 사본이다 (env 지우기는 부르는 쪽 — 작업 승인은 서버 정의 검사가 HB_* env를 거절한다).
+    /// .mcp.json이 있는데 못 읽으면 InvalidOperationException (appServer가 없으면 .mcp.json이 꼭 있어야 한다).
+    /// </summary>
+    public static (JsonObject Picked, IReadOnlyList<string> Missing) ResolveServers(string workspaceDir, IEnumerable<string> names, Func<string, JsonObject?>? appServer)
+    {
+        var source = Path.Combine(workspaceDir, ".mcp.json");
+        var list = names.Distinct(StringComparer.Ordinal).ToList();
+        JsonObject? all = null;
+        if (list.Count > 0)
+        {
+            try
+            {
+                // 앱 서버만 고른 방은 작업 폴더에 .mcp.json이 없어도 된다 — 있는데 못 읽으면 실패 (예전과 같음)
+                if (appServer is null || File.Exists(source)) all = JsonNode.Parse(File.ReadAllText(source))?["mcpServers"] as JsonObject;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                throw new InvalidOperationException($"{source}를 읽지 못했습니다: {ex.Message}", ex);
+            }
+        }
+        var picked = new JsonObject();
+        var missing = new List<string>();
+        foreach (var name in list)
+            if (all?[name] is JsonObject entry) picked[name] = entry.DeepClone();
+            else if (appServer?.Invoke(name) is { } app) picked[name] = app;
+            else missing.Add(name);
+        return (picked, missing);
+    }
+
+    /// <summary>작업 승인 파일 자리: <c>&lt;승인 폴더&gt;\&lt;방 ID&gt;.json</c> (hb-orchestration WorkApproval.PathFor와 같은 모양).</summary>
+    public static string WorkApprovalPath(string approvalsDir, string roomId)
+    {
+        if (!RoomStore.IsRoomId(roomId)) throw new InvalidOperationException($"방 ID 모양이 아닙니다: {roomId}");
+        return Path.Combine(approvalsDir, roomId + ".json");
+    }
+
+    /// <summary>작업 승인 파일을 임시 파일 → 바꾸기로 쓴다 (hb-orchestration이 반쯤 쓴 파일을 읽지 않게). 서버 env 값이 들어 있다.</summary>
+    public static void WriteWorkApproval(string path, WorkApprovalFile approval)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        File.WriteAllBytes(tmp, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(approval, WorkApprovalFile.Json));
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    /// <summary>작업 승인 파일 지우기 (턴 시작 · 끝 — 쓰이지 않은 승인이 다음 턴으로 넘어가지 않게). 실패는 무시.</summary>
+    public static void DeleteWorkApproval(string path) => TryDelete(path);
+
     /// <summary>Unity 연결 항목 이름 — 도구 이름이 <c>mcp__unity__&lt;명령&gt;</c> (0단계 실측).</summary>
     public const string UnityServer = "unity";
 
@@ -91,33 +154,18 @@ public static class McpConfigFile
         (string Server, IReadOnlyDictionary<string, string> Env)? serverEnv = null)
     {
         if (!RoomStore.IsRoomId(roomId)) throw new InvalidOperationException($"방 ID 모양이 아닙니다: {roomId}");
-        var source = Path.Combine(workspaceDir, ".mcp.json");
-        JsonObject? all = null;
         var names = servers.Distinct(StringComparer.Ordinal).ToList();
-        if (names.Count > 0)
-        {
-            foreach (var name in names)
-                if (!ClaudeArgs.IsServerName(name) || name == UnityServer || name == TerminalMcp.Server)
-                    throw new InvalidOperationException($"MCP 서버 이름 형식이 올바르지 않습니다: {name}");
-            try
-            {
-                // 앱 서버만 고른 방은 작업 폴더에 .mcp.json이 없어도 된다 — 있는데 못 읽으면 실패 (예전과 같음)
-                if (appServer is null || File.Exists(source)) all = JsonNode.Parse(File.ReadAllText(source))?["mcpServers"] as JsonObject;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-            {
-                throw new InvalidOperationException($"{source}를 읽지 못했습니다: {ex.Message}", ex);
-            }
-        }
-        var picked = new JsonObject();
-        var missing = new List<string>();
         foreach (var name in names)
-            if (all?[name] is JsonObject entry) picked[name] = entry.DeepClone();
-            else if (appServer?.Invoke(name) is { } app) picked[name] = app;
-            else missing.Add(name);
+            if (!ClaudeArgs.IsServerName(name) || name == UnityServer || name == TerminalMcp.Server)
+                throw new InvalidOperationException($"MCP 서버 이름 형식이 올바르지 않습니다: {name}");
+        var (picked, missing) = ResolveServers(workspaceDir, names, appServer);
         if (unity is { } u) picked[UnityServer] = UnityEntry(u.Cli, u.Project);
         foreach (var (_, entry) in picked)
-            if (entry is JsonObject server) WithoutAgyEnv(server);
+            if (entry is JsonObject server)
+            {
+                WithoutAgyEnv(server);
+                WithoutWorkEnv(server);
+            }
         if (serverEnv is { } add && picked[add.Server] is JsonObject target)
         {
             if (target["env"] is not JsonObject env) target["env"] = env = [];
