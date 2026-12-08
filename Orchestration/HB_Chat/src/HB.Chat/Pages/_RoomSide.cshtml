@@ -173,6 +173,12 @@
                 {
                     <div class="muted side-settings-note">앱 서버 목록에도 같은 이름이 있습니다 — 이 작업 폴더 .mcp.json 것을 씁니다.</div>
                 }
+                @if (c.AlwaysOn)
+                {
+                    <div class="muted side-settings-note">@(Model.Room.GroupId is null && !Model.Room.IsGroup
+                        ? "모든 방 기본 켬 (설정) — 끄면 이 방에서만 꺼집니다."
+                        : "모든 방 기본 켬 (설정) — 단톡방 방은 여기서 끌 수 없습니다 (설정에서 표시를 끄면 빠집니다).")</div>
+                }
                 @if (c.NeedsLogin)
                 {
                     <div class="muted side-settings-note">OAuth로 로그인하는 서버(Notion 등)는 터미널 claude의 /mcp에서 한 번 로그인해 두면 이 방에서도 붙습니다.</div>

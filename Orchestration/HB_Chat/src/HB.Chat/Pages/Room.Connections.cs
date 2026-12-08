@@ -17,6 +17,9 @@ public sealed partial class RoomModel
         /// <summary>작업 폴더 .mcp.json과 앱 서버 목록에 같은 이름이 있음 — 작업 폴더 것을 쓴다 (줄에 표시).</summary>
         public bool Shadowed { get; init; }
 
+        /// <summary>설정에서 '모든 방 기본 켬'으로 둔 앱 서버 (이 작업 폴더에 같은 이름이 없을 때) — 끄면 이 방에서만 꺼진다.</summary>
+        public bool AlwaysOn { get; init; }
+
         /// <summary>http 앱 서버 — OAuth 로그인 서버면 터미널 claude의 /mcp에서 한 번 로그인해야 붙는다 (안내).</summary>
         public bool NeedsLogin { get; init; }
 
@@ -69,6 +72,8 @@ public sealed partial class RoomModel
             var names = ws is null ? [] : McpConfigFile.ServerNames(ws);
             // 앱에서 더한 서버 — 같은 이름이 작업 폴더에 있으면 그쪽을 쓴다
             var appServers = o.AppMcp?.All() ?? [];
+            var playground = GroupChat.IsPlaygroundMember(store, room);
+            var on = AppMcpStore.RoomServers(room, o.AppMcp, names, playground);
             foreach (var name in names.Concat(appServers.Select(a => a.Name)).Concat(room.McpExtra).Distinct(StringComparer.Ordinal)
                          .Where(n => n != o.McpServer && n != TerminalMcp.Server && n != McpConfigFile.UnityServer))
             {
@@ -79,11 +84,12 @@ public sealed partial class RoomModel
                 rows.Add(new(name, inWorkspace || app is null ? "extra" : "appserver",
                     inWorkspace ? Transport(name) : app is not null ? AppMcpStore.TransportOf(app) : "?",
                     inWorkspace ? WorkspaceStore.McpCommand(ws!, name) : app is not null ? AppMcpStore.Describe(app) : null,
-                    room.McpExtra.Contains(name), exists, note,
+                    on.Contains(name), exists, note,
                     Init(name), probe.Last(room.Id, name), probe.IsRunning(room.Id, name))
                 {
                     InitTools = InitTools(name),
                     Shadowed = inWorkspace && app is not null, // 앱 서버에도 같은 이름 — 작업 폴더 것을 씀
+                    AlwaysOn = !inWorkspace && !playground && app is not null && o.AppMcp!.IsAlwaysOn(name),
                     NeedsLogin = !inWorkspace && app is not null && app["url"] is not null, // http 앱 서버 — OAuth면 터미널 claude의 /mcp에서 한 번 로그인
                 });
             }
@@ -104,7 +110,10 @@ public sealed partial class RoomModel
         }
     }
 
-    /// <summary>연결 켜기 · 끄기: 기본 · 앱은 McpOff, 작업 폴더의 다른 서버는 McpExtra. 다음 실행부터.</summary>
+    /// <summary>
+    /// 연결 켜기 · 끄기: 기본 · 앱은 McpOff, 작업 폴더의 다른 서버는 McpExtra. 모든 방 기본 켬 앱 서버는 McpOff로 끄고(McpExtra에서도 뺌),
+    /// 켜면 McpOff에서만 뺀다 — 설정에서 표시를 끄면 이 방도 다시 꺼진 채가 된다. 다음 실행부터.
+    /// </summary>
     public IActionResult OnPostMcpToggle(string id, string? name, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
@@ -121,6 +130,12 @@ public sealed partial class RoomModel
             if (o.AppMcp?.NameOf(name) is not { } canonical) return BadRequest("작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 서버입니다.");
             name = canonical;
         }
+        if (!inWorkspace && o.AppMcp?.NameOf(name) is { } always && o.AppMcp.IsAlwaysOn(always))
+            return Change(id, r => r with
+            {
+                McpOff = on ? [.. r.McpOff.Where(n => n != always)] : [.. r.McpOff.Where(n => n != always), always],
+                McpExtra = on ? r.McpExtra : [.. r.McpExtra.Where(n => n != always)],
+            }, "연결을 바꾸지 못했습니다");
         return Change(id, r => r with { McpExtra = on ? [.. r.McpExtra.Where(n => n != name), name] : [.. r.McpExtra.Where(n => n != name)] }, "연결을 바꾸지 못했습니다");
     }
 

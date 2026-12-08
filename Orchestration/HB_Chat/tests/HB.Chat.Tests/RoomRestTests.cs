@@ -268,6 +268,23 @@ public sealed class RoomRestTests : IDisposable
         Assert.Equal(2, _launched);
     }
 
+    /// <summary>설정에서 앱 서버를 모든 방 기본 켬으로 바꾸면 방 기록은 그대로여도 쉬는 실행을 끝내고 새로 띄운다 (붙는 서버가 달라짐).</summary>
+    [Fact]
+    public async Task AlwaysOnChangedWhileResting_Restarts()
+    {
+        _options.AppMcp = new AppMcpStore(Path.Combine(_dir, "data", "mcp-servers.json"), ["hb-orchestration", "hb-chat", "unity"]);
+        Assert.Null(_options.AppMcp.Add("Rider", System.Text.Json.Nodes.JsonNode.Parse("""{"type":"http","url":"http://127.0.0.1:1/stream"}""")!.AsObject()));
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "server s2");
+        await UntilAll(ch, Idle, Tasks(1));
+        Assert.Null(_options.AppMcp.SetAlwaysOn("Rider", true));
+        _hub.Send(room.Id, "say fresh");
+        var seen = await UntilAll(ch, Idle, e => e.Kind == "notice");
+        Assert.Contains("새로 시작합니다", seen.First(e => e.Kind == "notice").Text);
+        Assert.Equal(2, _launched);
+    }
+
     /// <summary>쉬는 중 설정(인자)이 바뀐 뒤 작업이 끝나면, 옛 인자로 자동 턴을 돌리지 않고 실행을 끝낸다 (security C1).</summary>
     [Fact]
     public async Task SettingsChangedWhileResting_AutoTurnNotRun()

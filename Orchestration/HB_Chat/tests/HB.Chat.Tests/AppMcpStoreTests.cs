@@ -214,4 +214,63 @@ public sealed class AppMcpStoreTests : IDisposable
         Assert.Equal("ws-memory", servers["memory"]!["command"]!.GetValue<string>());
         Assert.Equal("https://app/mcp", servers["notion"]!["url"]!.GetValue<string>());
     }
+
+    // ---- 모든 방 기본 켬 ----
+
+    [Fact]
+    public void AlwaysOn_SavesReloads_CanonicalName_AndRemoveClears()
+    {
+        var store = New();
+        store.Add("Rider", J("""{"type":"http","url":"http://127.0.0.1:1/stream"}"""));
+        store.Add("memory", J("""{"command":"x"}"""));
+        Assert.Equal("없는 서버입니다.", store.SetAlwaysOn("gone", true));
+        Assert.Null(store.SetAlwaysOn("rider", true)); // 대소문자 무시 — 정식 이름으로 저장
+        Assert.Equal(["Rider"], New().AlwaysOn());
+        Assert.True(New().IsAlwaysOn("RIDER"));
+        Assert.Equal(["Rider"], JsonNode.Parse(File.ReadAllText(File_))!["alwaysOn"]!.AsArray().Select(n => (string)n!));
+
+        Assert.Null(store.SetAlwaysOn("Rider", false));
+        Assert.Empty(New().AlwaysOn());
+        Assert.Null(JsonNode.Parse(File.ReadAllText(File_))!["alwaysOn"]); // 비면 칸을 쓰지 않는다 (옛 모양 그대로)
+
+        Assert.Null(store.SetAlwaysOn("Rider", true));
+        Assert.Null(store.Remove("rider"));
+        Assert.Empty(New().AlwaysOn()); // 빼면 기본 켬에서도 빠진다
+    }
+
+    [Fact]
+    public void AlwaysOn_BadShapeRefusesWrites_UnknownNameIsWarning()
+    {
+        File.WriteAllText(File_, """{"version":1,"servers":{"a":{"command":"x"}},"alwaysOn":"a"}""");
+        var bad = New();
+        Assert.NotNull(bad.LoadError);
+        Assert.Contains("읽지 못해", bad.SetAlwaysOn("a", false));
+        File.WriteAllText(File_, """{"version":1,"servers":{"a":{"command":"x"}},"alwaysOn":["A","gone"]}""");
+        var store = New();
+        Assert.Null(store.LoadError);
+        Assert.Equal(["a"], store.AlwaysOn());
+        Assert.Contains(store.LoadWarnings, w => w.Contains("gone"));
+    }
+
+    [Fact]
+    public void RoomServers_AddsAlwaysOn_ExceptRoomOffWorkspaceNameAndPlayground()
+    {
+        var store = New();
+        store.Add("Rider", J("""{"command":"rider"}"""));
+        store.Add("memory", J("""{"command":"m"}"""));
+        var room = new HB.Chat.Room
+        {
+            Id = Room, SessionId = Guid.NewGuid().ToString("D"), Workspace = "ws", Level = PermissionLevel.Read, Model = "opus",
+            CreatedAt = DateTimeOffset.Now, McpExtra = ["notion"],
+        };
+        Assert.Same(room.McpExtra, AppMcpStore.RoomServers(room, store, [], false)); // 기본 켬이 없으면 방 목록 그대로
+        Assert.Equal(["notion"], AppMcpStore.RoomServers(room, null, [], false));
+
+        store.SetAlwaysOn("Rider", true);
+        Assert.Equal(["notion", "Rider"], AppMcpStore.RoomServers(room, store, [], false));
+        Assert.Equal(["notion"], AppMcpStore.RoomServers(room with { McpOff = ["Rider"] }, store, [], false)); // 방에서 끔
+        Assert.Equal(["notion"], AppMcpStore.RoomServers(room, store, ["Rider"], false));                      // 작업 폴더에 같은 이름 — 그쪽을 켜지 않는다
+        Assert.Equal(["Rider"], AppMcpStore.RoomServers(room with { McpExtra = ["Rider"] }, store, [], false)); // 손으로도 켰으면 한 번만
+        Assert.Equal(["notion"], AppMcpStore.RoomServers(room, store, [], true));                              // 놀이터 구성원 — 기본 켬을 더하지 않는다
+    }
 }

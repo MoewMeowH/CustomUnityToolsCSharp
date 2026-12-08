@@ -1207,11 +1207,12 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         else serverEnv = agyEnv;
         try
         {
-            if (baseOn && room.McpExtra.Count == 0 && unity is null && serverEnv is null)
+            var extra = RoomServers(room);
+            if (baseOn && extra.Count == 0 && unity is null && serverEnv is null)
                 mcpConfig = McpConfigFile.Write(workspace, o.McpServer, o.DataFolder);
             else
             {
-                var servers = room.McpExtra.Where(s => s != o.McpServer && ClaudeArgs.IsServerName(s)).ToList();
+                var servers = extra.Where(s => s != o.McpServer && ClaudeArgs.IsServerName(s)).ToList();
                 if (baseOn) servers.Insert(0, o.McpServer);
                 // 작업 폴더 .mcp.json에 없는 이름은 앱에서 더한 서버에서
                 var (path, missing) = McpConfigFile.WriteRoom(workspace, servers, unity, o.DataFolder, room.Id, o.AppMcp is { } app ? app.Get : null, serverEnv);

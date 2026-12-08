@@ -251,8 +251,8 @@ public sealed class SettingsModel(
         "theme" or "notify" or "profile" or "image-size" or "snippetsave" or "snippetremove" or "snippet" => "general",
         "addworkspace" or "removeworkspace" or "addunity" or "removeunity" or "measureunity" or "measure" or "rename" or "added" or "removed" or "renamed"
             or "appwrites" or "addappwritefolder" or "removeappwritefolder" or "appwrites-added" or "appwrites-removed" or "chromebrowser" or "chrome" => "work",
-        "cliselftest" or "cli" or "clicheck" or "cliupdate" or "cli-checked" or "cli-updated" or "codexworkspaces" or "codex" or "addmcpfields" or "addmcpjson" or "importmcp" or "removemcp"
-            or "mcp-added" or "mcp-secret" or "mcp-removed"
+        "cliselftest" or "cli" or "clicheck" or "cliupdate" or "cli-checked" or "cli-updated" or "codexworkspaces" or "codex" or "addmcpfields" or "addmcpjson" or "importmcp" or "removemcp" or "mcpalwayson"
+            or "mcp-added" or "mcp-secret" or "mcp-removed" or "mcp-always-on" or "mcp-always-off"
             or "agyenable" or "agycheck" or "agycanary" or "agyclearcurrent" or "agycleararchive"
             or "agy-on" or "agy-off" or "agy-checked" or "agy-cleared" or "agy-archive" => "connect",
         "stickerpack" or "pack" or "faces" => "decor",
@@ -286,6 +286,8 @@ public sealed class SettingsModel(
         "mcp-added" => "MCP 서버를 더했습니다. 쓸 방의 곁칸 → 연결에서 켜세요.",
         "mcp-secret" => "MCP 서버를 더했습니다 — 다만 확인할 점이 있습니다 (평문 토큰 · 원격 http · 원격으로 보내는 환경 변수 — 목록의 경고 줄). 토큰은 ${변수} 자리표시를 권합니다.",
         "mcp-removed" => "MCP 서버를 목록에서 뺐고, 켜 두었던 방에서도 껐습니다.",
+        "mcp-always-on" => "모든 방에 기본으로 켰습니다 — 다음 말부터 붙습니다 (방 연결 탭에서 그 방만 끌 수 있음).",
+        "mcp-always-off" => "모든 방 기본 켬을 껐습니다 — 방에서 직접 켠 방만 남습니다.",
         "codex" => "Codex 구성원을 켤 작업 폴더를 저장했습니다.",
         "appwrites" => "앱 단계 폴더 밖 쓰기 설정을 바꿨습니다 — 방의 다음 실행부터 적용됩니다.",
         "appwrites-added" => "늘 허용 폴더를 더했습니다.",
@@ -474,8 +476,8 @@ public sealed class SettingsModel(
 
     // ---- 앱에서 더한 MCP 서버 ----
 
-    /// <summary>목록 줄: 이름 · 종류 · 명령/URL(env · headers 값은 안 보임) · 켠 방 수 · 평문 비밀 값으로 보이는 칸.</summary>
-    public sealed record McpRow(string Name, string Transport, string Command, int Rooms, IReadOnlyList<string> Secrets);
+    /// <summary>목록 줄: 이름 · 종류 · 명령/URL(env · headers 값은 안 보임) · 켠 방 수 · 평문 비밀 값으로 보이는 칸 · 모든 방 기본 켬.</summary>
+    public sealed record McpRow(string Name, string Transport, string Command, int Rooms, IReadOnlyList<string> Secrets, bool AlwaysOn);
 
     public IReadOnlyList<McpRow> McpRows { get; private set; } = [];
     public string? McpLoadError => options.Value.AppMcp?.LoadError;
@@ -526,7 +528,7 @@ public sealed class SettingsModel(
 
     /// <summary>
     /// 빼기 — 그 이름을 켜 둔 방에서도 끈다(작업 폴더 .mcp.json에 같은 이름이 있는 방은 그 서버를 쓰고 있으니 그대로). 안 끄면 같은 이름으로 다른 서버를
-    /// 다시 더할 때 그 방들이 확인 없이 새 서버를 쓴다.
+    /// 다시 더할 때 그 방들이 확인 없이 새 서버를 쓴다. 모든 방 기본 켬을 방에서 끈 기록(McpOff)도 지운다 — 같은 이름을 다시 더해 기본 켬으로 두면 옛 끔이 남지 않게.
     /// </summary>
     public IActionResult OnPostRemoveMcp(string? name)
     {
@@ -534,11 +536,16 @@ public sealed class SettingsModel(
         Error = options.Value.AppMcp is { } servers ? servers.Remove(n) : "MCP 서버 저장소가 준비되지 않았습니다.";
         if (Error is null)
         {
-            foreach (var room in store.All().Where(r => r.McpExtra.Contains(n, StringComparer.OrdinalIgnoreCase) && !InWorkspace(r, n)))
+            bool Same(string x) => string.Equals(x, n, StringComparison.OrdinalIgnoreCase);
+            foreach (var room in store.All().Where(r => r.McpExtra.Any(Same) && !InWorkspace(r, n) || r.McpOff.Any(Same)))
             {
                 try
                 {
-                    store.Update(room.Id, r => r with { McpExtra = [.. r.McpExtra.Where(x => !string.Equals(x, n, StringComparison.OrdinalIgnoreCase))] });
+                    store.Update(room.Id, r => r with
+                    {
+                        McpExtra = InWorkspace(r, n) ? r.McpExtra : [.. r.McpExtra.Where(x => !Same(x))],
+                        McpOff = [.. r.McpOff.Where(x => !Same(x))],
+                    });
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
                 {
@@ -547,6 +554,15 @@ public sealed class SettingsModel(
             }
             if (Error is null) return RedirectToPage(new { done = "mcp-removed" });
         }
+        Fill();
+        return Page();
+    }
+
+    /// <summary>모든 방 기본 켬 표시 바꾸기 — 방 기록은 고치지 않는다(실행 때 계산, 방에서 끈 것은 그대로 남음).</summary>
+    public IActionResult OnPostMcpAlwaysOn(string? name, bool on)
+    {
+        Error = options.Value.AppMcp is { } servers ? servers.SetAlwaysOn(name, on) : "MCP 서버 저장소가 준비되지 않았습니다.";
+        if (Error is null) return RedirectToPage(new { done = on ? "mcp-always-on" : "mcp-always-off" });
         Fill();
         return Page();
     }
@@ -693,10 +709,13 @@ public sealed class SettingsModel(
         ];
         McpRows =
         [
-            // 켠 방: 휴지통 밖, 작업 폴더에 같은 이름이 없어 이 앱 서버를 실제로 쓰는 방만
+            // 켠 방: 휴지통 밖, 작업 폴더에 같은 이름이 없어 이 앱 서버를 실제로 쓰는 방만 (모든 방 기본 켬 포함). 직접 돌지 않는 단톡방 본체 ·
+            // MCP를 쓰지 않는 Codex 구성원 방은 뺀다. 작업 폴더 .mcp.json 읽기(InWorkspace)는 켠 방에서만 — 맨 뒤
             .. (options.Value.AppMcp?.All() ?? []).Select(s => new McpRow(s.Name, AppMcpStore.TransportOf(s.Entry), AppMcpStore.Describe(s.Entry),
-                all.Count(r => r.DeletedAt is null && r.McpExtra.Contains(s.Name, StringComparer.OrdinalIgnoreCase) && !InWorkspace(r, s.Name)),
-                AppMcpStore.SecretWarnings(s.Entry))),
+                all.Count(r => r.DeletedAt is null && r.Engine != RoomEngines.Codex && !r.IsGroup
+                    && AppMcpStore.RoomServers(r, options.Value.AppMcp, [], GroupChat.IsPlaygroundMember(store, r)).Contains(s.Name, StringComparer.OrdinalIgnoreCase)
+                    && !InWorkspace(r, s.Name)),
+                AppMcpStore.SecretWarnings(s.Entry), options.Value.AppMcp!.IsAlwaysOn(s.Name))),
         ];
         McpImports = AppMcpStore.ReadClaudeJson(AppMcpStore.ClaudeJsonPath());
         UnityRows =

@@ -671,6 +671,28 @@ public sealed class RoomHubTests : IDisposable
         Assert.DoesNotContain("evil", config);
     }
 
+    /// <summary>모든 방 기본 켬 앱 서버: 방에서 켜지 않아도 방 설정 파일에 들어가고 허용 목록에도 오른다. 방에서 끄면(McpOff) 빠진다.</summary>
+    [Fact]
+    public async Task AlwaysOnAppServer_JoinsEveryRoom_UnlessRoomTurnedItOff()
+    {
+        _options.AppMcp = new AppMcpStore(Path.Combine(_dir, "data", "mcp-servers.json"), ["hb-orchestration", "hb-chat", "unity"]);
+        Assert.Null(_options.AppMcp.Add("Rider", System.Text.Json.Nodes.JsonNode.Parse("""{"type":"http","url":"http://127.0.0.1:1/stream"}""")!.AsObject()));
+        Assert.Null(_options.AppMcp.SetAlwaysOn("Rider", true));
+        var on = NewRoom();
+        var off = _store.Update(NewRoom().Id, r => r with { McpOff = ["Rider"] })!;
+        foreach (var room in new[] { on, off })
+        {
+            var ch = _hub.Subscribe(room.Id);
+            _hub.Send(room.Id, "hello");
+            Assert.True((await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end").Ok);
+        }
+        Assert.Equal(2, _specs.Count);
+        Assert.Equal(["Rider"], _specs[0].ExtraMcpServers);
+        Assert.Contains("127.0.0.1:1/stream", _configTexts[0]);
+        Assert.Empty(_specs[1].ExtraMcpServers);
+        Assert.DoesNotContain("Rider", _configTexts[1] ?? "");
+    }
+
     [Fact]
     public async Task RoomBaseServerOff_LeavesItOut()
     {

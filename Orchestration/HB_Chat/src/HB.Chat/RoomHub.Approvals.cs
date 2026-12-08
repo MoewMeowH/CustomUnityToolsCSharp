@@ -402,7 +402,7 @@ public sealed partial class RoomHub
         var isUnity = server == McpConfigFile.UnityServer;
         var still = isUnity
             ? now is { Level: PermissionLevel.Command or PermissionLevel.App } && unity is not null && string.Equals(now.UnityProject, unity, StringComparison.OrdinalIgnoreCase)
-            : now is { } n && n.McpExtra.Contains(server);
+            : now is { } n && RoomServers(n).Contains(server);
         if (!still)
         {
             var why = isUnity ? "Unity 연결을 끊었거나 권한을 명령 아래로 내림" : "연결을 껐거나 권한을 내림";

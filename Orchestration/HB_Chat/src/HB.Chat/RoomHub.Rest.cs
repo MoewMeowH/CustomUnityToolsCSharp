@@ -240,6 +240,8 @@ public sealed partial class RoomHub
         return string.Join("\n",
             room.SessionId, room.Level, room.Workspace, room.UnityProject ?? "",
             string.Join(",", room.McpOff.Order(StringComparer.Ordinal)), string.Join(",", room.McpExtra.Order(StringComparer.Ordinal)),
+            // 모든 방 기본 켬 — 계산 결과(작업 폴더 .mcp.json을 읽음) 대신 재료만: 읽기가 잠깐 실패해도 열쇠가 바뀌지 않게
+            GroupChat.IsPlaygroundMember(store, room) ? "" : string.Join(",", o.AppMcp?.AlwaysOn() ?? []),
             room.AskRunMode,
             app && room.Chrome, app && room.Peers, // Chrome · 다른 세션과 대화 — 앱 단계 인자에만 쓰인다. 세션 이름(-n)은 넣지 않는다: 제목만 바꿔도 작업이 끝나지 않게
             app && o.AskAppWrites, ClaudeArgs.AllowsAgents(room.Level) ? o.SubagentEffort ?? "" : "",

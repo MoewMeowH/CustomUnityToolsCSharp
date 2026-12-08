@@ -1773,6 +1773,31 @@ public sealed class ApprovalFlowTests : IDisposable
         await Refused("", "명령 이상");
     }
 
+    /// <summary>모든 방 기본 켬 앱 서버는 방에서 켜지 않아도(McpExtra에 없어도) 작업 모드에 붙일 수 있고, 방에서 끄면(McpOff) 거절.</summary>
+    [Fact]
+    public async Task WorkMode_AlwaysOnAppServer_AcceptedUnlessRoomTurnedItOff()
+    {
+        var room = WorkModeRoom();
+        _options.AppMcp = new AppMcpStore(Path.Combine(_options.DataFolder, "mcp-servers.json"), ["hb-orchestration", "hb-chat", "unity"]);
+        Assert.Null(_options.AppMcp.Add("apptool", JsonNode.Parse("""{"command":"node","args":["app.js"]}""")!.AsObject()));
+        Assert.Null(_options.AppMcp.SetAlwaysOn("apptool", true));
+        var ch = _hub.Subscribe(room.Id);
+        const string input = """{"mode":"work_main","input":"x","work":{"mcpServers":["apptool"]}}""";
+        _hub.Send(room.Id, "mcpask run_mode " + input);
+        var first = (await Until(ch, e => e.Kind is "approval" or "idle")).Last();
+        Assert.Equal("approval", first.Kind);
+        Assert.Equal(RoomHub.WorkCardTool, first.Approval!.Tool);
+        Assert.Contains("붙일 MCP 서버: apptool (node app.js)", first.Approval.Summary);
+        Assert.Null(_hub.Decide(room.Id, first.Approval.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+
+        _store.Update(room.Id, r => r with { McpOff = [.. r.McpOff, "apptool"] });
+        _hub.Send(room.Id, "mcpask run_mode " + input);
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.Contains("이 방에서 켠 서버가 아닙니다", seen.Single(e => e.Kind == "end").Text);
+    }
+
     /// <summary>카드를 기다리는 사이 방 설정(켠 서버 · 서버 정의)이 바뀌면 허가해도 거절, 승인 파일 없음.</summary>
     [Fact]
     public async Task WorkMode_RoomChangedDuringCard_RefusedAfterAllow()

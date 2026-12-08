@@ -23,6 +23,11 @@ public sealed partial class RoomHub
 
     private string WorkApprovalsDir => Path.Combine(options.Value.DataFolder, "work-approvals");
 
+    /// <summary>이 방 실행에 붙는 서버 (방에서 켠 것 + 모든 방 기본 켬 앱 서버 — <see cref="AppMcpStore.RoomServers"/>).</summary>
+    private IReadOnlyList<string> RoomServers(Room room) =>
+        AppMcpStore.RoomServers(room, options.Value.AppMcp, options.Value.WorkspacePath(room.Workspace) is { } ws ? McpConfigFile.ServerNames(ws) : [],
+            GroupChat.IsPlaygroundMember(store, room));
+
     /// <summary>작업 모드를 쓸 수 있는 방: 명령 이상 · 기본 서버 켬.</summary>
     private bool WorkRoom(Room? room) => room is not null && ClaudeArgs.RunsCommands(room.Level) && !room.McpOff.Contains(options.Value.McpServer);
 
@@ -96,7 +101,7 @@ public sealed partial class RoomHub
                     if (!WorkServerRules.IsValidName(name)) return Refuse($"서버 이름 '{name}' 형식이 올바르지 않습니다");
                     if (WorkServerRules.IsExcluded(name) || string.Equals(name, options.Value.McpServer, StringComparison.OrdinalIgnoreCase))
                         return Refuse($"'{name}'는 작업 모드에 붙이지 않는 서버입니다");
-                    if (!before.McpExtra.Contains(name)) return Refuse($"'{name}'는 이 방에서 켠 서버가 아닙니다");
+                    if (!RoomServers(before).Contains(name)) return Refuse($"'{name}'는 이 방에서 켠 서버가 아닙니다");
                     if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
                 }
             }
@@ -141,7 +146,7 @@ public sealed partial class RoomHub
         // 허가 뒤 다시: 방 · 단계 · 기본 서버 · 작업 폴더 · 서버 켬 · 다시 푼 정의가 카드 때와 같아야 한다
         const string Changed = "승인 대기 중 방 설정이 바뀌어 거절 — 다시 요청하세요";
         if (store.Get(room.Id) is not { } now || !WorkRoom(now) || now.Workspace != before.Workspace || now.Level != before.Level
-            || names.Any(n => !now.McpExtra.Contains(n)))
+            || names.Except(RoomServers(now)).Any())
             return Refuse(Changed);
         var (again, againError) = ResolveWorkServers(workspace, names);
         if (againError is not null || WorkPlanHash(again!, rel, now.Level) != planHash) return Refuse(Changed);
