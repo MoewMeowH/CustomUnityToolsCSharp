@@ -274,7 +274,7 @@ public sealed partial class RoomHub
 
     /// <summary>
     /// 앱 단계 "폴더 밖 쓰기 묻기"의 쓰기 요청 (<see cref="WorkspaceStore.AppWrite(string?, string, string?, IEnumerable{string})"/>):
-    /// 작업 폴더 안 · 그 작업 폴더의 자동 메모리 → 카드 없이 허용, 늘 허용 폴더 → 카드 없이 허용하고 승인 기록에 남김, 보호된 곳 → 카드 없이 거절,
+    /// 작업 폴더 안 · 그 작업 폴더의 자동 메모리 → 카드 없이 허용, 늘 허용 폴더 · 실측 전용 Unity 프로젝트 → 카드 없이 허용하고 승인 기록에 남김, 보호된 곳 → 카드 없이 거절,
     /// 그 밖 → 폴더 밖 쓰기 카드 (허용 · 이 폴더 늘 허용 · 거절). 허용한 뒤 다시 갈라 거절로 바뀌었으면(링크로 바꿈) 허용하지 않는다.
     /// </summary>
     private async Task<string> DecideAppWriteAsync(Room room, Live live, int generation, ToolPermission ask, CancellationToken aborted,
@@ -286,11 +286,18 @@ public sealed partial class RoomHub
         // 어긋나면 메모리 폴더는 Claude 설정 폴더(보호) 안이라 카드 없이 거절된다
         var memory = Path.Combine(o.ProjectsRoot,
             HB.Orchestration.Shared.ClaudeTranscriptReader.EncodeProjectDir(Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspace))), "memory");
-        (WorkspaceStore.AppWriteRoute Route, string? Why) Route() =>
+        (WorkspaceStore.AppWriteRoute Route, string? Why) RouteWith(IEnumerable<string> allowed) =>
             path is null ? (WorkspaceStore.AppWriteRoute.Deny, "쓸 파일 경로를 읽지 못했습니다 (경로 키가 없거나 둘 이상).")
-            : o.AppWorkspaces is { } guard ? guard.AppWrite(path, workspace, memory, o.AppWrites?.Folders() ?? [])
-            : WorkspaceStore.AppWrite(path, WorkspaceStore.GuardedFolders(o, AppContext.BaseDirectory), workspace, memory, o.AppWrites?.Folders() ?? []);
+            : o.AppWorkspaces is { } guard ? guard.AppWrite(path, workspace, memory, allowed)
+            : WorkspaceStore.AppWrite(path, WorkspaceStore.GuardedFolders(o, AppContext.BaseDirectory), workspace, memory, allowed);
+        (WorkspaceStore.AppWriteRoute Route, string? Why) Route() => RouteWith(o.AppWrites?.Folders() ?? []);
         var (route, why) = Route();
+        // 실측 전용 Unity 프로젝트 안 (앱 방 규칙 목록과 같은 목록) — 늘 허용 폴더가 아니면 묻지 않고 허용하고 기록을 따로 남긴다
+        if (route == WorkspaceStore.AppWriteRoute.Card && RouteWith(o.MeasureUnityProjects().Select(m => m.Path)).Route == WorkspaceStore.AppWriteRoute.AllowFolder)
+        {
+            Log?.Write(room.Id, new ApprovalRequest(ask.Tool, summary, null), "허용 (실측 전용 Unity)");
+            return PermissionDecision.Allow(ask.InputJson);
+        }
         switch (route)
         {
             case WorkspaceStore.AppWriteRoute.Allow:

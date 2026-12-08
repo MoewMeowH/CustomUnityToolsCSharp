@@ -812,6 +812,47 @@ public sealed class RoomHubTests : IDisposable
         Assert.Contains("작업용이다", _hub.RulesFor(room, setup));
     }
 
+    /// <summary>
+    /// 앱 방은 Unity를 연결하지 않아도 실측 전용 프로젝트 목록(이름 · 경로 · 에디터 판)을 규칙으로 받는다 — 작업용은 빠지고,
+    /// 판을 못 읽으면 판 없이, 명령 방에는 목록이 없다. 표시를 끄면 다음 규칙에서 빠진다.
+    /// </summary>
+    [Fact]
+    public void Rules_AppRoom_ListMeasureUnity_WithoutConnection()
+    {
+        string Project(string name, string? version)
+        {
+            var path = Path.Combine(_dir, "unity", name);
+            Directory.CreateDirectory(Path.Combine(path, "ProjectSettings"));
+            if (version is not null) File.WriteAllText(Path.Combine(path, "ProjectSettings", "ProjectVersion.txt"), version);
+            _options.UnityProjects[name] = path;
+            return path;
+        }
+        var good = Project("A", "m_EditorVersion: 6000.3.23f1\nm_EditorVersionWithRevision: 6000.3.23f1 (abc)\n");
+        var bad = Project("B", "m_EditorVersion: 6000 <script>\n");
+        var none = Project("C", null);
+        var work = Project("W", "m_EditorVersion: 6000.0.1f1\n");
+        _options.AppUnityProjects = new WorkspaceStore(Path.Combine(_dir, "data", "unity-projects.json"), _options.UnityProjects, [], usedBy: r => r.UnityProject);
+        foreach (var name in new[] { "A", "B", "C" }) Assert.Null(_options.AppUnityProjects.SetMeasure(name, true));
+        var app = _store.Create("ws", PermissionLevel.App, "opus", null);
+        var setup = new RoomHub.RunSetup(Terminal: false, Unity: null, Extras: [], McpOn: false, AskWrites: true, Workspace: "ws", AppAskWrites: true);
+
+        var rules = _hub.RulesFor(app, setup);
+        Assert.Contains($"'A' {good} (6000.3.23f1)", rules);
+        // 판 모양이 아니거나 파일이 없으면 판 없이
+        Assert.Contains($"'B' {bad}", rules);
+        Assert.DoesNotContain($"'B' {bad} (", rules);
+        Assert.DoesNotContain("<script>", rules);
+        Assert.Contains($"'C' {none}", rules);
+        Assert.DoesNotContain($"'C' {none} (", rules);
+        Assert.DoesNotContain(work, rules);
+        Assert.Contains("방에 연결하지 않아도", rules);
+
+        Assert.DoesNotContain("방에 연결하지 않아도", _hub.RulesFor(_store.Create("ws", PermissionLevel.Command, "opus", null), setup));
+
+        foreach (var name in new[] { "A", "B", "C" }) Assert.Null(_options.AppUnityProjects.SetMeasure(name, false));
+        Assert.DoesNotContain("방에 연결하지 않아도", _hub.RulesFor(app, setup));
+    }
+
     [Fact]
     public async Task ChangedRules_ArePrependedOnce_WhenResuming()
     {

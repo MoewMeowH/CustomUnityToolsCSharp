@@ -15,9 +15,10 @@ public static class RoomRules
     /// <param name="chrome">이 실행에 --chrome을 붙였는지 (Chrome 쓰기를 켠 앱 단계 방).</param>
     /// <param name="chromeBrowser">설정의 기본 Chrome 브라우저 deviceId (uuid 모양만 저장된다) — null이면 여럿일 때 질문 카드로.</param>
     /// <param name="peers">이 실행에 ListAgents · SendMessage를 붙였는지 (다른 세션과 대화를 켠 앱 단계 방).</param>
+    /// <param name="measureUnity">설정의 실측 전용 Unity 프로젝트 (<see cref="ChatOptions.MeasureUnityProjects"/>) — 앱 단계에서만 연결 없이 목록으로 안내한다.</param>
     public static string For(PermissionLevel level, bool terminal = false, string? unity = null, IReadOnlyList<string>? extras = null, bool modeCard = false,
         bool askWrites = true, bool rest = false, bool unityMeasure = false, bool memory = false, bool agy = false,
-        bool chrome = false, string? chromeBrowser = null, bool peers = false) =>
+        bool chrome = false, string? chromeBrowser = null, bool peers = false, IReadOnlyList<MeasureUnity>? measureUnity = null) =>
         "이 대화는 HB_Chat 채팅 앱의 방이다. 사용자는 브라우저 채팅 화면으로 읽고 말한다. " +
         $"이 방의 권한: {Describe(level, askWrites)}. " +
         (extras is { Count: > 0 }
@@ -57,7 +58,15 @@ public static class RoomRules
                     "지우기 · 빌드 · 패키지 변경처럼 되돌리기 어려운 것은 먼저 사용자에게 말로 확인한다." +
                     (unityMeasure
                         ? " 이 프로젝트는 실측 전용이다 — 계획 단계 위험 실측에 쓰고, 끝나면 되돌린다."
-                        : " 이 프로젝트는 작업용이다 — 위험 실측에 쓰지 않는다 (실측은 설정에서 실측 전용으로 표시한 프로젝트에서만)."))
+                        : " 이 프로젝트는 작업용이다 — 위험 실측에 쓰지 않는다 (실측은 설정에서 실측 전용으로 표시한 프로젝트에서만).")) +
+              // 실측 전용 Unity 목록 — 앱 방은 연결 없이도 /unity-test · 위험 실측에 쓴다 (unity mcp는 붙지 않음)
+              (level == PermissionLevel.App && measureUnity is { Count: > 0 }
+                  ? " 설정에서 실측 전용으로 표시한 Unity 프로젝트: " +
+                    string.Join(" · ", measureUnity.Select(m => $"'{m.Name}' {m.Path}" + (m.Version is { } v ? $" ({v})" : ""))) +
+                    " — 방에 연결하지 않아도 /unity-test · 위험 실측에 쓴다 (에디터 판이 맞는 것을 고른다). " +
+                    "연결이 없으면 unity mcp(열린 에디터 조작)는 붙지 않으니 unity CLI로 창 없는 에디터를 직접 띄운다. " +
+                    "이 폴더 안 Write · Edit는 묻지 않고 허용된다. 끝나면 실측이 만든 변경을 되돌린다. 목록에 없는 Unity 프로젝트(작업용)는 위험 실측에 쓰지 않는다."
+                  : "")
             // 읽기 방: 웹 가져오기만 사이트 카드로 묻는다 (방 웹 도구 — /cross-review 909a5c575e C3, 문장끼리 맞춤)
             : "웹 페이지 가져오기(WebFetch)는 사이트마다 사용자가 카드로 허용 · 거절한다. 그 밖에 허용되지 않은 도구 호출은 카드 없이 자동으로 거절된다 — " +
               "거절되면 다시 시도하지 말고, 무엇이 필요한지 사용자에게 말한다." +

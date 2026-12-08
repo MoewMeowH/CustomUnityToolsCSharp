@@ -1326,6 +1326,53 @@ public sealed class ApprovalFlowTests : IDisposable
         await Until(cch, e => e.Kind == "idle");
     }
 
+    /// <summary>
+    /// 앱 방 "폴더 밖 쓰기 묻기": 실측 전용 Unity 프로젝트 안은 연결 없이 카드 없이 허용하고 기록을 따로 남긴다.
+    /// 그 안이어도 설정 이름(.mcp.json)은 거절, 작업용 프로젝트 · 표시를 끈 뒤는 카드.
+    /// </summary>
+    [Fact]
+    public async Task AppRoom_MeasureUnity_WriteNoCard_WithoutConnection()
+    {
+        _options.AppWrites = new AppWriteStore(Path.Combine(_dir, "data", "app-writes.json"), p => Directory.Exists(p) ? null : "없는 폴더입니다.");
+        var measure = Path.Combine(_dir, "unity", "Measure");
+        var work = Path.Combine(_dir, "unity", "Work");
+        Directory.CreateDirectory(measure);
+        Directory.CreateDirectory(work);
+        _options.UnityProjects["M"] = measure;
+        _options.UnityProjects["W"] = work;
+        _options.AppUnityProjects = new WorkspaceStore(Path.Combine(_dir, "data", "unity-projects.json"), _options.UnityProjects, [], usedBy: r => r.UnityProject);
+        Assert.Null(_options.AppUnityProjects.SetMeasure("M", true));
+        var room = _store.Create("ws", PermissionLevel.App, "opus", null);
+        var ch = _hub.Subscribe(room.Id);
+
+        _hub.Send(room.Id, "writeto " + Path.Combine(measure, "Packages", "manifest.json"));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.True(seen.Single(e => e.Kind == "end").Ok);
+        Assert.Contains("허용 (실측 전용 Unity)", Log());
+
+        // 그 안이어도 설정 이름은 카드 없이 거절
+        _hub.Send(room.Id, "writeto " + Path.Combine(measure, ".mcp.json"));
+        seen = await Until(ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.False(seen.Single(e => e.Kind == "end").Ok);
+
+        // 작업용 프로젝트는 카드
+        _hub.Send(room.Id, "writeto " + Path.Combine(work, "a.txt"));
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.True(card.OutsideWrite);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+
+        // 표시를 끄면 바로 카드
+        Assert.Null(_options.AppUnityProjects.SetMeasure("M", false));
+        _hub.Send(room.Id, "writeto " + Path.Combine(measure, "b.txt"));
+        card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.True(card.OutsideWrite);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+    }
+
     /// <summary>"그냥 허용"이면 ask 규칙을 넣지 않는다 — 앱으로 온 쓰기(CLI가 스스로 물은 것)는 그 전 길(작업 폴더 안은 거절).</summary>
     [Fact]
     public async Task AppRoom_AllowWrites_NoAskRule_OldPath()

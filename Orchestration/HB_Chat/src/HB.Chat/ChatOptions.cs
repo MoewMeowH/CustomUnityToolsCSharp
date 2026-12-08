@@ -223,6 +223,28 @@ public sealed class ChatOptions
     public IReadOnlyList<WorkspaceEntry> AllUnityProjects =>
         AppUnityProjects?.All() ?? [.. UnityProjects.Where(p => !string.IsNullOrWhiteSpace(p.Value)).Select(p => new WorkspaceEntry(p.Key, p.Value.Trim(), true))];
 
+    /// <summary>
+    /// 실측 전용으로 표시한 Unity 프로젝트 중 지금 쓸 수 있는 것 (있는 폴더 · 앱 항목은 연결과 같은 검사) — 앱 방은 연결 없이
+    /// 규칙 목록으로 받고, 그 안 Write · Edit는 묻지 않는다. 표시를 끄면 바로 빠지게 실행 때마다 읽는다.
+    /// </summary>
+    public IReadOnlyList<MeasureUnity> MeasureUnityProjects() =>
+        [.. AllUnityProjects
+            .Where(u => IsMeasureUnity(u.Name) && Directory.Exists(u.Path) && (u.FromConfig || AppUnityProjects?.WhyUnusable(u.Path) is null))
+            .Select(u => new MeasureUnity(u.Name, u.Path, UnityEditorVersion(u.Path)))];
+
+    /// <summary>ProjectSettings/ProjectVersion.txt의 m_EditorVersion (예: 6000.3.23f1). 못 읽거나 모양이 다르면 null — 규칙 글에 들어가므로 판 모양만 받는다.</summary>
+    public static string? UnityEditorVersion(string project)
+    {
+        try
+        {
+            foreach (var line in File.ReadLines(Path.Combine(project, "ProjectSettings", "ProjectVersion.txt")))
+                if (line.StartsWith("m_EditorVersion:", StringComparison.Ordinal))
+                    return line["m_EditorVersion:".Length..].Trim() is { Length: > 0 and <= 40 } v && v.All(c => char.IsAsciiLetterOrDigit(c) || c == '.') ? v : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
     /// <summary>unity.exe 경로. 못 찾으면 null — 그 방 실행에 Unity 연결을 붙이지 않는다.</summary>
     public string? ResolveUnityCli()
     {
@@ -295,3 +317,6 @@ public sealed class ChatOptions
         return File.Exists(local) ? local : "claude";
     }
 }
+
+/// <summary>실측 전용 Unity 프로젝트 하나 (<see cref="ChatOptions.MeasureUnityProjects"/>). Version은 에디터 판 — 못 읽으면 null.</summary>
+public sealed record MeasureUnity(string Name, string Path, string? Version);
