@@ -1004,10 +1004,17 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     private async Task<RunResult> RunOneAsync(string roomId, Live live, string text, int generation, CancellationToken ct, CancellationToken wrapUp = default)
     {
         if (store.Get(roomId) is not { } room) return new RunResult(false, false, "없는 방입니다.", null, null, null, 0, 0, null);
-        // Codex 구성원 (②): claude 대신 codex exec — 승인 · MCP · 터미널 없음, 읽기 전용
         if (room.Engine == RoomEngines.Codex)
         {
-            try { return await RunCodexAsync(room, text, ct); }
+            try
+            {
+                // 혼자 쓰는 Codex 지휘자 방: codex app-server — 승인 카드 · MCP · 단계 셋
+                if (room.IsCodexConductor) return await RunCodexConductorAsync(room, live, text, generation, ct);
+                // Codex 구성원 (②): claude 대신 codex exec — 승인 · MCP · 터미널 없음, 읽기 전용
+                if (room.IsCodexMember) return await RunCodexAsync(room, text, ct);
+                // 지휘자도 구성원도 아닌 Codex 방은 돌리지 않는다 — 구성원 경로(읽기 전용 · 단톡방 규칙)로 흘려보내지 않게
+                return new RunResult(false, false, "방 구성 오류: Codex 방이 지휘자 방도 단톡방 구성원도 아닙니다.", null, null, null, 0, 0, null) { NotStarted = true };
+            }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return new RunResult(false, false, $"내부 오류: {ex.GetType().Name}: {ex.Message}", null, null, null, 0, 0, null);

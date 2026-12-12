@@ -38,7 +38,8 @@ builder.Services.PostConfigure<StickerOptions>(o => o.Dir = StickerOptions.Resol
 builder.Services.AddSingleton(sp => new StickerCatalog(() => sp.GetRequiredService<IOptionsMonitor<StickerOptions>>().CurrentValue));
 
 builder.Services.AddSingleton(sp => new RoomStore(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "rooms.json")));
-builder.Services.AddSingleton(sp => new ChatTranscripts(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.ProjectsRoot));
+builder.Services.AddSingleton(sp => new ChatTranscripts(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.ProjectsRoot,
+    () => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 // 터미널 곁칸: 지휘자가 띄운 서버를 앱이 ConPTY로 붙잡는다 + 앱 MCP(명령 방 실행만, 실행 토큰)
 builder.Services.AddSingleton<Terminals>();
 builder.Services.AddSingleton<McpProbe>(); // 곁칸 연결 탭 "확인"

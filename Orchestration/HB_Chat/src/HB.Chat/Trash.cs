@@ -33,6 +33,8 @@ public static class Trash
     {
         if (store.LoadError is not null) return [];
         var playgrounds = store.All().Where(r => r.Playground is not null).ToDictionary(r => r.Id);
+        // Codex 지휘자 방의 대화 기록은 세션 ID 이름 — 색인에서 빠지기 전에 짝을 기억한다
+        var codexChats = store.All().Where(r => r.IsCodexConductor).ToDictionary(r => r.Id, r => r.SessionId);
         var removed = store.RemoveWhere(which).ToList();
         // 단톡방을 지우면 구성원 자식 방도 — 자식 방만 따로 지우지는 않는다(휴지통 목록에 없음)
         if (removed.Count > 0) removed.AddRange(store.RemoveWhere(r => r.GroupId is { } g && removed.Contains(g)));
@@ -54,6 +56,7 @@ public static class Trash
             McpConfigFile.DeleteRoom(McpConfigFile.RoomPath(dataFolder, id));
             new GroupLog(() => dataFolder).Delete(id); // 단톡방 대화 줄 (없으면 아무것도 안 함)
             new CodexLog(() => dataFolder).Delete(id); // Codex 구성원 과정 기록
+            if (codexChats.TryGetValue(id, out var codexSession)) new CodexChatLog(() => dataFolder).Delete(codexSession); // Codex 지휘자 방 대화 기록
             new RoomMemos(() => dataFolder).Delete(id); // 방 메모
         }
         return removed;

@@ -56,6 +56,7 @@ public static class SlashCommands
     /// <summary>새 세션 명령으로 만든 방이 원래 방에서 이어받는 설정 (대화 · 제목 · 첨부는 이어받지 않는다).</summary>
     public static Room CarryOver(Room fresh, Room from) => fresh with
     {
+        Engine = from.Engine, // Codex 지휘자 방의 /clear는 새 Codex 방 (한 방은 한 엔진)
         StickerPack = from.StickerPack,
         McpExtra = from.McpExtra,
         McpOff = from.McpOff,

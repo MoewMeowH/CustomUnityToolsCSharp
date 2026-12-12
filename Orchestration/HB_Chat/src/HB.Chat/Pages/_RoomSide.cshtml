@@ -23,31 +23,66 @@
     <form class="side-settings" id="side-settings">
         @* 그릴 때의 단계 — 서버가 지금 값과 다르면 거절한다 (옛 곁칸이 방금 내린 단계를 다시 올리지 않게, 8ccecae84d C2) *@
         <input type="hidden" name="expectedLevel" value="@room.Level" />
-        <label><span class="muted">모델</span>
-            <select name="model">
-                @foreach (var m in Model.Models)
-                {
-                    <option value="@m" selected="@(m == room.Model)">@m</option>
-                }
-                @if (room.Engine == RoomEngines.Codex)
-                {
-                    <option value="@room.Model" selected disabled>@Model.ModelLabel</option>
-                }
-                else if (!Model.Models.Contains(room.Model))
-                {
-                    <option value="@room.Model" selected disabled>@room.Model (허용 목록에 없음)</option>
-                }
-            </select>
-        </label>
-        <label><span class="muted">추론 강도</span>
-            <select name="effort">
-                <option value="" selected="@(room.Effort is null)">@RoomEffort.Name(null)</option>
-                @foreach (var e in RoomEffort.Levels)
-                {
-                    <option value="@e" selected="@(e == room.Effort)">@RoomEffort.Name(e)</option>
-                }
-            </select>
-        </label>
+        @if (room.IsCodexConductor)
+        {
+            @* Codex 지휘자 방: 이 계정의 Codex 모델 · 강도 (빈 값 = Codex 기본). 목록에 없는 지금 값은 고른 채로 보인다 — 그대로 두면 서버가 목록을 보지 않는다 *@
+            var codexModels = Model.CodexModelList;
+            var efforts = codexModels.FirstOrDefault(m => m.Slug == room.Model) is { Efforts.Count: > 0 } known ? known.Efforts : GroupChat.CodexEfforts;
+            <label><span class="muted">모델</span>
+                <select name="model">
+                    <option value="" selected="@(room.Model.Length == 0)">Codex 기본 모델</option>
+                    @foreach (var cm in codexModels)
+                    {
+                        <option value="@cm.Slug" selected="@(cm.Slug == room.Model)">@cm.Name</option>
+                    }
+                    @if (room.Model.Length > 0 && codexModels.All(m => m.Slug != room.Model))
+                    {
+                        <option value="@room.Model" selected>@room.Model (목록에 없음)</option>
+                    }
+                </select>
+            </label>
+            <label><span class="muted">추론 강도</span>
+                <select name="effort">
+                    <option value="" selected="@(room.Effort is null)">Codex 기본 강도</option>
+                    @foreach (var e in efforts)
+                    {
+                        <option value="@e" selected="@(e == room.Effort)">@e</option>
+                    }
+                    @if (room.Effort is { } current && !efforts.Contains(current))
+                    {
+                        <option value="@current" selected>@current (이 모델 목록에 없음)</option>
+                    }
+                </select>
+            </label>
+        }
+        else
+        {
+            <label><span class="muted">모델</span>
+                <select name="model">
+                    @foreach (var m in Model.Models)
+                    {
+                        <option value="@m" selected="@(m == room.Model)">@m</option>
+                    }
+                    @if (room.Engine == RoomEngines.Codex)
+                    {
+                        <option value="@room.Model" selected disabled>@Model.ModelLabel</option>
+                    }
+                    else if (!Model.Models.Contains(room.Model))
+                    {
+                        <option value="@room.Model" selected disabled>@room.Model (허용 목록에 없음)</option>
+                    }
+                </select>
+            </label>
+            <label><span class="muted">추론 강도</span>
+                <select name="effort">
+                    <option value="" selected="@(room.Effort is null)">@RoomEffort.Name(null)</option>
+                    @foreach (var e in RoomEffort.Levels)
+                    {
+                        <option value="@e" selected="@(e == room.Effort)">@RoomEffort.Name(e)</option>
+                    }
+                </select>
+            </label>
+        }
         <label><span class="muted">권한</span>
             <select name="level">
                 @foreach (var lv in Enum.GetValues<PermissionLevel>())
@@ -61,9 +96,17 @@
     </form>
     <dl class="side-info">
         <dt>작업 폴더</dt><dd>@room.Workspace <span class="mono muted">@(Model.WorkspacePath ?? "(허용 목록에 없음)")</span></dd>
-        <dt>세션</dt><dd class="mono" title="이 앱 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요">@room.SessionId</dd>
-        <dt>컨텍스트</dt><dd>@(room.ContextTokens is { } t ? RoomModel.Tokens(t) + (room.ContextWindow is > 0 and var w ? " / " + RoomModel.Tokens(w) : "") : "—")</dd>
-        <dt>비용</dt><dd title="claude가 알려 준 세션 누적 비용 (클라이언트 추정)">@(room.TotalCostUsd is { } cost ? "≈$" + cost.ToString("0.000") : "—")</dd>
+        @if (room.IsCodexConductor)
+        {
+            <dt>Codex 대화</dt><dd class="mono" title="Codex 스레드 — 다음 말부터 이어 간다 (/clear는 새 방)">@(room.CodexThread ?? "첫 말 뒤에 생깁니다")</dd>
+            <dt>토큰</dt><dd title="이 방 턴마다 Codex가 알려 준 모델 호출 몫의 합 (ChatGPT 구독 — 비용 대신)">입력 @RoomModel.Tokens(room.CodexInputTokens) · 출력 @RoomModel.Tokens(room.CodexOutputTokens)</dd>
+        }
+        else
+        {
+            <dt>세션</dt><dd class="mono" title="이 앱 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요">@room.SessionId</dd>
+            <dt>컨텍스트</dt><dd>@(room.ContextTokens is { } t ? RoomModel.Tokens(t) + (room.ContextWindow is > 0 and var w ? " / " + RoomModel.Tokens(w) : "") : "—")</dd>
+            <dt>비용</dt><dd title="claude가 알려 준 세션 누적 비용 (클라이언트 추정)">@(room.TotalCostUsd is { } cost ? "≈$" + cost.ToString("0.000") : "—")</dd>
+        }
         <dt>만든 때</dt><dd>@room.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</dd>
         <dt>마지막 실행</dt><dd>@(room.LastRunAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "—")</dd>
         @* 이 방 스티커 팩 (4차 D2 — 결정 "전체 + 방별"): 비우면 전체 설정(설정 화면)을 따른다.
@@ -89,7 +132,11 @@
             </dd>
         }
         @* 서브에이전트 (Claude 앱 기능 D, 결정 "보인다"): 마지막 실행의 init 목록. 방 단계의 도구 · 규칙 · 승인을 그대로 따른다 *@
-        @if (ClaudeArgs.AllowsAgents(room.Level))
+        @if (room.IsCodexConductor)
+        {
+            @* Codex 방은 서브에이전트를 쓰지 않는다 *@
+        }
+        else if (ClaudeArgs.AllowsAgents(room.Level))
         {
             <dt>서브에이전트</dt>
             <dd>@(Model.Agents is { Count: > 0 } agents ? string.Join(" · ", agents) : "이 방이 한 번 돈 뒤에 보입니다") <span class="muted">(이 방 권한 안에서만)</span></dd>
@@ -252,7 +299,13 @@
             </li>
         }
     </ul>
-    @* Unity 프로젝트 연결 (결정: 명령 방만 · 권한 나누지 않음 — 연결하면 편집) *@
+    @* Unity 프로젝트 연결 (결정: 명령 방만 · 권한 나누지 않음 — 연결하면 편집). Codex 방은 Unity MCP를 붙이지 않는다 *@
+    @if (room.IsCodexConductor)
+    {
+        <p class="muted side-settings-note">Codex 방은 Unity 프로젝트를 연결하지 않습니다 — Claude 방을 쓰세요.</p>
+    }
+    else
+    {
     <div class="mcp-unity">
         <label for="side-unity"><b>Unity 프로젝트</b></label>
         @if (!ClaudeArgs.RunsCommands(room.Level) && room.UnityProject is null)
@@ -279,6 +332,7 @@
             <p class="muted side-settings-note">연결하면 지휘자가 열린 에디터를 묻지 않고 조작합니다 (씬 · 에셋 편집 · 빌드 · 패키지 포함). C# 코드 실행(script_eval · script_run)도 묻지 않고 돌며, 편집 금지 경로도 막지 못합니다. capture 그림(게임 · 씬 · 에디터 창)은 대화 기록에 남습니다.</p>
         }
     </div>
+    }
 </section>
 <section class="side-sec" data-tab="files" id="side-sec-files" role="tabpanel" aria-labelledby="side-tab-files">
     @{ var files = Model.AttachmentFiles; }

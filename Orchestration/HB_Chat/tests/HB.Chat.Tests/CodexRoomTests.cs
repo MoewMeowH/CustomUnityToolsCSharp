@@ -1,0 +1,491 @@
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+using HB.Chat;
+using HB.Orchestration.Shared;
+using Microsoft.Extensions.Options;
+
+namespace HB.Chat.Tests;
+
+/// <summary>
+/// 혼자 쓰는 Codex 지휘자 방 끝까지: 방 → RoomHub → CodexConductor → 가짜 app-server(<see cref="FakeAppServer"/>).
+/// 대화 기록 · 스레드 · 토큰 · 명령 카드 · 단계 내림 · 편집 판정 · MCP 도구 판정 · 중지 · 섞임 거절.
+/// </summary>
+[Collection(nameof(CodexConductorTests))] // 실행기의 기동 상한(정적 값)을 바꾸는 시험과 겹치지 않게
+public sealed class CodexRoomTests : IDisposable
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "hbchat-codexroom-" + Guid.NewGuid().ToString("N"));
+    private readonly string _ws;
+    private readonly ChatOptions _options;
+    private readonly RoomStore _store;
+    private readonly RoomHub _hub;
+    private readonly ChatTranscripts _transcripts;
+    private readonly List<FakeAppServer> _servers = [];
+
+    /// <summary>다음에 띄울 가짜 서버를 꾸민다.</summary>
+    private Action<FakeAppServer> _setup = _ => { };
+
+    public CodexRoomTests()
+    {
+        _ws = Path.Combine(_dir, "ws");
+        Directory.CreateDirectory(_ws);
+        Directory.CreateDirectory(Path.Combine(_dir, "projects"));
+        File.WriteAllText(Path.Combine(_ws, ".mcp.json"), """{"mcpServers":{"hb-orchestration":{"command":"dotnet","args":["x.dll"]}}}""");
+        _options = new ChatOptions
+        {
+            DataDir = Path.Combine(_dir, "data"),
+            ClaudeProjectsDir = Path.Combine(_dir, "projects"),
+            Workspaces = new(StringComparer.OrdinalIgnoreCase) { ["ws"] = _ws },
+            CodexHome = Path.Combine(_dir, "codexhome"),
+            ApprovalTimeoutSeconds = 20,
+        };
+        _store = new RoomStore(Path.Combine(_dir, "data", "rooms.json"));
+        _transcripts = new ChatTranscripts(() => Path.Combine(_dir, "projects"), () => _options.DataFolder);
+        _hub = new RoomHub(_store, _transcripts, Options.Create(_options))
+        {
+            Log = new ApprovalLog(() => _options.DataFolder),
+            CodexAppServerFactory = (args, cwd, env) =>
+            {
+                var s = new FakeAppServer(args, env);
+                _setup(s);
+                lock (_servers) _servers.Add(s);
+                return s;
+            },
+        };
+        new CodexSettings(() => _options.DataFolder, _options.WorkspacePath).Save(["ws"]);
+    }
+
+    public void Dispose()
+    {
+        _hub.Dispose();
+        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    private Room CodexRoom(PermissionLevel level = PermissionLevel.Command) =>
+        _store.Create("ws", level, "gpt-test", null, effort: "medium", shape: r => r with { Engine = RoomEngines.Codex });
+
+    private FakeAppServer Last()
+    {
+        lock (_servers) return _servers[^1];
+    }
+
+    private static async Task<List<LiveEvent>> Until(Channel<LiveEvent> ch, Func<LiveEvent, bool> last)
+    {
+        var seen = new List<LiveEvent>();
+        using var cts = new CancellationTokenSource(Wait);
+        try
+        {
+            await foreach (var ev in ch.Reader.ReadAllAsync(cts.Token))
+            {
+                if (ev.Kind is "rooms" or "face") continue;
+                seen.Add(ev);
+                if (last(ev)) break;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw new TimeoutException("기다리던 알림이 오지 않음. 본 알림: " + string.Join(", ", seen.Select(e => e.Kind + (e.Text is { } t ? "(" + t[..Math.Min(60, t.Length)] + ")" : ""))));
+        }
+        return seen;
+    }
+
+    private async Task<LiveEvent> RunToEnd(Room room, string text, Channel<LiveEvent>? ch = null)
+    {
+        ch ??= _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, text));
+        return (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
+    }
+
+    private List<ChatEntry> Chat(Room room) => _transcripts.Read(room.SessionId)?.Entries.ToList() ?? [];
+
+    private static JsonObject Elicit(string server, string tool, JsonObject? args = null) => new()
+    {
+        ["serverName"] = server,
+        ["threadId"] = "th",
+        ["turnId"] = "tu-1",
+        ["message"] = "도구 승인",
+        ["mode"] = "form",
+        ["_meta"] = new JsonObject { ["codex_approval_kind"] = "mcp_tool_call", ["tool_name"] = tool, ["tool_params"] = args ?? [] },
+    };
+
+    [Fact]
+    public async Task Turn_LogsChat_SavesThreadAndTokens_NextTurnResumes()
+    {
+        var room = CodexRoom();
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.NotifyAsync("item/agentMessage/delta", new JsonObject { ["delta"] = "끝", ["itemId"] = "m1" });
+            var cmd = new JsonObject { ["type"] = "commandExecution", ["id"] = "c1", ["command"] = "git status", ["cwd"] = "C:/ws" };
+            await f.NotifyAsync("item/started", new JsonObject { ["item"] = cmd });
+            await f.NotifyAsync("item/completed", new JsonObject { ["item"] = cmd.DeepClone() });
+            await f.NotifyAsync("thread/tokenUsage/updated", new JsonObject { ["tokenUsage"] = new JsonObject { ["last"] = new JsonObject { ["inputTokens"] = 10, ["outputTokens"] = 2 }, ["total"] = new JsonObject { ["inputTokens"] = 10 } } });
+            await f.NotifyAsync("thread/tokenUsage/updated", new JsonObject { ["tokenUsage"] = new JsonObject { ["last"] = new JsonObject { ["inputTokens"] = 5, ["outputTokens"] = 1 }, ["total"] = new JsonObject { ["inputTokens"] = 15 } } });
+            await f.AgentMessageAsync("m1", "끝");
+            await f.CompleteTurnAsync();
+        };
+        var end = await RunToEnd(room, "안녕");
+        Assert.True(end.Ok, end.Text);
+
+        var saved = _store.Get(room.Id)!;
+        Assert.Equal("th-new", saved.CodexThread);
+        Assert.NotNull(saved.RulesHash);
+        Assert.Equal(15, saved.CodexInputTokens); // last만 더한다 (total은 스레드 누적)
+        Assert.Equal(3, saved.CodexOutputTokens);
+        Assert.Null(saved.LastError);
+        var chat = Chat(room);
+        Assert.Equal(ChatSpeaker.User, chat[0].Speaker);
+        Assert.Equal("안녕", chat[0].Text);
+        Assert.Equal(ChatSpeaker.Conductor, chat[1].Speaker);
+        Assert.Equal("끝", chat[1].Text);
+        Assert.Equal([RoomHub.CodexCommandTool], chat[1].Tools);
+        // 스레드 인자: 명령 단계 · 모델 · 규칙 · MCP 서버(기본 서버 = 승인 요청 · work_revert 숨김)
+        var started = Last().Requests("thread/start").Single()["params"]!;
+        Assert.Equal("untrusted", (string?)started["approvalPolicy"]);
+        Assert.Equal("gpt-test", (string?)started["model"]);
+        Assert.False(string.IsNullOrWhiteSpace((string?)started["developerInstructions"]));
+        var orch = started["config"]!["mcp_servers"]!["hb-orchestration"]!;
+        Assert.Equal("prompt", (string?)orch["default_tools_approval_mode"]);
+        Assert.Equal("work_revert", (string?)orch["disabled_tools"]![0]);
+        Assert.Equal("dotnet", (string?)orch["command"]);
+
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.AgentMessageAsync("m2", "둘째");
+            await f.CompleteTurnAsync();
+        };
+        end = await RunToEnd(room, "다음");
+        Assert.True(end.Ok, end.Text);
+        var resumed = Last().Requests("thread/resume").Single()["params"]!;
+        Assert.Equal("th-new", (string?)resumed["threadId"]);
+        Assert.Null(resumed["developerInstructions"]);
+        Assert.Equal(4, Chat(room).Count);
+    }
+
+    [Fact]
+    public async Task CommandCard_Allow_Accepts()
+    {
+        var room = CodexRoom();
+        var answer = new TaskCompletionSource<JsonObject>();
+        _setup = s => s.OnTurn = async f =>
+        {
+            answer.SetResult(await f.RequestAsync("a1", "item/commandExecution/requestApproval", new JsonObject { ["itemId"] = "c1", ["command"] = "dotnet build", ["cwd"] = _ws }));
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "빌드"));
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Equal(RoomHub.CodexCommandTool, card.Tool);
+        Assert.Equal("dotnet build", card.Summary);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        Assert.Equal("accept", (string?)(await answer.Task.WaitAsync(Wait))["result"]!["decision"]);
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    [Fact]
+    public async Task CommandCard_Deny_Declines()
+    {
+        var room = CodexRoom();
+        var answer = new TaskCompletionSource<JsonObject>();
+        _setup = s => s.OnTurn = async f =>
+        {
+            answer.SetResult(await f.RequestAsync("a1", "item/commandExecution/requestApproval", new JsonObject { ["command"] = "rm x" }));
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "지워"));
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
+        Assert.Equal("decline", (string?)(await answer.Task.WaitAsync(Wait))["result"]!["decision"]);
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    [Fact]
+    public async Task LoweredLevel_DeclinesWithoutCard()
+    {
+        var room = CodexRoom();
+        var answer = new TaskCompletionSource<JsonObject>();
+        _setup = s => s.OnTurn = async f =>
+        {
+            _store.Update(room.Id, r => r with { Level = PermissionLevel.Read }); // 턴 도중 내림
+            answer.SetResult(await f.RequestAsync("a1", "item/commandExecution/requestApproval", new JsonObject { ["command"] = "dir" }));
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "목록"));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("decline", (string?)(await answer.Task.WaitAsync(Wait))["result"]!["decision"]);
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+    }
+
+    [Fact]
+    public async Task FileChange_InsideWorkspaceAccepted_ProtectedDeclined_NoCards()
+    {
+        var room = CodexRoom();
+        JsonObject? inside = null, guarded = null;
+        _setup = s => s.OnTurn = async f =>
+        {
+            async Task<JsonObject> Edit(string id, string path)
+            {
+                await f.NotifyAsync("item/started", new JsonObject { ["item"] = new JsonObject { ["type"] = "fileChange", ["id"] = id, ["changes"] = new JsonArray(new JsonObject { ["path"] = path, ["kind"] = new JsonObject { ["type"] = "add" } }) } });
+                return await f.RequestAsync("r-" + id, "item/fileChange/requestApproval", new JsonObject { ["itemId"] = id });
+            }
+            inside = await Edit("f1", Path.Combine(_ws, "notes.txt"));
+            guarded = await Edit("f2", Path.Combine(_ws, ".claude", "settings.json"));
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        var end = await RunToEnd(room, "고쳐", ch);
+        Assert.True(end.Ok, end.Text);
+        Assert.Equal("accept", (string?)inside!["result"]!["decision"]);
+        Assert.Equal("decline", (string?)guarded!["result"]!["decision"]);
+    }
+
+    [Fact]
+    public async Task FileChange_ReadLevel_Declined()
+    {
+        var room = CodexRoom(PermissionLevel.Read);
+        JsonObject? answer = null;
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.NotifyAsync("item/started", new JsonObject { ["item"] = new JsonObject { ["type"] = "fileChange", ["id"] = "f1", ["changes"] = new JsonArray(new JsonObject { ["path"] = Path.Combine(_ws, "a.txt") }) } });
+            answer = await f.RequestAsync("r1", "item/fileChange/requestApproval", new JsonObject { ["itemId"] = "f1" });
+            await f.CompleteTurnAsync();
+        };
+        await RunToEnd(room, "고쳐");
+        Assert.Equal("decline", (string?)answer!["result"]!["decision"]);
+        var started = Last().Requests("thread/start").Single()["params"]!;
+        Assert.Equal("read-only", (string?)started["sandbox"]);
+        Assert.Equal("on-request", (string?)started["approvalPolicy"]);
+    }
+
+    [Fact]
+    public async Task McpTools_OrchestrationAccepted_WorkRevertUnknownServerAndUnknownModeDeclined()
+    {
+        var room = CodexRoom();
+        var answers = new Dictionary<string, JsonObject>();
+        _setup = s => s.OnTurn = async f =>
+        {
+            answers["list"] = await f.RequestAsync("e1", "mcpServer/elicitation/request", Elicit("hb-orchestration", "list_modes"));
+            answers["revert"] = await f.RequestAsync("e2", "mcpServer/elicitation/request", Elicit("hb-orchestration", "work_revert"));
+            answers["mode"] = await f.RequestAsync("e3", "mcpServer/elicitation/request", Elicit("hb-orchestration", "run_mode", new JsonObject { ["mode"] = "no_such_mode", ["input"] = "x" }));
+            answers["other"] = await f.RequestAsync("e4", "mcpServer/elicitation/request", Elicit("someone", "do"));
+            answers["input"] = await f.RequestAsync("e5", "item/tool/requestUserInput", new JsonObject { ["questions"] = new JsonArray() });
+            await f.CompleteTurnAsync();
+        };
+        var end = await RunToEnd(room, "도구");
+        Assert.True(end.Ok, end.Text);
+        Assert.Equal("accept", (string?)answers["list"]["result"]!["action"]);
+        Assert.Equal("decline", (string?)answers["revert"]["result"]!["action"]);
+        Assert.Equal("decline", (string?)answers["mode"]["result"]!["action"]);
+        Assert.Equal("decline", (string?)answers["other"]["result"]!["action"]);
+        Assert.Empty(answers["input"]["result"]!["answers"]!.AsObject());
+    }
+
+    [Fact]
+    public async Task Stop_LogsPartialAsStopped_KeepsThread()
+    {
+        var room = CodexRoom();
+        var writing = new TaskCompletionSource();
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.NotifyAsync("item/agentMessage/delta", new JsonObject { ["delta"] = "쓰다 만 답", ["itemId"] = "m1" });
+            writing.SetResult();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "길게"));
+        await writing.Task.WaitAsync(Wait);
+        await Until(ch, e => e.Kind == "partial" || e.Text?.Contains("쓰다 만") == true);
+        _hub.Stop(room.Id);
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Single(Last().Requests("turn/interrupt"));
+        var chat = Chat(room);
+        Assert.Equal("쓰다 만 답\n\n(중지됨)", chat[^1].Text);
+        Assert.Equal("th-new", _store.Get(room.Id)!.CodexThread); // 입력은 스레드에 들어갔다
+    }
+
+    [Fact]
+    public async Task MixedUserConfig_RefusesTurn_NotesError_NoThread()
+    {
+        var room = CodexRoom();
+        _setup = s => s.Effective = new JsonObject { ["profile"] = "work" };
+        var end = await RunToEnd(room, "안녕");
+        Assert.False(end.Ok);
+        Assert.Contains("profile", end.Text);
+        Assert.Empty(Last().Requests("thread/start"));
+        var saved = _store.Get(room.Id)!;
+        Assert.Null(saved.CodexThread);
+        Assert.Null(saved.RulesHash);
+        var chat = Chat(room);
+        Assert.Equal("안녕", chat[0].Text);
+        Assert.Equal(ChatSpeaker.System, chat[^1].Speaker);
+        Assert.Contains("실행 오류", chat[^1].Text);
+    }
+
+    [Fact]
+    public async Task UserServers_AreDisabled_SameNameOverwritten()
+    {
+        var room = CodexRoom();
+        _setup = s =>
+        {
+            s.OnTurn = f => f.CompleteTurnAsync();
+            s.Effective = new JsonObject
+            {
+            ["mcp_servers"] = new JsonObject
+            {
+                ["blender"] = new JsonObject { ["command"] = "uvx", ["env"] = new JsonObject { ["SECRET"] = "s3cr3t" } },
+                ["hb-orchestration"] = new JsonObject { ["command"] = "old", ["env_vars"] = new JsonArray("OLD") },
+            },
+            };
+        };
+        var end = await RunToEnd(room, "안녕");
+        Assert.True(end.Ok, end.Text);
+        var config = Last().Requests("thread/start").Single()["params"]!["config"]!;
+        Assert.False((bool?)config["mcp_servers"]!["blender"]!["enabled"]);
+        Assert.Equal("dotnet", (string?)config["mcp_servers"]!["hb-orchestration"]!["command"]);
+        Assert.Empty(config["mcp_servers"]!["hb-orchestration"]!["env_vars"]!.AsArray());
+        Assert.DoesNotContain("s3cr3t", config.ToJsonString()); // 실효 설정의 비밀 값을 옮기지 않는다
+    }
+
+    [Fact]
+    public async Task InconsistentCodexRecord_IsNotRun()
+    {
+        // 단톡방 표시가 반쯤만 있는 Codex 방 — 지휘자도 구성원도 아니다
+        var room = _store.Create("ws", PermissionLevel.Command, "", null, shape: r => r with { Engine = RoomEngines.Codex, GroupId = "aaaaaaaaaaaa" });
+        var end = await RunToEnd(room, "안녕");
+        Assert.False(end.Ok);
+        Assert.Contains("방 구성 오류", end.Text);
+        lock (_servers) Assert.Empty(_servers);
+    }
+
+    [Fact]
+    public async Task AppRunMode_AsksWithPlainCard()
+    {
+        ModeCardTests.WriteServer(Path.Combine(_dir, "srv"), ws: _ws);
+        var room = CodexRoom(PermissionLevel.App);
+        var answers = new Dictionary<string, JsonObject>();
+        var args = new JsonObject { ["mode"] = "design_main", ["input"] = "설계안", ["context"] = new JsonArray(new JsonObject { ["path"] = "src/a.cs", ["startLine"] = 1, ["endLine"] = 9 }) };
+        _setup = s => s.OnTurn = async f =>
+        {
+            answers["allow"] = await f.RequestAsync("e1", "mcpServer/elicitation/request", Elicit("hb-orchestration", "run_mode", args.DeepClone().AsObject()));
+            answers["deny"] = await f.RequestAsync("e2", "mcpServer/elicitation/request", Elicit("hb-orchestration", "run_mode", args.DeepClone().AsObject()));
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "설계"));
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Equal("mcp__hb-orchestration__run_mode", card.Tool);
+        Assert.StartsWith("design_main", card.Summary);
+        Assert.Contains("src/a.cs:1-9", card.Summary);
+        Assert.Contains("설계안", card.Summary);
+        Assert.Null(card.Mode); // 입력을 고치는 모델 선택 카드가 아니다
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        var second = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Null(_hub.Decide(room.Id, second.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("accept", (string?)answers["allow"]["result"]!["action"]);
+        Assert.Equal("decline", (string?)answers["deny"]["result"]!["action"]);
+    }
+
+    [Fact]
+    public async Task CommandRunMode_NoCard()
+    {
+        ModeCardTests.WriteServer(Path.Combine(_dir, "srv"), ws: _ws);
+        var room = CodexRoom();
+        JsonObject? answer = null;
+        _setup = s => s.OnTurn = async f =>
+        {
+            answer = await f.RequestAsync("e1", "mcpServer/elicitation/request", Elicit("hb-orchestration", "run_mode", new JsonObject { ["mode"] = "design_main", ["input"] = "x" }));
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        await RunToEnd(room, "설계", ch);
+        Assert.Equal("accept", (string?)answer!["result"]!["action"]);
+    }
+
+    [Fact]
+    public async Task CommandCards_EscalatedNotTurnAllowable_EmptyDeclinedWithoutCard()
+    {
+        var room = CodexRoom();
+        var answers = new Dictionary<string, JsonObject>();
+        _setup = s => s.OnTurn = async f =>
+        {
+            answers["empty"] = await f.RequestAsync("a0", "item/commandExecution/requestApproval", new JsonObject { ["command"] = "  " });
+            answers["plain"] = await f.RequestAsync("a1", "item/commandExecution/requestApproval", new JsonObject { ["command"] = "dotnet test" });
+            answers["up"] = await f.RequestAsync("a2", "item/commandExecution/requestApproval", new JsonObject { ["command"] = "curl x", ["reason"] = "네트워크 필요" });
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "시험"));
+        var plain = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Equal("dotnet test", plain.Summary); // 빈 명령은 카드 없이 거절됐다
+        Assert.True(plain.TurnAllow);
+        Assert.Null(_hub.Decide(room.Id, plain.Id, ApprovalChoice.Allow, null));
+        var up = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Equal("curl x", up.Summary);
+        Assert.False(up.TurnAllow); // 샌드박스 밖 명령은 "이 턴 동안 묻지 않기"로 풀지 않는다
+        Assert.Null(_hub.Decide(room.Id, up.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("decline", (string?)answers["empty"]["result"]!["decision"]);
+        Assert.Equal("accept", (string?)answers["plain"]["result"]!["decision"]);
+        Assert.Equal("decline", (string?)answers["up"]["result"]!["decision"]);
+    }
+
+    [Fact]
+    public async Task RaisedMidTurn_EditJudgedAtStartLevel()
+    {
+        var room = CodexRoom();
+        JsonObject? answer = null;
+        _setup = s => s.OnTurn = async f =>
+        {
+            _store.Update(room.Id, r => r with { Level = PermissionLevel.App }); // 턴 도중 올림 — 다음 턴부터
+            await f.NotifyAsync("item/started", new JsonObject { ["item"] = new JsonObject { ["type"] = "fileChange", ["id"] = "f1", ["changes"] = new JsonArray(new JsonObject { ["path"] = Path.Combine(_ws, "CLAUDE.md") }) } });
+            answer = await f.RequestAsync("r1", "item/fileChange/requestApproval", new JsonObject { ["itemId"] = "f1" });
+            await f.CompleteTurnAsync();
+        };
+        await RunToEnd(room, "고쳐");
+        Assert.Equal("decline", (string?)answer!["result"]!["decision"]); // 명령 단계 보호 경로
+    }
+
+    [Fact]
+    public async Task Questions_ObjectAndTextOptions_LoggedWithAnswer()
+    {
+        var room = CodexRoom();
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.AgentMessageAsync("m1", "어느 쪽?", questions: JsonNode.Parse("""[{"title":"고르기","options":[{"label":"가","description":"설명"},"나",3]}]""")!.AsArray());
+            await f.CompleteTurnAsync();
+        };
+        var end = await RunToEnd(room, "물어봐");
+        Assert.True(end.Ok, end.Text);
+        Assert.Equal("어느 쪽?\n\n**고르기**\n- 가\n- 나", Chat(room)[^1].Text);
+    }
+
+    [Fact]
+    public async Task FailedTurn_LogsPartialThenNote()
+    {
+        var room = CodexRoom();
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.NotifyAsync("item/agentMessage/delta", new JsonObject { ["delta"] = "반쯤", ["itemId"] = "m1" });
+            await f.CompleteTurnAsync("failed", error: "usage limit");
+        };
+        var end = await RunToEnd(room, "길게");
+        Assert.False(end.Ok);
+        var chat = Chat(room);
+        Assert.StartsWith("반쯤", chat[^2].Text);
+        Assert.Equal(ChatSpeaker.System, chat[^1].Speaker);
+        Assert.Contains("실행 오류: usage limit", chat[^1].Text);
+    }
+
+    [Fact]
+    public async Task WorkspaceNotAllowed_RefusesBeforeLogging()
+    {
+        new CodexSettings(() => _options.DataFolder, _options.WorkspacePath).Save([]);
+        var room = CodexRoom();
+        var end = await RunToEnd(room, "안녕");
+        Assert.False(end.Ok);
+        Assert.Contains("Codex를 켜지 않았습니다", end.Text);
+        lock (_servers) Assert.Empty(_servers);
+        Assert.Empty(Chat(room));
+    }
+}

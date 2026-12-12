@@ -119,10 +119,21 @@ public sealed record Room
     /// <summary>자식 방이 맡은 구성원의 고정 ID (<see cref="GroupMember.Id"/>).</summary>
     public string? MemberId { get; init; }
 
-    /// <summary>실행 엔진: null = Claude Code, <see cref="RoomEngines.Codex"/> = Codex CLI (단톡방 구성원만, 읽기 전용). Codex면 Model은 Codex 모델(빈 값 = Codex 기본).</summary>
+    /// <summary>
+    /// 실행 엔진: null = Claude Code, <see cref="RoomEngines.Codex"/> = Codex CLI — 단톡방 구성원(읽기 전용, <see cref="IsCodexMember"/>) 또는
+    /// 혼자 쓰는 Codex 지휘자 방(<see cref="IsCodexConductor"/>). Codex면 Model은 Codex 모델(빈 값 = Codex 기본).
+    /// </summary>
     public string? Engine { get; init; }
 
-    /// <summary>Codex 구성원의 스레드 ID — 둘째 턴부터 resume으로 이어 간다.</summary>
+    /// <summary>혼자 쓰는 Codex 지휘자 방 — 단톡방 부모 · 자식이 아닌 Codex 방 (codex app-server로 돈다).</summary>
+    [JsonIgnore]
+    public bool IsCodexConductor => Engine == RoomEngines.Codex && GroupId is null && MemberId is null && !IsGroup;
+
+    /// <summary>단톡방 Codex 구성원 자식 방 (codex exec 읽기 전용). 지휘자도 구성원도 아닌 Codex 방은 실행하지 않는다 (방 구성 오류).</summary>
+    [JsonIgnore]
+    public bool IsCodexMember => Engine == RoomEngines.Codex && GroupId is not null && MemberId is not null && !IsGroup;
+
+    /// <summary>Codex 스레드 ID — 둘째 턴부터 resume으로 이어 간다 (구성원 · 지휘자 방 모두).</summary>
     public string? CodexThread { get; init; }
 
     /// <summary>

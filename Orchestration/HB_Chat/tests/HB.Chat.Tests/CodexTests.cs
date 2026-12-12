@@ -82,8 +82,10 @@ public sealed class CodexTests : IDisposable
     {
         var first = CodexRunner.Args(@"C:\ws", "gpt-test", "high", "규칙 \"따옴표\"\n둘째 줄 \\ 끝", null);
         // 사용자 설정(MCP 서버 · 훅)을 읽지 않고 샌드박스를 직접 고른다 · 셸 샌드박스 밖 도구는 끈다 (sol 리뷰 ②-P1)
+        // 프로젝트 AGENTS.md(지휘자용)는 구성원이 읽지 않는다 (사용자 결정 "구성원은 못 읽게")
         Assert.Equal(["exec", "--json", "--ignore-user-config", "-c", "windows.sandbox=\"unelevated\"", "-c", "web_search=\"disabled\"",
-            "-s", "read-only", "--skip-git-repo-check", "-C", @"C:\ws"], first.Take(12));
+            "-c", "project_doc_max_bytes=0", "-s", "read-only", "--skip-git-repo-check", "-C", @"C:\ws"], first.Take(14));
+        Assert.Contains("project_doc_max_bytes=0", CodexRunner.Args(@"C:\ws", null, null, null, "thread-1"));
         Assert.Equal(7, CodexRunner.DisabledFeatures.Count);
         foreach (var feature in CodexRunner.DisabledFeatures) // 목록 전부 (3cc5ce85df C3)
             Assert.Contains(first.Select((a, i) => (a, i)), p => p.a == feature && first[p.i - 1] == "--disable");

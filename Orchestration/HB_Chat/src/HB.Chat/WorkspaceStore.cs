@@ -557,6 +557,15 @@ public sealed partial class WorkspaceStore
     /// <summary>있는 폴더의 최종 경로 (링크 · subst · 짧은 이름이 풀린 것). 없거나 못 풀면 null — 늘 허용 폴더 저장에 쓴다.</summary>
     public static string? FinalFolder(string path) => Resolve(path);
 
+    /// <summary>
+    /// 쓰기 경로의 최종 경로 (<see cref="Locate"/>와 같은 모양 · 드라이브 · 링크 검사, 이름 검사는 하지 않음) — Codex 편집 판정이 작업 폴더 기준으로 비교한다.
+    /// 막히면 까닭, 아니면 null과 <paramref name="target"/>.
+    /// </summary>
+    public static string? FinalWriteTarget(string? filePath, out string target) => Locate(filePath, checkNames: false, out target);
+
+    /// <summary>child가 parent와 같거나 그 안인지 (구분자 경계 · 대소문자 무시).</summary>
+    public static bool SameOrInside(string child, string parent) => Same(child, parent) || Inside(child, parent);
+
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>child가 parent 안(같은 것은 아님)인지 — 구분자 경계로 본다 (F:/AI와 F:/AIX를 섞지 않게).</summary>

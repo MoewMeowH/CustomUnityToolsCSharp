@@ -56,7 +56,7 @@
             }
             <section class="u-panel-pad panel">
                 <h2 class="u-panel-title">새 방</h2>
-                <form method="post" asp-page-handler="Create" class="u-row-wrap">
+                <form method="post" asp-page-handler="Create" class="u-row-wrap room-create">
                     <label>작업 폴더
                         <select name="workspace">
                             @* 설정 파일 것 + 설정 화면에서 더한 것 (3차 d) *@
@@ -73,21 +73,42 @@
                             <option value="App">앱 (묻지 않음)</option>
                         </select>
                     </label>
+                    @* 엔진: Codex는 설정에서 고른 작업 폴더에서만 (ChatGPT 구독 · codex app-server). 모델 · 강도 칸은 엔진 것만 보내고 보인다 (chat.js syncRoomEngine) *@
+                    <label>엔진
+                        <select name="engine" title="이 방을 돌릴 CLI — Codex는 설정에서 고른 작업 폴더에서만">
+                            <option value="claude" selected>Claude</option>
+                            <option value="codex">Codex</option>
+                        </select>
+                    </label>
                     <label>모델
-                        <select name="model">
+                        <select name="model" data-engine="claude">
                             @foreach (var m in Model.Options.ModelList)
                             {
                                 <option value="@m" selected="@(m == Model.Options.DefaultModel)">@m</option>
                             }
                         </select>
+                        <select name="model" data-engine="codex" hidden disabled>
+                            <option value="" selected>Codex 기본 모델</option>
+                            @foreach (var cm in Model.CodexModelList)
+                            {
+                                <option value="@cm.Slug">@cm.Name</option>
+                            }
+                        </select>
                     </label>
                     @* 추론 강도 (Claude 앱 기능 B) — 곁칸 방 정보에서 나중에 바꿀 수 있다 *@
                     <label>추론 강도
-                        <select name="effort">
+                        <select name="effort" data-engine="claude">
                             <option value="" selected>@RoomEffort.Name(null)</option>
                             @foreach (var e in RoomEffort.Levels)
                             {
                                 <option value="@e">@RoomEffort.Name(e)</option>
+                            }
+                        </select>
+                        <select name="effort" data-engine="codex" hidden disabled>
+                            <option value="" selected>Codex 기본 강도</option>
+                            @foreach (var ce in GroupChat.CodexEfforts)
+                            {
+                                <option value="@ce">@ce</option>
                             }
                         </select>
                     </label>
@@ -99,7 +120,8 @@
                     읽기: @RoomRules.Describe(PermissionLevel.Read).<br />
                     명령: @RoomRules.Describe(PermissionLevel.Command).<br />
                     앱: @RoomRules.Describe(PermissionLevel.App, AppOptions.Value.AskAppWrites).<br />
-                    방의 세션은 이 앱 전용입니다 — Claude 앱 · CLI에서 이어 쓰지 마세요.
+                    방의 세션은 이 앱 전용입니다 — Claude 앱 · CLI에서 이어 쓰지 마세요.<br />
+                    Codex 방: <a href="/Settings">설정</a>에서 고른 작업 폴더에서만 됩니다 (지금: @(Model.CodexWorkspaces.Count == 0 ? "없음" : string.Join(", ", Model.CodexWorkspaces))). 같은 세 단계를 Codex 샌드박스 · 승인 카드로 지키고, 터미널 · 지휘자 브라우저 · 기억 · 외부 에이전트(작업 모드 빼고)를 씁니다 — 계획 먼저 · Unity · 크롬 · 질문 카드는 없습니다.
                 </p>
             </section>
             @* 새 단톡방: 구성원 2~4명 · 구성원마다 단계(⑤) · 기본 MCP는 고름(기본 끔) *@

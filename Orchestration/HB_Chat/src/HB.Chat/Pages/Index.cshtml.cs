@@ -164,20 +164,31 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         return Redirect("/?trash=1");
     }
 
-    public IActionResult OnPostCreate(string workspace, PermissionLevel level, string model, string? title, string? effort = null)
+    /// <summary>
+    /// 새 방. engine: 비거나 "claude"면 Claude 방, "codex"면 혼자 쓰는 Codex 지휘자 방 — Codex를 켠 작업 폴더만, 모델 · 강도는 Codex 목록
+    /// (사용자 결정 "방 만들 때 엔진 고르기" — 한 방은 끝까지 한 엔진). 그 밖의 엔진 값은 거절.
+    /// </summary>
+    public IActionResult OnPostCreate(string workspace, PermissionLevel level, string model, string? title, string? effort = null, string? engine = null)
     {
         var o = options.Value;
-        var (cleanEffort, effortError) = RoomEffort.Clean(effort);
-        Error = o.WorkspacePath(workspace) is null ? "허용 목록에 없는 작업 폴더입니다."
+        var codex = engine == RoomEngines.Codex;
+        var (cleanEffort, effortError) = codex ? (string.IsNullOrWhiteSpace(effort) ? null : effort.Trim(), null) : RoomEffort.Clean(effort);
+        var cleanModel = codex ? (model ?? "").Trim() : model;
+        Error = engine is not (null or "" or "claude" or RoomEngines.Codex) ? "알 수 없는 엔진입니다."
+            : o.WorkspacePath(workspace) is null ? "허용 목록에 없는 작업 폴더입니다."
+            : codex && groups.CodexSettings?.Allowed(workspace) != true ? $"작업 폴더 '{workspace}'에서는 Codex를 켜지 않았습니다 — 설정 화면의 'Codex'에서 고르세요."
+            : codex ? CodexModels.Check(cleanModel, cleanEffort, CodexModels.Available())
             : !o.ModelList.Contains(model, StringComparer.Ordinal) ? "허용 목록에 없는 모델입니다."
-            : !Enum.IsDefined(level) ? "알 수 없는 권한 단계입니다."
+            : null;
+        Error ??= !Enum.IsDefined(level) ? "알 수 없는 권한 단계입니다."
             : effortError
             ?? (title is { Length: > 200 } ? "제목이 너무 깁니다." : null);
         if (Error is null)
         {
             try
             {
-                var room = store.Create(workspace, level, model, title, effort: cleanEffort);
+                var room = store.Create(workspace, level, cleanModel, title, effort: cleanEffort,
+                    shape: codex ? r => r with { Engine = RoomEngines.Codex } : null);
                 hub.Touch(room.Id); // 다른 탭의 목록에도 보이게
                 return Redirect($"/Room/{room.Id}");
             }

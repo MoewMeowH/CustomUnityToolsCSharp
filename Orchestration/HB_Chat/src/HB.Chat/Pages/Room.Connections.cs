@@ -143,7 +143,7 @@ public sealed partial class RoomModel
     public IActionResult OnPostUnity(string id, string? project)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (GroupSettingsRefusal(room) is { } refusal) return BadRequest(refusal);
+        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
         var p = string.IsNullOrWhiteSpace(project) ? null : project.Trim();
         if (p is not null)
         {

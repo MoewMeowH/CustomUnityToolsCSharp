@@ -197,7 +197,14 @@
         const model = form.querySelector("select[name=model]");
         if (on && pickModel && model && [...model.options].some(o => o.value === "sonnet")) model.value = "sonnet";
     }
+    // ---- 새 방: 엔진 칸에 맞춰 모델 · 강도 칸을 바꾼다 — 숨긴 칸은 꺼서 보내지 않는다 (같은 이름 model · effort가 둘씩) ----
+    function syncRoomEngine(engine) {
+        const form = engine?.closest("form.room-create");
+        if (!form) return;
+        form.querySelectorAll("[data-engine]").forEach(el => { const on = el.dataset.engine === engine.value; el.hidden = !on; el.disabled = !on; });
+    }
     document.addEventListener("change", (e) => {
+        if (e.target instanceof Element && e.target.matches("form.room-create select[name=engine]")) syncRoomEngine(e.target);
         if (e.target instanceof Element && e.target.matches("form.group-create select[name=engines]")) syncEngine(e.target);
         if (e.target instanceof Element && e.target.matches("form.group-create input[name=playground]")) syncPlaygroundForm(e.target, true);
     });
@@ -211,6 +218,7 @@
     // 뒤로 가기 · 양식 복원으로 엔진 칸이 Codex로 돌아와도 맞추게 (C6)
     window.addEventListener("pageshow", () => {
         document.querySelectorAll("form.group-create select[name=engines]").forEach(syncEngine);
+        document.querySelectorAll("form.room-create select[name=engine]").forEach(syncRoomEngine);
         document.querySelectorAll("form.group-create input[name=playground]").forEach(b => syncPlaygroundForm(b, false));
     });
     searchBox?.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });

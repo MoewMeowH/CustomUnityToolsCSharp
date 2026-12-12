@@ -712,7 +712,7 @@ public sealed class SettingsModel(
             // 켠 방: 휴지통 밖, 작업 폴더에 같은 이름이 없어 이 앱 서버를 실제로 쓰는 방만 (모든 방 기본 켬 포함). 직접 돌지 않는 단톡방 본체 ·
             // MCP를 쓰지 않는 Codex 구성원 방은 뺀다. 작업 폴더 .mcp.json 읽기(InWorkspace)는 켠 방에서만 — 맨 뒤
             .. (options.Value.AppMcp?.All() ?? []).Select(s => new McpRow(s.Name, AppMcpStore.TransportOf(s.Entry), AppMcpStore.Describe(s.Entry),
-                all.Count(r => r.DeletedAt is null && r.Engine != RoomEngines.Codex && !r.IsGroup
+                all.Count(r => r.DeletedAt is null && !r.IsCodexMember && !r.IsGroup
                     && AppMcpStore.RoomServers(r, options.Value.AppMcp, [], GroupChat.IsPlaygroundMember(store, r)).Contains(s.Name, StringComparer.OrdinalIgnoreCase)
                     && !InWorkspace(r, s.Name)),
                 AppMcpStore.SecretWarnings(s.Entry), options.Value.AppMcp!.IsAlwaysOn(s.Name))),

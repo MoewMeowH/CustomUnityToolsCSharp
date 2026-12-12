@@ -203,7 +203,7 @@ public sealed partial class RoomModel(
     public IActionResult OnGetCodexLog(string id)
     {
         Response.Headers.CacheControl = "no-store";
-        if (!Load(id) || Room.Engine != RoomEngines.Codex) return NotFound();
+        if (!Load(id) || !Room.IsCodexMember) return NotFound();
         return Partial("_CodexLog", this);
     }
 
@@ -302,11 +302,25 @@ public sealed partial class RoomModel(
     public IActionResult OnPostSettings(string id, string? model, string? effort, PermissionLevel? level, PermissionLevel? expectedLevel)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        if (store.Get(id) is { } target && GroupSettingsRefusal(target) is { } refusal) return BadRequest(refusal);
-        if (model is null || !options.Value.ModelList.Contains(model, StringComparer.Ordinal) || !ClaudeArgs.IsSafeName(model))
-            return BadRequest("허용 목록에 없는 모델입니다.");
-        var (cleanEffort, effortError) = RoomEffort.Clean(effort);
-        if (effortError is not null) return BadRequest(effortError);
+        var current = store.Get(id);
+        if (current is { } target && GroupSettingsRefusal(target) is { } refusal) return BadRequest(refusal);
+        string? cleanEffort;
+        if (current is { IsCodexConductor: true })
+        {
+            // Codex 지휘자 방: Codex 모델 · 강도 목록으로 검사. 지금 값 그대로면 목록을 보지 않는다 —
+            // 목록이 비었거나 바뀌어도 단계만 내리기가 막히지 않게 (P5 C-06)
+            model = (model ?? "").Trim();
+            cleanEffort = string.IsNullOrWhiteSpace(effort) ? null : effort.Trim();
+            if ((model != current.Model || cleanEffort != current.Effort) && CodexModels.Check(model, cleanEffort, CodexModels.Available()) is { } codexError)
+                return BadRequest(codexError);
+        }
+        else
+        {
+            if (model is null || !options.Value.ModelList.Contains(model, StringComparer.Ordinal) || !ClaudeArgs.IsSafeName(model))
+                return BadRequest("허용 목록에 없는 모델입니다.");
+            (cleanEffort, var effortError) = RoomEffort.Clean(effort);
+            if (effortError is not null) return BadRequest(effortError);
+        }
         if (level is not { } lv || !Enum.IsDefined(lv)) return BadRequest("알 수 없는 권한 단계입니다.");
         // 폼을 그릴 때의 단계와 지금 단계가 다르면 거절 — 다른 탭 · 옛 곁칸이 방금 내린 단계를 다시 올리지 않게.
         // 비교는 잠금 안(Update)에서 한다
@@ -354,6 +368,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostPlanNext(string id, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
+        if (CodexRefusal(room) is { } codexRefusal) return BadRequest(codexRefusal);
         if (on && ClaudeArgs.PlanMode(room.Level) is null) return BadRequest("계획 모드는 명령 방에서만 쓸 수 있습니다.");
         return Change(id, r => r with { PlanNext = on }, "계획 먼저를 바꾸지 못했습니다");
     }
@@ -362,7 +377,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostAskRunMode(string id, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (GroupSettingsRefusal(room) is { } refusal) return BadRequest(refusal);
+        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
         return Change(id, r => r with { AskRunMode = on }, "외부 요청 전에 묻기를 바꾸지 못했습니다");
     }
 
@@ -370,7 +385,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostChrome(string id, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (GroupSettingsRefusal(room) is { } refusal) return BadRequest(refusal);
+        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
         if (on && room.Level != PermissionLevel.App) return BadRequest("Chrome은 앱 단계 방에서만 쓸 수 있습니다.");
         var result = Change(id, r => r with { Chrome = on }, "Chrome 쓰기를 바꾸지 못했습니다");
         // 끄면 지금 턴을 멈춘다 (결정 "끄면 턴 멈춤") — Chrome 도구는 auto 판정이라 앱이 중간에 막을 자리가 없다. 단계 내리기와 같음
@@ -382,7 +397,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostPeers(string id, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (GroupSettingsRefusal(room) is { } refusal) return BadRequest(refusal);
+        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
         if (on && room.Level != PermissionLevel.App) return BadRequest("다른 세션과 대화는 앱 단계 방에서만 쓸 수 있습니다.");
         return Change(id, r => r with { Peers = on }, "다른 세션과 대화를 바꾸지 못했습니다");
     }
@@ -413,6 +428,7 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (room.IsGroup || room.GroupId is not null) return BadRequest("단톡방에서는 외부 에이전트 요청 창을 쓰지 않습니다.");
+        if (CodexRefusal(room) is { } codexRefusal) return BadRequest(codexRefusal);
         if (room.McpOff.Contains(options.Value.McpServer)) return BadRequest($"이 방은 {options.Value.McpServer} 연결을 꺼 두었습니다 — 곁칸에서 켜 주세요.");
         if (string.IsNullOrWhiteSpace(text)) return BadRequest("요청 글을 써 주세요.");
         var list = ModesFor(room);
@@ -463,6 +479,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostFork(string id)
     {
         if (!Load(id)) return NotFound();
+        if (CodexRefusal(Room) is { } codexRefusal) return BadRequest(codexRefusal);
         if (Room.DeletedAt is not null) return BadRequest("휴지통에 있는 방입니다.");
         if (hub.IsBusy(id)) return BadRequest("실행 중인 방은 복제하지 않습니다 — 턴이 끝난 뒤 다시 하세요.");
         // 쉬는 실행은 작업이 끝나면 스스로 이어 답해 기록을 쓴다 — 갈래가 쓰는 중인 기록을 읽지 않게 (self C2)
@@ -522,7 +539,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostSlashSetting(string id, string? name, string? value)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (GroupSettingsRefusal(room) is { } refusal) return BadRequest(refusal);
+        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
         var models = options.Value.ModelList;
         Func<Room, Room> change;
         switch (name)
@@ -609,7 +626,7 @@ public sealed partial class RoomModel(
     }
 
     /// <summary>Codex 구성원 과정 (앱이 남긴 이벤트 기록 — 보낸 말 · 답 · 실행한 명령 · 오류 · 토큰). Claude 방이면 빈 목록.</summary>
-    public IReadOnlyList<CodexLog.Step> CodexSteps => Room.Engine == RoomEngines.Codex ? new CodexLog(() => options.Value.DataFolder).Read(Room.Id) : [];
+    public IReadOnlyList<CodexLog.Step> CodexSteps => Room.IsCodexMember ? new CodexLog(() => options.Value.DataFolder).Read(Room.Id) : [];
 
     /// <summary>
     /// 보낸 말 앞의 안내 블록(&lt;system-reminder&gt; … &lt;/system-reminder&gt;, 하나 이상 — 규칙 바뀜 안내 · 단톡방 안내)과 나머지 사용자 말로 나눈다.
@@ -635,6 +652,9 @@ public sealed partial class RoomModel(
         ? "Codex · " + (Room.Model.Length > 0 ? Room.Model : "기본 모델")
         : Room.Model;
 
+    /// <summary>Codex 지휘자 방 곁칸의 모델 목록 (이 계정 — ~/.codex/models_cache.json). 다른 방은 빈 목록.</summary>
+    public IReadOnlyList<CodexModels.Model> CodexModelList => Room.IsCodexConductor ? CodexModels.Available() : [];
+
     public IActionResult OnPostStop(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
@@ -655,6 +675,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostEndRest(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
+        if (CodexRefusal(store.Get(id)) is { } codexRefusal) return BadRequest(codexRefusal);
         hub.EndRest(id, "settings", afterTurn: true); // 응답 중이면 쓰던 답은 끝까지
         return new JsonResult(new { ok = true });
     }
@@ -663,6 +684,7 @@ public sealed partial class RoomModel(
     public async Task<IActionResult> OnPostStopTask(string id, string? task)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
+        if (CodexRefusal(store.Get(id)) is { } codexRefusal) return BadRequest(codexRefusal);
         if (string.IsNullOrWhiteSpace(task) || task.Length > 80) return BadRequest("작업 ID가 없습니다.");
         return await hub.StopTaskAsync(id, task) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }

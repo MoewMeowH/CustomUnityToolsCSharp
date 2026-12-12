@@ -6,7 +6,7 @@
     원본 방향: project-files가 원본이고 Unity 프로젝트 쪽은 복사본이다. 규칙을 고칠 때는 원본을 고친 뒤 이 스크립트로 복사한다.
 
     파일 구분
-      동기화   CLAUDE.md, .claude/commands/*.md, .claude/scripts/*.py, .claude/agents/*.md, .claude/mistakes/*.md (원본 폴더에 있는 것)  바이트 동일해야 한다
+      동기화   CLAUDE.md, AGENTS.md(Codex 지휘자용), .claude/commands/*.md, .claude/scripts/*.py, .claude/agents/*.md, .claude/mistakes/*.md (원본 폴더에 있는 것)  바이트 동일해야 한다
                prompts/(외부 에이전트 덧붙임)는 서버가 PromptsPath로 읽는 서버 전용이라 동기화하지 않는다 (2026-10-27).
       없으면 만듦  REVIEW_GUIDELINES.md · PROJECT.md · MISTAKES.md   프로젝트마다 고쳐 쓰는 파일. 없을 때만 원본(기본 지침 · 빈 틀)을 복사하고,
                있으면 다르더라도 '프로젝트 지침'으로 보여 주기만 한다 — 멈추지 않고 덮지 않는다. 프로젝트 전용 규칙은 PROJECT.md(공통 CLAUDE.md가 불러옴).
@@ -214,7 +214,7 @@ if ($Source -eq $UnityProject) { Fail '원본과 Unity 프로젝트가 같은 �
 
 # --- 대상 목록 ---------------------------------------------------------------
 
-$syncFiles = @('CLAUDE.md')
+$syncFiles = @('CLAUDE.md', 'AGENTS.md')
 # 없으면 만듦: 프로젝트마다 고쳐 쓰는 파일. 없을 때만 복사하고, 있으면 달라도 멈추지 않고 덮지 않는다.
 $seedFiles = @('REVIEW_GUIDELINES.md', 'PROJECT.md', 'MISTAKES.md')
 foreach ($f in ($syncFiles + $seedFiles)) {

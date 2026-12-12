@@ -36,7 +36,10 @@ public sealed record ApprovalRequest(string Tool, string Summary, string? Descri
     /// "이 턴 동안 묻지 않기"로 풀 수 있는 명령 카드 (사용자 결정: Bash · PowerShell만, 백그라운드 · 서브에이전트 명령 포함).
     /// 거절만 받는 카드와 꼭 묻는 명령(<see cref="ApprovalRules.MustAsk"/>)은 켜져 있어도 카드로 간다.
     /// </summary>
-    public bool TurnAllowable => ClaudeArgs.CommandTools.Contains(Tool) && !DenyOnly && !ApprovalRules.MustAsk(Summary);
+    public bool TurnAllowable => ClaudeArgs.CommandTools.Contains(Tool) && !DenyOnly && !NoTurnAllow && !ApprovalRules.MustAsk(Summary);
+
+    /// <summary>"이 턴 동안 묻지 않기"로 풀지 않는 명령 카드 — Codex의 샌드박스 밖(네트워크 · 작업 폴더 밖 쓰기) 명령.</summary>
+    public bool NoTurnAllow { get; init; }
 
     /// <summary>서브에이전트가 낸 요청 (request의 agent_id — Claude 앱 기능 D). 카드에 "서브에이전트"로 보인다. 허용은 같다.</summary>
     public bool FromAgent { get; init; }

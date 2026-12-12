@@ -190,7 +190,9 @@ public sealed class PlaygroundTests : IDisposable
         foreach (var rule in new[] { "Edit(**/AGENTS*.md)", "Edit(**/.codex/**)", "Edit(**/.agents/**)", "Edit(**/.git/**)", "Edit(**/.vscode/**)", "Edit(**/*.vbs)", "Edit(**/*.hta)", "Edit(**/*.url)" })
             Assert.Contains(rule, args);
         Assert.DoesNotContain("Edit(**/*.js)", args); // 웹 게임 같은 결과물은 막지 않음
-        Assert.DoesNotContain("Edit(**/AGENTS*.md)", ClaudeArgs.Build(spec with { Playground = false }, ["opus"])); // 일반 명령 방은 그대로
+        var normal = ClaudeArgs.Build(spec with { Playground = false }, ["opus"]);
+        Assert.DoesNotContain("Edit(**/.git/**)", normal); // 일반 명령 방은 놀이터 몫이 없다
+        Assert.Contains("Edit(**/AGENTS*.md)", normal); // Codex 지휘자 지시 · 설정은 일반 명령 방도 막는다 (EditDenied)
     }
 
     [Theory]

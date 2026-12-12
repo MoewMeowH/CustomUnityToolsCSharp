@@ -72,6 +72,10 @@ public sealed partial class RoomModel
         : room.IsGroup ? "단톡방의 단계 · 모델 · 연결은 바꿀 수 없습니다 (지금은 만들 때 정한 값으로만 돕니다)."
         : null;
 
+    /// <summary>Codex 지휘자 방에서 쓰지 않는 기능 (갈래 · 계획 먼저 · 외부 요청 창 · Chrome · 다른 세션 · Unity · / 설정 · 쉬는 실행) — 곁칸 · 입력칸에서도 숨긴다.</summary>
+    private static string? CodexRefusal(Room? room) =>
+        room is { IsCodexConductor: true } ? "Codex 방에서는 쓰지 않는 기능입니다." : null;
+
     /// <summary>단톡방 화면이 다시 붙을 때 받는 구성원 카드 (승인 · 질문, ⑤): approval · question 알림 모양, detail = 구성원 ID.</summary>
     public IActionResult OnGetGroupCards(string id)
     {

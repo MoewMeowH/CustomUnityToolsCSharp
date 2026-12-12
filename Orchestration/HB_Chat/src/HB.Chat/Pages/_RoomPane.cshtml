@@ -50,7 +50,10 @@
             <summary class="btn icon-only" title="방 메뉴" aria-label="방 메뉴">@Icons.Svg("more")</summary>
             <div class="menu-items">
                 <button type="button" class="menu-rename">@Icons.Svg("pencil") 이름 바꾸기</button>
-                <button type="button" class="menu-fork" title="이 방 대화를 이어받는 새 방 (새 방에 첫 말을 보낼 때 그때까지의 대화가 복사됨)">@Icons.Svg("branch") 방 복제 (갈래)</button>
+                @if (!room.IsCodexConductor)
+                {
+                    <button type="button" class="menu-fork" title="이 방 대화를 이어받는 새 방 (새 방에 첫 말을 보낼 때 그때까지의 대화가 복사됨)">@Icons.Svg("branch") 방 복제 (갈래)</button>
+                }
                 <a href="/Room/@room.Id?handler=Export" download>@Icons.Svg("download") Markdown 내보내기</a>
                 @if (room.DeletedAt is null)
                 {
@@ -93,11 +96,15 @@
             <div class="panel" style="padding:8px 12px;margin-bottom:12px;border-color:var(--err)" id="last-error">마지막 실행 실패: @lastError</div>
         }
 
-        @if (room.Level == PermissionLevel.App)
+        @if (room.Level == PermissionLevel.App && room.IsCodexConductor)
+        {
+            <div class="panel" style="padding:8px 12px;margin-bottom:12px">Codex 앱 단계 — 작업 폴더 편집 · 샌드박스 안 명령은 묻지 않습니다. 샌드박스 밖 명령 · 작업 폴더 밖 쓰기 · 외부 에이전트 · 터미널은 카드로 묻습니다.</div>
+        }
+        else if (room.Level == PermissionLevel.App)
         {
             <div class="panel" style="padding:8px 12px;margin-bottom:12px">앱 단계 — 편집 · 명령을 묻지 않고 실행합니다. 외부 에이전트 · 터미널 · 웹 가져오기만 카드로 묻습니다.</div>
         }
-        @if (room.Level == PermissionLevel.Command && Model.InheritedRules is { Count: > 0 } inherited)
+        @if (room.Level == PermissionLevel.Command && !room.IsCodexConductor && Model.InheritedRules is { Count: > 0 } inherited)
         {
             <details class="u-pad-sm rules panel" open>
                 <summary>카드 없이 실행되는 명령 — 작업 폴더 설정 @(inherited.Count)개</summary>
@@ -111,7 +118,7 @@
             </details>
         }
 
-        @if (room.Engine == RoomEngines.Codex)
+        @if (room.IsCodexMember)
         {
             <partial name="_CodexLog" model="Model" />
         }
@@ -140,7 +147,7 @@
         <div class="attach-chips" id="attach-chips" hidden></div>
         @* 계획 먼저 (Claude 앱 기능 C, 결정 "입력칸 토글" · "명령 방만"): 다음 말을 계획 모드로 — 계획을 승인하면 저절로 꺼진다 *@
         @{
-            var showPlan = ClaudeArgs.PlanMode(room.Level) is not null && room.DeletedAt is null;
+            var showPlan = ClaudeArgs.PlanMode(room.Level) is not null && room.DeletedAt is null && !room.IsCodexConductor;
             // Chrome · 다른 세션과 대화 (결정 "앱 단계만" · "스위치 둘"): 앱 단계 보통 방에서만 — 다음 실행부터
             var showAppSwitches = room.Level == PermissionLevel.App && room.DeletedAt is null && !room.IsGroup && room.GroupId is null && room.Engine is null;
         }

@@ -47,6 +47,8 @@ public static class CodexRunner
             "exec", "--json", "--ignore-user-config", "-c", "windows.sandbox=\"unelevated\"",
             // 서버 쪽 웹 검색도 끈다 — 기능 플래그가 아니라 --disable로는 꺼지지 않는다 (sub_security 9b151bf46c C2, 0.165.0에서 받아들임 실측)
             "-c", "web_search=\"disabled\"",
+            // 프로젝트 AGENTS.md를 읽지 않는다 — 지휘자용 지침이 구성원 역할과 부딪힌다 (사용자 결정 "구성원은 못 읽게")
+            "-c", "project_doc_max_bytes=0",
             "-s", "read-only", "--skip-git-repo-check", "-C", workspace,
         };
         foreach (var feature in DisabledFeatures) args.AddRange(["--disable", feature]);
@@ -482,5 +484,19 @@ public static class CodexModels
                     [.. (m["supported_reasoning_levels"]?.AsArray() ?? []).Select(l => (string?)l?["effort"]).OfType<string>()]))];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return []; }
+    }
+
+    /// <summary>
+    /// Codex 지휘자 방의 모델 · 강도 검사 (단톡방 구성원 만들기와 같은 규칙): 모델은 빈 값(Codex 기본) 또는 이 계정 목록의 Slug,
+    /// 강도는 그 모델이 받는 것 — 모델을 모르면(기본 · 목록에 강도 없음) <see cref="GroupChat.CodexEfforts"/>. 통과면 null.
+    /// </summary>
+    public static string? Check(string model, string? effort, IReadOnlyList<Model> available)
+    {
+        if (model.Length > 0 && (!ClaudeArgs.IsSafeName(model) || !available.Any(m => m.Slug == model)))
+            return $"Codex 모델 '{model}'은 이 계정 목록에 없습니다.";
+        if (effort is null) return null;
+        var efforts = available.FirstOrDefault(m => m.Slug == model) is { Efforts.Count: > 0 } known ? known.Efforts : GroupChat.CodexEfforts;
+        return efforts.Contains(effort, StringComparer.Ordinal) ? null
+            : $"Codex 추론 강도 '{effort}'는 {(model.Length > 0 ? model : "Codex 기본 모델")}이 받지 않습니다.";
     }
 }
