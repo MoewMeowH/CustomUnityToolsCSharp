@@ -276,7 +276,7 @@ public sealed class ModeCardTests : IDisposable
         var card = ModeCard.Build("""{"mode":"design_main","input":"x"}""", Read(), null)!;
         Assert.Contains("쓰지 않습니다", card.Check(new Dictionary<string, ModeRowPick> { ["codex_cli_sol"] = new("gpt_main_sol", null) }));
         Assert.Contains("켜진 에이전트", card.Check(new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("off_agent", null) }));
-        Assert.Contains("강도", card.Check(new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("gpt_main_sol", "max") }));
+        Assert.Contains("강도", card.Check(new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("gpt_main_sol", "ultra") }));
         Assert.Null(card.Check(null));
     }
 

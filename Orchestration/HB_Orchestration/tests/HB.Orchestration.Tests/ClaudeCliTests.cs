@@ -57,6 +57,7 @@ public sealed class ClaudeCliTests : IDisposable
     [InlineData(ReasoningEffort.None, null)]
     [InlineData(ReasoningEffort.Medium, "medium")]
     [InlineData(ReasoningEffort.ExtraHigh, "xhigh")]
+    [InlineData(AgentSettings.Max, "max")]
     public void Effort_maps_or_is_omitted(ReasoningEffort? effort, string? expected)
     {
         var args = ClaudeCliChatClient.Arguments(Settings with { MaxBudgetUsd = null }, effort, "s", "t");
@@ -394,6 +395,67 @@ public sealed class ClaudeCliTests : IDisposable
             Assert.DoesNotContain("BodyOnlyInFolder", prompt);                       // 코드는 폴더에만
             Assert.False(Directory.Exists(folderDuringCall));                         // 실행 뒤 정리
             Assert.Equal([$"{name}:1-1"], h.Records().Single().Context);              // 기록에는 범위가 남는다
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task Max_override_reaches_cli_agent_and_is_recorded()
+    {
+        using var h = new ModeRunnerHarness(CliModes, providerType: ClaudeCliProvider.TypeName);
+        var name = $"cli_max_{Guid.NewGuid():N}.cs";
+        var file = Path.Combine(Environment.CurrentDirectory, name);
+        File.WriteAllText(file, "class A { }\n");
+        h.Client.Script = [ScriptedChatClient.Reply("## 지적\n- 문제 없음")];
+        try
+        {
+            var result = await h.Runner.RunAsync("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+                reasoningOverrides: ["*=max"]);
+
+            Assert.Equal(AgentSettings.Max, h.Client.Received.Single().Options?.Reasoning?.Effort);
+            Assert.Equal("max", h.Records().Single().ReasoningEffort);
+            Assert.Contains("(추론 강도: *=max)", result);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData(new[] { "*=max", "a2=high" }, null)]                                  // 이름이 '*'보다 앞섬 — API 단계는 high
+    [InlineData(new[] { "*=max" }, "'a2': 추론 강도 max는 codex-cli · claude-cli 에이전트만")]
+    public async Task Max_override_is_checked_against_the_effort_each_step_gets(string[] overrides, string? error)
+    {
+        const string mixed = """
+            {
+              "Roles": { "R": { "Prompt": "역할 R" } },
+              "Modes": { "mix": { "Steps": [ { "Role": "R", "Agent": "a1" }, { "Role": "R", "Agent": "a2" } ] } }
+            }
+            """;
+        using var h = new ModeRunnerHarness(mixed, providerType: ClaudeCliProvider.TypeName, withFallbackAgent: true);
+        var name = $"cli_mix_{Guid.NewGuid():N}.cs";
+        var file = Path.Combine(Environment.CurrentDirectory, name);
+        File.WriteAllText(file, "class A { }\n");
+        h.Client.Script = [ScriptedChatClient.Reply("## 지적\n- 문제 없음")];
+        try
+        {
+            var result = await h.Runner.RunAsync("mix", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+                reasoningOverrides: overrides);
+
+            if (error is null)
+            {
+                Assert.Equal(AgentSettings.Max, h.Client.Received.Single().Options?.Reasoning?.Effort);
+                Assert.Equal(ReasoningEffort.High, h.FallbackClient.Received.Single().Options?.Reasoning?.Effort);
+            }
+            else
+            {
+                Assert.Contains(error, result);
+                Assert.Equal(0, h.Client.Calls);
+            }
         }
         finally
         {

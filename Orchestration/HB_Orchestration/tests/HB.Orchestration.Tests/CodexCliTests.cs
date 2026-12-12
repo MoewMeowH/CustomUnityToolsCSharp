@@ -69,6 +69,14 @@ public sealed class CodexCliTests : IDisposable
     }
 
     [Fact]
+    public void Max_effort_is_passed_to_codex()
+    {
+        var args = CodexCliChatClient.Arguments(Settings, AgentSettings.Max, "역할", "C:\\ws", null);
+
+        Assert.Equal("-c", args[args.IndexOf("model_reasoning_effort=\"max\"") - 1]);
+    }
+
+    [Fact]
     public void Arguments_omit_effort_instructions_and_schema_when_absent()
     {
         var args = CodexCliChatClient.Arguments(Settings, null, "", "C:\\ws", null);

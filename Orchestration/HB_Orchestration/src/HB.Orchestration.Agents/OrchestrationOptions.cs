@@ -511,7 +511,7 @@ public sealed class AgentOptions
     public StructuredOutputMode? StructuredOutput { get; set; }
 
     /// <summary>
-    /// 추론 강도: none · low · medium · high · xhigh (대소문자 무시). 비우면 보내지 않는다 (제공사·모델 기본값).
+    /// 추론 강도: none · low · medium · high · xhigh · max (대소문자 무시, max는 codex-cli · claude-cli만). 비우면 보내지 않는다 (제공사·모델 기본값).
     /// 제공사 단위 기본값은 두지 않는다 — 같은 제공사라도 모델마다 받는 값이 다르다.
     /// 실행마다 run_mode reasoning · 골든 --reasoning으로 덮어쓸 수 있다.
     /// </summary>

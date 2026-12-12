@@ -142,7 +142,7 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
             folder = s;
         }
         if (options?.Reasoning?.Effort == ReasoningEffort.None)
-            throw new ClaudeCliException("[codex-cli] 추론 강도 none은 쓸 수 없습니다 (low · medium · high · xhigh).", ErrorKind.Client, retryable: false);
+            throw new ClaudeCliException("[codex-cli] 추론 강도 none은 쓸 수 없습니다 (low · medium · high · xhigh · max).", ErrorKind.Client, retryable: false);
 
         var system = string.Join("\n\n", new[] { options?.Instructions }
             .Concat(list.Where(m => m.Role == ChatRole.System).Select(m => m.Text))

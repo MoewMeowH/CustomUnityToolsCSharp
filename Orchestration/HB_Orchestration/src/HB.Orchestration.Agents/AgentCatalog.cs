@@ -171,7 +171,8 @@ public sealed partial class AgentCatalog
                     throw new ProviderConfigurationException($"지원하지 않는 제공사 Type '{providerOptions.Type}'.");
 
                 var (reasoning, reasoningError) = AgentSettings.ParseEffort(a.ReasoningEffort);
-                if (reasoningError is not null) throw new ProviderConfigurationException(reasoningError);
+                if ((reasoningError ?? AgentSettings.EffortProviderError(providerOptions.Type, reasoning)) is { } effortError)
+                    throw new ProviderConfigurationException(effortError);
 
                 var client = provider.Create(a.Provider, providerOptions, a);
 

@@ -102,6 +102,20 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
     }
 
     [Fact]
+    public void Max_effort_on_api_provider_is_rejected_on_save()
+    {
+        var service = Service();
+        var snap = service.Load();
+        var original = File.ReadAllText(Path.Combine(_dir, "appsettings.json"));
+
+        var result = service.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "a", "p", "model", "", true, false, ReasoningEffort: "max")]);
+
+        Assert.False(result.Ok);
+        Assert.Contains(result.Errors, e => e.Contains("codex-cli · claude-cli"));
+        Assert.Equal(original, File.ReadAllText(Path.Combine(_dir, "appsettings.json")));
+    }
+
+    [Fact]
     public void Rapid_saves_keep_distinct_backups()
     {
         var service = Service();

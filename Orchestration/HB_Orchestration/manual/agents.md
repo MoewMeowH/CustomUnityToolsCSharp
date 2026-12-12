@@ -30,6 +30,7 @@
 | `codex_cli_sol` | codex | gpt-6.1-sol | 웹검색 밖 기본 모드의 sol 자리 전부 — 리뷰 · sub_* · 반박 · 판정 · 성능 · preflight A · 지시서 검토 (ChatGPT 구독, [codex-cli 제공사](#codex-cli-제공사-sol-자리)) |
 | `codex_cli_sol62` | codex | gpt-6.2-sol | 교체용 (기본 모드에는 없음) |
 | `codex_cli_astra62` | codex | gpt-6.2-astra | 교체용 (기본 모드에는 없음) |
+| `codex_cli_astra63` | codex | gpt-6.3-astra | 교체용 (기본 모드에는 없음, codex-cli 0.177.3 이상) |
 | `codex_cli_work` | codex | gpt-6.1-sol | `work_main` 전용 — HB_Chat 방의 실제 작업 폴더에 씀 (`Work`, 780초, 1회, [작업 모드](#작업-모드-work)) |
 
 제공사는 일곱입니다.
@@ -148,11 +149,12 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 
 ### 추론 강도 (`ReasoningEffort`)
 
-값: `none` · `low` · `medium` · `high` · `xhigh` (대소문자 무시).
+값: `none` · `low` · `medium` · `high` · `xhigh` · `max` (대소문자 무시).
 
 - **에이전트 전용**입니다. 같은 제공사라도 모델마다 받는 값이 달라 제공사 기본값은 없습니다.
 - 비우면 보내지 않는다 = 제공사 · 모델 기본값.
 - 목록에 없는 값이면 그 에이전트를 건너뜁니다.
+- `max`는 codex-cli · claude-cli 에이전트만 받습니다. 그 밖의 제공사에 주면 설정은 그 에이전트를 건너뛰고, `run_mode` 덮어쓰기 · 대시보드 저장은 오류로 돌려줍니다 (MEAI에 max 값이 없어 API로는 보내지 않음).
 - 나가는 필드: Chat Completions는 `reasoning_effort`, Responses(openai-web)는 `reasoning.effort`.
 
 덮어쓰기:
@@ -176,6 +178,8 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 | OpenAI gpt-6.1-sol | low~xhigh (none · minimal은 400, 기본 medium) |
 | Gemini OpenAI 호환 | low~high (xhigh 매핑 없음, 3.x · 4는 끌 수 없음) |
 | Fireworks | low~xhigh · none (모델별 기본값 문서 없음) |
+| codex-cli gpt-6.3-astra | low~max (none은 서버가 먼저 막음, 기본 medium) |
+| claude-cli | low~max (none은 서버가 먼저 막음) |
 
 **Gemini OpenAI 호환의 특이점**
 

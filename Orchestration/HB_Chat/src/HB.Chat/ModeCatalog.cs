@@ -34,7 +34,7 @@ public static class ModeCatalog
     public const string EnvVar = "HB_MODES_PATH";
 
     /// <summary>추론 강도 이름 (서버 AgentSettings.EffortNames와 같은 값 · 차례).</summary>
-    public static readonly IReadOnlyList<string> Efforts = ["none", "low", "medium", "high", "xhigh"];
+    public static readonly IReadOnlyList<string> Efforts = ["none", "low", "medium", "high", "xhigh", "max"];
 
     private static readonly JsonDocumentOptions JsonOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 

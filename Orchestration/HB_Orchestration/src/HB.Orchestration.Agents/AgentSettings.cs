@@ -34,7 +34,13 @@ public static class AgentSettings
     }
 
     /// <summary>설정·덮어쓰기에 쓰는 추론 강도 이름. 기록에도 이 이름으로 남긴다.</summary>
-    public static readonly IReadOnlyList<string> EffortNames = ["none", "low", "medium", "high", "xhigh"];
+    public static readonly IReadOnlyList<string> EffortNames = ["none", "low", "medium", "high", "xhigh", "max"];
+
+    /// <summary>
+    /// 추론 강도 max. MEAI ReasoningEffort에는 값이 없어(11.1.0까지) 범위 밖 값으로 나타낸다.
+    /// API 어댑터로 가면 안 되므로 codex-cli · claude-cli만 받는다 (<see cref="EffortProviderError"/>).
+    /// </summary>
+    public const ReasoningEffort Max = (ReasoningEffort)100;
 
     /// <summary>추론 강도 이름 → MEAI 값. 비었으면 (null, null), 모르는 이름이면 오류 문구.</summary>
     public static (ReasoningEffort? Effort, string? Error) ParseEffort(string? value) =>
@@ -46,8 +52,17 @@ public static class AgentSettings
             "medium" => (ReasoningEffort.Medium, null),
             "high" => (ReasoningEffort.High, null),
             "xhigh" => (ReasoningEffort.ExtraHigh, null),
+            "max" => (Max, null),
             _ => (null, $"추론 강도 '{value}'은(는) 쓸 수 없습니다. 가능: {string.Join(" · ", EffortNames)}"),
         };
+
+    /// <summary>제공사 Type이 이 강도를 받지 못하면 오류 문구. max는 codex-cli · claude-cli만.</summary>
+    public static string? EffortProviderError(string? providerType, ReasoningEffort? effort) =>
+        effort == Max
+        && !string.Equals(providerType, Providers.CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(providerType, Providers.ClaudeCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)
+            ? $"추론 강도 max는 codex-cli · claude-cli 에이전트만 쓸 수 있습니다 (제공사 Type '{providerType}')."
+            : null;
 
     /// <summary>MEAI 값 → 설정 이름 (기록·표시용).</summary>
     public static string EffortName(ReasoningEffort effort) => effort switch
@@ -57,6 +72,7 @@ public static class AgentSettings
         ReasoningEffort.Medium => "medium",
         ReasoningEffort.High => "high",
         ReasoningEffort.ExtraHigh => "xhigh",
+        Max => "max",
         _ => effort.ToString().ToLowerInvariant(),
     };
 

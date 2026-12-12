@@ -24,6 +24,7 @@ public sealed class ReasoningEffortTests
     [InlineData(" medium ", ReasoningEffort.Medium)]
     [InlineData("HIGH", ReasoningEffort.High)]
     [InlineData("xhigh", ReasoningEffort.ExtraHigh)]
+    [InlineData("Max", AgentSettings.Max)]
     public void Effort_names_parse_case_insensitively_and_round_trip(string value, ReasoningEffort expected)
     {
         var (effort, error) = AgentSettings.ParseEffort(value);
@@ -40,7 +41,7 @@ public sealed class ReasoningEffortTests
         Assert.Equal((null, null), AgentSettings.ParseEffort(value));
 
     [Theory]
-    [InlineData("max")]
+    [InlineData("ultra")]
     [InlineData("minimal")]
     [InlineData("8000")]
     public void Unsupported_effort_is_an_error(string value)
@@ -59,7 +60,7 @@ public sealed class ReasoningEffortTests
             Agents =
             [
                 new AgentOptions { Name = "ok", Provider = "fake", Model = "m", ReasoningEffort = "Medium" },
-                new AgentOptions { Name = "bad", Provider = "fake", Model = "m", ReasoningEffort = "max" },
+                new AgentOptions { Name = "bad", Provider = "fake", Model = "m", ReasoningEffort = "ultra" },
             ],
         };
         var catalog = new AgentCatalog(new OrchestrationSource(() => options, null), [new FakeProvider()], NullLogger<AgentCatalog>.Instance);
@@ -67,12 +68,41 @@ public sealed class ReasoningEffortTests
         Assert.True(catalog.TryGet("ok", out var ok));
         Assert.Equal(ReasoningEffort.Medium, ok.Reasoning);
         Assert.False(catalog.TryGet("bad", out _));
-        Assert.Contains("'max'", catalog.WhyUnavailable("bad"));
+        Assert.Contains("'ultra'", catalog.WhyUnavailable("bad"));
     }
 
-    private sealed class FakeProvider : IChatClientProvider
+    [Fact]
+    public void Catalog_accepts_max_only_for_cli_providers()
     {
-        public string Type => "fake";
+        var options = new OrchestrationOptions
+        {
+            Providers = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["api"] = new ProviderOptions { Type = "fake" },
+                ["codex"] = new ProviderOptions { Type = CodexCliProvider.TypeName },
+                ["claude"] = new ProviderOptions { Type = ClaudeCliProvider.TypeName },
+            },
+            Agents =
+            [
+                new AgentOptions { Name = "api_max", Provider = "api", Model = "m", ReasoningEffort = "max" },
+                new AgentOptions { Name = "codex_max", Provider = "codex", Model = "m", ReasoningEffort = "max" },
+                new AgentOptions { Name = "claude_max", Provider = "claude", Model = "m", ReasoningEffort = "max" },
+            ],
+        };
+        var catalog = new AgentCatalog(new OrchestrationSource(() => options, null),
+            [new FakeProvider(), new FakeProvider(CodexCliProvider.TypeName), new FakeProvider(ClaudeCliProvider.TypeName)], NullLogger<AgentCatalog>.Instance);
+
+        Assert.False(catalog.TryGet("api_max", out _));
+        Assert.Contains("codex-cli · claude-cli", catalog.WhyUnavailable("api_max"));
+        Assert.True(catalog.TryGet("codex_max", out var codex));
+        Assert.Equal(AgentSettings.Max, codex.Reasoning);
+        Assert.True(catalog.TryGet("claude_max", out var claude));
+        Assert.Equal(AgentSettings.Max, claude.Reasoning);
+    }
+
+    private sealed class FakeProvider(string type = "fake") : IChatClientProvider
+    {
+        public string Type => type;
         public IChatClient Create(string providerName, ProviderOptions options, AgentOptions agent) => new ScriptedChatClient(ScriptedChatClient.Reply("응답"));
     }
 
@@ -185,7 +215,9 @@ public sealed class ReasoningEffortTests
     [Theory]
     [InlineData("a1", "형식 오류")]
     [InlineData("zz=low", "'zz'을(를) 쓰지 않습니다")]
-    [InlineData("a1=max", "'max'")]
+    [InlineData("a1=ultra", "'ultra'")]
+    [InlineData("a1=max", "'a1': 추론 강도 max는 codex-cli · claude-cli 에이전트만")]
+    [InlineData("*=max", "'a1': 추론 강도 max는 codex-cli · claude-cli 에이전트만")]
     public async Task Bad_override_is_rejected_before_calling(string raw, string expected)
     {
         using var h = new ModeRunnerHarness();

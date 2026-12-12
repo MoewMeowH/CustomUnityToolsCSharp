@@ -167,7 +167,7 @@ public sealed class ClaudeCliChatClient(ClaudeCliSettings settings, ClaudeCliRun
             throw new ClaudeCliException("[claude-cli] 작업 폴더가 없습니다 — context로 검토할 파일을 넘기세요 (도구 없이 돌지 않게 실행하지 않음).", ErrorKind.Client, retryable: false);
         // none은 CLI에 보낼 값이 없다 (Opus 5.5는 thinking을 끌 수 없음). 그냥 빼면 기록의 "none"과 실제 조건이 달라진다 (/self-review C10).
         if (options.Reasoning?.Effort == ReasoningEffort.None)
-            throw new ClaudeCliException("[claude-cli] 추론 강도 none은 쓸 수 없습니다 (low · medium · high · xhigh).", ErrorKind.Client, retryable: false);
+            throw new ClaudeCliException("[claude-cli] 추론 강도 none은 쓸 수 없습니다 (low · medium · high · xhigh · max).", ErrorKind.Client, retryable: false);
 
         var system = string.Join("\n\n", new[] { options.Instructions }
             .Concat(list.Where(m => m.Role == ChatRole.System).Select(m => m.Text))
@@ -237,6 +237,7 @@ public sealed class ClaudeCliChatClient(ClaudeCliSettings settings, ClaudeCliRun
         ReasoningEffort.Medium => "medium",
         ReasoningEffort.High => "high",
         ReasoningEffort.ExtraHigh => "xhigh",
+        AgentSettings.Max => "max",
         _ => null,
     };
 

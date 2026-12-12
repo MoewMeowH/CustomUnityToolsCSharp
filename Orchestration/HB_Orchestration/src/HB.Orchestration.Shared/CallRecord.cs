@@ -31,7 +31,7 @@ public sealed record CallRecord
 
     public required string Model { get; init; }
 
-    /// <summary>이 호출에 보낸 추론 강도 (none · low · medium · high · xhigh). 보내지 않았거나(제공사 기본값) 예전 기록이면 null.</summary>
+    /// <summary>이 호출에 보낸 추론 강도 (none · low · medium · high · xhigh · max). 보내지 않았거나(제공사 기본값) 예전 기록이면 null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReasoningEffort { get; init; }
 

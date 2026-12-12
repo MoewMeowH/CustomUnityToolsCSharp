@@ -1174,6 +1174,11 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             if (!map.TryAdd(parts[0], effort!.Value))
                 return (map, $"추론 강도 '{parts[0]}'이(가) 두 번 왔습니다. 하나만 남기세요.");
         }
+        // 실제로 적용될 값으로 검사한다 (이름이 '*'보다 앞섬 — 적용 규칙과 같음): '*=max'에 API 에이전트만 따로 낮춘 조합은 통과.
+        foreach (var step in plan)
+            if ((map.TryGetValue(step.Agent.Name, out var applied) || map.TryGetValue("*", out applied))
+                && AgentSettings.EffortProviderError(step.Agent.ProviderOptions?.Type, applied) is { } providerError)
+                return (map, $"'{step.Agent.Name}': {providerError}");
         return (map, null);
     }
 

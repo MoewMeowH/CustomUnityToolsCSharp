@@ -441,7 +441,8 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             }
 
             var (effort, effortError) = AgentSettings.ParseEffort(row.ReasoningEffort);
-            if (effortError is not null) errors.Add($"[{label}] {effortError}");
+            if ((effortError ?? AgentSettings.EffortProviderError(snap.ProviderTypes.GetValueOrDefault(row.Provider), effort)) is { } effortProblem)
+                errors.Add($"[{label}] {effortProblem}");
             var effortName = effort is { } e ? AgentSettings.EffortName(e) : null;
 
             var obj = original.Length > 0 && originals.TryGetValue(original, out var source)
