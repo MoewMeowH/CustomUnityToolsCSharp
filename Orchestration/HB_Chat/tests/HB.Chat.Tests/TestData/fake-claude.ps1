@@ -506,7 +506,7 @@ switch ($mode) {
         Finish $d 'WebSearch' 'searched'
     }
     'webfetch' {
-        # web fetch 'webfetch <url> [expected url back]': site card (or no card if the room already allowed the site / the address is blocked).
+        # web fetch 'webfetch <url> [expected url back]': the app allows public sites without a card and denies local / private addresses.
         # Allow must carry only url (the normalized one) + prompt back (the extra key is dropped).
         $parts = $body.Trim() -split '\s+'
         $url = $parts[1]

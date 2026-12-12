@@ -102,7 +102,7 @@
         }
         else if (room.Level == PermissionLevel.App)
         {
-            <div class="panel" style="padding:8px 12px;margin-bottom:12px">앱 단계 — 편집 · 명령을 묻지 않고 실행합니다. 외부 에이전트 · 터미널 · 웹 가져오기만 카드로 묻습니다.</div>
+            <div class="panel" style="padding:8px 12px;margin-bottom:12px">앱 단계 — 편집 · 명령을 묻지 않고 실행합니다. 외부 에이전트 · 터미널 · 지휘자 브라우저만 카드로 묻습니다.</div>
         }
         @if (room.Level == PermissionLevel.Command && !room.IsCodexConductor && Model.InheritedRules is { Count: > 0 } inherited)
         {

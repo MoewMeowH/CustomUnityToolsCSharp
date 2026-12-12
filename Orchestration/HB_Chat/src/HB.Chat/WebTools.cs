@@ -1,38 +1,16 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 
 namespace HB.Chat;
 
 /// <summary>
-/// 방의 웹 가져오기(WebFetch) 사이트 허용 — 사이트마다 한 번 카드, 앱을 다시 켤 때까지 그 방에서 기억 (사용자 결정, 지휘자 브라우저 카드와 같은 결).
-/// 기억 단위는 사이트 origin(스킴 · 퓨니코드 이름 · 포트) — 같은 이름의 다른 포트 · http는 다시 묻는다.
-/// 로컬 · 사설망 주소는 카드로 묻지 않고 거절한다 — 이 앱(5290) · 대시보드 · 사내 서버를 부르지 않게.
+/// 방의 웹 가져오기(WebFetch) 주소 검사 — 공개 사이트는 카드 없이 허용하고 로컬 · 사설망 주소는 거절한다 (사용자 결정) —
+/// 이 앱(5290) · 대시보드 · 사내 서버를 부르지 않게.
 /// 앱이 보지 못하는 것: claude에 내장된 공식 문서 사이트와, 사용자 · 작업 폴더 설정의 WebFetch 허용 규칙에 든 사이트는 CLI가 묻지 않고 가져와
-/// 여기 · 카드 · 승인 기록을 거치지 않는다 (ClaudeArgs.WebTools 주석, C6). 이름이 사설 주소로 풀리는 것(DNS) · 리다이렉트도 보지 않는다.
+/// 여기 · 승인 기록을 거치지 않는다 (ClaudeArgs.WebTools 주석, C6). 리다이렉트도 보지 않는다.
 /// </summary>
-public sealed class WebFetchSites
+public static class WebFetchSites
 {
-    private readonly ConcurrentDictionary<string, HashSet<string>> _approved = new(StringComparer.Ordinal);
-
-    /// <summary>그 방에서 카드로 허용한 사이트인지.</summary>
-    public bool IsApproved(string roomId, Uri url)
-    {
-        if (!_approved.TryGetValue(roomId, out var sites)) return false;
-        lock (sites) return sites.Contains(Origin(url));
-    }
-
-    public void Approve(string roomId, Uri url)
-    {
-        var sites = _approved.GetOrAdd(roomId, _ => new HashSet<string>(StringComparer.Ordinal));
-        lock (sites) sites.Add(Origin(url));
-    }
-
-    /// <summary>그 방에서 허용한 사이트를 잊는다 (방을 지울 때 · 단계를 바꿀 때 — RoomHub.ForgetCommands).</summary>
-    public void Forget(string roomId) => _approved.TryRemove(roomId, out _);
-
-    private static string Origin(Uri url) => $"{url.Scheme}://{url.IdnHost.TrimEnd('.').ToLowerInvariant()}:{url.Port}";
-
     /// <summary>
     /// 가져와도 되는 주소인지 — 안 되면 까닭. http · https만, 로컬 이름(localhost · *.localhost · 이 PC 이름 · 점 없는 사내 이름) · 루프백 · 사설망 ·
     /// 링크 로컬 · CGNAT · 고유 로컬(IPv6) 주소, 숫자만으로 된 이름(IPv4 다른 표기일 수 있음 — 2130706433 · 0x7f.1), 일반 도메인도 IP도 아닌 이름(밑줄 등)은 거절.
@@ -67,7 +45,7 @@ public sealed class WebFetchSites
     }
 
     /// <summary>
-    /// 이름이 로컬 · 사설망 주소로 풀리는지 — 사람이 사이트 이름을 보지 않고 허용하는 놀이터용 (sub_security 5928f1753b: localtest.me처럼 127.0.0.1로 풀리는
+    /// 이름이 로컬 · 사설망 주소로 풀리는지 — 사람이 사이트 이름을 보지 않고 허용하므로 (sub_security 5928f1753b: localtest.me처럼 127.0.0.1로 풀리는
     /// 이름이 <see cref="WhyNot"/>를 지났다). 못 풀어도 거절. 검사 뒤 이름이 다른 주소로 바뀌는 것(리바인딩) · 리다이렉트는 막지 못한다.
     /// </summary>
     public static async Task<string?> WhyNotResolved(Uri url, CancellationToken ct)

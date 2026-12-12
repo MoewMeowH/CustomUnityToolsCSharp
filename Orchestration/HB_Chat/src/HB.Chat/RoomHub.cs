@@ -277,7 +277,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     /// <summary>지휘자 브라우저 사이트 카드의 도구 이름 (방 기록 줄: "승인 허용 — 브라우저: 주소").</summary>
     public const string BrowserTool = "브라우저";
 
-    /// <summary>웹 가져오기(WebFetch) 사이트 카드의 도구 이름 (방 기록 줄: "승인 허용 — 웹 가져오기: 주소").</summary>
+    /// <summary>웹 가져오기(WebFetch) 승인 기록의 도구 이름 (승인 기록 줄: "웹 가져오기: 주소").</summary>
     public const string WebFetchCardTool = "웹 가져오기";
 
     /// <summary>agy_run 카드의 도구 이름 (방 기록 줄: "승인 허용 — agy: 파일 · 요청").</summary>
@@ -342,9 +342,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*:(?!\d)")]
     private static partial System.Text.RegularExpressions.Regex ChromeSchemeOnly();
 
-    /// <summary>방마다 웹 가져오기로 허용한 사이트 — 앱을 다시 켤 때까지 (사용자 결정).</summary>
-    private readonly WebFetchSites _webSites = new();
-
     /// <summary>실행 끝에 남은 승인 카드의 기록 · approval-done을 기다리는 상한 — 넘으면 end를 그대로 보낸다.</summary>
     private static readonly TimeSpan ApprovalSettleWait = TimeSpan.FromSeconds(2);
 
@@ -358,7 +355,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     public void ForgetCommands(string roomId)
     {
         _commandSets.TryRemove(roomId, out _);
-        _webSites.Forget(roomId); // 방을 지우면 웹 가져오기 허용 사이트도
     }
 
     private bool _disposed;

@@ -211,7 +211,6 @@ public static class CodexConductor
             catch (OperationCanceledException)
             {
                 // 중지 — 순서 고정: 새 요청은 거절 상태로 → 기다리는 요청에 거절 답 → interrupt → completed를 잠깐 기다림
-                session.Stopping = true;
                 await session.DeclinePendingAsync();
                 if (turnId.Length > 0)
                 {
@@ -296,6 +295,8 @@ public static class CodexConductor
         private long _nextId;
         private volatile bool _writesClosed;
         private Task? _reader;
+        /// <summary>서버 요청 등록과 중지 전환을 묶는 잠금 — 중지 검사를 지난 요청이 거절 답 목록을 비껴 뒤늦게 등록되지 않게.</summary>
+        private readonly object _serveGate = new();
 
         public readonly TaskCompletionSource<JsonObject?> TurnCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public volatile bool Stopping;
@@ -309,6 +310,7 @@ public static class CodexConductor
             public readonly string Method = method;
             public readonly CancellationTokenSource Cts = new();
             public int Answered;
+            public readonly TaskCompletionSource Sent = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public Task? Work;
         }
 
@@ -436,15 +438,20 @@ public static class CodexConductor
         {
             var id = m["id"]!.DeepClone();
             var call = new ServerCall(id, method);
-            // 모르는 요청은 호스트에 묻지 않고 JSON-RPC 오류로 답한다
-            if (Stopping || _end.IsCancellationRequested || DeclineFor(method) is null)
+            var key = id.ToJsonString();
+            bool refuse;
+            lock (_serveGate)
+            {
+                // 모르는 요청은 호스트에 묻지 않고 JSON-RPC 오류로 답한다
+                refuse = Stopping || _end.IsCancellationRequested || DeclineFor(method) is null;
+                if (!refuse) _serverCalls[key] = call;
+            }
+            if (refuse)
             {
                 call.Cts.Dispose();
                 _ = AnswerAsync(call, DeclineFor(method));
                 return;
             }
-            var key = id.ToJsonString();
-            _serverCalls[key] = call;
             var p = m["params"] as JsonObject ?? [];
             var linked = CancellationTokenSource.CreateLinkedTokenSource(_end.Token, call.Cts.Token);
             call.Work = Task.Run(async () =>
@@ -459,20 +466,32 @@ public static class CodexConductor
             });
         }
 
-        /// <summary>서버 요청에 한 번만 답한다 (result 또는 -32601).</summary>
-        private Task AnswerAsync(ServerCall call, JsonNode? result)
+        /// <summary>서버 요청에 한 번만 답한다 (result 또는 -32601). 이미 다른 쪽이 답하는 중이면 그 쓰기가 끝날 때까지 기다린다 —
+        /// 중지 때 카드 작업이 먼저 답을 쓰기 시작해도 거절 답이 interrupt보다 먼저 나가게.</summary>
+        private async Task AnswerAsync(ServerCall call, JsonNode? result)
         {
-            if (Interlocked.Exchange(ref call.Answered, 1) == 1) return Task.CompletedTask;
+            if (Interlocked.Exchange(ref call.Answered, 1) == 1)
+            {
+                await call.Sent.Task;
+                return;
+            }
             var message = result is not null
                 ? new JsonObject { ["jsonrpc"] = "2.0", ["id"] = call.Id.DeepClone(), ["result"] = result.DeepClone() }
                 : new JsonObject { ["jsonrpc"] = "2.0", ["id"] = call.Id.DeepClone(), ["error"] = new JsonObject { ["code"] = -32601, ["message"] = "HB_Chat이 받지 않는 요청입니다." } };
-            return WriteAsync(message);
+            try { await WriteAsync(message); }
+            finally { call.Sent.TrySetResult(); }
         }
 
-        /// <summary>기다리는 서버 요청마다 카드 대기를 취소하고 거절을 응답으로 보낸다.</summary>
+        /// <summary>중지: 새 요청을 거절 상태로 바꾸고, 기다리는 서버 요청마다 카드 대기를 취소하고 거절을 응답으로 보낸다.</summary>
         public async Task DeclinePendingAsync()
         {
-            foreach (var (_, call) in _serverCalls)
+            ServerCall[] pending;
+            lock (_serveGate)
+            {
+                Stopping = true;
+                pending = [.. _serverCalls.Values];
+            }
+            foreach (var call in pending)
             {
                 try { call.Cts.Cancel(); } catch (ObjectDisposedException) { }
                 await AnswerAsync(call, DeclineFor(call.Method));

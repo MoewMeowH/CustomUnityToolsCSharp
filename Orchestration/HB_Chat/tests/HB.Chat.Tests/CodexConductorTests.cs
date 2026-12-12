@@ -200,11 +200,11 @@ public sealed class CodexConductorTests
     public async Task Stop_WhileCardWaits_DeclinesPending_InterruptsAndCleansUp()
     {
         var waiting = new TaskCompletionSource();
-        JsonObject? answer = null;
+        var answered = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         var (start, server) = Fake(s => s.OnTurn = async f =>
         {
             await f.NotifyAsync("item/agentMessage/delta", new JsonObject { ["delta"] = "쓰다 만", ["itemId"] = "m" });
-            answer = await f.RequestAsync("e1", "mcpServer/elicitation/request", new JsonObject { ["serverName"] = "hb-chat" });
+            answered.TrySetResult(await f.RequestAsync("e1", "mcpServer/elicitation/request", new JsonObject { ["serverName"] = "hb-chat" }));
         });
         var host = new Host();
         host.Answer = async (m, p, ct) =>
@@ -221,7 +221,8 @@ public sealed class CodexConductorTests
 
         Assert.True(outcome.Result.Cancelled);
         Assert.True(outcome.Delivered);
-        Assert.Equal("decline", (string?)answer!["result"]!["action"]); // 답 없이 두지 않는다
+        var answer = await answered.Task.WaitAsync(Wait); // 답을 받는 쪽은 따로 돈다 — 기다려서 본다
+        Assert.Equal("decline", (string?)answer["result"]!["action"]); // 답 없이 두지 않는다
         var s = server();
         var interrupt = s.Requests("turn/interrupt").Single()["params"]!;
         Assert.Equal("tu-1", (string?)interrupt["turnId"]);

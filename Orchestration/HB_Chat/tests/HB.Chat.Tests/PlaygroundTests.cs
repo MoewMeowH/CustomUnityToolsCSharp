@@ -36,7 +36,7 @@ public sealed class PlaygroundTests : IDisposable
         _hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(options))
         {
             // 이름 풀기는 네트워크 없이 — "private"로 시작하는 이름만 사설망으로 풀린 것으로
-            PlaygroundResolveCheck = (u, _) => Task.FromResult<string?>(u.Host.StartsWith("private", StringComparison.Ordinal) ? "이 이름은 로컬 · 사설망 주소로 풀려 가져오지 않습니다." : null),
+            WebFetchResolveCheck = (u, _) => Task.FromResult<string?>(u.Host.StartsWith("private", StringComparison.Ordinal) ? "이 이름은 로컬 · 사설망 주소로 풀려 가져오지 않습니다." : null),
             ProcessFactory = (room, spec, workspace) =>
             {
                 lock (_specs) _specs.Add((room.Id, spec));

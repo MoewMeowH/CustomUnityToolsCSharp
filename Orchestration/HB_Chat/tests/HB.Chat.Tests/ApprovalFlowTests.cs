@@ -41,6 +41,8 @@ public sealed class ApprovalFlowTests : IDisposable
             Terminals = _terminals,
             // 사이트 카드만 본다 — 브라우저는 띄우지 않는다
             Browser = _browser = new AgentBrowser(() => _options.DataFolder, () => null),
+            // 웹 가져오기 이름 풀기는 실제 DNS 없이 — private.로 시작하는 이름만 사설망으로 풀린다고 본다
+            WebFetchResolveCheck = (u, _) => Task.FromResult<string?>(u.Host.StartsWith("private.", StringComparison.Ordinal) ? "이 이름은 로컬 · 사설망 주소로 풀려 가져오지 않습니다." : null),
             ProcessFactory = (room, spec, workspace) =>
             {
                 lock (_specs)
@@ -906,7 +908,7 @@ public sealed class ApprovalFlowTests : IDisposable
         await Until(ch, e => e.Kind == "idle");
     }
 
-    /// <summary>누르는 순간 떠 있는 다른 명령 카드도 같이 허용 — 거절만 받는 카드 · 웹 카드는 그대로.</summary>
+    /// <summary>누르는 순간 떠 있는 다른 명령 카드도 같이 허용 — 거절만 받는 카드는 그대로.</summary>
     [Fact]
     public async Task TurnAllow_AnswersOtherOpenCommandCards()
     {
@@ -916,17 +918,14 @@ public sealed class ApprovalFlowTests : IDisposable
         var first = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
         var other = _hub.RequestApprovalAsync(room.Id, new ApprovalRequest("Bash", "echo other", null), default);
         var cut = _hub.RequestApprovalAsync(room.Id, new ApprovalRequest("Bash", "echo cut…", null, true), default);
-        var web = _hub.RequestApprovalAsync(room.Id, new ApprovalRequest("웹 가져오기", "https://example.com/", null) { Web = true }, default);
-        await Until(ch, e => e.Kind == "approval" && e.Approval!.Summary == "https://example.com/");
+        await Until(ch, e => e.Kind == "approval" && e.Approval!.Summary == "echo cut…");
 
         Assert.Null(_hub.Decide(room.Id, first.Id, ApprovalChoice.AllowTurn, null));
         Assert.True((await other.WaitAsync(Wait))!.Allow);
         Assert.False(cut.IsCompleted);
-        Assert.False(web.IsCompleted);
 
         _hub.Stop(room.Id);
         Assert.False((await cut.WaitAsync(Wait))!.Allow);
-        Assert.False((await web.WaitAsync(Wait))!.Allow);
         await Until(ch, e => e.Kind == "idle");
     }
 
@@ -1148,52 +1147,27 @@ public sealed class ApprovalFlowTests : IDisposable
     }
 
     /// <summary>
-    /// 웹 가져오기 (결정 "사이트마다 카드 · 앱을 다시 켤 때까지 기억"): 읽기 방에서 카드 → 허용하면 같은 사이트는 카드 없이, 다른 사이트는 다시 카드.
-    /// 허용 답은 url · prompt만. 로컬 · 사설망 · 점 없는 이름은 카드 없이 거절.
+    /// 웹 가져오기 (결정 "공개 사이트는 카드 없이", 모든 단계): 카드 없이 허용하고 승인 기록에 남긴다. 허용 답은 url(바르게 고친 값) · prompt만.
+    /// 로컬 · 사설망 · 점 없는 이름 · 사설망으로 풀리는 이름은 카드 없이 거절.
     /// </summary>
-    [Fact]
-    public async Task WebFetch_SiteCard_RememberedPerRoom()
+    [Theory]
+    [InlineData(PermissionLevel.Read)]
+    [InlineData(PermissionLevel.Command)]
+    [InlineData(PermissionLevel.App)]
+    public async Task WebFetch_PublicSite_NoCard(PermissionLevel level)
     {
-        var room = _store.Create("ws", PermissionLevel.Read, "opus", null);
+        var room = _store.Create("ws", level, "opus", null);
         var ch = _hub.Subscribe(room.Id);
-        _hub.Send(room.Id, "webfetch https://example.com/a?q=1");
-        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal((RoomHub.WebFetchCardTool, "https://example.com/a?q=1"), (card.Tool, card.Summary));
-        Assert.Contains("prompt=summarize", card.Extra);
-        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null)); // 읽기 단계에서도 허용을 받는다
-        Assert.True((await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end").Ok); // 가짜 claude가 url · prompt만 돌아왔는지 봄
-
-        _hub.Send(room.Id, "webfetch https://EXAMPLE.com/other https://example.com/other"); // 돌려받는 url은 바르게 고친 값
-        var again = await Until(ch, e => e.Kind == "idle");
-        Assert.DoesNotContain(again, e => e.Kind == "approval"); // 같은 사이트 — 묻지 않음
-        Assert.True(again.Single(e => e.Kind == "end").Ok);
-
-        _hub.Send(room.Id, "webfetch https://other.example.org/");
-        var other = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal("https://other.example.org/", other.Summary);
-        Assert.Null(_hub.Decide(room.Id, other.Id, ApprovalChoice.Deny, null));
-        await Until(ch, e => e.Kind == "idle");
-
-        // 같은 이름이라도 http · 다른 포트는 다시 묻는다 (기억 단위 = origin, 909a5c575e C5)
-        _hub.Send(room.Id, "webfetch http://example.com:8080/x");
-        var port = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal("http://example.com:8080/x", port.Summary);
-        Assert.Null(_hub.Decide(room.Id, port.Id, ApprovalChoice.Deny, null));
-        await Until(ch, e => e.Kind == "idle");
-
-        // 다른 방은 따로 기억 · 명령 방에서도 같은 카드
-        var room2 = _store.Create("ws", PermissionLevel.Command, "opus", null);
-        var ch2 = _hub.Subscribe(room2.Id);
-        _hub.Send(room2.Id, "webfetch https://example.com/a");
-        Assert.Equal("https://example.com/a", (await Until(ch2, e => e.Kind == "approval")).Last().Approval!.Summary);
-
-        // 방을 지우면(ForgetCommands) 기억도 — 같은 사이트를 다시 묻는다 (C12)
-        _hub.ForgetCommands(room.Id);
-        _hub.Send(room.Id, "webfetch https://example.com/again");
-        Assert.Equal("https://example.com/again", (await Until(ch, e => e.Kind == "approval")).Last().Approval!.Summary);
+        _hub.Send(room.Id, "webfetch https://EXAMPLE.com/a?q=1 https://example.com/a?q=1"); // 가짜 claude가 url · prompt만 돌아왔는지 봄
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.True(seen.Single(e => e.Kind == "end").Ok);
+        Assert.Contains("허용 (공개 사이트 자동)", Log());
+        Assert.Contains("https://example.com/a?q=1", Log());
     }
 
     [Theory]
+    [InlineData("https://private.example.com/", "풀려")] // 이름이 사설망으로 풀림 (localtest.me 같은 것)
     [InlineData("http://localhost:5290/Room/x", "이 PC")]
     [InlineData("http://127.0.0.1:5280/", "사설망")]
     [InlineData("http://192.168.0.10/", "사설망")]
