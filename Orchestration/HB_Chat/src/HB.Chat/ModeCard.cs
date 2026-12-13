@@ -217,7 +217,7 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
         }
     }
 
-    private static Dictionary<string, string> Pairs(JsonNode? node)
+    internal static Dictionary<string, string> Pairs(JsonNode? node)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (node is not JsonArray list) return map;
@@ -229,7 +229,7 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
         return map;
     }
 
-    private static T? Lookup<T>(IReadOnlyDictionary<string, T> map, string key) where T : class =>
+    internal static T? Lookup<T>(IReadOnlyDictionary<string, T> map, string key) where T : class =>
         map.TryGetValue(key, out var v) ? v : map.FirstOrDefault(kv => string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
 
     private static string? Text(JsonNode? node) =>

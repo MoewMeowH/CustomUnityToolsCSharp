@@ -86,6 +86,14 @@ public sealed record LiveEvent(string Kind)
 
     /// <summary>shell-start · snapshot: 사용자가 '!'로 돌리는 명령 (snapshot은 도는 중일 때만).</summary>
     public ShellView? Shell { get; init; }
+
+    /// <summary>visit 알림: 외부 에이전트 호출 id · start | end · 계열(gpt · gemini, start만).</summary>
+    public string? Call { get; init; }
+    public string? Phase { get; init; }
+    public IReadOnlyList<string>? Agents { get; init; }
+
+    /// <summary>snapshot: 아직 끝나지 않은 외부 에이전트 호출 (visit start를 다시 보내지 않는다).</summary>
+    public IReadOnlyList<VisitView>? Visits { get; init; }
 }
 
 /// <summary>
@@ -215,6 +223,10 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
 
         /// <summary>진행 칸의 서브에이전트 말풍선 (<see cref="RoomHub.TrackSubagent"/>). 잠금 안에서.</summary>
         public readonly List<SubagentBubble> Subagents = [];
+
+        /// <summary>visit 알림의 열린 외부 에이전트 호출 (호출 id → 계열) · 백그라운드로 넘어간 호출 (작업 id → 호출 id). 잠금 안에서.</summary>
+        public readonly Dictionary<string, IReadOnlyList<string>> Visits = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, string> VisitTasks = new(StringComparer.Ordinal);
 
         /// <summary>답을 기다리는 카드(승인 · 질문)가 있는지.</summary>
         public bool Waiting => Approvals.Values.Any(p => !p.Answer.Task.IsCompleted) || Questions.Values.Any(q => !q.Answer.Task.IsCompleted);
@@ -841,6 +853,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 Terminals = _terminals?.List(roomId), // 곁칸 터미널 탭 — 출력은 탭을 열 때 버퍼로 받는다
                 Browser = _browser?.View(roomId), // 곁칸 브라우저 탭 — 마지막 화면은 탭을 열 때 받는다
                 Shell = ShellSnapshot(live),
+                Visits = SnapshotVisits(live),
             });
             if (live.Busy && live.Tool is { } tool) ch.Writer.TryWrite(new LiveEvent("tool") { Text = tool.Name, Detail = tool.Detail });
             if (live.Notice is { } notice) ch.Writer.TryWrite(new LiveEvent("notice") { Text = notice });
@@ -976,6 +989,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                     EndApprovals(live, "실행 끝남");
                 }
                 else KeepRunningSubagents(live);
+                EndVisits(live, keepBackground: Resting(live)); // end보다 먼저 — 놀이방이 턴 끝에 남은 손님을 보낸다
                 live.LastEnd = result.Ok ? Face.Done : result.Cancelled ? Face.Stopped : Face.Failed;
                 live.LastEndAt = DateTimeOffset.Now;
                 live.Phase = Face.Idle; // 다음 턴의 start가 생각 중으로 바꾼다
@@ -1456,8 +1470,12 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         // 화면 처리: 쉬는 실행이면 프로세스가 사는 동안(다음 턴 · 자동 턴) 같은 처리를 쓴다
         var state = new RunView(room, live, generation, unityName, stopOnMismatch);
         Action<StreamEvent> view = ev => ShowRunEvent(state, ev);
-        Func<ToolPermission, CancellationToken, Task<string>> decide =
-            (ask, aborted) => DecideToolAsync(room, live, generation, ask, aborted, extraServers, unityName, workspace, spec.AskWrites, spec.AskRunMode);
+        Func<ToolPermission, CancellationToken, Task<string>> decide = async (ask, aborted) =>
+        {
+            var decision = await DecideToolAsync(room, live, generation, ask, aborted, extraServers, unityName, workspace, spec.AskWrites, spec.AskRunMode);
+            StartVisit(room, live, generation, ask, decision, workspace);
+            return decision;
+        };
         var result = rest
             ? await StartRunAsync(room.Id, live, generation, RunKey(room), spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
                 stopOnMismatch.Token)
@@ -1549,6 +1567,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             if (steps is not null) Broadcast(live, new LiveEvent("steps") { Steps = steps });
             // 외부 에이전트 말풍선은 세션 기록 · 호출 기록에서 그린다 — 결과가 온 순간 화면이 새 말풍선만 받아 가게 알린다
             if (runArrived) Broadcast(live, new LiveEvent("runs"));
+            EndVisitsOf(live, ev);
             if (ev is DeltaEvent) SetFace(live, Face.Writing);
             else if (ev is ToolEvent te) SetFace(live, Face.Tool, te.Name); // 화면은 표정을 face 알림으로만 바꾼다
             // 칩은 tool_use 입력이 다 온 assistant 줄에서 — 대상(파일 이름 · 명령 첫 줄)까지 보인다 (3차 b, 0번 실측 C)

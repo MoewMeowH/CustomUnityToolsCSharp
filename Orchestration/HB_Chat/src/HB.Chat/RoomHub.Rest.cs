@@ -603,6 +603,7 @@ public sealed partial class RoomHub
                 live.BackgroundCount = 0;
                 live.BackgroundUntil = null;
                 live.BgTasks = [];
+                EndVisits(live, keepBackground: false); // 백그라운드로 넘어간 외부 에이전트 호출도 프로세스와 함께 끝났다
                 // 프로세스와 함께 끝난 서브에이전트 말풍선: 화면 턴이 돌면 그 끝이 정리한다, 아니면 지금 비운다
                 if (!live.Busy && live.Subagents.Count > 0)
                 {

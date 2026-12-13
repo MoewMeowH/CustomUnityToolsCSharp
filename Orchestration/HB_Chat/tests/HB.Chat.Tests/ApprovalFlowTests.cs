@@ -1687,6 +1687,136 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Equal(["*=low"], sent["reasoning"]!.AsArray().Select(n => (string)n!));
     }
 
+    // ---- visit 알림 (외부 에이전트 호출 — 놀이방 손님) ----
+
+    private const string RunModeName = "mcp__hb-orchestration__run_mode";
+
+    private static List<LiveEvent> VisitsIn(IEnumerable<LiveEvent> seen) => [.. seen.Where(e => e.Kind == "visit")];
+
+    [Fact]
+    public async Task Visit_AllowedRunMode_StartsWithStepFamilies_EndsOnResult()
+    {
+        var room = ModeRoom(PermissionLevel.Command, ask: false);
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, $$"""visit toolu_v1 result {{RunModeName}} {"mode":"design_main","input":"x"}""");
+        var seen = await Until(ch, e => e.Kind == "approval"); // 결과 뒤 Bash 카드가 턴을 잡는다
+        var visits = VisitsIn(seen);
+        Assert.Equal(2, visits.Count);
+        Assert.Equal(("toolu_v1", "start"), (visits[0].Call, visits[0].Phase));
+        Assert.Equal(["gpt", "gemini"], visits[0].Agents!);
+        Assert.Equal(("toolu_v1", "end", null), (visits[1].Call, visits[1].Phase, visits[1].Agents));
+        Assert.Null(_hub.Decide(room.Id, seen.Last().Approval!.Id, ApprovalChoice.Deny, null));
+        Assert.Empty(VisitsIn(await Until(ch, e => e.Kind == "idle")));
+    }
+
+    [Fact]
+    public async Task Visit_ModeCardSwap_UsesSwappedFamilies_DenyHasNoVisit()
+    {
+        var room = ModeRoom(PermissionLevel.Command, ask: true);
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, $$"""visit toolu_v2 result {{RunModeName}} {"mode":"design_main","input":"x"}""");
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null, new Dictionary<string, ModeRowPick>
+        {
+            ["gpt_main_sol"] = new("gpt_main_sol", null),
+            ["gemini_main_flash"] = new("gpt_main_sol", null),
+        }));
+        var seen = await Until(ch, e => e.Kind == "approval");
+        Assert.Equal(["gpt"], VisitsIn(seen).First().Agents!);
+        Assert.Null(_hub.Decide(room.Id, seen.Last().Approval!.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+
+        _hub.Send(room.Id, $$"""visit toolu_v3 result {{RunModeName}} {"mode":"design_main","input":"x"}""");
+        card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, "no"));
+        Assert.Empty(VisitsIn(await Until(ch, e => e.Kind == "idle")));
+    }
+
+    [Fact]
+    public async Task Visit_MovedToBackground_EndsWhenThatTaskIsDone()
+    {
+        var room = ModeRoom(PermissionLevel.Command, ask: false);
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, $$"""visit toolu_v4 bg {{RunModeName}} {"mode":"review_main","input":"x"}""");
+        var seen = await Until(ch, e => e.Kind == "approval");
+        Assert.Equal(["start"], VisitsIn(seen).Select(e => e.Phase));
+        Assert.Equal(["gpt"], VisitsIn(seen)[0].Agents!); // codex_cli_sol (Fallback gpt_main_sol은 보지 않음)
+        Assert.Null(_hub.Decide(room.Id, seen.Last().Approval!.Id, ApprovalChoice.Deny, null));
+        seen = await Until(ch, e => e.Kind == "approval");
+        Assert.Equal([("toolu_v4", "end")], VisitsIn(seen).Select(e => (e.Call, e.Phase)));
+        Assert.Null(_hub.Decide(room.Id, seen.Last().Approval!.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    [Fact]
+    public async Task Visit_AgyRun_IsGemini_DeniedByCliEnds()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, """visit toolu_v5 denied mcp__hb-chat__agy_run {"request":"look","files":[]}""");
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        var seen = await Until(ch, e => e.Kind == "approval");
+        var visits = VisitsIn(seen);
+        Assert.Equal([("toolu_v5", "start"), ("toolu_v5", "end")], visits.Select(e => (e.Call, e.Phase)));
+        Assert.Equal(["gemini"], visits[0].Agents!);
+        Assert.Null(_hub.Decide(room.Id, seen.Last().Approval!.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    [Fact]
+    public async Task Visit_OpenCall_InSnapshot_EndsBeforeTurnEndOnStop()
+    {
+        var room = ModeRoom(PermissionLevel.Command, ask: false);
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, $$"""visit toolu_v6 hold {{RunModeName}} {"mode":"design_main","input":"x"}""");
+        Assert.Equal(["start"], VisitsIn(await Until(ch, e => e.Kind == "approval")).Select(e => e.Phase));
+
+        // 다시 접속: snapshot에 열린 호출 목록, visit start는 다시 보내지 않는다
+        var again = _hub.Subscribe(room.Id);
+        var reopened = await Until(again, e => e.Kind == "approval");
+        var snap = reopened.First(e => e.Kind == "snapshot");
+        Assert.Equal([("toolu_v6", "gpt,gemini")], snap.Visits!.Select(v => (v.Call, string.Join(",", v.Agents))));
+        Assert.Empty(VisitsIn(reopened));
+
+        _hub.Stop(room.Id);
+        var seen = await Until(ch, e => e.Kind == "idle");
+        var end = seen.FindIndex(e => e.Kind == "visit" && e.Phase == "end" && e.Call == "toolu_v6");
+        Assert.InRange(end, 0, seen.FindIndex(e => e.Kind == "end") - 1);
+        Assert.True(_hub.Subscribe(room.Id).Reader.TryRead(out var after));
+        Assert.Null(after!.Visits);
+    }
+
+    [Fact]
+    public async Task Visit_BackgroundCallInRestingRun_OutlivesTurn_EndsWithProcess()
+    {
+        // 쉬는 실행: 백그라운드로 넘어간 호출은 턴 끝을 넘겨 남고(snapshot에도), 프로세스가 끝날 때 end
+        var room = ModeRoom(PermissionLevel.Command, ask: false);
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, $$"""visit toolu_v9 rest {{RunModeName}} {"mode":"design_main","input":"x"}""");
+        Assert.Equal(["start"], VisitsIn(await Until(ch, e => e.Kind == "end")).Select(e => e.Phase));
+        Assert.True(_hub.IsResting(room.Id));
+        Assert.True(_hub.Subscribe(room.Id).Reader.TryRead(out var snap));
+        Assert.Equal(["toolu_v9"], snap!.Visits!.Select(v => v.Call));
+
+        _hub.Stop(room.Id);
+        Assert.Equal("end", (await Until(ch, e => e.Kind == "visit")).Last().Phase);
+    }
+
+    [Theory]
+    [InlineData("-")] // 승인 요청에 tool_use_id가 없음
+    [InlineData("a.toolu_v7")] // 서브에이전트가 낸 호출 — 결과 줄이 오지 않는다
+    public async Task Visit_NoCallIdOrSubagent_SendsNothing(string id)
+    {
+        var room = ModeRoom(PermissionLevel.Command, ask: false);
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, $$"""visit {{id}} result {{RunModeName}} {"mode":"design_main","input":"x"}""");
+        var seen = await Until(ch, e => e.Kind == "approval");
+        Assert.Null(_hub.Decide(room.Id, seen.Last().Approval!.Id, ApprovalChoice.Deny, null));
+        seen.AddRange(await Until(ch, e => e.Kind == "idle"));
+        Assert.Empty(VisitsIn(seen));
+    }
+
     // ---- 작업 모드 (work_main · work_revert) ----
 
     private string WorkApprovalPath(string roomId) => Path.Combine(_options.DataFolder, "work-approvals", roomId + ".json");

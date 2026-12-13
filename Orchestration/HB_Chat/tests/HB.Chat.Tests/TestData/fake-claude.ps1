@@ -349,6 +349,33 @@ switch ($mode) {
             Emit ('{"type":"result","subtype":"error_during_execution","is_error":true,"result":' + (ConvertTo-Json ('ALLOWED ' + ($d.updatedInput | ConvertTo-Json -Compress -Depth 5)) -Compress) + ',"total_cost_usd":0.001,"permission_denials":[]}')
         } else { Finish $d ('mcp__hb-orchestration__' + $parts[1]) 'ran' }
     }
+    'visit' {
+        # visit tests: 'visit <id> <after> <tool> <input JSON>' asks <tool> with tool_use_id <id> ('-' = none, 'a.<id>' = from a subagent).
+        # allow -> <after>: result (tool_result line) | bg (moved to the background as task tv1, done after the first hold) | denied
+        # (permission_denied line) | hold (no result), then a Bash card holds the turn so the test can look at the events
+        $parts = $body.Trim() -split '\s+', 5
+        $id = $parts[1] -replace '^a\.', ''
+        $extra = if ($parts[1] -eq '-') { '' } elseif ($parts[1].StartsWith('a.')) { ',"agent_id":"a1","tool_use_id":"' + $id + '"' } else { ',"tool_use_id":"' + $id + '"' }
+        $d = Ask 'req_v' ('{"subtype":"can_use_tool","tool_name":"' + $parts[3] + '","input":' + $parts[4] + $extra + '}')
+        if ($d -and $d.behavior -eq 'allow' -and $parts[2] -eq 'rest') {
+            # moved to the background as task tv1 and the turn ends while it runs (resting run keeps the process; the test stops it)
+            TaskList '{"task_id":"tv1","task_type":"local_bash","description":"run_mode"}'
+            Emit ('{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"' + $id + '","content":"MCP tool \"x\" is still running after 120s. It was moved to the background as task tv1."}]}}')
+            Emit '{"type":"result","subtype":"success","is_error":false,"result":"resting","total_cost_usd":0.001,"permission_denials":[]}'
+        } elseif ($d -and $d.behavior -eq 'allow') {
+            switch ($parts[2]) {
+                'result' { Emit ('{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"' + $id + '","content":"runId: 0a1b2c3d4e"}]}}') }
+                'bg' { Emit ('{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"' + $id + '","content":"MCP tool \"x\" is still running after 120s. It was moved to the background as task tv1."}]}}') }
+                'denied' { Emit ('{"type":"system","subtype":"permission_denied","tool_name":"' + $parts[3] + '","tool_use_id":"' + $id + '","decision_reason":""}') }
+            }
+            $null = Ask 'req_vhold' '{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"echo hold"},"tool_use_id":"toolu_vhold"}'
+            if ($parts[2] -eq 'bg') {
+                Emit '{"type":"system","subtype":"task_notification","task_id":"tv1","status":"completed","summary":"done"}'
+                $null = Ask 'req_vhold2' '{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"echo hold2"},"tool_use_id":"toolu_vhold2"}'
+            }
+            Emit '{"type":"result","subtype":"success","is_error":false,"result":"visited","total_cost_usd":0.001,"permission_denials":[]}'
+        } else { Finish $d $parts[3] 'visited' }
+    }
     'agent' {
         # subagent (feature D, 2.1.312 shape): task_started -> task_progress -> subagent Bash approval with agent_id -> task_notification
         Emit '{"type":"system","subtype":"task_started","task_id":"t_sub1","tool_use_id":"toolu_a","description":"Make dir","subagent_type":"general-purpose","is_backgrounded":false}'

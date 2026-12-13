@@ -303,4 +303,25 @@ public sealed class ModeCardTests : IDisposable
         Assert.Equal("허용 (gpt_main_sol→codex_cli_sol · high)",
             RoomHub.ModeLabel(card, new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("codex_cli_sol", "high"), ["gemini_main_flash"] = new("gemini_main_flash", null) }));
     }
+
+    [Fact]
+    public void VisitAgents_SwapThenProvider_IgnoresFallbackAndOtherFamilies()
+    {
+        var list = new ModeList(
+            [
+                new ModeInfo("m", "", "Sequential", [new("A", "claude_x", "gpt_x"), new("B", "agy_x", null), new("C", "gpt_x", null)], false),
+                new ModeInfo("solo", "", "Sequential", [new("A", "claude_x", "gpt_x")], false),
+            ],
+            [new ModeAgent("gpt_x", "openai-web", "", null), new ModeAgent("agy_x", "agy", "", null), new ModeAgent("claude_x", "anthropic-cli", "", null), new ModeAgent("codex_x", "codex", "", null)],
+            null);
+        static JsonObject In(string json) => JsonNode.Parse(json)!.AsObject();
+        Assert.Equal(["gpt", "gemini"], RoomHub.VisitAgents(In("""{"mode":"m"}"""), list));
+        Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"solo"}"""), list)); // Fallback(gpt_x)은 보지 않는다
+        Assert.Equal(["gpt"], RoomHub.VisitAgents(In("""{"mode":"solo","agents":["claude_x=codex_x"]}"""), list));
+        Assert.Equal(["gemini"], RoomHub.VisitAgents(In("""{"mode":"M","agents":["*=agy_x"]}"""), list));
+        Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"nope"}"""), list));
+        // followUp: 그 단계 에이전트 하나, 교체는 보지 않는다
+        Assert.Equal(["gemini"], RoomHub.VisitAgents(In("""{"mode":"m","agents":["*=gpt_x"],"followUp":{"runId":"r","step":2,"requests":["2-N1"]}}"""), list));
+        Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"m","followUp":{"runId":"r","step":9,"requests":[]}}"""), list));
+    }
 }
