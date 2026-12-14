@@ -58,6 +58,7 @@ public static class Trash
             new CodexLog(() => dataFolder).Delete(id); // Codex 구성원 과정 기록
             if (codexChats.TryGetValue(id, out var codexSession)) new CodexChatLog(() => dataFolder).Delete(codexSession); // Codex 지휘자 방 대화 기록
             new RoomMemos(() => dataFolder).Delete(id); // 방 메모
+            new DiffComments(() => dataFolder).Delete(id); // 변경 탭 줄 코멘트
         }
         return removed;
     }

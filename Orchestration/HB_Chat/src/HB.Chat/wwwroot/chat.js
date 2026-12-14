@@ -1358,6 +1358,7 @@
                 if (disposed || changePath !== null) return;
                 changesList.replaceChildren(...(res.ok ? parseHtml(await res.text()) : [el("p", "muted", "변경 목록을 불러오지 못했습니다 (" + res.status + ").")]));
                 changesLoaded = res.ok;
+                showOrphanComments();
             } catch {
                 if (!disposed) changesList.replaceChildren(el("p", "muted", "변경 목록을 불러오지 못했습니다."));
             } finally {
@@ -1383,6 +1384,132 @@
             changesList.hidden = true;
             changesView.hidden = false;
             changesSec.scrollTop = 0;
+            showDiffComments();
+            return true;
+        }
+        // ---- 줄 코멘트 (결정 "방 기록에 영구"): 서버가 pre data-comments로 준 것을 줄 밑에 다시 붙인다.
+        // diff가 바뀌었으면(token · 줄 원문이 다르면) 끝에 "이전 변경 내용"으로 모으고 넣기 단추를 숨긴다
+        const diffPre = () => $("#changes-body pre.diff");
+        const commentLabel = (c) => c.newLine != null ? c.path + ":" + c.newLine : c.path + " (지운 줄, 옛 " + c.oldLine + "행)";
+        // 그 줄 밑 카드 · 폼 묶음의 끝 — 새 카드는 여기 뒤에 붙인다
+        function afterRow(row) {
+            let n = row.nextSibling; // 줄 끝 "\n"
+            while (n?.nextSibling?.classList?.contains("diff-cmt")) n = n.nextSibling;
+            return n?.nextSibling ?? null;
+        }
+        function commentCard(c, current) {
+            const card = el("div", "diff-cmt diff-card");
+            card.dataset.comment = c.id;
+            const head = el("div", "diff-cmt-head");
+            head.append(el("span", "muted mono", commentLabel(c)));
+            if (current) {
+                const put = el("button", "btn", "입력창에 넣기");
+                put.type = "button";
+                put.addEventListener("click", () => appendToInput(commentLabel(c) + "\n> " + c.line + "\n" + c.text));
+                head.append(put);
+            } else head.append(el("span", "muted mono", "> " + c.line));
+            const del = el("button", "btn", "지우기");
+            del.type = "button";
+            del.addEventListener("click", async () => {
+                const fd = new FormData();
+                fd.append("commentId", c.id);
+                if (!await post("DiffCommentDelete", fd)) return;
+                const group = card.parentElement;
+                card.remove();
+                // 이전 변경 · 목록 밖 묶음은 마지막 카드가 지워지면 제목째 치운다
+                if (group?.classList.contains("diff-stale") && !group.querySelector(".diff-card")) group.remove();
+            });
+            head.append(del);
+            card.append(head, el("div", "diff-cmt-text", c.text));
+            return card;
+        }
+        function showDiffComments() {
+            const pre = diffPre();
+            if (!pre) return;
+            let list = [];
+            try { list = JSON.parse(pre.dataset.comments || "[]"); } catch { /* 빈 목록 */ }
+            const stale = [];
+            for (const c of list) {
+                const row = pre.querySelector(`[data-row="${Number(c.row)}"]`);
+                if (row && c.token === pre.dataset.token) pre.insertBefore(commentCard(c, true), afterRow(row));
+                else stale.push(c);
+            }
+            if (!stale.length) return;
+            const old = el("div", "diff-stale");
+            old.append(el("p", "muted", "이전 변경 내용 — 이 코멘트를 단 뒤 파일이 바뀌었습니다."), ...stale.map(c => commentCard(c, false)));
+            pre.after(old);
+        }
+        // 변경 목록 아래: 목록에 없는 파일(커밋 · 되돌림 · 숨김)의 코멘트 — diff를 열 수 없으니 여기서 보고 지운다
+        function showOrphanComments() {
+            const box = changesList.querySelector("#changes-orphans");
+            if (!box) return;
+            let list = [];
+            try { list = JSON.parse(box.dataset.comments || "[]"); } catch { /* 빈 목록 */ }
+            box.append(...list.map(c => commentCard(c, false)));
+        }
+        const rowText = (row) => row.lastChild?.textContent ?? ""; // 줄 번호 · 단추 뒤의 줄 원문
+        // 다시 받기 전에 쓰던 폼 글을 챙겨, 새 diff의 같은 줄(같은 자리 · 같은 원문, 없으면 같은 원문 첫 줄)에 다시 연다
+        function keepForm() {
+            const form = diffPre()?.querySelector(".diff-form");
+            const text = form?.querySelector("textarea")?.value ?? "";
+            return text.trim() ? { row: form.dataset.row, line: form.dataset.line, text } : null;
+        }
+        function restoreForm(keep) {
+            const pre = diffPre();
+            const rows = pre ? [...pre.querySelectorAll("[data-row]")] : [];
+            const row = rows.find(r => r.dataset.row === keep.row && rowText(r) === keep.line) ?? rows.find(r => rowText(r) === keep.line);
+            if (row) { openCommentForm(row, keep.text); return; }
+            // 그 줄이 없어졌다 — 글만 남겨 입력창으로 옮길 수 있게
+            const card = el("div", "diff-cmt diff-card");
+            const head = el("div", "diff-cmt-head");
+            const put = el("button", "btn", "입력창에 넣기"), drop = el("button", "btn", "버리기");
+            put.type = drop.type = "button";
+            put.addEventListener("click", () => { appendToInput(changePath + "\n> " + keep.line + "\n" + keep.text); card.remove(); });
+            drop.addEventListener("click", () => card.remove());
+            head.append(el("span", "muted mono", "쓰던 코멘트 — 그 줄이 새 diff에 없습니다"), put, drop);
+            card.append(head, el("div", "diff-cmt-text", keep.text));
+            $("#changes-body").prepend(card);
+        }
+        function openCommentForm(row, text = "") {
+            const pre = diffPre();
+            pre.querySelector(".diff-form")?.remove(); // 폼은 한 번에 하나
+            const form = el("div", "diff-cmt diff-form");
+            form.dataset.row = row.dataset.row;
+            form.dataset.line = rowText(row);
+            const box = el("textarea");
+            box.maxLength = 2000;
+            box.rows = 3;
+            box.placeholder = "이 줄에 코멘트";
+            box.value = text;
+            const save = el("button", "btn primary", "저장"), cancel = el("button", "btn", "취소");
+            save.type = cancel.type = "button";
+            cancel.addEventListener("click", () => form.remove());
+            save.addEventListener("click", async () => {
+                if (!box.value.trim()) return;
+                const fd = new FormData();
+                fd.append("path", changePath);
+                fd.append("token", pre.dataset.token);
+                fd.append("row", row.dataset.row);
+                fd.append("text", box.value);
+                save.disabled = true;
+                const c = await post("DiffComment", fd, false, true);
+                save.disabled = false;
+                if (!c || !form.isConnected) return;
+                form.replaceWith(commentCard(c, true));
+            });
+            const buttons = el("div", "diff-cmt-head");
+            buttons.append(save, cancel);
+            form.append(box, buttons);
+            pre.insertBefore(form, afterRow(row));
+            box.focus();
+        }
+        // 입력칸 끝에 덧붙이기 (보내지 않음) — 좁은 폭에서는 곁칸이 대화를 덮으므로 닫는다
+        function appendToInput(text) {
+            textBox.value = [textBox.value.trimEnd(), text].filter(Boolean).join("\n\n");
+            textBox.selectionStart = textBox.selectionEnd = textBox.value.length;
+            textBox.dispatchEvent(new Event("input", { bubbles: true }));
+            if (!wide()) setSide(false);
+            textBox.focus();
         }
         changesSec?.addEventListener("click", (e) => {
             if (e.target.closest("#changes-back")) {
@@ -1390,6 +1517,14 @@
                 changePath = null; changesLoaded = false; changesView.hidden = true; changesList.hidden = false; loadChanges();
                 return;
             }
+            if (e.target.closest("#changes-refresh")) {
+                if (changePath === null) return;
+                const keep = keepForm();
+                openChange(changePath).then(opened => { if (opened && keep) restoreForm(keep); });
+                return;
+            }
+            const commentRow = e.target.closest("pre.diff [data-row]");
+            if (commentRow && e.target.closest(".dc, .ln")) { openCommentForm(commentRow); return; }
             // 이 방 파일만 add: 글을 입력칸에 넣기만 (보내지 않음) · 명령 복사 — 앱은 git을 실행하지 않는다
             const insert = e.target.closest("[data-add-insert]");
             if (insert) {
@@ -1794,6 +1929,7 @@
                     break;
                 case "denied":
                 case "retry":
+                case "repeat": // 같은 오류 반복 알림 — 기록에도 남아 턴 끝에 방 기록 줄로 바뀐다
                     // 카드 없는 호스트 거절(logged)은 기록에도 남아 턴 끝에 제자리 방 기록 줄로 바뀐다 — 승인 결과 줄처럼 지운다
                     live.append(el("div", "live-line " + ev.kind + (ev.logged ? " approval-line" : ""), (ev.kind === "denied" ? "거절됨 — " : "") + ev.text));
                     break;

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HB.Chat.Pages;
@@ -26,6 +27,9 @@ public sealed record ChangesView(string? Root, string? Error, IReadOnlyList<Chan
 
     /// <summary><see cref="GitChanges.IgnoreFile"/>로 숨긴 미추적 줄 수.</summary>
     public int Hidden { get; init; }
+
+    /// <summary>변경 목록에 없는 파일(커밋 · 되돌림 · 숨김)의 줄 코멘트 — diff를 열 수 없으니 목록 아래에서 보고 지운다.</summary>
+    public IReadOnlyList<DiffComment> Orphans { get; init; } = [];
 
     /// <summary>"이 방 파일만 add" 명령 (<see cref="AddCommand"/>). 이 방 줄이 없으면 null.</summary>
     public (string Command, string Prompt)? Add => Root is { } root ? AddCommand(root, Rows, StagedNotMine.Count) : null;
@@ -104,7 +108,8 @@ public sealed partial class RoomModel
         var byPath = edits.ByPath(names.Keys.Append(id));
         var rows = status.Entries.Select(e => Origin(id, status.Root, status.HeadAt, e, byPath, names))
             .OrderBy(r => r.Origin).ThenBy(r => r.Entry.Path, StringComparer.OrdinalIgnoreCase).ToList();
-        Changes = new(status.Root, null, rows, [], working) { Hidden = status.Hidden };
+        var listed = rows.Select(r => r.Entry.Path).ToHashSet(StringComparer.Ordinal);
+        Changes = new(status.Root, null, rows, [], working) { Hidden = status.Hidden, Orphans = [.. comments.All(id).Where(c => !listed.Contains(c.Path))] };
         return Partial("_RoomChanges", this);
     }
 
@@ -127,36 +132,82 @@ public sealed partial class RoomModel
     }
 
     /// <summary>
-    /// 파일 하나 diff를 HTML 조각으로 (줄마다 + · − · @@ 색). 경로는 지금 git 변경 목록에 있는 것만 받는다 — 임의 파일을 읽지 않게.
+    /// 파일 하나 diff를 HTML 조각으로 (줄마다 + · − · @@ 색, 옛 · 새 줄 번호, 코멘트용 data-row). 경로는 지금 git 변경 목록에 있는 것만 받는다 — 임의 파일을 읽지 않게.
+    /// pre의 data-token은 diff 열쇠, data-comments는 이 파일 코멘트(JSON) — 화면이 줄 밑에 다시 붙인다.
     /// </summary>
     public async Task<IActionResult> OnGetChangeDiff(string id, string? path)
     {
         Response.Headers.CacheControl = "no-store";
         Response.Headers.XContentTypeOptions = "nosniff";
-        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room || string.IsNullOrEmpty(path)) return NotFound();
-        Room = room;
-        if (WorkspacePath is not { } folder) return NotFound();
-        var ct = HttpContext.RequestAborted;
-        var status = await git.StatusAsync(folder, ct);
-        if (status.Root is not { } root || status.Entries.FirstOrDefault(e => e.Path == path) is not { } entry) return NotFound();
-        var (text, note) = await git.DiffAsync(root, entry, ct);
+        if (await ChangeDiffAsync(id, path) is not { } found) return NotFound();
+        var (entry, text, note) = found;
         var html = new StringBuilder();
         var enc = HtmlEncoder.Default;
         if (note is not null) html.Append("<p class=\"muted diff-note\">").Append(enc.Encode(note)).Append("</p>");
+        var mine = comments.All(id).Where(c => c.Path == entry.Path).ToList();
+        if (text is null && mine.Count > 0) // 보일 diff가 없어진 파일(모드만 바뀜 등)의 코멘트 — 모두 이전 변경 내용으로 보여 지울 수 있게
+            html.Append("<pre class=\"diff\" data-token=\"\" data-comments=\"").Append(CommentsAttr(mine)).Append("\"></pre>");
         if (text is not null)
         {
-            html.Append("<pre class=\"diff\">");
-            foreach (var line in text.Split('\n'))
+            html.Append("<pre class=\"diff\" data-token=\"").Append(DiffLines.Token(text))
+                .Append("\" data-comments=\"").Append(CommentsAttr(mine)).Append("\">");
+            foreach (var line in DiffLines.Parse(text, entry.Untracked))
             {
-                var cls = line.StartsWith("+++", StringComparison.Ordinal) || line.StartsWith("---", StringComparison.Ordinal) ? "meta"
-                    : line.StartsWith('+') ? "add" : line.StartsWith('-') ? "del" : line.StartsWith("@@", StringComparison.Ordinal) ? "hunk"
-                    : line.StartsWith("diff ", StringComparison.Ordinal) || line.StartsWith("index ", StringComparison.Ordinal) ? "meta" : null;
-                html.Append(cls is null ? "<span>" : $"<span class=\"{cls}\">").Append(enc.Encode(line.TrimEnd('\r'))).Append("</span>\n");
+                var cls = line.Kind switch
+                {
+                    DiffKind.Add => "add", DiffKind.Del => "del", DiffKind.Hunk => "hunk", DiffKind.Meta => "meta", _ => null,
+                };
+                html.Append(cls is null ? "<span" : $"<span class=\"{cls}\"");
+                if (line.Anchored)
+                    html.Append($" data-row=\"{line.Row}\"><span class=\"dc\" title=\"이 줄에 코멘트\"></span><span class=\"ln\">{line.Old}</span><span class=\"ln\">{line.New}</span>");
+                else html.Append('>');
+                html.Append(enc.Encode(line.Text)).Append("</span>\n");
             }
             html.Append("</pre>");
         }
         return Content(html.ToString(), "text/html; charset=utf-8");
     }
+
+    /// <summary>
+    /// 코멘트 JSON을 속성 값으로 — 따옴표 · 꺾쇠 · &amp;는 인코딩하고 한글 등은 그대로 (기본 인코더는 JSON에서 \uXXXX, 속성에서 &amp;#x…;로 한 글자를 늘린다).
+    /// </summary>
+    private static readonly HtmlEncoder AttrEncoder = HtmlEncoder.Create(System.Text.Unicode.UnicodeRanges.All);
+
+    private static readonly JsonSerializerOptions CommentJson = new(JsonSerializerOptions.Web) { Encoder = JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All) };
+
+    internal static string CommentsAttr(IReadOnlyList<DiffComment> list) => AttrEncoder.Encode(JsonSerializer.Serialize(list, CommentJson));
+
+    /// <summary>변경 목록에 있는 경로의 지금 diff. 방 · 작업 폴더 · 경로가 없으면 null.</summary>
+    private async Task<(GitEntry Entry, string? Text, string? Note)?> ChangeDiffAsync(string id, string? path)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room || string.IsNullOrEmpty(path)) return null;
+        Room = room;
+        if (WorkspacePath is not { } folder) return null;
+        var ct = HttpContext.RequestAborted;
+        var status = await git.StatusAsync(folder, ct);
+        if (status.Root is not { } root || status.Entries.FirstOrDefault(e => e.Path == path) is not { } entry) return null;
+        var (text, note) = await git.DiffAsync(root, entry, ct);
+        return (entry, text, note);
+    }
+
+    /// <summary>diff 줄에 코멘트 달기 — diff를 다시 계산해 화면의 token과 맞을 때만 (<see cref="DiffComments.Add"/>). 단 코멘트를 JSON으로.</summary>
+    public async Task<IActionResult> OnPostDiffComment(string id, string? path, string? token, int row, string? text)
+    {
+        if (await ChangeDiffAsync(id, path) is not { Text: { } diff } found) return Refused("변경 목록에서 빠졌거나 diff가 없습니다 — ↻ 다시 받기.");
+        var (error, comment) = comments.Add(id, found.Entry.Path, diff, found.Entry.Untracked, token ?? "", row, text);
+        return error is not null ? Refused(error) : new JsonResult(comment, JsonSerializerOptions.Web);
+    }
+
+    /// <summary>diff 줄 코멘트 지우기.</summary>
+    public IActionResult OnPostDiffCommentDelete(string id, string? commentId)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is null || string.IsNullOrEmpty(commentId)) return NotFound();
+        return comments.Remove(id, commentId) is { } error ? Refused(error) : new OkResult();
+    }
+
+    /// <summary>코멘트 거절 (409 + 글) — 화면은 그 글을 알림 창으로 보인다.</summary>
+    private static ContentResult Refused(string error) =>
+        new() { StatusCode = StatusCodes.Status409Conflict, Content = error, ContentType = "text/plain; charset=utf-8" };
 
     /// <summary>입력칸 위 띠: 같은 저장소에서 작업 중인 다른 방 이름들 (목록 신호 때 화면이 받는다).</summary>
     public async Task<IActionResult> OnGetRepoPeers(string id)

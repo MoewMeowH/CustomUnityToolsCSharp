@@ -1025,6 +1025,31 @@ public sealed class ApprovalFlowTests : IDisposable
         await Until(ch, e => e.Kind == "idle");
     }
 
+    /// <summary>
+    /// 같은 Bash 호출이 같은 오류(걸린 시간만 다름)로 3번 연속 → 메인에 알림 한 번 (4번째에는 더 없음, 사이의 거절은 세지도 끊지도 않음),
+    /// 서브에이전트도 따로 한 번. 진행 칸 repeat 줄 + 방 기록 줄(흐린 줄 아님), 턴은 끝까지 간다.
+    /// </summary>
+    [Fact]
+    public async Task RepeatFailures_AlertOncePerScope()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "repeatfail");
+        var events = await Until(ch, e => e.Kind == "idle");
+        var repeats = events.Where(e => e.Kind == "repeat").ToList();
+        Assert.Equal(2, repeats.Count);
+        Assert.All(repeats, r => Assert.True(r.Logged));
+        Assert.StartsWith("Bash nope — 같은 호출이 같은 오류로 3번 연속 실패했어요", repeats[0].Text);
+        Assert.StartsWith("서브에이전트", repeats[1].Text);
+        Assert.Contains("Read", repeats[1].Text);
+        Assert.DoesNotContain("not found", repeats[0].Text); // 오류 글은 싣지 않는다
+
+        var notes = Log().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => RoomNotes.Parse(l)!.Value.Item2)
+            .Where(n => n.Text.Contains("연속 실패", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, notes.Count);
+        Assert.All(notes, n => Assert.False(n.Denied));
+    }
+
     /// <summary>CLI가 스스로 거절한 호출: 승인 기록에 남아 방 기록의 주황 줄이 되고, 이유 · 도구 이름이 비면 기본 문구, 대상은 도구 호출에서.</summary>
     [Fact]
     public async Task CliDenied_LoggedWithDefaultReason()

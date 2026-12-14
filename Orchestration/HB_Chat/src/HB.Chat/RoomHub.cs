@@ -1472,9 +1472,23 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         Action<StreamEvent> view = ev => ShowRunEvent(state, ev);
         Func<ToolPermission, CancellationToken, Task<string>> decide = async (ask, aborted) =>
         {
-            var decision = await DecideToolAsync(room, live, generation, ask, aborted, extraServers, unityName, workspace, spec.AskWrites, spec.AskRunMode);
-            StartVisit(room, live, generation, ask, decision, workspace);
-            return decision;
+            // 거절은 같은 오류 반복에 세지 않는다 — 처리 중 예외도 실행기가 거절로 답하므로 같이 뺀다
+            void Skip(string? id)
+            {
+                if (id is not null) lock (state.Repeats) state.Repeats.Skip(id);
+            }
+            try
+            {
+                var decision = await DecideToolAsync(room, live, generation, ask, aborted, extraServers, unityName, workspace, spec.AskWrites, spec.AskRunMode);
+                Skip(PermissionDecision.DeniedToolUseId(decision, ask.RequestJson));
+                StartVisit(room, live, generation, ask, decision, workspace);
+                return decision;
+            }
+            catch
+            {
+                Skip(PermissionDecision.ToolUseIdOf(ask.RequestJson));
+                throw;
+            }
         };
         var result = rest
             ? await StartRunAsync(room.Id, live, generation, RunKey(room), spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
@@ -1518,12 +1532,19 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         public readonly HashSet<string> RunUses = new(StringComparer.Ordinal);
         /// <summary>백그라운드로 넘어간 run_mode의 작업 id.</summary>
         public readonly HashSet<string> RunTasks = new(StringComparer.Ordinal);
+        /// <summary>같은 도구 · 같은 오류 연속 실패 세기 — 승인 처리(decide)도 거절 id를 넣으므로 이 객체로 잠근다.</summary>
+        public readonly RepeatFailures Repeats = new();
     }
 
     /// <summary>실행이 낸 이벤트 하나를 화면 · 방 상태에 반영한다 (<see cref="RunWithConfigAsync"/>의 view).</summary>
     private void ShowRunEvent(RunView view, StreamEvent ev)
     {
         var (room, live, generation) = (view.Room, view.Live, view.Generation);
+        if (ev is TurnBeganEvent) // 쉬는 실행의 새 턴 (OnRunEvent가 넘김) — 앞 턴 실패를 이어 세지 않는다
+        {
+            lock (view.Repeats) view.Repeats.Reset();
+            return;
+        }
         if (ev is InitEvent init && init.SessionId is { } sid && !string.Equals(sid, room.SessionId, StringComparison.OrdinalIgnoreCase))
         {
             // CLI가 다른 세션으로 이어 갔다 — 이 방의 세션이 아니므로 멈춘다 (CodePet NativeSessionLink.observe와 같음).
@@ -1557,6 +1578,10 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             }
         var runArrived = RunResultArrived(ev, view.RunUses, view.RunTasks);
         if (ev is DeniedEvent denied) CliDenied(room, live, generation, denied, view.ToolTargets);
+        List<RepeatHit>? repeated;
+        lock (view.Repeats) repeated = CountRepeats(view.Repeats, ev);
+        if (repeated is not null)
+            foreach (var hit in repeated) RepeatAlert(room, live, generation, hit);
         // 할 일 도구를 쓴 뒤의 출력이면 그 사이 도구가 돌아 파일이 바뀌었을 수 있다 — 잠금 밖에서 읽는다 (3차 b).
         // 잦은 stream_event(글 · 도구 입력 · 생각 조각)에서는 읽지 않고, 300ms 안에 다시 읽지 않는다 — 마지막 상태는 턴 끝 읽기가 맞춘다.
         var fragment = ev is DeltaEvent or TextBlockStartEvent || (ev is OtherEvent other && other.Type.StartsWith("stream_event", StringComparison.Ordinal));
@@ -1608,6 +1633,47 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 _ => null,
             };
             if (shown is not null) Broadcast(live, shown);
+        }
+    }
+
+    /// <summary>Claude 실행 이벤트를 같은 오류 세기에 넣는다 (잠금 안에서). 이 이벤트로 문턱에 닿은 범위들, 없으면 null.</summary>
+    private static List<RepeatHit>? CountRepeats(RepeatFailures repeats, StreamEvent ev)
+    {
+        switch (ev)
+        {
+            case UsageEvent used:
+                foreach (var t in used.Tools) repeats.Called(null, t.Id, t.Name, t.Detail, t.InputKey);
+                return null;
+            case SubagentToolsEvent sub:
+                foreach (var t in sub.Tools) repeats.Called(sub.ParentId ?? "", t.Id, t.Name, t.Detail, t.InputKey);
+                return null;
+            case DeniedEvent denied:
+                repeats.Skip(denied.ToolUseId);
+                return null;
+        }
+        var results = ev switch { ToolImagesEvent main => main.Results, SubagentResultsEvent sub => sub.Results, _ => [] };
+        List<RepeatHit>? hits = null;
+        foreach (var r in results)
+            if (repeats.Result(r.Id, r.IsError, r.Text) is { } hit) (hits ??= []).Add(hit);
+        return hits;
+    }
+
+    /// <summary>
+    /// 같은 오류 반복 알림 (결정 "방 안 알림만"): 방 기록 줄(새로고침 뒤에도 제자리) + 진행 칸 한 줄. 턴은 멈추지 않는다.
+    /// 오류 글 · 입력은 싣지 않는다 (결정 "오류 글 안 넣음") — 대상은 칩에 이미 보이는 짧은 글.
+    /// </summary>
+    private void RepeatAlert(Room room, Live live, int generation, RepeatHit hit)
+    {
+        string? who = null;
+        if (hit.Scope is not null)
+            lock (live.Gate) who = live.Subagents.FirstOrDefault(b => b.ToolUseId == hit.Scope) is { } b ? b.Title ?? b.Agent : null;
+        var target = hit.Detail is { Length: > 0 } d ? $" {d}" : "";
+        var text = (hit.Scope is null ? "" : who is { Length: > 0 } ? $"서브에이전트 '{who}': " : "서브에이전트: ")
+            + $"{hit.Tool}{target} — 같은 호출이 같은 오류로 {RepeatFailures.Threshold}번 연속 실패했어요 (실행은 계속돼요)";
+        Log?.Note(room.Id, RoomNotes.RepeatFailureTool, text);
+        lock (live.Gate)
+        {
+            if (live.Generation == generation) Broadcast(live, new LiveEvent("repeat") { Text = text, Logged = true });
         }
     }
 

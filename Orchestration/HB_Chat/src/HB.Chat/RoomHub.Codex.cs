@@ -202,7 +202,9 @@ public sealed partial class RoomHub
                 return new JsonObject { ["decision"] = "accept" };
             }
             case "mcpServer/elicitation/request":
-                return await DecideCodexToolAsync(host, p, ct) ? new JsonObject { ["action"] = "accept", ["content"] = new JsonObject() } : decline;
+                if (await DecideCodexToolAsync(host, p, ct)) return new JsonObject { ["action"] = "accept", ["content"] = new JsonObject() };
+                host.McpDeclined(p);
+                return decline;
             case "item/tool/requestUserInput":
                 HostDenied(room, live, generation, "request_user_input", "", "질문 카드 없음", "질문: Codex 방은 질문 카드를 쓰지 않아 거절 — 채팅 글로 물어 주세요");
                 return decline;
@@ -458,6 +460,22 @@ public sealed partial class RoomHub
             if (Chip(item) is not { } tool) return;
             lock (_gate) _toolsSinceMessage = true;
             Write(CodexChatLog.Tools, tools: [tool.Name], targets: [tool.Detail]);
+            RepeatHit? hit;
+            lock (_repeats) hit = _repeats.CodexItem(item, tool.Name, tool.Detail);
+            if (hit is not null) hub.RepeatAlert(Room, Live, Generation, hit);
+        }
+
+        /// <summary>
+        /// 같은 도구 · 같은 오류 연속 실패 세기 (이 호스트는 턴마다 새로 — 턴을 넘어 세지 않는다). 알림은 stdout 읽기 작업 한 곳에서만 온다.
+        /// MCP 승인 거절(<see cref="McpDeclined"/>)은 요청 처리 쪽에서 넣으므로 이 객체로 잠근다.
+        /// </summary>
+        private readonly RepeatFailures _repeats = new();
+
+        /// <summary>앱이 거절한 MCP 승인(elicitation) — 그 호출이 실패로 끝나도 세지 않는다 (요청에 항목 id가 없어 서버 · 도구 · 인자로 맞춘다).</summary>
+        public void McpDeclined(JsonObject p)
+        {
+            var meta = p["_meta"] as JsonObject;
+            lock (_repeats) _repeats.Declined((string?)p["serverName"] ?? "", (string?)meta?["tool_name"] ?? (string?)p["tool_name"] ?? "", meta?["tool_params"] ?? p["tool_params"]);
         }
 
         /// <summary>도구 칩 (이름 · 짧은 대상). 도구 항목이 아니면 null.</summary>

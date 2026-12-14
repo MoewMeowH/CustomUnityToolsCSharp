@@ -272,6 +272,32 @@ public static class PermissionDecision
 
     public static string Deny(string message) => JsonSerializer.Serialize(new { behavior = "deny", message });
 
+    /// <summary>답이 거절이면 그 요청의 tool_use_id (can_use_tool 요청에 없으면 null) — 같은 오류 반복 세기에서 뺀다.</summary>
+    public static string? DeniedToolUseId(string decision, string requestJson)
+    {
+        try
+        {
+            return JsonNode.Parse(decision)?["behavior"]?.GetValue<string>() == "deny" ? ToolUseIdOf(requestJson) : null;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>can_use_tool 요청의 tool_use_id (없거나 읽지 못하면 null).</summary>
+    public static string? ToolUseIdOf(string requestJson)
+    {
+        try
+        {
+            return JsonNode.Parse(requestJson)?["tool_use_id"] is JsonValue id && id.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// 계획 승인 허용 (Claude 앱 기능 C): 입력 그대로 + 세션 권한 모드를 그 방 단계의 원래 모드로 (명령 default).
     /// 2.1.312 실측: 계획 모드를 끝내려면 setMode가 있어야 한다.

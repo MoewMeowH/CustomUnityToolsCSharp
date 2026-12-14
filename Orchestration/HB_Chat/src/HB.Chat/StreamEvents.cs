@@ -119,7 +119,16 @@ public sealed record ToolUse(string Name, string? Detail)
 
     /// <summary>쓰기 도구(<see cref="ClaudeRunner.WriteTools"/>)가 쓰는 파일 경로 (file_path · notebook_path) — 방이 고친 파일 기록. 그 밖은 null.</summary>
     public string? Path { get; init; }
+
+    /// <summary>입력 지문 — 키를 정렬한 input JSON의 SHA-256 (같은 호출인지 가르기만, <see cref="RepeatFailures"/>). input이 없으면 null.</summary>
+    public string? InputKey { get; init; }
 }
+
+/// <summary>tool_result 하나: 호출 id · 오류였는지(is_error) · 오류 글(앞 <see cref="StreamParser.ResultChars"/>자, 오류가 아니거나 글이 없으면 null).</summary>
+public sealed record ToolResult(string Id, bool IsError, string? Text);
+
+/// <summary>서브에이전트(parent_tool_use_id) user 줄의 tool_result들 — 같은 오류 반복 세기에만 (그림 · 백그라운드 안내는 메인 줄만 다룬다).</summary>
+public sealed record SubagentResultsEvent(string ParentId, IReadOnlyList<ToolResult> Results) : StreamEvent;
 
 /// <summary>
 /// user 메시지의 tool_result 속 그림 (MCP 도구가 돌려준 base64 그림 — capture_game_view 등). 메인 대화만 (서브에이전트 줄은 뺀다).
@@ -135,6 +144,9 @@ public sealed record ToolImagesEvent(IReadOnlyList<ToolImage> Images) : StreamEv
     /// 안내는 결과 맨 앞의 'MCP tool "…" … moved to the background as task X' 한 줄일 때만 (세션 기록 읽기와 같은 규칙).
     /// </summary>
     public IReadOnlyDictionary<string, string> BackgroundTasks { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>이 줄의 tool_result마다 오류였는지 · 결과 글 (같은 오류 반복 세기).</summary>
+    public IReadOnlyList<ToolResult> Results { get; init; } = [];
 }
 
 /// <summary>그림 하나. 풀기(base64)는 남길 그림에서만 — Read로 연 첨부 그림 · 브라우저 스크린샷도 여기로 온다.</summary>
@@ -411,6 +423,8 @@ public static class StreamParser
                 list.Add(new ToolUse(name, hasInput ? Detail(name, input) : null)
                 {
                     Id = Str(c, "id"),
+                    // 셸 도구의 description은 모델이 다시 시도할 때 바꿔 쓰는 설명이라 같은 호출인지 가를 때 뺀다 (사용자 결정)
+                    InputKey = hasInput ? RepeatFailures.Fingerprint(input, name is "Bash" or "PowerShell" ? "description" : null) : null,
                     Command = hasInput && name.StartsWith("mcp__", StringComparison.Ordinal) ? Str(input, "command") : null,
                     Path = hasInput && ClaudeRunner.WriteTools.Contains(name) && Str(input, name == "NotebookEdit" ? "notebook_path" : "file_path") is { Length: > 0 and <= 1024 } path
                         ? path : null, // 잘린 경로는 다른 파일이 되므로 너무 길면 버림
@@ -422,9 +436,18 @@ public static class StreamParser
     /// <summary>user 줄의 tool_result 그림들. 없으면 OtherEvent("user").</summary>
     private static StreamEvent ParseToolImages(JsonElement e)
     {
-        if (e.TryGetProperty("parent_tool_use_id", out var parent) && parent.ValueKind == JsonValueKind.String) return new OtherEvent("user/subagent");
+        // 서브에이전트인지는 글 칸이 있는지로 (빈 id여도 서브에이전트 줄 — 메인 그림 · 결과로 다루지 않는다)
+        var sub = e.TryGetProperty("parent_tool_use_id", out var parent) && parent.ValueKind == JsonValueKind.String ? Cap(parent.GetString(), 200) ?? "" : null;
         if (!e.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
-            || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) return new OtherEvent("user");
+            || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) return new OtherEvent(sub is null ? "user" : "user/subagent");
+        var results = new List<ToolResult>();
+        if (sub is not null)
+        {
+            foreach (var block in content.EnumerateArray())
+                if (block.ValueKind == JsonValueKind.Object && Str(block, "type") == "tool_result" && Str(block, "tool_use_id") is { Length: > 0 } subId)
+                    results.Add(ResultOf(subId, block));
+            return results.Count > 0 ? new SubagentResultsEvent(sub, results) : new OtherEvent("user/subagent");
+        }
         var images = new List<ToolImage>();
         var ids = new List<string>();
         var background = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -432,6 +455,7 @@ public static class StreamParser
         {
             if (block.ValueKind != JsonValueKind.Object || Str(block, "type") != "tool_result" || Str(block, "tool_use_id") is not { Length: > 0 } id) continue;
             ids.Add(id);
+            results.Add(ResultOf(id, block));
             if (BackgroundMove.Match(FirstResultText(block) ?? "") is { Success: true } moved) background[id] = moved.Groups[1].Value;
             if (!block.TryGetProperty("content", out var inner) || inner.ValueKind != JsonValueKind.Array) continue;
             foreach (var part in inner.EnumerateArray())
@@ -443,7 +467,24 @@ public static class StreamParser
                 images.Add(new ToolImage(id, Str(source, "media_type")!, data));
             }
         }
-        return images.Count > 0 || ids.Count > 0 ? new ToolImagesEvent(images) { ToolUseIds = ids, BackgroundTasks = background } : new OtherEvent("user");
+        return images.Count > 0 || ids.Count > 0 ? new ToolImagesEvent(images) { ToolUseIds = ids, BackgroundTasks = background, Results = results } : new OtherEvent("user");
+    }
+
+    /// <summary>tool_result 글 상한 (글자) — 같은 오류인지 가르는 데만 쓴다.</summary>
+    public const int ResultChars = 2000;
+
+    /// <summary>tool_result 블록 → 오류였는지 · 글 (오류일 때만 — 문자열이거나 text 조각들을 이은 것, 앞 <see cref="ResultChars"/>자).</summary>
+    private static ToolResult ResultOf(string id, JsonElement block)
+    {
+        var error = block.TryGetProperty("is_error", out var err) && err.ValueKind == JsonValueKind.True;
+        string? text = null;
+        if (error && block.TryGetProperty("content", out var c))
+        {
+            if (c.ValueKind == JsonValueKind.String) text = c.GetString();
+            else if (c.ValueKind == JsonValueKind.Array)
+                text = string.Join("\n", c.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object && Str(p, "type") == "text").Select(p => Str(p, "text")).OfType<string>());
+        }
+        return new(id, error, string.IsNullOrEmpty(text) ? null : text.Length > ResultChars ? text[..ResultChars] : text);
     }
 
     /// <summary>

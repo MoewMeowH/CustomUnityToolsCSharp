@@ -253,6 +253,25 @@ switch ($mode) {
         Emit '{"type":"system","subtype":"permission_denied"}'
         Finish ([pscustomobject]@{ behavior = 'allow' }) 'Edit' 'done'
     }
+    'repeatfail' {
+        # same Bash call failing with the same error (durations differ) x4 in the main thread, a CLI denial between the 2nd and 3rd,
+        # and a subagent failing the same way x3 - the app alerts once per scope.
+        foreach ($n in 1..4) {
+            if ($n -eq 3) {
+                Emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t_d","name":"Bash","input":{"command":"rm x"}}]}}'
+                Emit '{"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"t_d","decision_reason":"no"}'
+                Emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t_d","is_error":true,"content":"denied"}]}}'
+            }
+            Emit ('{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t_r' + $n + '","name":"Bash","input":{"description":"run","command":"nope"}}]}}')
+            Emit ('{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t_r' + $n + '","is_error":true,"content":[{"type":"text","text":"Exit code 1\nnope: not found (' + ($n * 11) + 'ms)"}]}]}}')
+        }
+        Emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_ag","name":"Agent","input":{"prompt":"go"}}]}}'
+        foreach ($n in 1..3) {
+            Emit ('{"type":"assistant","parent_tool_use_id":"toolu_ag","message":{"content":[{"type":"tool_use","id":"s_' + $n + '","name":"Read","input":{"file_path":"C:\\none.txt"}}]}}')
+            Emit ('{"type":"user","parent_tool_use_id":"toolu_ag","message":{"content":[{"type":"tool_result","tool_use_id":"s_' + $n + '","is_error":true,"content":"File does not exist."}]}}')
+        }
+        Finish ([pscustomobject]@{ behavior = 'allow' }) 'Bash' 'done'
+    }
     'terminal' {
         # terminal side panel: app MCP terminal_start permission request (step-0 probe shape). Allow must carry only name + command back.
         $d = Ask 'req_term' '{"subtype":"can_use_tool","tool_name":"mcp__hb-chat__terminal_start","display_name":"terminal_start","input":{"name":"web","command":"python -m http.server 8000","extra":"x"},"tool_use_id":"toolu_fake11"}'

@@ -168,7 +168,8 @@ public sealed class GitChanges
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var a in (string[])["-c", "core.quotepath=false", "-c", "color.ui=false", .. args]) psi.ArgumentList.Add(a);
+        // suppressBlankEmpty: 빈 문맥 줄도 ' '로 시작하게 — 변경 탭 줄 번호(DiffLines)가 사용자 전역 설정에 따라 밀리지 않게
+        foreach (var a in (string[])["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "diff.suppressBlankEmpty=false", .. args]) psi.ArgumentList.Add(a);
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0"; // status가 인덱스를 새로 쓰며 index.lock을 잡지 않게
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         Process process;

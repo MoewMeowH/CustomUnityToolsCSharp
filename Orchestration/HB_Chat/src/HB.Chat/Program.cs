@@ -72,6 +72,7 @@ builder.Services.AddSingleton(sp =>
 });
 // 방이 쓰기 도구로 부른 파일 (곁칸 변경 탭 출처 · 같은 저장소 경고) · git 변경 읽기
 builder.Services.AddSingleton(sp => new RoomEdits(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
+builder.Services.AddSingleton(sp => new DiffComments(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 builder.Services.AddSingleton<GitChanges>();
 // 지시 상용구 (입력칸 ';' 목록, 설정 화면에서 고침)
 builder.Services.AddSingleton(sp => new Snippets(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));

@@ -54,6 +54,9 @@ public sealed class RoomNotes(Func<string> dataFolder)
     /// <summary>agy_run 실행 줄 (보낸 파일 목록 · 결과 크기 · 실패 · 취소) — 요약 칸 없이 글 그대로. 이름은 지난 방 기록과 맞추려 그대로 둔다.</summary>
     public const string AgyTool = "agy 중계";
 
+    /// <summary>같은 도구 · 같은 오류 연속 실패 알림 줄 (<see cref="RepeatFailures"/>) — 요약 칸 없이 글 그대로.</summary>
+    public const string RepeatFailureTool = "같은 오류 반복";
+
     private readonly Lock _gate = new();
     private string? _path;
     private long _end;
@@ -142,12 +145,12 @@ public sealed class RoomNotes(Func<string> dataFolder)
                 return (room, new RoomNote(at, decision, false) { Room = Str(e, "summary") is { } opened && RoomStore.IsRoomId(opened) ? opened : null });
             var text = tool switch
             {
-                BackgroundTool or TerminalTool or AgyTool => decision,
+                BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool => decision,
                 ApprovalRequest.PlanTool => "계획 " + (decision == "허용" ? "승인" : decision),
                 _ => summary.Length > 0 ? $"승인 {decision} — {tool}: {summary}" : $"승인 {decision} — {tool}",
             };
             // "항상 허용"은 없앤 단추의 옛 기록. 고쳐 허용한 카드(모델 선택 · 새 방)는 "허용 (…)"로 남는다
-            var denied = tool is not (BackgroundTool or TerminalTool or AgyTool) && decision is not ("허용" or "항상 허용" or RoomHub.TurnAllowLabel)
+            var denied = tool is not (BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool) && decision is not ("허용" or "항상 허용" or RoomHub.TurnAllowLabel)
                 && !decision.StartsWith("허용 (", StringComparison.Ordinal);
             return (room, new RoomNote(at, text, denied));
         }

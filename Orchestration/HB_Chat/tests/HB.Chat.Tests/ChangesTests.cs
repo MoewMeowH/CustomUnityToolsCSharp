@@ -245,7 +245,7 @@ public sealed class ChangesPageTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Contains("theirs.txt (옆 방)", html);
 
         var diff = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{me.Id}?handler=ChangeDiff&path=mine.txt"));
-        Assert.Contains("<span class=\"add\">+b</span>", diff);
+        Assert.Matches("<span class=\"add\" data-row=\"\\d+\">.*?\\+b</span>", diff);
         // 변경 목록에 없는 경로는 읽지 않는다
         foreach (var bad in new[] { "../../secret.txt", "mine.txt.bak", Path.Combine(ws, "mine.txt") })
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/Room/{me.Id}?handler=ChangeDiff&path={Uri.EscapeDataString(bad)}")).StatusCode);

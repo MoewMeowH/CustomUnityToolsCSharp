@@ -71,4 +71,11 @@ else
             </li>
         }
     </ul>
+    if (c.Orphans.Count > 0)
+    {
+        @* 줄 코멘트 중 변경 목록에 없는 파일 것 — 화면이 카드로 그린다 (지우기만) *@
+        <div class="diff-stale" id="changes-orphans" data-comments="@Html.Raw(HB.Chat.Pages.RoomModel.CommentsAttr(c.Orphans))">
+            <p class="muted">변경 목록에 없는 파일의 줄 코멘트 @(c.Orphans.Count)개 (커밋 · 되돌림 · 숨김)</p>
+        </div>
+    }
 }

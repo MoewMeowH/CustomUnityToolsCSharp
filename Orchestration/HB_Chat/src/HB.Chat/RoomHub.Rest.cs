@@ -267,6 +267,7 @@ public sealed partial class RoomHub
         switch (ev)
         {
             case TurnBeganEvent:
+                view(ev); // 같은 오류 반복 세기를 턴마다 비운다
                 // 닫는 중(지금 끝내기 · 상한 · 설정 바뀜)에 시작한 턴은 화면 턴으로 열지 않는다 — 곧 정리된다 (self C10)
                 if (wait is null && run.Proc.State != SessionState.Closing) StartAutoTurn(roomId, live, run);
                 return;

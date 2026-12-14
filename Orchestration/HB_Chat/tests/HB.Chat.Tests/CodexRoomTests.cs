@@ -281,6 +281,49 @@ public sealed class CodexRoomTests : IDisposable
         Assert.Empty(answers["input"]["result"]!["answers"]!.AsObject());
     }
 
+    /// <summary>
+    /// 같은 명령이 같은 오류로 3번 → 알림 한 번 (방 기록 줄 + 진행 칸). 사이에 앱이 거절한 MCP 호출(실패로 끝남)은 세지도 끊지도 않고,
+    /// 파일 고침 성공은 연속을 끊는다.
+    /// </summary>
+    [Fact]
+    public async Task RepeatFailures_CommandAlertsOnce_DeclinedMcpSkipped_FileChangeResets()
+    {
+        var room = CodexRoom();
+        _setup = s => s.OnTurn = async f =>
+        {
+            async Task Fail(string id) => await f.NotifyAsync("item/completed", new JsonObject
+            {
+                ["item"] = new JsonObject { ["type"] = "commandExecution", ["id"] = id, ["command"] = "dotnet test", ["cwd"] = "C:/ws", ["status"] = "failed", ["exitCode"] = 1, ["aggregatedOutput"] = "build failed (12ms)" },
+            });
+            async Task DeclinedMcp(string id)
+            {
+                await f.RequestAsync("e" + id, "mcpServer/elicitation/request", Elicit("hb-orchestration", "work_revert", new JsonObject { ["runId"] = "r1" }));
+                await f.NotifyAsync("item/completed", new JsonObject
+                {
+                    ["item"] = new JsonObject { ["type"] = "mcpToolCall", ["id"] = id, ["server"] = "hb-orchestration", ["tool"] = "work_revert", ["status"] = "failed", ["arguments"] = new JsonObject { ["runId"] = "r1" }, ["error"] = new JsonObject { ["message"] = "user rejected" } },
+                });
+            }
+            await Fail("a1");
+            await f.NotifyAsync("item/completed", new JsonObject { ["item"] = new JsonObject { ["type"] = "fileChange", ["id"] = "fc", ["status"] = "completed", ["changes"] = new JsonArray() } });
+            await Fail("a2");
+            await DeclinedMcp("m1");
+            await Fail("a3");
+            await DeclinedMcp("m2");
+            await DeclinedMcp("m3");
+            await Fail("a4"); // a2 · a3 · a4 — 셋째
+            await Fail("a5");
+            await f.AgentMessageAsync("m", "끝");
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "테스트"));
+        var events = await Until(ch, e => e.Kind == "idle");
+        var repeat = Assert.Single(events, e => e.Kind == "repeat");
+        Assert.True(repeat.Logged);
+        Assert.StartsWith($"{RoomHub.CodexCommandTool} dotnet test — 같은 호출이 같은 오류로 3번 연속 실패했어요", repeat.Text);
+        Assert.Single(File.ReadAllLines(Path.Combine(_options.DataFolder, "approvals.jsonl")), l => l.Contains(RoomNotes.RepeatFailureTool, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Stop_LogsPartialAsStopped_KeepsThread()
     {
