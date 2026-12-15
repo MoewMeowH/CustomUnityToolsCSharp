@@ -182,6 +182,14 @@ public sealed class ChatOptions
         : Workspaces.TryGetValue(name, out var path) && !string.IsNullOrWhiteSpace(path) ? path.Trim()
         : AppWorkspaces?.PathOf(name);
 
+    /// <summary>워크트리 방 폴더를 만들 곳 (Chat:WorktreeRoot). 비우면 <c>%USERPROFILE%\HB_Worktrees</c>.</summary>
+    public string? WorktreeRoot { get; set; }
+
+    /// <summary>워크트리 방 폴더의 부모 — <see cref="WorktreeRoot"/>를 푼 절대 경로.</summary>
+    public string WorktreeFolder => Path.TrimEndingDirectorySeparator(Path.GetFullPath(string.IsNullOrWhiteSpace(WorktreeRoot)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "HB_Worktrees")
+        : WorktreeRoot.Trim()));
+
     /// <summary>새 방 화면 · 설정 화면에 보일 작업 폴더 전체 (설정 파일 것 먼저).</summary>
     public IReadOnlyList<WorkspaceEntry> AllWorkspaces =>
         AppWorkspaces?.All() ?? [.. Workspaces.Where(p => !string.IsNullOrWhiteSpace(p.Value)).Select(p => new WorkspaceEntry(p.Key, p.Value.Trim(), true))];

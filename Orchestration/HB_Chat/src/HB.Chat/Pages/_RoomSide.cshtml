@@ -96,6 +96,10 @@
     </form>
     <dl class="side-info">
         <dt>작업 폴더</dt><dd>@room.Workspace <span class="mono muted">@(Model.WorkspacePath ?? "(허용 목록에 없음)")</span></dd>
+        @if (room.Worktree is { } wt)
+        {
+            <dt>워크트리</dt><dd title="원래 저장소 @(wt.RepoRoot)의 커밋 @(wt.BaseCommit[..Math.Min(8, wt.BaseCommit.Length)])에서 만든 브랜치 — git 밖 지시 · 설정은 실행 전에 원래 작업 폴더에서 복사"><span class="mono">@wt.Branch</span></dd>
+        }
         @if (room.IsCodexConductor)
         {
             <dt>Codex 대화</dt><dd class="mono" title="Codex 스레드 — 다음 말부터 이어 간다 (/clear는 새 방)">@(room.CodexThread ?? "첫 말 뒤에 생깁니다")</dd>

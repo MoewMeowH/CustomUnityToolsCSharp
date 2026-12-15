@@ -18,26 +18,34 @@ public static class Trash
     /// </summary>
     /// <param name="forget">지운 놀이터 단톡방마다 (방 색인에서 빠진 뒤) — 판 폴더 작업 폴더 등록 · 이 판이 더한 Codex 허용을 뺀다 (<see cref="GroupChat.ForgetPlayground"/>).
     /// 판 폴더 자체는 지우지 않는다 (사용자 결정 "판 폴더는 남김").</param>
-    public static IReadOnlyList<string> Purge(RoomStore store, string dataFolder, DateTimeOffset now, Action<Room>? forget = null) =>
-        Remove(store, dataFolder, r => r.DeletedAt is { } at && now - at >= KeepFor, forget);
+    /// <param name="worktrees">워크트리 방이 있으면 — 방을 빼기 전에 같은 잠금 안에서 마지막 방이 지워지는 워크트리를 정리 대기에 적는다 (정리는 백그라운드, 적지 못하면 방도 빼지 않고 예외).</param>
+    public static IReadOnlyList<string> Purge(RoomStore store, string dataFolder, DateTimeOffset now, Action<Room>? forget = null, WorktreeService? worktrees = null) =>
+        Remove(store, dataFolder, r => r.DeletedAt is { } at && now - at >= KeepFor, forget, worktrees);
 
     /// <summary>
     /// 휴지통 즉시 비우기 (4차 C1 — 사용자 희망 "휴지통 즉시 비우기"): 준 방들 중 휴지통에 있는 방만 지운다 — 조건은 잠금 안에서 보므로
     /// 같은 순간 되살린 방은 남는다. "비우기"도 화면에 보인 방 ID만 받는다 — 확인한 범위 밖(그사이 다른 탭이 넣은 방)을 지우지 않게
     ///. 세션 기록은 남김 (4차 결정 C1 "남김").
     /// </summary>
-    public static IReadOnlyList<string> DeleteNow(RoomStore store, string dataFolder, IReadOnlyCollection<string> ids, Action<Room>? forget = null) =>
-        Remove(store, dataFolder, r => r.DeletedAt is not null && ids.Contains(r.Id), forget);
+    public static IReadOnlyList<string> DeleteNow(RoomStore store, string dataFolder, IReadOnlyCollection<string> ids, Action<Room>? forget = null,
+        WorktreeService? worktrees = null) =>
+        Remove(store, dataFolder, r => r.DeletedAt is not null && ids.Contains(r.Id), forget, worktrees);
 
-    private static IReadOnlyList<string> Remove(RoomStore store, string dataFolder, Func<Room, bool> which, Action<Room>? forget)
+    private static IReadOnlyList<string> Remove(RoomStore store, string dataFolder, Func<Room, bool> which, Action<Room>? forget, WorktreeService? worktrees)
     {
         if (store.LoadError is not null) return [];
-        var playgrounds = store.All().Where(r => r.Playground is not null).ToDictionary(r => r.Id);
+        var before = store.All().ToDictionary(r => r.Id);
+        var playgrounds = before.Values.Where(r => r.Playground is not null).ToDictionary(r => r.Id);
         // Codex 지휘자 방의 대화 기록은 세션 ID 이름 — 색인에서 빠지기 전에 짝을 기억한다
-        var codexChats = store.All().Where(r => r.IsCodexConductor).ToDictionary(r => r.Id, r => r.SessionId);
-        var removed = store.RemoveWhere(which).ToList();
-        // 단톡방을 지우면 구성원 자식 방도 — 자식 방만 따로 지우지는 않는다(휴지통 목록에 없음)
-        if (removed.Count > 0) removed.AddRange(store.RemoveWhere(r => r.GroupId is { } g && removed.Contains(g)));
+        var codexChats = before.Values.Where(r => r.IsCodexConductor).ToDictionary(r => r.Id, r => r.SessionId);
+        List<string> RemoveRooms()
+        {
+            var removed = store.RemoveWhere(which).ToList();
+            // 단톡방을 지우면 구성원 자식 방도 — 자식 방만 따로 지우지는 않는다(휴지통 목록에 없음)
+            if (removed.Count > 0) removed.AddRange(store.RemoveWhere(r => r.GroupId is { } g && removed.Contains(g)));
+            return removed;
+        }
+        var removed = worktrees is null ? RemoveRooms() : worktrees.RemoveRooms(which, RemoveRooms);
         // 놀이터: 구성원 방까지 색인에서 빠진 뒤에 — 작업 폴더 등록은 그 이름을 쓰는 방이 남으면 빠지지 않는다
         foreach (var id in removed)
             if (playgrounds.TryGetValue(id, out var playground)) forget?.Invoke(playground);

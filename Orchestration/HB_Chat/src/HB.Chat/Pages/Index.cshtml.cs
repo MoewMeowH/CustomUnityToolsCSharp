@@ -8,7 +8,8 @@ namespace HB.Chat.Pages;
 /// 방을 고르지 않은 첫 화면: 왼쪽 방 목록 + 오른쪽 새 방 만들기.
 /// ?handler=RoomList: 앱 전체 알림을 받은 화면이 목록 부분만 다시 받는다.
 /// </summary>
-public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options, GroupChat groups, UsageLimits limits) : PageModel
+public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options, GroupChat groups, UsageLimits limits,
+    WorktreeService worktrees) : PageModel
 {
     /// <summary>
     /// 새 단톡방 (1단계): 구성원 이름 · 역할 줄들. 구성원마다 숨은 자식 방이 생긴다.
@@ -83,6 +84,9 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
     public bool ShowTrash { get; private set; }
     public IReadOnlyList<Room> TrashRooms { get; private set; } = [];
 
+    /// <summary>워크트리를 남겼다 · 정리하지 못했다는 알림 (사용자가 닫을 때까지).</summary>
+    public IReadOnlyList<WorktreeNotice> WorktreeNotices => worktrees.State.Notices();
+
     /// <summary>trash는 문자열로 받는다 — bool 바인딩은 "1"을 받지 않아 휴지통이 안 보였다 (2-2 c 실제 확인).</summary>
     public void OnGet(string? trash = null)
     {
@@ -139,6 +143,19 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         return Redirect($"/Room/{id}");
     }
 
+    /// <summary>워크트리 알림 닫기 (알림만 지운다 — 남은 워크트리 · 브랜치는 그대로).</summary>
+    public IActionResult OnPostDismissWorktreeNotice(string id, string? trash = null)
+    {
+        try { worktrees.State.DismissNotice(id); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            Error = $"알림을 닫지 못했습니다: {ex.Message}";
+            OnGet(trash);
+            return Page();
+        }
+        return Redirect(trash is "1" ? "/?trash=1" : "/"); // 휴지통 화면에서 닫았으면 휴지통으로
+    }
+
     /// <summary>
     /// 휴지통 즉시 비우기 (4차 C1): 줄의 "지금 지우기"는 id 하나, "휴지통 비우기"는 화면에 보인 방 ID들(ids — /self-review bd52c6f0d1 C3).
     /// 휴지통 밖 방은 지우지 않는다(Trash.DeleteNow). 세션 기록은 남는다. 휴지통 방이 쓰던 작업 폴더를 설정에서 뺄 수 있게 된다.
@@ -149,7 +166,7 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         if (targets.Length == 0 || !targets.All(RoomStore.IsRoomId)) return NotFound();
         try
         {
-            foreach (var removed in Trash.DeleteNow(store, options.Value.DataFolder, targets, groups.ForgetPlayground))
+            foreach (var removed in Trash.DeleteNow(store, options.Value.DataFolder, targets, groups.ForgetPlayground, worktrees))
             {
                 hub.ForgetCommands(removed);
                 hub.Touch(removed);
@@ -168,7 +185,8 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
     /// 새 방. engine: 비거나 "claude"면 Claude 방, "codex"면 혼자 쓰는 Codex 지휘자 방 — Codex를 켠 작업 폴더만, 모델 · 강도는 Codex 목록
     /// (사용자 결정 "방 만들 때 엔진 고르기" — 한 방은 끝까지 한 엔진). 그 밖의 엔진 값은 거절.
     /// </summary>
-    public IActionResult OnPostCreate(string workspace, PermissionLevel level, string model, string? title, string? effort = null, string? engine = null)
+    public async Task<IActionResult> OnPostCreate(string workspace, PermissionLevel level, string model, string? title, string? effort = null, string? engine = null,
+        bool worktree = false)
     {
         var o = options.Value;
         var codex = engine == RoomEngines.Codex;
@@ -187,10 +205,16 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         {
             try
             {
-                var room = store.Create(workspace, level, cleanModel, title, effort: cleanEffort,
-                    shape: codex ? r => r with { Engine = RoomEngines.Codex } : null);
-                hub.Touch(room.Id); // 다른 탭의 목록에도 보이게
-                return Redirect($"/Room/{room.Id}");
+                // 워크트리 방: 작업 폴더 저장소의 지금 커밋에서 새 브랜치 · 워크트리를 만들어 그 안에서 돈다
+                var (room, worktreeError) = worktree
+                    ? await worktrees.CreateRoomAsync(workspace, level, cleanModel, title, cleanEffort, codex)
+                    : (store.Create(workspace, level, cleanModel, title, effort: cleanEffort, shape: codex ? r => r with { Engine = RoomEngines.Codex } : null), null);
+                if (room is not null)
+                {
+                    hub.Touch(room.Id); // 다른 탭의 목록에도 보이게
+                    return Redirect($"/Room/{room.Id}");
+                }
+                Error = worktreeError;
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {

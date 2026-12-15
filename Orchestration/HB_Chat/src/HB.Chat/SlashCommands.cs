@@ -64,5 +64,6 @@ public static class SlashCommands
         AskRunMode = from.AskRunMode,
         Chrome = from.Chrome,
         Peers = from.Peers,
+        Worktree = from.Worktree, // 워크트리 방의 /clear는 같은 워크트리
     };
 }

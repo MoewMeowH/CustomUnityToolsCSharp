@@ -27,15 +27,26 @@ public sealed partial class RoomHub
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
             return r;
         }
-        if (o.WorkspacePath(room.Workspace) is not { } workspace || !Directory.Exists(workspace))
-            return Refused(Blocked($"작업 폴더 '{room.Workspace}'가 허용 목록에 없거나 없는 폴더입니다."));
-        if (!o.Workspaces.ContainsKey(room.Workspace) && o.AppWorkspaces?.WhyUnsafe(workspace) is { } unsafeWhy)
-            return Refused(Blocked($"작업 폴더 '{room.Workspace}'를 지금은 쓸 수 없습니다: {unsafeWhy}"));
+        // 워크트리 방: 실행 폴더는 워크트리 안, .mcp.json · Codex 허용은 원래 작업 폴더 (RoomPaths)
+        if (RoomPaths.WhyNotRunnable(o, room, out var workspace) is { } notRunnable) return Refused(Blocked(notRunnable));
+        var configDir = RoomPaths.ConfigDir(o, room)!;
         if (!new CodexSettings(() => o.DataFolder, o.WorkspacePath).Allowed(room.Workspace))
             return Refused(Blocked($"작업 폴더 '{room.Workspace}'에서는 Codex를 켜지 않았습니다 — 설정 화면의 'Codex'에서 고르세요."));
         var exe = o.ResolveCodex();
         if (exe is null && CodexAppServerFactory is null)
             return Refused(Blocked("Codex CLI를 찾지 못했습니다 — npm i -g @openai/codex 뒤 터미널에서 codex login (또는 설정 Chat:CodexPath)."));
+        if (Worktrees is { } worktrees && room.Worktree is not null)
+        {
+            try
+            {
+                if (await worktrees.SyncBeforeRunAsync(room, configDir, ct) is { Notices.Count: > 0 } synced)
+                    Notice(live, "워크트리 지시 · 설정 사본: " + string.Join(" / ", synced.Notices.Take(5)) + (synced.Notices.Count > 5 ? $" 외 {synced.Notices.Count - 5}개" : ""));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Refused(Blocked("워크트리 지시 · 설정 사본을 맞추지 못했습니다: " + ex.Message));
+            }
+        }
 
         var resources = new RunResources(_terminals);
         try
@@ -52,10 +63,10 @@ public sealed partial class RoomHub
             var extra = RoomServers(room).Where(s => s != o.McpServer && s != TerminalMcp.Server && s != McpConfigFile.UnityServer && ClaudeArgs.IsServerName(s)).ToList();
             JsonObject picked;
             IReadOnlyList<string> missing;
-            try { (picked, missing) = McpConfigFile.ResolveServers(workspace, baseOn ? [o.McpServer, .. extra] : extra, o.AppMcp is { } app ? app.Get : null); }
+            try { (picked, missing) = McpConfigFile.ResolveServers(configDir, baseOn ? [o.McpServer, .. extra] : extra, o.AppMcp is { } app ? app.Get : null); }
             catch (InvalidOperationException ex) { return Refused(Blocked(ex.Message)); }
             if (baseOn && missing.Contains(o.McpServer))
-                return Refused(Blocked($"{Path.Combine(workspace, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없습니다."));
+                return Refused(Blocked($"{Path.Combine(configDir, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없습니다."));
             if (missing.Count > 0) Notice(live, $"작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 연결은 빼고 돕니다: {string.Join(", ", missing)}");
             var set = CodexMcp.Build(room.Level, hbChat, agy,
                 baseOn && picked[o.McpServer] is JsonObject orch ? (o.McpServer, orch) : null,

@@ -45,6 +45,11 @@ public sealed class GitChanges
     private readonly string _git;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (DateTimeOffset At, string? Root)> _roots = new(StringComparer.OrdinalIgnoreCase);
+    // 같은 폴더를 동시에 물으면 git 하나를 함께 기다린다 · 한꺼번에 띄우는 git은 4개까지 (워크트리 방이 많으면 폴더 수만큼 git이 뜬다)
+    // 묻는 git마다 번호를 붙인다 — 도는 사이 그 폴더 기억을 지웠으면(InvalidateRoot가 대기 줄을 뺌) 답을 기억하지 않는다
+    private readonly Dictionary<string, (long Fetch, Task<string?> Task)> _pendingRoots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _rootSlots = new(4);
+    private long _nextFetch;
 
     /// <param name="git">git 실행 파일 (시험용, 비우면 PATH의 git).</param>
     public GitChanges(string? git = null) => _git = git ?? "git";
@@ -52,18 +57,60 @@ public sealed class GitChanges
     /// <summary>
     /// 폴더가 든 저장소 루트 (전체 경로, 플랫폼 구분자). 저장소가 아니거나 git이 없거나 시간을 넘기면 null.
     /// git이 답한 결과(저장소 · 저장소 아님)만 <see cref="RootCache"/> 동안 기억한다 — git 없음 · 시간 넘김은 기억하지 않는다 (/self-review sub C3).
+    /// ct는 이 호출의 기다림만 끊는다 (함께 기다리는 다른 호출의 git은 그대로 돈다).
     /// </summary>
     public async Task<string?> RootAsync(string folder, CancellationToken ct = default)
     {
-        var now = DateTimeOffset.Now;
+        Task<string?> task;
         lock (_gate)
-            if (_roots.TryGetValue(folder, out var hit) && now - hit.At < RootCache) return hit.Root;
-        if (!Directory.Exists(folder)) return null; // 없는 작업 폴더로 git을 띄우면 '찾지 못함'과 같은 예외가 난다
-        var (exit, output, _, _) = await RunAsync(folder, ["rev-parse", "--show-toplevel"], ct);
-        if (exit < 0) return null;
-        var root = exit == 0 && output.Trim() is { Length: > 0 } top ? Path.GetFullPath(top) : null;
-        lock (_gate) _roots[folder] = (now, root);
-        return root;
+        {
+            if (_roots.TryGetValue(folder, out var hit) && DateTimeOffset.Now - hit.At < RootCache) return hit.Root;
+            if (_pendingRoots.TryGetValue(folder, out var pending)) task = pending.Task;
+            else
+            {
+                var fetch = ++_nextFetch;
+                task = FetchRootAsync(folder, fetch);
+                _pendingRoots[folder] = (fetch, task);
+            }
+        }
+        return await task.WaitAsync(ct);
+    }
+
+    private async Task<string?> FetchRootAsync(string folder, long fetch)
+    {
+        await Task.Yield(); // 잠금 안에서 불리므로 git은 잠금 밖에서
+        try
+        {
+            await _rootSlots.WaitAsync();
+            try
+            {
+                if (!Directory.Exists(folder)) return null; // 없는 작업 폴더로 git을 띄우면 '찾지 못함'과 같은 예외가 난다
+                var now = DateTimeOffset.Now;
+                var (exit, output, _, _) = await RunAsync(folder, ["rev-parse", "--show-toplevel"], CancellationToken.None);
+                if (exit < 0) return null;
+                var root = exit == 0 && output.Trim() is { Length: > 0 } top ? Path.GetFullPath(top) : null;
+                lock (_gate)
+                    if (_pendingRoots.TryGetValue(folder, out var mine) && mine.Fetch == fetch) _roots[folder] = (now, root); // 도는 사이 지운 폴더면 기억하지 않는다
+                return root;
+            }
+            finally { _rootSlots.Release(); }
+        }
+        finally
+        {
+            lock (_gate)
+                if (_pendingRoots.TryGetValue(folder, out var pending) && pending.Fetch == fetch) _pendingRoots.Remove(folder);
+        }
+    }
+
+    /// <summary>폴더와 그 안 폴더의 루트 기억을 지운다 (워크트리를 만들거나 치운 뒤 — 같은 경로가 다른 저장소가 되거나 사라진다).</summary>
+    public void InvalidateRoot(string folder)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        lock (_gate)
+        {
+            foreach (var key in _roots.Keys.Where(k => WorkspaceStore.SameOrInside(k, full)).ToList()) _roots.Remove(key);
+            foreach (var key in _pendingRoots.Keys.Where(k => WorkspaceStore.SameOrInside(k, full)).ToList()) _pendingRoots.Remove(key);
+        }
     }
 
     /// <summary>폴더가 든 저장소 전체의 변경 (미추적 포함, 줄 전부 — 화면 상한은 부르는 쪽이) · HEAD 커밋 시각.</summary>

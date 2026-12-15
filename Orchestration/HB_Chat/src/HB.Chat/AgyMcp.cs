@@ -52,7 +52,7 @@ public sealed class AgyTools(AgyRelay agy, Terminals terminals, RoomStore store,
         CancellationToken cancellationToken = default)
     {
         if (CurrentRoom is not { } room) return NotHere;
-        if (options.Value.WorkspacePath(room.Workspace) is not { } workspace) return "[거절] 작업 폴더를 찾지 못했습니다.";
+        if (RoomPaths.WhyNotRunnable(options.Value, room, out var workspace) is { } blocked) return "[거절] " + blocked;
         AgyRelay.RunOutcome outcome;
         try { outcome = await agy.RunAsync(workspace, request, files, cancellationToken); }
         catch (OperationCanceledException)

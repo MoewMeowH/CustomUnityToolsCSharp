@@ -57,6 +57,13 @@ public sealed record RunSpec(
     /// <summary>앱 단계: 이 앱의 작업 폴더들 (절대 경로). 그 폴더의 .claude · .mcp.json 편집을 막는다 — 상대 규칙은 지금 작업 폴더 밖에 걸리지 않는다.</summary>
     public IReadOnlyList<string> ProtectedWorkspaces { get; init; } = [];
 
+    /// <summary>
+    /// 앱 단계: 워크트리 방 폴더의 부모들 (<see cref="ChatOptions.WorktreeFolder"/> + 설정을 바꾸기 전 폴더에 남은 워크트리의 부모). 그 아래 모든 워크트리의
+    /// .git 파일 · .claude · .mcp.json 편집을 절대 경로 규칙으로 막는다 — 상대 규칙은 실행 폴더 밖(하위 폴더 방의 워크트리 루트 · 다른 방 워크트리)에
+    /// 걸리지 않았다 (claude 2.1.346 실측).
+    /// </summary>
+    public IReadOnlyList<string> ProtectedWorktreeFolders { get; init; } = [];
+
     /// <summary>앱 단계: 모든 Write · Edit를 앱에 묻는다 (<see cref="ClaudeArgs.AppWriteAskRule"/> — 앱이 작업 폴더 밖만 카드로, 설정 "폴더 밖 쓰기 묻기").</summary>
     public bool AskWrites { get; init; }
 
@@ -91,7 +98,7 @@ public static partial class ClaudeArgs
     public static readonly IReadOnlyList<string> EditDenied =
     [
         "Orchestration/HB_Chat/**", "Orchestration/Publish_Output/**", "**/appsettings*.json",
-        "**/.claude/**", "**/.mcp*.json",
+        "**/.claude/**", "**/.mcp*.json", "**/.git",
         "**/CLAUDE.md", "**/CLAUDE.local.md", "**/PROJECT.md", "**/MISTAKES.md", "**/REVIEW_GUIDELINES.md",
         "**/AGENTS*.md", "**/.codex/**", "**/.agents/**",
         "**/*.bat", "**/*.cmd", "**/*.ps1",
@@ -104,7 +111,8 @@ public static partial class ClaudeArgs
     /// </summary>
     public static readonly IReadOnlyList<string> AppDenied =
     [
-        "**/.claude/**", "**/.mcp*.json",
+        // .git 파일: 워크트리의 gitdir 포인터 — auto 판정은 규칙 없이 Write · Bash 리다이렉션으로 덮게 두었다 (claude 2.1.346 실측)
+        "**/.claude/**", "**/.mcp*.json", "**/.git",
         "~/.claude/settings*.json", "~/.claude/CLAUDE.md", "~/.claude/skills/**", "~/.claude/commands/**", "~/.claude/agents/**", "~/.claude/hooks/**", "~/.claude/plugins/**", "~/.claude.json",
     ];
 
@@ -259,6 +267,13 @@ public static partial class ClaudeArgs
                 args.AddRange(AppDenied.Select(p => $"Edit({p})"));
                 foreach (var dir in spec.ProtectedWorkspaces.Where(IsRuleSafePath).Select(AbsoluteRulePath))
                     args.AddRange([$"Edit({dir}/.claude/**)", $"Edit({dir}/.mcp*.json)"]);
+                foreach (var worktrees in spec.ProtectedWorktreeFolders)
+                {
+                    // 조용히 빼면 보호 없이 돈다 — 그 실행을 오류로 끝낸다 (워크트리는 규칙에 쓸 수 있는 경로에만 만든다)
+                    if (!IsRuleSafePath(worktrees)) throw new ArgumentException($"워크트리 폴더 경로에 편집 금지 규칙에 쓸 수 없는 글자가 있습니다: {worktrees}");
+                    var dir = AbsoluteRulePath(worktrees);
+                    args.AddRange([$"Edit({dir}/**/.git)", $"Edit({dir}/**/.claude/**)", $"Edit({dir}/**/.mcp*.json)"]);
+                }
                 args.AddRange(attachDeny);
                 AddAgyDenied(args, spec);
                 AddMcp(args, spec);

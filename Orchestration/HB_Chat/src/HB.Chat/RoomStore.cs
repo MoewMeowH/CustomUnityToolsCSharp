@@ -149,6 +149,12 @@ public sealed record Room
     /// <summary>놀이방 창에서 고른 캐릭터: 구성원 ID(1:1 방은 <see cref="HousePetCatalog.MainKey"/>) → 펫 이름. 없는 키는 기본값 (HousePetCatalog.For).</summary>
     public IReadOnlyDictionary<string, string>? HousePets { get; init; }
 
+    /// <summary>
+    /// 워크트리 방이면 그 워크트리 (<see cref="WorktreeService"/>). <see cref="Workspace"/>는 원래 작업 폴더 이름 그대로 — 실행 폴더는 <see cref="RoomPaths.WorkDir"/>.
+    /// 갈래 · /clear는 같은 값을 이어받아 한 워크트리를 함께 쓰고, 이 값을 가진 방(휴지통 포함)이 모두 지워지면 정리한다.
+    /// </summary>
+    public WorktreeRef? Worktree { get; init; }
+
     [JsonIgnore]
     public bool IsGroup => Members.Count > 0;
 }
@@ -235,12 +241,14 @@ public sealed class RoomStore
     /// 새 방. forkOf가 있으면 그 세션의 대화를 이어받는 갈래 방 — 읽음 위치는 null(이어받은 말은 읽은 것으로, 켤 때 마지막 줄로 옮겨짐).
     /// </summary>
     /// <param name="shape">저장 전에 칸을 더 채운다 (단톡방 구성원 · 자식 방 표시 — 목록에 잠깐이라도 보통 방으로 보이지 않게).</param>
+    /// <param name="id">미리 정한 방 ID (<see cref="NewId"/> — 워크트리 폴더 · 브랜치 이름을 방보다 먼저 만든다). 비우면 새로.</param>
     public Room Create(string workspace, PermissionLevel level, string model, string? title, string? forkOf = null, long? forkSourceSize = null,
-        string? effort = null, Func<Room, Room>? shape = null)
+        string? effort = null, Func<Room, Room>? shape = null, string? id = null)
     {
+        if (id is not null && !IsRoomId(id)) throw new ArgumentException("방 ID 모양이 아닙니다.", nameof(id));
         var room = new Room
         {
-            Id = Guid.NewGuid().ToString("N")[..12],
+            Id = id ?? NewId(),
             SessionId = Guid.NewGuid().ToString("D"),
             Workspace = workspace,
             Level = level,
@@ -256,6 +264,7 @@ public sealed class RoomStore
         lock (_lock)
         {
             ThrowIfBroken();
+            if (_rooms.Any(r => r.Id == room.Id)) throw new InvalidOperationException($"이미 있는 방 ID입니다: {room.Id}");
             _rooms.Add(room);
             try
             {
@@ -331,6 +340,9 @@ public sealed class RoomStore
         public int Version { get; set; } = 1;
         public List<Room> Rooms { get; set; } = [];
     }
+
+    /// <summary>새 방 ID (12자 소문자 16진).</summary>
+    public static string NewId() => Guid.NewGuid().ToString("N")[..12];
 
     /// <summary>방 ID 모양 (12자 소문자 16진). 주소로 받은 값을 거를 때.</summary>
     public static bool IsRoomId(string? id) => id is { Length: 12 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');

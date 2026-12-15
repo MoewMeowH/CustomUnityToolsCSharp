@@ -43,7 +43,7 @@ public sealed partial class RoomModel
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방입니다.");
-        if (options.Value.WorkspacePath(room.Workspace) is not { } workspace) return BadRequest("작업 폴더를 찾지 못했습니다.");
+        if (RoomPaths.WhyNotRunnable(options.Value, room, out var workspace) is { } blocked) return BadRequest(blocked);
         return terminals.OpenShell(id, shell ?? "powershell", workspace, out var s) is { } why
             ? BadRequest(why)
             : new JsonResult(new { ok = true, id = s!.Id });

@@ -44,7 +44,7 @@ public sealed partial class RoomModel
         {
             var o = options.Value;
             var room = Room;
-            var ws = WorkspacePath;
+            var ws = RoomPaths.ConfigDir(o, room); // .mcp.json은 원래 작업 폴더 것 (워크트리 방도)
             // 마지막 실행 init의 상태 · 도구 이름 — 방에 저장돼 앱을 다시 켜도 남는다 (RoomHub.KeepMcpStatus)
             string? Init(string name) => room.McpStatus.FirstOrDefault(s => s.Name == name)?.Status;
             IReadOnlyList<(string, string?)> InitTools(string name) =>
@@ -124,7 +124,7 @@ public sealed partial class RoomModel
             return Change(id, r => r with { McpOff = on ? [.. r.McpOff.Where(n => n != name)] : [.. r.McpOff.Where(n => n != name), name] }, "연결을 바꾸지 못했습니다");
         // 켤 때는 작업 폴더 .mcp.json이나 앱 서버 목록에 있는 이름만 (끄기는 없어진 이름도 받는다).
         // 앱 서버면 저장된 정식 이름으로 — 대소문자만 다른 이름이 따로 남지 않게
-        var inWorkspace = o.WorkspacePath(room.Workspace) is { } ws && McpConfigFile.ServerNames(ws).Contains(name);
+        var inWorkspace = RoomPaths.ConfigDir(o, room) is { } ws && McpConfigFile.ServerNames(ws).Contains(name);
         if (on && !inWorkspace)
         {
             if (o.AppMcp?.NameOf(name) is not { } canonical) return BadRequest("작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 서버입니다.");
@@ -148,6 +148,7 @@ public sealed partial class RoomModel
         if (p is not null)
         {
             if (!ClaudeArgs.RunsCommands(room.Level)) return BadRequest("Unity 프로젝트는 명령 방에서만 연결합니다.");
+            if (room.Worktree is not null) return BadRequest("워크트리 방에는 Unity 프로젝트를 연결하지 않습니다.");
             if (options.Value.UnityProjectPath(p) is null) return BadRequest("설정에 없는 Unity 프로젝트입니다.");
             p = options.Value.AllUnityProjects.First(u => string.Equals(u.Name, p, StringComparison.OrdinalIgnoreCase)).Name;
         }
@@ -160,16 +161,19 @@ public sealed partial class RoomModel
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         var o = options.Value;
         if (string.IsNullOrWhiteSpace(name) || !ClaudeArgs.IsServerName(name) || name == TerminalMcp.Server) return BadRequest("확인할 수 없는 연결입니다.");
-        if (o.WorkspacePath(room.Workspace) is not { } ws || !Directory.Exists(ws)) return BadRequest("작업 폴더가 없습니다.");
+        // 설정은 원래 작업 폴더 .mcp.json, 띄우는 곳은 실행과 같은 작업 폴더 (워크트리 방은 워크트리 안)
+        if (RoomPaths.WhyNotRunnable(o, room, out var ws) is { } blocked) return BadRequest(blocked);
+        var configDir = RoomPaths.ConfigDir(o, room)!;
         System.Text.Json.Nodes.JsonObject? entry;
         if (name == McpConfigFile.UnityServer)
         {
+            if (room.Worktree is not null) return BadRequest("워크트리 방에는 Unity 프로젝트를 연결하지 않습니다.");
             if (room.UnityProject is not { } unity || o.UnityProjectPath(unity) is not { } path) return BadRequest("연결한 Unity 프로젝트가 없습니다.");
             if (!o.UnityProjects.ContainsKey(unity) && o.AppUnityProjects?.WhyUnusable(path) is { } why) return BadRequest($"지금은 쓸 수 없는 프로젝트입니다: {why}");
             if (o.ResolveUnityCli() is not { } cli) return BadRequest("Unity CLI(unity.exe)를 찾지 못했습니다.");
             entry = McpConfigFile.UnityEntry(cli, path);
         }
-        else entry = McpConfigFile.Entry(ws, name) ?? o.AppMcp?.Get(name); // 작업 폴더 것 먼저
+        else entry = McpConfigFile.Entry(configDir, name) ?? o.AppMcp?.Get(name); // 작업 폴더 것 먼저
         if (entry is null) return BadRequest("작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 서버입니다.");
         var result = await probe.ProbeAsync(id, name, entry, ws, HttpContext.RequestAborted);
         if (result is null) return BadRequest("이미 확인 중입니다.");

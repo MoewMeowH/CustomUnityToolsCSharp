@@ -15,7 +15,7 @@ namespace HB.Chat.Pages;
 public sealed partial class RoomModel(
     RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, StickerPacks packs, FaceCatalog faces, RoomRuns runs,
     RoomNotes notes, Terminals terminals, AgentBrowser browser, McpProbe probe, IOptions<ChatOptions> options, GroupChat groups, RoomMemos memos,
-    GitChanges git, RoomEdits edits, Snippets snippets, DiffComments comments)
+    GitChanges git, RoomEdits edits, Snippets snippets, DiffComments comments, WorktreeService worktrees)
     : PageModel
 {
     public Room Room { get; private set; } = null!;
@@ -111,7 +111,7 @@ public sealed partial class RoomModel(
     };
 
     /// <summary>곁칸 "방 정보": 작업 폴더 경로 (허용 목록에서 빠졌으면 null).</summary>
-    public string? WorkspacePath => options.Value.WorkspacePath(Room.Workspace);
+    public string? WorkspacePath => RoomPaths.WorkDir(options.Value, Room);
 
     /// <summary>곁칸 "외부 실행" 한 줄: 실행 하나 (모드 · 시작 시각 · 응답 수 · 실패 수 · 대시보드 링크).</summary>
     public sealed record SideRun(string RunId, string Mode, DateTimeOffset At, int Replies, int Errors, string? Link);
@@ -185,7 +185,7 @@ public sealed partial class RoomModel(
         // 방 정보만 — Load는 세션 기록 전체를 읽는다 (방을 열 때 · 턴 끝마다 부르므로, 지휘자 검토 R1)
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         var user = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
-        var workspace = options.Value.WorkspacePath(room.Workspace);
+        var workspace = RoomPaths.WorkDir(options.Value, room);
         return new JsonResult(new { commands = CommandCatalog.Build(hub.Commands(id), workspace, user), snippets = snippets.All() }); // 지시 상용구는 입력칸 ; 목록
     }
 
@@ -418,7 +418,7 @@ public sealed partial class RoomModel(
     }
 
     private ModeList ModesFor(Room room) =>
-        options.Value.WorkspacePath(room.Workspace) is { } ws ? ModeCatalog.Read(ws, options.Value.McpServer) : ModeList.Empty with { Error = "작업 폴더를 찾지 못했습니다." };
+        RoomPaths.ConfigDir(options.Value, room) is { } ws ? ModeCatalog.Read(ws, options.Value.McpServer) : ModeList.Empty with { Error = "작업 폴더를 찾지 못했습니다." };
 
     /// <summary>
     /// + 요청 창 보내기: 머리 줄을 붙인 말을 지휘자에게 보내고, 고른 값은 그 말에 붙인다 — 그 말의 실행만 run_mode를 카드로 묻고 미리 채운다
@@ -488,8 +488,10 @@ public sealed partial class RoomModel(
         var (title, _) = RoomList.CleanTitle(RoomList.Cut(Title, 190) + " (갈래)");
         try
         {
-            var fork = store.Create(Room.Workspace, Room.Level, Room.Model, title, forkOf: Room.SessionId,
-                forkSourceSize: transcripts.Size(Room.SessionId));
+            // 워크트리 방의 갈래는 같은 워크트리 — 만들 때 함께 저장한다 (정리 예약과 같은 잠금 안)
+            var (fork, refused) = worktrees.CreateShared(Room, () => store.Create(Room.Workspace, Room.Level, Room.Model, title, forkOf: Room.SessionId,
+                forkSourceSize: transcripts.Size(Room.SessionId), shape: r => r with { Worktree = Room.Worktree }));
+            if (fork is null) return BadRequest($"복제하지 못했습니다: {refused}");
             // 이 방에 고른 스티커 팩 · 추론 강도도 따라간다 (4차 D2 — ef2c83416c C6)
             // 연결(더한 서버 · 끈 기본 연결 · Unity)도 따라간다 — 갈래가 원래 방과 다른 도구로 시작하지 않게
             // 원래 방(과 그 조상)의 첨부 폴더도 읽게 — 이어받은 대화의 [첨부] 줄이 그 폴더를 가리킨다
@@ -522,7 +524,9 @@ public sealed partial class RoomModel(
         try
         {
             // 이어받기는 만들 때 한 번에 저장한다 — 따로 저장하다 실패하면 기본 연결로 된 방이 남는다
-            var fresh = store.Create(room.Workspace, room.Level, room.Model, null, effort: room.Effort, shape: r => SlashCommands.CarryOver(r, room));
+            var (fresh, refused) = worktrees.CreateShared(room,
+                () => store.Create(room.Workspace, room.Level, room.Model, null, effort: room.Effort, shape: r => SlashCommands.CarryOver(r, room)));
+            if (fresh is null) return BadRequest($"새 방을 만들지 못했습니다: {refused}");
             hub.Touch(fresh.Id);
             return new JsonResult(new { ok = true, id = fresh.Id });
         }
@@ -615,7 +619,7 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (room.IsGroup || room.GroupId is not null) return BadRequest("'!' 명령은 일반 방에서만 됩니다.");
-        if (options.Value.WorkspacePath(room.Workspace) is not { } workspace) return BadRequest("작업 폴더를 찾지 못했습니다.");
+        if (RoomPaths.WhyNotRunnable(options.Value, room, out var workspace) is { } blocked) return BadRequest(blocked);
         return hub.RunShell(id, command ?? "", workspace) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
 

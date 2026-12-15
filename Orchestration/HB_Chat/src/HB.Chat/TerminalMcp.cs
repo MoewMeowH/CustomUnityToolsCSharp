@@ -159,7 +159,7 @@ public sealed class TerminalTools(Terminals terminals, RoomStore store, IOptions
     {
         if (CurrentRoom is not { } room) return "[거절] 명령 방 실행에서만 쓸 수 있습니다.";
         if (!terminals.TakeApproval(room.Id, name, command)) return "[거절] 승인 카드에서 허용되지 않은 시작입니다.";
-        if (options.Value.WorkspacePath(room.Workspace) is not { } workspace) return "[거절] 작업 폴더를 찾지 못했습니다.";
+        if (RoomPaths.WhyNotRunnable(options.Value, room, out var workspace) is { } blocked) return "[거절] " + blocked;
         return terminals.Start(room.Id, name, command, workspace, out var s) is { } why
             ? "[실패] " + why
             : $"시작함: {s!.Name} (id {s.Id}). 출력은 terminal_read로, 끝내기는 terminal_stop으로. 사용자는 곁칸 터미널 탭에서 본다(읽기 전용).";

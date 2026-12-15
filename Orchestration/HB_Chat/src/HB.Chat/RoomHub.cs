@@ -525,6 +525,9 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     /// <summary>agy 헤드리스 실행 — 켜져 있으면 명령 · 앱 방에 agy 도구 · 안내를 붙인다. 없으면(시험) 붙이지 않는다.</summary>
     public AgyRelay? Agy { get; init; }
 
+    /// <summary>워크트리 방 — 실행 전 지시 · 설정 사본을 맞추고, 사본 지문을 실행 열쇠에 넣는다. 없으면(시험) 맞추지 않는다.</summary>
+    public WorktreeService? Worktrees { get; init; }
+
     /// <summary>설정의 기본 Chrome 브라우저 deviceId (<see cref="ProfileStore.ChromeBrowser"/>) — Chrome 쓰기 방 규칙 글에 넣는다. 없으면 질문 카드 안내.</summary>
     public Func<string?>? ChromeBrowser { get; init; }
 
@@ -1030,6 +1033,14 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 return new RunResult(false, false, $"내부 오류: {ex.GetType().Name}: {ex.Message}", null, null, null, 0, 0, null);
             }
         }
+        // 워크트리 방: 쉬는 실행을 이어 쓸지(실행 열쇠에 사본 지문) 정하기 전에 원래 폴더의 지시 · 설정을 사본에 맞춘다
+        if (room.Worktree is not null)
+        {
+            string? syncError;
+            try { syncError = await SyncWorktreeAsync(room, live, ct); }
+            catch (OperationCanceledException) { return Record(room, new RunResult(false, true, "중지됨", null, null, null, 0, 0, null)); }
+            if (syncError is not null) return Record(room, new RunResult(false, false, syncError, null, null, null, 0, 0, null) { NotStarted = true });
+        }
         var before = transcripts.Size(room.SessionId);
         // 쉬는 실행 (백그라운드 명령): 단톡방 구성원이 아닌 방 — 쉬는 프로세스가 있으면 그리로 보낸다. 못 쓰면 끝내고 새로 띄운다
         var rest = room.GroupId is null;
@@ -1152,6 +1163,25 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         return result;
     }
 
+    /// <summary>
+    /// 워크트리 방 실행 전: 원래 폴더의 지시 · 설정을 사본에 맞추고 알릴 말을 띄운다. 맞추지 못하면 까닭.
+    /// 실행할 수 없는 방이면 맞추지 않는다 (실행 경로가 그 까닭으로 막는다).
+    /// </summary>
+    private async Task<string?> SyncWorktreeAsync(Room room, Live live, CancellationToken ct)
+    {
+        if (Worktrees is not { } worktrees || RoomPaths.WhyNotRunnable(options.Value, room, out _) is not null) return null;
+        try
+        {
+            if (await worktrees.SyncBeforeRunAsync(room, RoomPaths.ConfigDir(options.Value, room)!, ct) is { Notices.Count: > 0 } synced)
+                Notice(live, "워크트리 지시 · 설정 사본: " + string.Join(" / ", synced.Notices.Take(5)) + (synced.Notices.Count > 5 ? $" 외 {synced.Notices.Count - 5}개" : ""));
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "워크트리 지시 · 설정 사본을 맞추지 못했습니다: " + ex.Message;
+        }
+    }
+
     private async Task<RunResult> RunRoomAsync(Room room, Live live, string text, int generation, CancellationToken ct, CancellationToken wrapUp,
         RunResources resources, bool rest)
     {
@@ -1159,11 +1189,10 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         var o = options.Value;
         // claude를 띄우기 전에 막힌 실패는 NotStarted — 화면이 그 말을 남기고 입력칸에 돌려준다 (4차 C2: 막힌 말이 사라졌음)
         static RunResult Blocked(string error) => new(false, false, error, null, null, null, 0, 0, null) { NotStarted = true };
-        if (o.WorkspacePath(room.Workspace) is not { } workspace || !Directory.Exists(workspace))
-            return Record(room, Blocked($"작업 폴더 '{room.Workspace}'가 허용 목록에 없거나 없는 폴더입니다."));
-        // 앱에서 더한 작업 폴더는 실행 전에 다시 검사 — 더한 뒤 링크로 바뀌었을 수 있다 (3차 d, /self-review security eee1adb777 C5)
-        if (!o.Workspaces.ContainsKey(room.Workspace) && o.AppWorkspaces?.WhyUnsafe(workspace) is { } unsafeWhy)
-            return Record(room, Blocked($"작업 폴더 '{room.Workspace}'를 지금은 쓸 수 없습니다: {unsafeWhy}"));
+        // 앱에서 더한 작업 폴더 · 워크트리 폴더는 실행 전에 다시 검사 — 더한 뒤 링크로 바뀌었을 수 있다 (3차 d, /self-review security eee1adb777 C5)
+        if (RoomPaths.WhyNotRunnable(o, room, out var workspace) is { } notRunnable) return Record(room, Blocked(notRunnable));
+        // .mcp.json의 원본은 원래 작업 폴더 (워크트리 방이 아니면 실행 폴더와 같다). 지시 사본은 RunOneAsync가 쉬는 실행 판단 전에 맞췄다
+        var configDir = RoomPaths.ConfigDir(o, room)!;
 
         var size = transcripts.Size(room.SessionId);
         var resume = size is not null;
@@ -1226,16 +1255,16 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         {
             var extra = RoomServers(room);
             if (baseOn && extra.Count == 0 && unity is null && serverEnv is null)
-                mcpConfig = McpConfigFile.Write(workspace, o.McpServer, o.DataFolder);
+                mcpConfig = McpConfigFile.Write(configDir, o.McpServer, o.DataFolder);
             else
             {
                 var servers = extra.Where(s => s != o.McpServer && ClaudeArgs.IsServerName(s)).ToList();
                 if (baseOn) servers.Insert(0, o.McpServer);
                 // 작업 폴더 .mcp.json에 없는 이름은 앱에서 더한 서버에서
-                var (path, missing) = McpConfigFile.WriteRoom(workspace, servers, unity, o.DataFolder, room.Id, o.AppMcp is { } app ? app.Get : null, serverEnv);
+                var (path, missing) = McpConfigFile.WriteRoom(configDir, servers, unity, o.DataFolder, room.Id, o.AppMcp is { } app ? app.Get : null, serverEnv);
                 mcpConfig = roomConfig = resources.RoomConfig = path;
                 if (baseOn && missing.Contains(o.McpServer))
-                    throw new InvalidOperationException($"{Path.Combine(workspace, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없습니다.");
+                    throw new InvalidOperationException($"{Path.Combine(configDir, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없습니다.");
                 if (missing.Count > 0) Notice(live, $"작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 연결은 빼고 돕니다: {string.Join(", ", missing)}");
                 var allowed = servers.Where(s => s != o.McpServer && !missing.Contains(s)).ToList();
                 if (unity is not null) allowed.Add(McpConfigFile.UnityServer);
@@ -1440,6 +1469,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             Playground = playground, // 놀이터 구성원: 판 폴더 안 편집 · 웹 검색 · 웹 페이지 읽기
             AskRunMode = room.AskRunMode || runPick is not null, // 외부 요청 전에 묻기 · + 요청 창 말
             ProtectedWorkspaces = room.Level == PermissionLevel.App ? [.. o.AllWorkspaces.Select(w => w.Path)] : [],
+            ProtectedWorktreeFolders = room.Level == PermissionLevel.App ? ProtectedWorktreeFolders() : [],
             AskWrites = room.Level == PermissionLevel.App && askWrites, // 앱 단계 폴더 밖 쓰기 묻기 (설정 · 규칙 글과 같은 값)
             TerminalMcpConfigPath = terminalConfig, // 명령 방: 앱 MCP(터미널 도구)
             RoomMemory = terminalConfig is not null && room.GroupId is null, // 방 기억 도구 — 규칙 글(RulesFor)과 같은 조건

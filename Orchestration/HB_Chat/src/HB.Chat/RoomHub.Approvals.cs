@@ -272,9 +272,9 @@ public sealed partial class RoomHub
         var o = options.Value;
         var path = ApprovalRequest.WritePath(ask.Tool, ask.InputJson);
         // CLI가 자동 메모리를 두는 곳: <세션 기록 폴더>/<작업 폴더 인코딩>/memory (비공식 규칙). 인코딩은 claude의 작업 디렉터리 모양 — 전체 경로 · 끝 구분자 없음.
-        // 어긋나면 메모리 폴더는 Claude 설정 폴더(보호) 안이라 카드 없이 거절된다
+        // 어긋나면 메모리 폴더는 Claude 설정 폴더(보호) 안이라 카드 없이 거절된다. 워크트리 방은 원래 저장소 루트 기준 (RoomPaths.MemoryBase)
         var memory = Path.Combine(o.ProjectsRoot,
-            HB.Orchestration.Shared.ClaudeTranscriptReader.EncodeProjectDir(Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspace))), "memory");
+            HB.Orchestration.Shared.ClaudeTranscriptReader.EncodeProjectDir(Path.TrimEndingDirectorySeparator(Path.GetFullPath(RoomPaths.MemoryBase(room, workspace)))), "memory");
         (WorkspaceStore.AppWriteRoute Route, string? Why) RouteWith(IEnumerable<string> allowed) =>
             path is null ? (WorkspaceStore.AppWriteRoute.Deny, "쓸 파일 경로를 읽지 못했습니다 (경로 키가 없거나 둘 이상).")
             : o.AppWorkspaces is { } guard ? guard.AppWrite(path, workspace, memory, allowed)
@@ -698,7 +698,8 @@ public sealed partial class RoomHub
         {
             ("사용자", System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json")),
         };
-        if (options.Value.WorkspacePath(room.Workspace) is { } ws)
+        // 워크트리 방은 CLI가 읽는 워크트리 사본 쪽 (실행 폴더)
+        if (RoomPaths.WorkDir(options.Value, room) is { } ws)
         {
             files.Add(("작업 폴더", System.IO.Path.Combine(ws, ".claude", "settings.json")));
             files.Add(("작업 폴더 local", System.IO.Path.Combine(ws, ".claude", "settings.local.json")));

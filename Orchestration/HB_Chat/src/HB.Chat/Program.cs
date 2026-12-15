@@ -74,6 +74,12 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton(sp => new RoomEdits(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 builder.Services.AddSingleton(sp => new DiffComments(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 builder.Services.AddSingleton<GitChanges>();
+// 워크트리 방: 상태(만들기 · 정리 대기 · 남김 알림) · 지시 사본 · git · 정리 백그라운드
+builder.Services.AddSingleton(sp => new WorktreeStateStore(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
+builder.Services.AddSingleton(sp => new WorktreeOverlay(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
+builder.Services.AddSingleton(_ => new WorktreeGit());
+builder.Services.AddSingleton<WorktreeService>();
+builder.Services.AddHostedService<WorktreeCleanupWorker>();
 // 지시 상용구 (입력칸 ';' 목록, 설정 화면에서 고침)
 builder.Services.AddSingleton(sp => new Snippets(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 // claude CLI 판 기록 (카드 자가 시험 · 확인하지 않은 판 띠)
@@ -94,7 +100,7 @@ builder.Services.AddSingleton(sp =>
             var store = sp.GetRequiredService<RoomStore>();
             if (store.Get(roomId) is not { } room) return null;
             var hub = sp.GetRequiredService<RoomHub>();
-            var (root, peers) = await RepoPeers.FindAsync(room, store.All(), sp.GetRequiredService<GitChanges>(), options.Value.WorkspacePath, hub.PeerActivity, store.Get, ct);
+            var (root, peers) = await RepoPeers.FindAsync(room, store.All(), sp.GetRequiredService<GitChanges>(), r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, store.Get, ct);
             return root is null ? null : RepoPeers.Line(root, peers);
         },
         Cli = sp.GetRequiredService<CliVersions>(),
@@ -102,6 +108,7 @@ builder.Services.AddSingleton(sp =>
         Browser = sp.GetRequiredService<AgentBrowser>(),
         Stickers = sp.GetRequiredService<StickerCatalog>(),
         Agy = sp.GetRequiredService<AgyRelay>(),
+        Worktrees = sp.GetRequiredService<WorktreeService>(),
         ChromeBrowser = () => sp.GetRequiredService<ProfileStore>().ChromeBrowser(),
         SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()),
     };
@@ -218,7 +225,8 @@ void PurgeTrash()
     {
         var removed = Trash.Purge(app.Services.GetRequiredService<RoomStore>(),
             app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, DateTimeOffset.Now,
-            app.Services.GetRequiredService<GroupChat>().ForgetPlayground); // 지운 놀이터의 작업 폴더 등록 · 자동 Codex 허용
+            app.Services.GetRequiredService<GroupChat>().ForgetPlayground, // 지운 놀이터의 작업 폴더 등록 · 자동 Codex 허용
+            app.Services.GetRequiredService<WorktreeService>()); // 마지막 방이 지워진 워크트리는 정리 대기로 (정리는 백그라운드)
         // 지운 방의 터미널 목록(끝난 것의 버퍼 포함)도 버린다
         foreach (var id in removed)
         {

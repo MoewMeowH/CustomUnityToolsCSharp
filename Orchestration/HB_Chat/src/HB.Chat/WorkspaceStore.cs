@@ -422,7 +422,7 @@ public sealed partial class WorkspaceStore
     /// </summary>
     private static readonly string[] WriteBlockedFiles =
     [
-        ".gitconfig", ".gitmodules", ".gitattributes", ".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", ".claude.json*",
+        ".git", ".gitconfig", ".gitmodules", ".gitattributes", ".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", ".claude.json*",
         "*.psm1", "*.psd1", "*.vbs", "*.vbe", "*.wsf", "*.wsh", "*.hta", "*.lnk", "*.exe", "*.dll", "*.scr", "*.com", "*.msi", "*.reg", "*.jse", "*.pif",
     ];
 

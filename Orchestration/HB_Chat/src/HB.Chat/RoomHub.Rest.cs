@@ -246,7 +246,20 @@ public sealed partial class RoomHub
             app && room.Chrome, app && room.Peers, // Chrome · 다른 세션과 대화 — 앱 단계 인자에만 쓰인다. 세션 이름(-n)은 넣지 않는다: 제목만 바꿔도 작업이 끝나지 않게
             app && o.AskAppWrites, ClaudeArgs.AllowsAgents(room.Level) ? o.SubagentEffort ?? "" : "",
             Directory.Exists(Attachments.Folder(o.DataFolder, room.Id)), string.Join(",", room.AttachFrom),
-            app ? string.Join(",", o.AllWorkspaces.Select(w => w.Path)) : "");
+            app ? string.Join(",", o.AllWorkspaces.Select(w => w.Path)) : "",
+            // 워크트리: 실행 폴더 · 지시 사본 지문(실행 전에 다시 복사했으면 새로 띄워 새 지시 · 훅을 읽게) · 앱 단계 보호 폴더(부모 폴더만 — 방을 만들고 지울 때마다 바뀌지 않게)
+            room.Worktree?.Root ?? "", Worktrees?.Revision(room) ?? "", app ? string.Join(",", ProtectedWorktreeFolders()) : "");
+    }
+
+    /// <summary>
+    /// 앱 단계 편집 금지 규칙에 넣을 워크트리 폴더들 (<see cref="RunSpec.ProtectedWorktreeFolders"/>): 지금 설정 폴더(규칙에 쓸 수 있을 때 — 아니면 그 폴더에는
+    /// 워크트리를 만들지 않는다) + 남은 워크트리 방(휴지통 포함)의 부모 폴더. 정렬 · 중복 제거.
+    /// </summary>
+    private IReadOnlyList<string> ProtectedWorktreeFolders()
+    {
+        var folders = store.All().Select(r => r.Worktree?.Root).OfType<string>().Where(Path.IsPathFullyQualified).Select(Path.GetDirectoryName).OfType<string>();
+        if (options.Value.WorktreeFolder is var now && ClaudeArgs.IsRuleSafePath(now)) folders = folders.Append(now);
+        return [.. folders.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
     }
 
     /// <summary>쉬는 실행이 자동 턴으로 응답 중이라 말을 못 보냈을 때 다시 해 보는 간격.</summary>
