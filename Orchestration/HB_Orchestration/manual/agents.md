@@ -13,34 +13,25 @@
 
 | 이름 | 제공사 | 모델 | 쓰는 곳 |
 |---|---|---|---|
-| `gpt_high_astra` | openai | gpt-6-astra | 교체용 상위 모델 (기본 모드에는 없음) |
-| `gpt_main_sol` | openai | gpt-6.1-sol | 교체용 (2026-11-21부터 기본 모드에는 없음 — 자리는 `codex_cli_sol`) |
-| `gpt_high_astra62` | openai | gpt-6.2-astra | 교체용 (기본 모드에는 없음) |
-| `gpt_main_sol62` | openai | gpt-6.2-sol | 교체용 (기본 모드에는 없음) |
-| `gpt_mini_luna` | openai | gpt-6-luna | 교체용 (2026-11-21부터 기본 모드에는 없음) |
-| `gpt_mini_luna_web` | openai-web | gpt-6-luna | 웹검색 단계 (research_main Scout · crash_main CrashSearch) |
-| `gemini_high_argon` | gemini | gemini-4-argon | 교체용 (기본 모드에는 없음) |
-| `gemini_main_hydrogen` | gemini | gemini-4-hydrogen | 논리 검증 · 토론 상대 · parallel · 지시서 검토 (추론 medium) |
-| `gemini_high_carbon` | gemini | gemini-4-carbon | crash 분류 · preflight B · preflight_check |
-| `gemini_high_neon` | gemini | gemini-4-neon | 교체용 (기본 모드에는 없음) |
-| `gemini_mini_lite` | gemini | gemini-3.5-flash-lite | 가벼운 교체용 |
-| `deepseek_main_flash` | fireworks | `accounts/fireworks/models/deepseek-v4p1-flash-1017` | review_high · perf_high의 두 번째 시선 (`Vision: false`) |
 | `local` | local (Ollama) | `ollama list`의 모델 | 꺼 둠 (`Enabled: false`) |
-| `claude_cli_opus` | anthropic-cli | claude-opus-5-5 | API 리뷰 `sub_*`의 한도 소진 대체 (기본은 `codex_cli_sol`, [claude-cli 제공사](#claude-cli-제공사-sub_-모드)) |
-| `codex_cli_sol` | codex | gpt-6.1-sol | 웹검색 밖 기본 모드의 sol 자리 전부 — 리뷰 · sub_* · 반박 · 판정 · 성능 · preflight A · 지시서 검토 (ChatGPT 구독, [codex-cli 제공사](#codex-cli-제공사-sol-자리)) |
+| `codex_cli_sol` | codex | gpt-6.1-sol | 기본 모드의 sol 자리 전부 — 리뷰 · sub_* · 반박 · 판정 · 성능 · preflight A · 탐색 · 실효성 · 지시서 검토 (ChatGPT 구독, [codex-cli 제공사](#codex-cli-제공사-sol-자리)) |
 | `codex_cli_sol62` | codex | gpt-6.2-sol | 교체용 (기본 모드에는 없음) |
 | `codex_cli_astra62` | codex | gpt-6.2-astra | 교체용 (기본 모드에는 없음) |
 | `codex_cli_astra63` | codex | gpt-6.3-astra | 교체용 (기본 모드에는 없음, codex-cli 0.177.3 이상) |
 | `codex_cli_work` | codex | gpt-6.1-sol | `work_main` 전용 — HB_Chat 방의 실제 작업 폴더에 씀 (`Work`, 780초, 1회, [작업 모드](#작업-모드-work)) |
+| `agy_cli_neon` | agy | gemini-4-neon-high | review_high · perf_high의 두 번째 시선 · crash 분류 · preflight B · preflight_check (Google 구독, `Vision: false`) |
+| `agy_cli_helium` | agy | gemini-helium-medium | 논리 검증 · 토론 상대 · parallel · 지시서 검토 (Google 구독, `Vision: false`) |
+| `agy_cli_carbon` | agy | gemini-4-carbon-high | 교체용 (기본 모드에는 없음) |
 
-제공사는 일곱입니다.
+agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서만 돕니다 (밖이면 바로 실패, agy가 스스로 올라가면 카나리를 다시 돌릴 때까지 실패). 강도는 모델 이름 끝에 붙습니다 (`agy models`).
+
+제공사는 셋입니다. 2026-12-19부터 API 호출 제공사(OpenAI · Gemini · Fireworks API, claude-cli)는 원본 설정에 두지 않습니다 — 코드와 아래 필드 설명은 남아 있습니다.
 
 | 제공사 | Type |
 |---|---|
-| `openai` · `gemini` · `fireworks` · `local` | `openai-compatible` |
-| `openai-web` | `openai-responses` |
-| `anthropic-cli` | `claude-cli` |
+| `local` | `openai-compatible` |
 | `codex` | `codex-cli` |
+| `agy` | `agy-cli` |
 
 실제로 쓰는 값은 publish 폴더의 appsettings.json입니다. `list_modes` 마지막의 `에이전트:` 줄에 보입니다.
 
@@ -145,7 +136,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 | `Schema` | 거기에 `response_format: json_schema`(strict)까지 보내 강제합니다 |
 
 - 모델이 `Schema`를 지원하지 않으면 400 → 그 단계가 실패합니다. 자동으로 `Prompt`로 다시 보내지 않으니, 이 값을 `Prompt`로 바꿉니다.
-- 기본 설정: 제공사 단위로는 `openai`만 `Schema`, 에이전트 단위로는 `gemini_high_argon` · `gemini_high_carbon` · `gemini_high_neon` · `deepseek_main_flash` · `codex_cli_*`도 `Schema`입니다 (codex-cli는 `--output-schema`로) ([modes.md](modes.md) "구조화 출력").
+- 기본 설정: 에이전트 단위로 `codex_cli_*`가 `Schema`(codex-cli는 `--output-schema`로), `agy_cli_*`는 `Prompt`입니다 ([modes.md](modes.md) "구조화 출력").
 
 ### 추론 강도 (`ReasoningEffort`)
 
@@ -196,7 +187,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 - 추론 토큰을 usage의 `total_tokens`에만 넣습니다. 그래서 서버는 Gemini 제공사(엔드포인트 generativelanguage.googleapis.com)에서만, 추론 칸이 없고 total > prompt + completion이면:
   - 그 차이를 `ReasoningTokens`로 기록하고
   - `OutputTokens`에 더합니다 (비용이 출력 단가로 잡힙니다).
-- **crash_main 분류 · preflight B · preflight_check는 `gemini_high_carbon`입니다 (2026-11-15부터, 그 전에는 `gemini_high_argon`).** ReasoningEffort가 비어 있어 모델 기본값(medium)으로 추론합니다.
+- **crash_main 분류 · preflight B · preflight_check는 2026-11-15 ~ 12-18에 `gemini_high_carbon`이었습니다 (그 전에는 `gemini_high_argon`, 2026-12-19부터 `agy_cli_neon`).** ReasoningEffort가 비어 있어 모델 기본값(medium)으로 추론합니다.
   - carbon은 추론이 길어질 수 있습니다: 골든 리뷰 사례 하나에서 추론 30,726 토큰 · 373초 (제공사 `TimeoutSeconds` 600초가 호출 전체 상한).
   - `gemini_high_argon`은 교체용으로 남겼습니다. ReasoningEffort가 비어 있어 추론 토큰이 잡히지 않습니다 (위 표). high를 명시하면 비용 약 6배 · 시간 약 10배입니다.
   - 에이전트 이름은 호출 기록(provenance)과 이어져 있어 그대로 둡니다.
@@ -289,7 +280,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 
 ## claude-cli 제공사 (`sub_*` 모드)
 
-검토형 서브에이전트(self-reviewer 등)를 Claude Code 구독 대신 **Anthropic API 키**로 돌립니다. 2026-11-04부터 `sub_*`의 기본은 `codex_cli_sol`(Codex 구독)이고, 이 제공사는 Codex 한도 소진 때의 대체(`FallbackAgent`)입니다.
+검토형 서브에이전트(self-reviewer 등)를 Claude Code 구독 대신 **Anthropic API 키**로 돌립니다. 2026-11-04부터 `sub_*`의 기본은 `codex_cli_sol`(Codex 구독)이고, 이 제공사는 Codex 한도 소진 때의 대체(`FallbackAgent`)였습니다. 2026-12-19부터 원본 설정에 이 제공사 · 에이전트가 없고 `sub_*`에 대체도 없습니다 (API 호출을 쓰지 않음).
 
 - 서버가 `claude --safe-mode --restricted --strict-mcp-config -p`를 읽기 전용 에이전트로 띄웁니다.
 - claude-cli로 돌 때 `sub_self` · `sub_perf` · `sub_security`는 작업 폴더가 저장소 사본입니다 (모드의 `RepoCopy`). 사본 목록은 `git ls-files --cached --others --exclude-standard` — 추적 파일과 `.gitignore` 밖 새 파일입니다. 에이전트가 Glob · Grep으로 찾아 Read로 읽습니다. `sub_direction`은 지휘자가 넘긴 파일만 받습니다. (Codex로 돌 때는 단계의 `CodexMaterial`을 따릅니다 — sub_* 넷 모두 `Repository`.)
@@ -303,7 +294,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 |---|---|
 | 모드 | `sub_self` · `sub_perf` · `sub_security` · `sub_direction` |
 | 역할 | `SubSelf` · `SubPerf` · `SubSecurity` · `SubDirection` = 각 검토형 서브에이전트 정의 본문 (읽는 것만 작업 폴더 · Read 기준) |
-| 에이전트 | 기본 `codex_cli_sol` · 한도 소진 대체 `claude_cli_opus` 공용 = claude-opus-5-5 · effort medium · MaxTurns 40 · MaxBudgetUsd 2 · 재시도 없음 (제공사도 MaxAttempts 1) |
+| 에이전트 | (2026-12-18까지) 기본 `codex_cli_sol` · 한도 소진 대체 `claude_cli_opus` 공용 = claude-opus-5-5 · effort medium · MaxTurns 40 · MaxBudgetUsd 2 · 재시도 없음 (제공사도 MaxAttempts 1) |
 
 `sub_*`는 `/self-review`의 기본입니다. `/cross-review`(main · high) 2단계와 `perf_*` ownReview는 외부 쪽 sol도 Codex라 기본이 서브에이전트입니다. 서브에이전트는 `/self-review sub …`로 고르거나 한도 · 크레딧이 소진됐을 때도 씁니다.
 
@@ -582,7 +573,7 @@ codex-cli 단계가 자료를 받는 길입니다.
 
 ### 한도 소진 대체 (`StepDefinition.FallbackAgent`)
 
-2026-11-21부터 대체는 `sub_*`(→ `claude_cli_opus`)에만 있습니다. 다른 Codex 단계는 한도 소진이면 대체 없이 실패합니다 — 지휘자가 `agents`로 `codex_cli_sol=gpt_main_sol`을 골라 다시 부릅니다.
+2026-12-19부터 기본 모드에는 대체가 없습니다 (그 전에는 `sub_*` → `claude_cli_opus`). Codex 단계는 한도 소진이면 대체 없이 실패합니다. 아래는 모드에 `FallbackAgent`를 넣었을 때의 동작입니다.
 
 - Codex가 `[실패] Quota`면 같은 입력으로 대체 에이전트에 한 번 다시 보냅니다. context는 대체 에이전트의 길로 갑니다 (`claude_cli_opus`면 claude-cli 작업 폴더, API 에이전트면 첨부 본문).
 - 최근 1시간 안에 Quota 기록이 있으면 Codex를 부르지 않고 바로 대체합니다.

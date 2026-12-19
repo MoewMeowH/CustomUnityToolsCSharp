@@ -124,21 +124,17 @@
 
 | 종류 | 모드 | 구성 | 부르는 곳 |
 |---|---|---|---|
-| 리뷰 | `review_main` · `review_high` | sol · (sol \| DeepSeek) | `/cross-review [main\|high]` |
-| 성능 | `perf_main` · `perf_high` | sol · (sol \| DeepSeek) | `/mode`, ownReview는 perf-reviewer |
-| 설계 판단 | `design_lite` · `design_main` · `design_high` | 비평(sol) · 반박(sol) → 논리 검증(hydrogen) · 반박 ⇄ 옹호 → 판정 | `/mode` |
-| 조사 | `research_main` | luna(웹) → sol | `/mode` |
-| 크래시 | `crash_main` → `crash_check` | carbon → luna(웹) · sol | `/mode` |
-| 구현 | `parallel_main` | sol \| hydrogen | `/mode` (요청할 때만) |
+| 리뷰 | `review_main` · `review_high` | sol · (sol \| neon) | `/cross-review [main\|high]` |
+| 성능 | `perf_main` · `perf_high` | sol · (sol \| neon) | `/mode`, ownReview는 perf-reviewer |
+| 설계 판단 | `design_lite` · `design_main` · `design_high` | 비평(sol) · 반박(sol) → 논리 검증(helium) · 반박 ⇄ 옹호(helium) → 판정 | `/mode` |
+| 조사 | `research_main` | sol(웹검색 없음) → sol | `/mode` |
+| 크래시 | `crash_main` → `crash_check` | neon · sol (웹 검색은 지휘자) | `/mode` |
+| 구현 | `parallel_main` | sol \| helium | `/mode` (요청할 때만) |
 | 작업 | `work_main` (+ 도구 `work_revert`) | sol(Codex, 실제 작업 폴더에 씀) | `/mode` (요청할 때만, HB_Chat 방만 — 아래 [작업 모드](#작업-모드-work_main--work_revert)) |
-| 지시서 | `work_order_main` | sol \| hydrogen | `/work-order` |
-| 실행 전 점검 | `preflight_p1` · `p2` · `p3` · `preflight_check` · `preflight_perf` | 단계 모드 | `/preflight` |
+| 지시서 | `work_order_main` | sol \| helium | `/work-order` |
+| 실행 전 점검 | `preflight_p1` · `p2` · `p3` · `preflight_check` · `preflight_perf` | 단계 모드 (B · check는 neon) | `/preflight` |
 
-`review_high` · `perf_high`의 두 번째 리뷰어(DeepSeek, `deepseek_main_flash`)는 Vision이 없습니다. `images`를 붙이면 실행 전에 거절됩니다. 이미지가 필요하면 `run_mode`의 `agents`로 argon을 지정해 실행합니다.
-
-```
-agents: "deepseek_main_flash=gemini_high_argon"
-```
+neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google 구독)입니다. HB_Chat에서 agy를 켠 방에서만 돌고, Vision이 없어 `images`를 붙이면 실행 전에 거절됩니다. 2026-12-19부터 API 호출 에이전트(OpenAI · Gemini API · DeepSeek · claude-cli)는 기본 설정에 없습니다.
 
 **예전 이름**
 
@@ -146,7 +142,7 @@ agents: "deepseek_main_flash=gemini_high_argon"
 - 호출 기록 · 골든 사례 · 세션 기록에 남은 예전 이름은 **읽을 때만** 새 이름으로 바꿔 읽습니다 (`ModeNames`, 파일은 그대로). 없앤 `perf_astra`는 기록에 그대로 보입니다.
 - 구성이 바뀐 모드는 예전 실행과 **한 모드로 합쳐 집계**됩니다. 구성별로 보려면 판정 화면의 에이전트 축을 봅니다.
   - `perf_argon`(argon 단독) → `perf_high`(sol | argon)
-  - `review_high` · `perf_high`: sol | argon → sol | DeepSeek
+  - `review_high` · `perf_high`: sol | argon → sol | DeepSeek → sol | neon
 - modes.json에 예전 이름 키가 남아 있으면 `list_modes`가 `[주의]`로 알립니다. 그 키는 예전 이름 그대로 실행되지만, 기록은 새 이름으로 읽혀 followUp이 어긋납니다. 새 이름으로 바꿉니다.
 
 ### 모드 (`Modes.<이름>`)
@@ -184,7 +180,7 @@ agents: "deepseek_main_flash=gemini_high_argon"
 | `Id` | 영문 · 숫자 · `_` · `-` 1~32자 | 다른 단계가 `From`으로 가리킬 이름 (선택). 모드 안에서 겹치지 않고 `input`은 쓸 수 없습니다 |
 | `From` (Graph) | `"input"` · 앞 단계의 `Id` 배열 | 이 단계가 보는 것. 없으면 `["input"]` |
 | `WebSearch` | `{ "MaxCalls": 5, "BlockedDomains": [], "ContextSize": "medium" }` | 이 단계에 웹검색을 켭니다 (없으면 끔). 아래 [웹검색](#웹검색-stepswebsearch) |
-| `FallbackAgent` | 에이전트 이름 | 한도 소진(Quota)이면 같은 입력으로 대신 부를 에이전트 (기본 모드: `sub_*` → `claude_cli_opus`) |
+| `FallbackAgent` | 에이전트 이름 | 한도 소진(Quota)이면 같은 입력으로 대신 부를 에이전트 (기본 모드에는 없음 — 2026-12-19 전에는 `sub_*` → `claude_cli_opus`) |
 | `CodexMaterial` | `Repository`(없으면) / `Prompt` | codex-cli 단계의 자료 방식 — 저장소 사본 + 주목 범위 / 첨부 본문 + 빈 폴더. [agents.md 자료 방식](agents.md#자료-방식-stepdefinitioncodexmaterial) |
 
 codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니다 (단계마다 입력을 따로 만든다). claude-cli와 codex-cli는 섞지 않습니다.
@@ -202,7 +198,7 @@ codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니�
 
 **제공사 조건**: 일반 모델의 OpenAI `web_search` 도구는 **Responses API에만** 있습니다.
 
-- 그래서 검색 단계의 에이전트는 제공사 `Type`이 `openai-responses`여야 합니다 (예: 제공사 `openai-web` + 에이전트 `gpt_mini_luna_web`).
+- 그래서 검색 단계의 에이전트는 제공사 `Type`이 `openai-responses`여야 합니다 (예: 제공사 `openai-web` + 에이전트 `gpt_mini_luna_web` — 2026-12-19부터 기본 설정 · 모드에는 웹검색 단계가 없음).
 - 아니면 실행 전에 거절합니다 (실행 횟수 차감 없음).
 - 다른 단계는 그대로 Chat Completions입니다.
 
@@ -332,7 +328,7 @@ codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니�
 
 | 값 | 뜻 |
 |---|---|
-| `"codex_cli_sol=gpt_main_sol"` | 그 에이전트만 교체 (예: Codex 한도 소진 때 API sol로) |
+| `"agy_cli_neon=agy_cli_carbon"` | 그 에이전트만 교체 |
 | `"*=gpt_high_astra"` | 모든 단계를 교체. 단계마다 다른 에이전트를 쓰는 모드(`review_high` 같은 비교 · 단계별 분담)에서는 서버가 거절합니다 — 바꿀 에이전트만 지정 |
 
 - 교체 대상은 appsettings에 등록 · 활성화된 에이전트여야 합니다. 잘못되면 토큰 없이 거절됩니다.

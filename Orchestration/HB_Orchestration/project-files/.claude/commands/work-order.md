@@ -76,11 +76,11 @@ argument-hint: [agent|human] <요청> [첨부 파일 경로 ...]
 1. <위치> — <의심 내용> / <왜 의심하는지> / <확인 방법>
 
 ## 함께 확인할 것
-- 이 지시서는 work_order_main(codex_cli_sol · gemini_main_hydrogen)로 검토받았다 (runId <값>).
+- 이 지시서는 work_order_main(codex_cli_sol · agy_cli_helium)로 검토받았다 (runId <값>).
 - <실행 세션이 사용자에게 먼저 확인할 것, 계획서에서 답할 것>
 
 ## 그외 이상사항
-- 반영: <지적> — <어느 절을 어떻게 고쳤나> (<출처: 공통 / luna / hydrogen / Claude>)
+- 반영: <지적> — <어느 절을 어떻게 고쳤나> (<출처: 공통 / sol / helium / Claude>)
 - 기각: <지적> — <근거>
 - 사용자 판단 필요: <쟁점> — <양쪽 근거>
 ```

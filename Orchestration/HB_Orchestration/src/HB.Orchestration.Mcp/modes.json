@@ -17,7 +17,7 @@
       "UseGuidelines": false
     },
     "CrashTriage": {
-      "Prompt": "너는 크래시 분류자다. 요청에는 크래시 정보(로그·콜스택·덤프 분석 결과·환경)와 관련 코드가 들어 있다.\n- 콜스택과 코드를 대조해 크래시 원인으로 의심되는 사항을 찾는다. 항목마다 근거(프레임 번호·함수, 코드 위치 '파일:줄', 로그 줄)를 단다. 근거 없는 추측은 쓰지 않는다.\n- 다음 단계의 검색자가 웹에서 찾을 검색 목록을 만든다. 검색어는 예외·신호 이름, 엔진·라이브러리 함수, 우리 클래스·함수 이름, 플랫폼·버전을 조합한다. 파일 경로·계정·키는 넣지 않는다.\n\n출력 형식:\n0. 크래시 요약 (3줄 이내 — 다음 검색자는 이 요약과 목록을 기준으로 찾는다)\n1. 의심 사항 (가능성 높은 순, 최대 5개) — 번호 / 내용 / 근거 / 가능성(높음·중간·낮음)\n2. 검색 목록 (최대 8개) — 번호 / 검색어 / 확인하려는 것 / 관련 의심 사항 번호\n3. 자료 부족 — 판단에 더 필요한 정보 (없으면 '없음')"
+      "Prompt": "너는 크래시 분류자다. 요청에는 크래시 정보(로그·콜스택·덤프 분석 결과·환경)와 관련 코드가 들어 있다.\n- 콜스택과 코드를 대조해 크래시 원인으로 의심되는 사항을 찾는다. 항목마다 근거(프레임 번호·함수, 코드 위치 '파일:줄', 로그 줄)를 단다. 근거 없는 추측은 쓰지 않는다.\n- 지휘자가 웹에서 찾을 검색 목록을 만든다. 검색어는 예외·신호 이름, 엔진·라이브러리 함수, 우리 클래스·함수 이름, 플랫폼·버전을 조합한다. 파일 경로·계정·키는 넣지 않는다.\n\n출력 형식:\n0. 크래시 요약 (3줄 이내 — 지휘자는 이 요약과 목록을 기준으로 찾는다)\n1. 의심 사항 (가능성 높은 순, 최대 5개) — 번호 / 내용 / 근거 / 가능성(높음·중간·낮음)\n2. 검색 목록 (최대 8개) — 번호 / 검색어 / 확인하려는 것 / 관련 의심 사항 번호\n3. 자료 부족 — 판단에 더 필요한 정보 (없으면 '없음')"
     },
     "CrashSearch": {
       "UseGuidelines": false,
@@ -35,7 +35,7 @@
     },
     "Scout": {
       "UseGuidelines": false,
-      "Prompt": "너는 기능 탐색자다. 요청에는 목적과, Claude가 웹에서 미리 수집한 자료가 들어 있다.\n- 자료에 근거해 목적에 쓸 만한 기능·도구·접근법 후보를 뽑는다.\n- 자료에 없는 사실을 지어내지 않는다. 출처는 자료 번호나 제목으로, 검색으로 찾은 것은 URL로 표시한다.\n- 웹검색을 할 수 있다. 자료의 주장을 다른 출처로 확인하거나, 자료에 빠진 중요한 후보를 찾을 때만 검색한다.\n\n출력 형식:\n0. 목적 (한 줄 — 다음 검증자는 원문 없이 이 목록만 본다)\n1. 후보 (최대 5개) — 이름 / 무엇 / 왜 목적에 맞는지 / 출처 / 도입 난이도(상중하)\n2. 추가 조사 필요 — 판단에 빠진 정보 (최대 3개, 없으면 '없음')"
+      "Prompt": "너는 기능 탐색자다. 요청에는 목적과, Claude가 웹에서 미리 수집한 자료가 들어 있다.\n- 자료에 근거해 목적에 쓸 만한 기능·도구·접근법 후보를 뽑는다.\n- 자료에 없는 사실을 지어내지 않는다. 출처는 자료 번호나 제목으로 표시한다.\n\n출력 형식:\n0. 목적 (한 줄 — 다음 검증자는 원문 없이 이 목록만 본다)\n1. 후보 (최대 5개) — 이름 / 무엇 / 왜 목적에 맞는지 / 출처 / 도입 난이도(상중하)\n2. 추가 조사 필요 — 판단에 빠진 정보 (최대 3개, 없으면 '없음')"
     },
     "Feasibility": {
       "UseGuidelines": false,
@@ -115,7 +115,7 @@
     },
     "review_high": {
       "RequireOwnReview": true,
-      "Description": "코드/diff 교차 리뷰 (sol(Codex 구독, 저장소 사본) · DeepSeek(첨부 본문) 동시, 중요한 변경만)",
+      "Description": "코드/diff 교차 리뷰 (sol(Codex 구독, 저장소 사본) · neon(agy 구독, 첨부 본문) 동시, 중요한 변경만. agy 단계는 HB_Chat에서 agy를 켠 방에서만)",
       "Flow": "Concurrent",
       "Steps": [
         {
@@ -125,20 +125,19 @@
         },
         {
           "Role": "Reviewer",
-          "Agent": "deepseek_main_flash"
+          "Agent": "agy_cli_neon"
         }
       ]
     },
     "sub_self": {
       "RepoCopy": true,
       "RequireContext": true,
-      "Description": "/self-review 기본: Codex CLI sol(구독)이 저장소 추적 파일 사본에서 직접 찾아 self-reviewer 형식으로 리뷰. 한도 소진이면 Claude(API 키)로 대체. context 필수 (검토의 중심)",
+      "Description": "/self-review 기본: Codex CLI sol(구독)이 저장소 추적 파일 사본에서 직접 찾아 self-reviewer 형식으로 리뷰. 한도 소진이면 대체 없이 실패. context 필수 (검토의 중심)",
       "Flow": "Sequential",
       "Steps": [
         {
           "Role": "SubSelf",
           "Agent": "codex_cli_sol",
-          "FallbackAgent": "claude_cli_opus",
           "CodexMaterial": "Repository"
         }
       ]
@@ -146,13 +145,12 @@
     "sub_perf": {
       "RepoCopy": true,
       "RequireContext": true,
-      "Description": "/self-review perf 기본: Codex CLI sol(구독) 성능 검토 (self-reviewer 형식), 한도 소진이면 Claude(API 키). context 필수. perf_*의 ownReview는 perf-reviewer 서브에이전트 (perf_*의 sol도 Codex)",
+      "Description": "/self-review perf 기본: Codex CLI sol(구독) 성능 검토 (self-reviewer 형식), 한도 소진이면 대체 없이 실패. context 필수. perf_*의 ownReview는 perf-reviewer 서브에이전트 (perf_*의 sol도 Codex)",
       "Flow": "Sequential",
       "Steps": [
         {
           "Role": "SubPerf",
           "Agent": "codex_cli_sol",
-          "FallbackAgent": "claude_cli_opus",
           "CodexMaterial": "Repository"
         }
       ]
@@ -160,26 +158,24 @@
     "sub_security": {
       "RepoCopy": true,
       "RequireContext": true,
-      "Description": "/self-review security 기본: Codex CLI sol(구독) 보안 검토 (self-reviewer 형식), 한도 소진이면 Claude(API 키). context 필수",
+      "Description": "/self-review security 기본: Codex CLI sol(구독) 보안 검토 (self-reviewer 형식), 한도 소진이면 대체 없이 실패. context 필수",
       "Flow": "Sequential",
       "Steps": [
         {
           "Role": "SubSecurity",
           "Agent": "codex_cli_sol",
-          "FallbackAgent": "claude_cli_opus",
           "CodexMaterial": "Repository"
         }
       ]
     },
     "sub_direction": {
       "RequireContext": true,
-      "Description": "/self-review direction 기본: Codex CLI sol(구독)이 요청 원문 대 계획서 방향 검토, 한도 소진이면 Claude(API 키). context에 request.md · 계획서",
+      "Description": "/self-review direction 기본: Codex CLI sol(구독)이 요청 원문 대 계획서 방향 검토, 한도 소진이면 대체 없이 실패. context에 request.md · 계획서",
       "Flow": "Sequential",
       "Steps": [
         {
           "Role": "SubDirection",
           "Agent": "codex_cli_sol",
-          "FallbackAgent": "claude_cli_opus",
           "CodexMaterial": "Repository"
         }
       ]
@@ -197,7 +193,7 @@
       ]
     },
     "perf_high": {
-      "Description": "성능 검토 (sol(Codex 구독) · DeepSeek 동시): 두 회사 모델이 따로 본다. 중요한 핫패스·큰 변경용",
+      "Description": "성능 검토 (sol(Codex 구독) · neon(agy 구독) 동시): 두 회사 모델이 따로 본다. 중요한 핫패스·큰 변경용",
       "RequireOwnReview": true,
       "Flow": "Concurrent",
       "Steps": [
@@ -208,7 +204,7 @@
         },
         {
           "Role": "PerfReviewer",
-          "Agent": "deepseek_main_flash"
+          "Agent": "agy_cli_neon"
         }
       ]
     },
@@ -236,7 +232,7 @@
         },
         {
           "Role": "LogicCheck",
-          "Agent": "gemini_main_hydrogen",
+          "Agent": "agy_cli_helium",
           "Sees": "InputAndPrevious"
         }
       ]
@@ -255,7 +251,7 @@
         },
         {
           "Role": "Proponent",
-          "Agent": "gemini_main_hydrogen"
+          "Agent": "agy_cli_helium"
         },
         {
           "Role": "Judge",
@@ -265,17 +261,15 @@
       ]
     },
     "research_main": {
-      "Description": "Claude가 수집한 웹 자료로 기능 추천 후 실효성 검증. input에 목적+수집 자료",
+      "Description": "Claude가 수집한 웹 자료로 기능 추천(웹검색 없음) 후 실효성 검증. input에 목적+수집 자료",
       "Flow": "Sequential",
       "Return": "All",
       "MaxInputChars": 60000,
       "Steps": [
         {
           "Role": "Scout",
-          "Agent": "gpt_mini_luna_web",
-          "WebSearch": {
-            "MaxCalls": 12
-          }
+          "Agent": "codex_cli_sol",
+          "CodexMaterial": "Prompt"
         },
         {
           "Role": "Feasibility",
@@ -287,22 +281,14 @@
     },
     "crash_main": {
       "RequireOwnReview": true,
-      "Description": "크래시 조사: 원인 분류(carbon) → 웹검색으로 알려진 이슈·재현 스텝 찾기(luna). input에 크래시 정보, context에 관련 코드. 지휘자 사전 조사를 ownReview로",
+      "Description": "크래시 조사: 원인 분류(neon, agy) — 의심 사항과 검색 목록. 웹 검색은 지휘자가 그 목록으로. input에 크래시 정보, context에 관련 코드. 지휘자 사전 조사를 ownReview로",
       "Flow": "Sequential",
       "Return": "All",
       "MaxInputChars": 120000,
       "Steps": [
         {
           "Role": "CrashTriage",
-          "Agent": "gemini_high_carbon"
-        },
-        {
-          "Role": "CrashSearch",
-          "Agent": "gpt_mini_luna_web",
-          "Sees": "InputAndPrevious",
-          "WebSearch": {
-            "MaxCalls": 12
-          }
+          "Agent": "agy_cli_neon"
         }
       ]
     },
@@ -331,7 +317,7 @@
         },
         {
           "Role": "Worker",
-          "Agent": "gemini_main_hydrogen"
+          "Agent": "agy_cli_helium"
         }
       ]
     },
@@ -349,13 +335,13 @@
         },
         {
           "Role": "WorkOrderCheck",
-          "Agent": "gemini_main_hydrogen"
+          "Agent": "agy_cli_helium"
         }
       ]
     },
     "preflight_p1": {
       "PromptCache": "Off",
-      "Description": "실행 전 점검 1: A 반박(sol) · B 위험(carbon) · 성능(sol) 독립 검토. 다음은 preflight_p2",
+      "Description": "실행 전 점검 1: A 반박(sol) · B 위험(neon) · 성능(sol) 독립 검토. 다음은 preflight_p2",
       "RequireOwnReview": true,
       "Flow": "Concurrent",
       "Return": "All",
@@ -367,7 +353,7 @@
         },
         {
           "Role": "Preflight_P1_B",
-          "Agent": "gemini_high_carbon"
+          "Agent": "agy_cli_neon"
         },
         {
           "Role": "Preflight_P1_Perf",
@@ -389,7 +375,7 @@
         },
         {
           "Role": "Preflight_P2_B",
-          "Agent": "gemini_high_carbon"
+          "Agent": "agy_cli_neon"
         }
       ]
     },
@@ -406,7 +392,7 @@
         },
         {
           "Role": "Preflight_P3_B",
-          "Agent": "gemini_high_carbon"
+          "Agent": "agy_cli_neon"
         }
       ]
     },
@@ -418,7 +404,7 @@
       "Steps": [
         {
           "Role": "Preflight_Check",
-          "Agent": "gemini_high_carbon"
+          "Agent": "agy_cli_neon"
         }
       ]
     },
