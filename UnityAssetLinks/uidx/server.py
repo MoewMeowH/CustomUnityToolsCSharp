@@ -2,7 +2,7 @@
 import json, os, re, sqlite3, sys
 
 DB = sys.argv[1]
-db = sqlite3.connect(f'file:{DB}?mode=ro', uri=True)
+db = sqlite3.connect(f'file:{DB}?mode=ro', uri=True, check_same_thread=False)
 CAP = 25
 
 TOOL = {
@@ -32,6 +32,12 @@ def cap(rows, fmt, n=CAP):
     if len(rows) > n:
         out.append(f'  ... and {len(rows) - n} more')
     return out
+
+
+def go_at(asset, line):
+    # object path of the component (or nested instance) holding a serialized value, as "Root/Child  "
+    r = q('select go from strhit_go where src=? and line=? limit 1', asset, line)
+    return f'{r[0][0]}  ' if r and r[0][0] else ''
 
 
 def nest_count(path):
@@ -221,7 +227,7 @@ def key_section(key):
                 out += const_uses(f)
         if assets:
             out.append(f'Prefab/scene/asset fields holding it: {len(assets)}')
-            out += cap(assets, lambda r: f'  {r[0]}:{r[1]}  {r[2]}', 20)
+            out += cap(assets, lambda r: f'  {r[0]}:{r[1]}  {go_at(r[0], r[1])}{r[2]}', 20)
     return out
 
 
@@ -282,32 +288,37 @@ def send(obj):
     sys.stdout.flush()
 
 
-sys.stdin.reconfigure(encoding='utf-8')
-sys.stdout.reconfigure(encoding='utf-8')
-for raw in sys.stdin:
-    raw = raw.strip()
-    if not raw:
-        continue
-    try:
-        msg = json.loads(raw)
-    except Exception:
-        continue
-    mid, method = msg.get('id'), msg.get('method')
-    if mid is None:
-        continue
-    if method == 'initialize':
-        send({'jsonrpc': '2.0', 'id': mid, 'result': {'protocolVersion': msg.get('params', {}).get('protocolVersion', '2024-11-05'),
-              'capabilities': {'tools': {}}, 'serverInfo': {'name': 'unity-links', 'version': '0.1'}}})
-    elif method == 'tools/list':
-        send({'jsonrpc': '2.0', 'id': mid, 'result': {'tools': [TOOL]}})
-    elif method == 'tools/call':
-        args = msg.get('params', {}).get('arguments', {}) or {}
+def serve():
+    sys.stdin.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8')
+    for raw in sys.stdin:
+        raw = raw.strip()
+        if not raw:
+            continue
         try:
-            text = lookup(str(args.get('name', '')))
-            send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': text}]}})
-        except Exception as e:
-            send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': f'error: {e}'}], 'isError': True}})
-    elif method == 'ping':
-        send({'jsonrpc': '2.0', 'id': mid, 'result': {}})
-    else:
-        send({'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': 'method not found'}})
+            msg = json.loads(raw)
+        except Exception:
+            continue
+        mid, method = msg.get('id'), msg.get('method')
+        if mid is None:
+            continue
+        if method == 'initialize':
+            send({'jsonrpc': '2.0', 'id': mid, 'result': {'protocolVersion': msg.get('params', {}).get('protocolVersion', '2024-11-05'),
+                  'capabilities': {'tools': {}}, 'serverInfo': {'name': 'unity-links', 'version': '0.1'}}})
+        elif method == 'tools/list':
+            send({'jsonrpc': '2.0', 'id': mid, 'result': {'tools': [TOOL]}})
+        elif method == 'tools/call':
+            args = msg.get('params', {}).get('arguments', {}) or {}
+            try:
+                text = lookup(str(args.get('name', '')))
+                send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': text}]}})
+            except Exception as e:
+                send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': f'error: {e}'}], 'isError': True}})
+        elif method == 'ping':
+            send({'jsonrpc': '2.0', 'id': mid, 'result': {}})
+        else:
+            send({'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': 'method not found'}})
+
+
+if __name__ == '__main__':  # wrap.py imports lookup() from here
+    serve()

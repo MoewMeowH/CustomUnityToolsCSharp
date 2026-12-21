@@ -34,7 +34,7 @@ for p in sorted(glob.glob(os.path.join(E, 'runs', 'q*_r*_*.jsonl'))):
     print(f'q{q} r{r} {arm:4} calls={calls:2} read={reads:2} cg={cg} un={un} tok={tok // 1000}k cost=${res.get("total_cost_usd", 0):.3f} {res.get("duration_ms", 0) / 1000:.0f}s mcp={tools_seen}')
 print()
 for name, sel in (('exp3', lambda q: q < 10), ('exp4', lambda q: q > 10)):
-    for arm in ('none', 'cg', 'cgu', 'cguh', 'cgab', 'cgabg'):
+    for arm in ('none', 'cg', 'cgu', 'cguh', 'cgab', 'cgabg', 'cgab1', 'cgx', 'cgxr', 'sk'):
         rs = [v for k, v in rows.items() if k[2] == arm and sel(k[0])]
         if rs:
             med = lambda f: statistics.median(x[f] for x in rs)

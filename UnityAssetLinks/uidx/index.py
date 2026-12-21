@@ -374,6 +374,32 @@ SKIP_STR = {'m_Name', 'm_TagString', 'serializedVersion', 'propertyPath', 'm_Tar
             'm_ObjectArgumentAssemblyTypeName', 'functionName', 'm_EditorClassIdentifier', 'm_NormalTrigger',
             'm_HighlightedTrigger', 'm_PressedTrigger', 'm_SelectedTrigger', 'm_DisabledTrigger', 'm_StringArgument'}
 ARG = {2: 'm_ObjectArgument', 3: 'm_IntArgument', 4: 'm_FloatArgument', 5: 'm_StringArgument', 6: 'm_BoolArgument'}
+MB_KEYS = {'m_ObjectHideFlags', 'm_CorrespondingSourceObject', 'm_PrefabInstance', 'm_PrefabAsset', 'm_GameObject',
+           'm_Enabled', 'm_EditorHideFlags', 'm_Script', 'm_Name', 'm_EditorClassIdentifier', 'serializedVersion'}
+src_text = {}  # script path -> source text, to keep only fields the script itself declares
+ser = {}  # (script, field path) -> [component count, set(assets), Counter(values)]
+
+
+def declares(sp, field):
+    if sp not in src_text:
+        try:
+            src_text[sp] = open(os.path.join(ROOT, sp), encoding='utf-8-sig', errors='replace').read()
+        except OSError:
+            src_text[sp] = ''
+    return re.search(r'\b' + re.escape(field) + r'\s*[;=]', src_text[sp]) is not None
+
+
+def fid_of(val):
+    mm = re.search(r'fileID: (-?\d+)', val)
+    return mm.group(1) if mm else ''
+
+
+comp_scripts_all = {}  # asset -> {component fileID: script path}
+ov_fields = []  # (source prefab, component fileID there, field path, value, overriding asset)
+ov_target = None
+comp_paths_all = {}  # asset -> {component fileID: object path}
+hit_pending = []  # string hits in prefab overrides, resolved after all files
+db.execute('create table strhit_go(src text, line int, go text)')
 n_yaml = 0
 for top in ('Assets',):
     for root, dirs, files in os.walk(os.path.join(ROOT, top)):
@@ -394,10 +420,16 @@ for top in ('Assets',):
             call = None
             ov_path = None
             ov_events = {}
+            trans_go, trans_parent, go_trans = {}, {}, {}
+            stripped_pi, pi_src, pi_parent, pi_name = {}, {}, {}, {}
+            doc_stripped = False
+            hit_docs = []  # (line, document fileID, override target) of string hits, for object paths
+            ov_target = None
             for i, ln in enumerate(lines, 1):
                 md = RE_DOC.match(ln)
                 if md:
                     doc_cls, doc_fid = md.group(1), md.group(2)
+                    doc_stripped = ln.rstrip().endswith('stripped')
                     stack, call, ov_path = [], None, None
                     continue
                 m = RE_KV.match(ln)
@@ -408,6 +440,14 @@ for top in ('Assets',):
                     stack.pop()
                 if val == '':
                     stack.append((ind, key))
+                elif doc_cls == '114' and ind >= 2 and doc_fid in comp_script and not val.startswith('{'):
+                    fpath = [k for d, k in stack if d >= 2] + [key]
+                    if fpath[0] not in MB_KEYS and 'm_PersistentCalls' not in fpath and declares(comp_script[doc_fid], fpath[0]):
+                        e = ser.setdefault((comp_script[doc_fid], '.'.join(fpath)), [0, set(), {}])
+                        e[0] += 1
+                        e[1].add(ap)
+                        v = val.strip('"\'')
+                        e[2][v] = e[2].get(v, 0) + 1
                 if ext == '.anim' and key == 'functionName':
                     param = ''
                     for k2 in range(i, min(i + 6, len(lines))):
@@ -424,6 +464,18 @@ for top in ('Assets',):
                     mm = re.search(r'fileID: (-?\d+)', val)
                     if mm:
                         comp_go[doc_fid] = mm.group(1)
+                        if doc_cls in ('4', '224'):
+                            trans_go[doc_fid] = mm.group(1)
+                            go_trans[mm.group(1)] = doc_fid
+                    continue
+                if key == 'm_Father' and doc_cls in ('4', '224'):
+                    trans_parent[doc_fid] = fid_of(val)
+                    continue
+                if key == 'm_PrefabInstance' and doc_stripped:
+                    stripped_pi[doc_fid] = fid_of(val)
+                    continue
+                if key == 'm_TransformParent' and doc_cls == '1001':
+                    pi_parent[doc_fid] = fid_of(val)
                     continue
                 if key == 'm_Script':
                     mr = RE_REF.search(val)
@@ -435,6 +487,7 @@ for top in ('Assets',):
                     mr = RE_REF.search(val)
                     if mr and mr.group(2) in guid2path:
                         db.execute('insert into nest values(?,?,?)', (ap, i, guid2path[mr.group(2)]))
+                        pi_src[doc_fid] = guid2path[mr.group(2)]
                     continue
                 if key == 'm_Target' and ln.lstrip().startswith('- m_Target'):
                     field = next((k for _, k in reversed(stack) if k not in ('m_Calls', 'm_PersistentCalls')), '')
@@ -458,7 +511,14 @@ for top in ('Assets',):
                 if key == 'propertyPath':
                     ov_path = val
                     continue
+                if key == 'target' and doc_cls == '1001':
+                    mr = RE_REF.search(val)
+                    ov_target = (mr.group(1), guid2path.get(mr.group(2), '')) if mr else None
                 if key == 'value' and ov_path:
+                    if ov_path == 'm_Name' and doc_cls == '1001' and val:
+                        pi_name.setdefault(doc_fid, val)
+                    if doc_cls == '1001' and ov_target and ov_target[1] and val and not val.startswith('{') and '.Array.size' not in ov_path:
+                        ov_fields.append((ov_target[1], ov_target[0], re.sub(r'\.Array\.data\[\d+\]', '', ov_path), val.strip('"\''), ap))
                     # the same property path repeats in every PrefabInstance, so key by document too
                     if ov_path.endswith('.m_MethodName') and val:
                         pre = ov_path[:-len('.m_MethodName')]
@@ -469,6 +529,7 @@ for top in ('Assets',):
                     elif val in keys:
                         for kind, target, tl, guess in classify(val):
                             db.execute('insert into strhit values(?,?,?,?,?,?,?,?)', (ap, i, ov_path, val, kind, target, tl, guess))
+                        hit_docs.append((i, doc_fid, ov_target if doc_cls == '1001' else None))
                     continue
                 for mr in RE_REF.finditer(val):
                     g = mr.group(2)
@@ -480,15 +541,73 @@ for top in ('Assets',):
                     if v in keys:
                         for kind, target, tl, guess in classify(v):
                             db.execute('insert into strhit values(?,?,?,?,?,?,?,?)', (ap, i, key, v, kind, target, tl, guess))
+                        hit_docs.append((i, doc_fid, None))
+
+            def pi_label(pi):
+                return pi_name.get(pi) or os.path.splitext(os.path.basename(pi_src.get(pi, '')))[0] or '?'
+
+            def go_path(go):
+                # GameObject path from the root, e.g. Root/Top/BtnAdventure; a nested prefab instance counts as one step
+                names, seen = [], set()
+                t = go_trans.get(go)
+                if t is None and go in stripped_pi:
+                    names.append(pi_label(stripped_pi[go]))
+                    t = pi_parent.get(stripped_pi[go])
+                while t and t != '0' and t not in seen and len(names) < 30:
+                    seen.add(t)
+                    if t in stripped_pi:
+                        names.append(pi_label(stripped_pi[t]))
+                        t = pi_parent.get(stripped_pi[t])
+                    else:
+                        names.append(go_name.get(trans_go.get(t, ''), '?'))
+                        t = trans_parent.get(t)
+                return '/'.join(reversed(names)) or go_name.get(go, '')
+
+            def comp_path(fid):
+                # a stripped component (m_GameObject 0) lives in a nested prefab instance: start from that instance
+                go = comp_go.get(fid, '0')
+                return go_path(fid if go == '0' else go)
+
+            def pi_path(pi):
+                t = pi_parent.get(pi)
+                base = go_path(trans_go[t]) if t in trans_go else go_path(t) if t in stripped_pi else ''
+                return (base + '/' if base else '') + pi_label(pi)
+
+            comp_scripts_all[ap] = comp_script
+            comp_paths = {fid: comp_path(fid) for fid in comp_go}
+            comp_paths_all[ap] = comp_paths
+            for line, fid, ovt in hit_docs:
+                if ovt:  # override on a nested instance: finish the path inside the source prefab after all files are read
+                    hit_pending.append((ap, line, pi_path(fid), ovt))
+                elif fid in comp_paths:
+                    db.execute('insert into strhit_go values(?,?,?)', (ap, line, comp_paths[fid]))
             for line, fid, sp in attaches:
-                db.execute('insert into attach values(?,?,?,?)', (ap, line, go_name.get(comp_go.get(fid, ''), ''), sp))
+                db.execute('insert into attach values(?,?,?,?)', (ap, line, comp_path(fid), sp))
             for c in events:
                 typ = c['type'] or os.path.splitext(os.path.basename(comp_script.get(c['target'], '')))[0]
-                db.execute('insert into uevent values(?,?,?,?,?,?,?,?)', (ap, c['line'], c['field'], typ, c['method'], c['mode'], c['arg'], go_name.get(comp_go.get(c['doc'], ''), '')))
-            for (_, pre), d in ov_events.items():
+                db.execute('insert into uevent values(?,?,?,?,?,?,?,?)', (ap, c['line'], c['field'], typ, c['method'], c['mode'], c['arg'], comp_path(c['doc'])))
+            for (pi, pre), d in ov_events.items():
                 if 'method' in d:
-                    db.execute('insert into uevent values(?,?,?,?,?,?,?,?)', (ap, d['method'][1], pre + ' (prefab override)', d.get('type', ''), d['method'][0], 0, '', ''))
+                    db.execute('insert into uevent values(?,?,?,?,?,?,?,?)', (ap, d['method'][1], pre + ' (prefab override)', d.get('type', ''), d['method'][0], 0, '', pi_path(pi)))
 print('yaml', n_yaml, round(time.time() - t0, 1))
+for ap, line, base, (fid, src) in hit_pending:
+    inner = comp_paths_all.get(src, {}).get(fid, '')
+    rest = inner.split('/', 1)[1] if '/' in inner else ''  # drop the source prefab's root, the instance already names it
+    db.execute('insert into strhit_go values(?,?,?)', (ap, line, base + ('/' + rest if rest else '')))
+n_ov = 0
+for src, fid, fld, v, ap in ov_fields:  # prefab-instance overrides count toward the source component's script
+    sp = comp_scripts_all.get(src, {}).get(fid)
+    if sp and fld.split('.')[0] not in MB_KEYS and declares(sp, fld.split('.')[0]):
+        e = ser.setdefault((sp, fld), [0, set(), {}])
+        e[0] += 1
+        e[1].add(ap)
+        e[2][v] = e[2].get(v, 0) + 1
+        n_ov += 1
+print('override fields', n_ov)
+db.execute('create table ser_field(script text, field text, comps int, assets int, nvals int, top text)')
+for (sp, fld), (n, assets, vals) in ser.items():
+    top = sorted(vals.items(), key=lambda kv: -kv[1])[:5]
+    db.execute('insert into ser_field values(?,?,?,?,?,?)', (sp, fld, n, len(assets), len(vals), json.dumps(top, ensure_ascii=False)))
 
 db.executescript('''
 create index i1 on attach(script); create index i2 on nest(src); create index i3 on nest(asset);
@@ -496,9 +615,9 @@ create index i4 on ref(target); create index i5 on uevent(method); create index 
 create index i7 on tbl_row(id); create index i8 on tbl_link(value); create index i9 on strhit(value);
 create index i10 on strhit(target); create index i11 on cls(name); create index i12 on enum_member(member);
 create index i13 on attach(asset); create index i14 on uevent(asset); create index i15 on ref(asset);
-create index i16 on method(name); create index i17 on anim_event(func); create index i18 on define_use(symbol);
+create index i19 on ser_field(script); create index i16 on method(name); create index i17 on anim_event(func); create index i18 on define_use(symbol);
 ''')
 db.commit()
-for t in ('asset', 'cls', 'attach', 'nest', 'ref', 'uevent', 'anim_event', 'tbl', 'tbl_col', 'tbl_link', 'const', 'strhit', 'const_use', 'define_use'):
+for t in ('asset', 'cls', 'attach', 'nest', 'ref', 'uevent', 'anim_event', 'tbl', 'tbl_col', 'tbl_link', 'const', 'strhit', 'const_use', 'define_use', 'ser_field'):
     print(t, db.execute(f'select count(*) from {t}').fetchone()[0])
 print('done', round(time.time() - t0, 1))
