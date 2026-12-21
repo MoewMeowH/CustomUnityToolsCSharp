@@ -34,3 +34,9 @@ Orchestration/HB_Orchestration/tools/sync-targets.local.txt
 appsettings.local.json
 # 지휘자 실수 목록 (이 저장소 전용, 로컬에만)
 /MISTAKES.md
+# Sync-ProjectFiles로 깐 Claude Code 규칙 사본 (원본은 Orchestration/HB_Orchestration/project-files, 이 PC에만)
+/CLAUDE.md
+/AGENTS.md
+/REVIEW_GUIDELINES.md
+/.claude/
+/.mcp.json
