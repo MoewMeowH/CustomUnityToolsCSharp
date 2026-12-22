@@ -29,7 +29,7 @@ public sealed class ModeEditorDataTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_dir, "modes.json"), Modes);
         File.WriteAllText(Path.Combine(_dir, "appsettings.json"), """
-            {"Orchestration":{"Providers":{"p":{"Type":"openai-compatible"},"w":{"Type":"openai-responses"}},
+            {"Orchestration":{"Providers":{"p":{"Type":"openai-compatible"},"w":{"Type":"codex-cli"}},
              "Agents":[{"Name":"a1","Provider":"p","Model":"m1"},{"Name":"a2","Provider":"w","Model":"m2","Enabled":false}]}}
             """);
     }
@@ -118,13 +118,10 @@ public sealed class ModeEditorDataTests : IDisposable
         var data = Build(selected: "graph", draft: new EditorDraft("mode", "new name", null, """{"Steps":[]}"""), hasSource: false);
 
         var agents = data.GetProperty("agents");
-        Assert.Equal("openai-compatible", Named(agents, "a1").GetProperty("providerType").GetString());
         Assert.False(Named(agents, "a2").GetProperty("enabled").GetBoolean());
-        Assert.Equal("openai-responses", Named(agents, "a2").GetProperty("providerType").GetString());
 
         Assert.Equal(8, data.GetProperty("limits").GetProperty("maxGraphSteps").GetInt32());
         Assert.Equal(5, data.GetProperty("limits").GetProperty("maxRounds").GetInt32());
-        Assert.Equal("openai-responses", data.GetProperty("limits").GetProperty("searchProviderType").GetString());
         Assert.Contains("findings", data.GetProperty("outputs").EnumerateArray().Select(o => o.GetString()));
         Assert.Equal("graph", data.GetProperty("selected").GetString());
         Assert.False(data.GetProperty("hasSource").GetBoolean());

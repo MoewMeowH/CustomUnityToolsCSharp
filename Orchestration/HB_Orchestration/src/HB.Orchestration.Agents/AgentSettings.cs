@@ -38,7 +38,7 @@ public static class AgentSettings
 
     /// <summary>
     /// 추론 강도 max. MEAI ReasoningEffort에는 값이 없어(11.1.0까지) 범위 밖 값으로 나타낸다.
-    /// API 어댑터로 가면 안 되므로 codex-cli · claude-cli만 받는다 (<see cref="EffortProviderError"/>).
+    /// API 어댑터로 가면 안 되므로 codex-cli만 받는다 (<see cref="EffortProviderError"/>).
     /// </summary>
     public const ReasoningEffort Max = (ReasoningEffort)100;
 
@@ -56,12 +56,11 @@ public static class AgentSettings
             _ => (null, $"추론 강도 '{value}'은(는) 쓸 수 없습니다. 가능: {string.Join(" · ", EffortNames)}"),
         };
 
-    /// <summary>제공사 Type이 이 강도를 받지 못하면 오류 문구. max는 codex-cli · claude-cli만.</summary>
+    /// <summary>제공사 Type이 이 강도를 받지 못하면 오류 문구. max는 codex-cli만.</summary>
     public static string? EffortProviderError(string? providerType, ReasoningEffort? effort) =>
         effort == Max
         && !string.Equals(providerType, Providers.CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(providerType, Providers.ClaudeCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)
-            ? $"추론 강도 max는 codex-cli · claude-cli 에이전트만 쓸 수 있습니다 (제공사 Type '{providerType}')."
+            ? $"추론 강도 max는 codex-cli 에이전트만 쓸 수 있습니다 (제공사 Type '{providerType}')."
             : null;
 
     /// <summary>MEAI 값 → 설정 이름 (기록·표시용).</summary>

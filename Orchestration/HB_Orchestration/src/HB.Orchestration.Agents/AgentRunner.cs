@@ -22,7 +22,7 @@ public sealed record CallMeta(IReadOnlyList<string>? Files, IReadOnlyList<string
     /// <summary>지휘자가 결과를 보기 전에 완성한 자체 검토. 기록 전용 — 에이전트에게 보내지 않는다.</summary>
     public string? OwnReview { get; init; }
 
-    /// <summary>claude-cli · codex-cli 단계의 작업 폴더 (ReviewWorkFolder). 다른 제공사는 null.</summary>
+    /// <summary>codex-cli 단계의 작업 폴더 (ReviewWorkFolder). 다른 제공사는 null.</summary>
     public string? WorkFolder { get; init; }
     public ReviewEvidenceSource? EvidenceSource { get; init; }
 
@@ -66,9 +66,6 @@ public sealed record StepCall(
 
     /// <summary>이 단계에 보낼 이미지 (run_mode images). 입력을 받는 단계에만 붙는다. 없으면 null.</summary>
     public IReadOnlyList<AttachedImage>? Images { get; init; }
-
-    /// <summary>이 단계의 웹검색 설정 (modes.json 단계의 WebSearch). 없으면 검색 도구를 주지 않는다.</summary>
-    public WebSearchSettings? WebSearch { get; init; }
 
     /// <summary>역할의 구조화 출력 형식. 있으면 응답을 해석해 지적 ID를 매기고 그린 텍스트를 넘긴다. 없으면 자유 텍스트.</summary>
     public FindingFormat? Output { get; init; }
@@ -247,9 +244,7 @@ public sealed class AgentRunner
         try
         {
             // 역할 프롬프트는 단계마다 다르므로 실행 시점에 MAF 에이전트를 만든다 (가벼운 객체).
-            AIAgent agent = call.WebSearch is not null
-                ? new ChatClientAgent(call.Agent.Client, instructions: call.Instructions, name: call.Agent.Name, tools: [new HostedWebSearchTool()])
-                : call.Output is { } schemaFormat && call.OutputMode == StructuredOutputMode.Schema
+            AIAgent agent = call.Output is { } schemaFormat && call.OutputMode == StructuredOutputMode.Schema
                 ? new ChatClientAgent(call.Agent.Client, new ChatClientAgentOptions
                 {
                     Name = call.Agent.Name,
@@ -261,13 +256,12 @@ public sealed class AgentRunner
             // Context면 첨부 자료와 나머지를 text 블록 둘로 나눠 보낸다. 정책이 첫 블록 끝에 저장 지점을 단다.
             var cacheMode = call.CacheMode;
             using var cacheScope = PromptCacheScope.Enter(cacheMode);
-            using var searchScope = WebSearchScope.Enter(call.WebSearch);
             // 추론 강도는 실행 옵션으로 얹는다 (에이전트 ChatOptions — Schema 모드의 응답 형식 — 위에 합쳐진다).
             var chatOptions = call.Reasoning is { } effort ? new ChatOptions { Reasoning = new ReasoningOptions { Effort = effort } } : null;
-            // claude-cli · codex-cli는 작업 폴더가 있어야 돈다 (ModeRunner가 만든 폴더를 실행 옵션으로 넘긴다). API 제공사에는 싣지 않는다 — 로컬 경로가 요청에 섞이지 않게.
+            // codex-cli는 작업 폴더가 있어야 돈다 (ModeRunner가 만든 폴더를 실행 옵션으로 넘긴다). API 제공사에는 싣지 않는다 — 로컬 경로가 요청에 섞이지 않게.
             var isCodex = string.Equals(call.Agent.ProviderOptions?.Type, Providers.CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase);
-            if (call.Meta.WorkFolder is { } workFolder && ModeRunner.UsesWorkFolder(call.Agent.ProviderOptions?.Type))
-                ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.ClaudeCliChatClient.WorkFolderKey] = workFolder;
+            if (call.Meta.WorkFolder is { } workFolder && isCodex)
+                ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.WorkFolderKey] = workFolder;
             if (call.Meta.EvidenceSource is { } evidenceSource && isCodex)
                 ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.EvidenceSourceKey] = evidenceSource;
             if (call.Meta.EmptyWorkFolder && isCodex)
@@ -304,7 +298,6 @@ public sealed class AgentRunner
                 reasoningTokens = hiddenReasoning;
                 outTokens = (outTokens ?? 0) + hiddenReasoning;
             }
-            var webSearch = call.WebSearch is null ? null : WebSearchExtractor.From(response.Messages, text, response);
 
             // 빈 응답은 실패다 (다시 보내도 같으므로 재시도하지 않는다).
             if (ResponseChecker.EmptyFailure(text, response.FinishReason, outTokens, call.Agent.Options) is { } emptyFailure)
@@ -320,7 +313,6 @@ public sealed class AgentRunner
                     OutputTokens = outTokens,
                     ReasoningTokens = reasoningTokens,
                     UsageRaw = usageRaw,
-                    WebSearch = webSearch,
                     ElapsedMs = sw.ElapsedMilliseconds,
                     Success = false,
                     Error = text,
@@ -343,16 +335,8 @@ public sealed class AgentRunner
 
             var warnings = CheckWarnings(call, text, response.FinishReason, outTokens);
             if (structuredWarning is not null) warnings = [.. warnings, structuredWarning];
-            if (Providers.ClaudeCliChatClient.DenialWarning(usageRaw) is { } denied) warnings = [.. warnings, denied];
             if (call.Mode.StartsWith("sub_", StringComparison.OrdinalIgnoreCase) && ResponseChecker.ReadFilesWarning(text) is { } readFiles)
                 warnings = [.. warnings, readFiles];
-            if (webSearch is { Unverified.Count: > 0 } searched)
-            {
-                // 출처 대조 경고: 응답은 그대로 전달하고 결과에 한 줄 붙인다 (지휘자가 해당 URL을 근거로 쓰지 않도록).
-                var shown = string.Join(", ", searched.Unverified.Take(5)) + (searched.Unverified.Count > 5 ? $" 외 {searched.Unverified.Count - 5}개" : "");
-                warnings = [.. warnings, $"[경고] 검색 결과에 없는 URL {searched.Unverified.Count}개 (지어냈을 수 있음): {shown}"];
-                _logger.LogWarning("[{Mode}#{Step}] {Role}@{Agent} 검색 결과에 없는 URL {Count}개", call.Mode, call.Step, call.Role, call.Agent.Name, searched.Unverified.Count);
-            }
 
             _logger.LogInformation("[{Mode}#{Step}] {Role}@{Agent} 완료 (시도 {Attempt}) {Elapsed}ms, 입력 {In} / 출력 {Out}, 경고 {Warnings}",
                 call.Mode, call.Step, call.Role, call.Agent.Name, attempt, sw.ElapsedMilliseconds, inTokens, outTokens, warnings.Count);
@@ -366,7 +350,6 @@ public sealed class AgentRunner
                 OutputTokens = outTokens,
                 ReasoningTokens = reasoningTokens,
                 UsageRaw = usageRaw,
-                WebSearch = webSearch,
                 ElapsedMs = sw.ElapsedMilliseconds,
                 Success = true,
                 Warnings = warnings,
@@ -400,7 +383,7 @@ public sealed class AgentRunner
 
             _logger.LogError(ex, "[{Mode}#{Step}] {Role}@{Agent} 시도 {Attempt}/{Max} 실패 ({Kind})",
                 call.Mode, call.Step, call.Role, call.Agent.Name, attempt, maxAttempts, kind ?? "분류 안 됨");
-            // claude-cli: 턴 · 비용 상한 · refusal로 실패해도 이미 쓴 토큰은 기록한다 (비용 집계에서 빠지지 않게).
+            // CLI 제공사: 실패해도 이미 쓴 토큰은 기록한다 (비용 집계에서 빠지지 않게).
             var spent = Providers.ClaudeCliException.Find(ex)?.Spent;
             // 스트리밍: 중간에 끊겨도 그때까지 받은 usage는 기록한다 (성공 경로와 같은 Gemini 추론 보정).
             var cut = Providers.StreamedUsage.Find(ex);

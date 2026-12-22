@@ -70,7 +70,6 @@ public static class ModeEditorData
             ["name"] = a.Name,
             ["model"] = a.Model,
             ["enabled"] = a.Enabled,
-            ["providerType"] = snap.ProviderTypes.GetValueOrDefault(a.Provider),
         })]);
 
         var root = new JsonObject
@@ -86,8 +85,6 @@ public static class ModeEditorData
             {
                 ["maxGraphSteps"] = ModeDefinition.MaxGraphStepsHardCap,
                 ["maxRounds"] = ModeDefinition.MaxRoundsHardCap,
-                ["maxSearchCalls"] = WebSearchSettings.MaxCallsHardCap,
-                ["searchProviderType"] = OpenAIResponsesProvider.TypeName,
             },
             ["draft"] = draft is null ? null : new JsonObject
             {

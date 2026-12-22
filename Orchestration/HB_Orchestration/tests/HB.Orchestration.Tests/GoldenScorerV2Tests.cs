@@ -171,14 +171,6 @@ public sealed class GoldenScorerV2Tests
         Assert.Throws<OverflowException>(() => GoldenScorer.LexWeights(pairs: 200_000, findings: 200_000));
     }
 
-    [Fact]
-    public void Crash_keyword_check_still_matches_identifier_prefix()
-    {
-        // crash 채점(GoldenCrashScorer)은 판 1 검사 그대로 — 오른쪽 경계를 보지 않는다
-        Assert.True(GoldenScorer.ContainsKeyword("ArgumentOutOfRangeException 발생", "ArgumentOutOfRange"));
-        Assert.False(GoldenScorer.ContainsKeyword("loads 실패", "ADS"));
-    }
-
     // ── W7 중복 ───────────────────────────────────────────────────────────
 
     [Fact]

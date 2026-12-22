@@ -492,7 +492,7 @@ public sealed class CodexCliTests : IDisposable
         {
             Instructions = "역할 프롬프트",
             Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High },
-            AdditionalProperties = new() { [ClaudeCliChatClient.WorkFolderKey] = folder, [CodexCliChatClient.OutputSchemaKey] = """{"type":"object"}""" },
+            AdditionalProperties = new() { [CodexCliChatClient.WorkFolderKey] = folder, [CodexCliChatClient.OutputSchemaKey] = """{"type":"object"}""" },
         });
 
         Assert.Equal("""{"findings":[]}""", response.Text);
@@ -559,7 +559,7 @@ public sealed class CodexCliTests : IDisposable
         {
             AdditionalProperties = new()
             {
-                [ClaudeCliChatClient.WorkFolderKey] = folder,
+                [CodexCliChatClient.WorkFolderKey] = folder,
                 [CodexCliChatClient.EmptyWorkFolderKey] = true,
                 [CodexCliChatClient.EvidenceSourceKey] = new ReviewEvidenceSource(Path.Combine(_dir, "original"), []),
             },
@@ -598,7 +598,7 @@ public sealed class CodexCliTests : IDisposable
         await Assert.ThrowsAsync<ClaudeCliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "a")],
             new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }));
         await Assert.ThrowsAsync<ClaudeCliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "a")],
-            new ChatOptions { AdditionalProperties = new() { [ClaudeCliChatClient.WorkFolderKey] = Path.Combine(_dir, "없음") } }));
+            new ChatOptions { AdditionalProperties = new() { [CodexCliChatClient.WorkFolderKey] = Path.Combine(_dir, "없음") } }));
         var ex = await Assert.ThrowsAsync<ClaudeCliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "a")],
             new ChatOptions { Instructions = new string('가', CodexCliChatClient.MaxInstructionsChars + 1) }));
 
@@ -683,7 +683,7 @@ public sealed class CodexCliTests : IDisposable
         File.WriteAllText(Path.Combine(repo, ".mcp.json.bak-20261020"), "{\"key\":\"secret\"}\n"); // 설정 백업 이름
 
         var (folder, _, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in"), [new ContextRange("Calc.cs", 1, 1)],
-            new ContextOptions(), repo, default, ReviewWorkFolder.Style.Codex);
+            new ContextOptions(), repo, default);
         try
         {
             Assert.Null(error);
@@ -702,7 +702,7 @@ public sealed class CodexCliTests : IDisposable
 
         var (folder, focus, error) = ReviewWorkFolder.Create(baseDir,
             [new ContextRange("review_tmp/c.diff", 1, 5), new ContextRange("Calc.cs", 1, 1), new ContextRange("AGENTS.md", 1, 1)],
-            new ContextOptions(), repo, default, ReviewWorkFolder.Style.Codex);
+            new ContextOptions(), repo, default);
         try
         {
             Assert.Null(error);
@@ -723,7 +723,6 @@ public sealed class CodexCliTests : IDisposable
             Assert.Contains("## 변경 diff (review_tmp/c.diff)", focus);
             Assert.Contains("````diff", focus);                                           // diff 안의 ``` 보다 긴 울타리
             Assert.Contains("- Calc.cs:1-1", focus);
-            Assert.DoesNotContain("정의:", focus);                                          // Codex는 정의 색인 없음
         }
         finally
         {
@@ -732,7 +731,7 @@ public sealed class CodexCliTests : IDisposable
     }
 
     [Fact]
-    public void Claude_repo_folder_copies_tracked_files_but_not_instructions_or_plans()
+    public void Repo_copy_leaves_out_instructions_and_plans()
     {
         var repo = Repo();
         foreach (var (path, body) in new[]
@@ -747,7 +746,7 @@ public sealed class CodexCliTests : IDisposable
         }
 
         var (folder, focus, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in3"),
-            [new ContextRange("review_tmp/c.diff", 1, 5), new ContextRange("Calc.cs", 1, 1)], new ContextOptions(), repo, default, ReviewWorkFolder.Style.ClaudeRepo);
+            [new ContextRange("review_tmp/c.diff", 1, 5), new ContextRange("Calc.cs", 1, 1)], new ContextOptions(), repo, default);
         try
         {
             Assert.Null(error);
@@ -757,28 +756,6 @@ public sealed class CodexCliTests : IDisposable
             foreach (var path in new[] { "CLAUDE.md", "sub/MISTAKES.md", "PROJECT.md", ".claude/settings.json", "docs/plans/p.md", "docs/worklog/p.md", "docs/worklog.md", "AGENTS.md" })
                 Assert.False(File.Exists(Path.Combine(folder!, path)), path);
             Assert.Contains("저장소 사본", focus);
-            Assert.Contains("Glob · Grep", focus);
-            Assert.DoesNotContain("## 변경 diff", focus);                                  // diff는 파일로 읽는다 (본문 첨부는 Codex만)
-            Assert.DoesNotContain("목록이 전부", focus);
-        }
-        finally
-        {
-            ReviewWorkFolder.TryDelete(folder);
-        }
-    }
-
-    [Fact]
-    public void Claude_read_folder_stays_context_files_only()
-    {
-        var repo = Repo();
-
-        var (folder, focus, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in4"), [new ContextRange("Calc.cs", 1, 1)], new ContextOptions(), repo);
-        try
-        {
-            Assert.Null(error);
-            Assert.True(File.Exists(Path.Combine(folder!, "Calc.cs")));
-            Assert.False(File.Exists(Path.Combine(folder!, "src", "Caller.cs")));
-            Assert.Contains("목록이 전부", focus);
         }
         finally
         {
@@ -798,7 +775,7 @@ public sealed class CodexCliTests : IDisposable
             Git(repo, "add", "-f", path);
         }
 
-        var (folder, _, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in5"), [new ContextRange("api_secret.yaml", 1, 1)], new ContextOptions(), repo, default, ReviewWorkFolder.Style.ClaudeRepo);
+        var (folder, _, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in5"), [new ContextRange("api_secret.yaml", 1, 1)], new ContextOptions(), repo, default);
         try
         {
             Assert.Null(error);
@@ -823,8 +800,7 @@ public sealed class CodexCliTests : IDisposable
             "diff --git a/CLAUDE.md b/CLAUDE.md\n--- a/CLAUDE.md\n+++ b/CLAUDE.md\n@@ -1 +1 @@\n-x\n+y\ndiff --git a/Calc.cs b/Calc.cs\n--- a/Calc.cs\n+++ b/Calc.cs\n@@ -1 +1 @@\n-x\n+y\n");
         var notes = new List<string>();
 
-        var (folder, focus, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in6"), [new ContextRange("review_tmp/d.diff", 1, 12)], new ContextOptions(), repo, default,
-            ReviewWorkFolder.Style.ClaudeRepo, notes.Add);
+        var (folder, focus, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in6"), [new ContextRange("review_tmp/d.diff", 1, 12)], new ContextOptions(), repo, default, notes.Add);
         ReviewWorkFolder.TryDelete(folder);
 
         Assert.Null(error);
@@ -835,7 +811,7 @@ public sealed class CodexCliTests : IDisposable
         // 지휘자가 context로 넘기면 빠진 것이 아니다
         notes.Clear();
         var (again, focus2, error2) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in7"),
-            [new ContextRange("review_tmp/d.diff", 1, 12), new ContextRange("CLAUDE.md", 1, 1)], new ContextOptions(), repo, default, ReviewWorkFolder.Style.ClaudeRepo, notes.Add);
+            [new ContextRange("review_tmp/d.diff", 1, 12), new ContextRange("CLAUDE.md", 1, 1)], new ContextOptions(), repo, default, notes.Add);
         var copied = File.Exists(Path.Combine(again!, "CLAUDE.md"));
         ReviewWorkFolder.TryDelete(again);
 
@@ -883,8 +859,7 @@ public sealed class CodexCliTests : IDisposable
         File.WriteAllText(Path.Combine(root, "b.cs"), "class B { }\n");
         string? noCopy = null;
 
-        var (folder, focus, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in2"), [new ContextRange("a.cs", 1, 1)], new ContextOptions(), root, default,
-            ReviewWorkFolder.Style.Codex, why => noCopy = why);
+        var (folder, focus, error) = ReviewWorkFolder.Create(Path.Combine(_dir, "review_in2"), [new ContextRange("a.cs", 1, 1)], new ContextOptions(), root, default, why => noCopy = why);
         try
         {
             Assert.Null(error);
@@ -917,7 +892,6 @@ public sealed class CodexCliTests : IDisposable
             "cx":    { "Steps": [ { "Role": "R", "Agent": "a1", "FallbackAgent": "a2" } ] },
             "cxrev": { "Steps": [ { "Role": "Reviewer", "Agent": "a1" } ] },
             "nofb":  { "Steps": [ { "Role": "R", "Agent": "a1" } ] },
-            "repo":  { "RepoCopy": true, "Steps": [ { "Role": "R", "Agent": "a1" } ] },
             "cxsm":  { "MaxInputChars": 300, "Steps": [ { "Role": "R", "Agent": "a1", "FallbackAgent": "a2" } ] },
             "mix":   { "Steps": [ { "Role": "R", "Agent": "a1" }, { "Role": "R", "Agent": "a2", "Sees": "Input" } ] },
             "mixc":  { "Flow": "Concurrent", "Steps": [ { "Role": "R", "Agent": "a2" }, { "Role": "R", "Agent": "a1", "CodexMaterial": "Prompt" } ] },
@@ -950,7 +924,7 @@ public sealed class CodexCliTests : IDisposable
         string? folderDuringCall = null;
         h.Client.Script = [_ =>
         {
-            folderDuringCall = h.Client.Received[^1].Options?.AdditionalProperties?[ClaudeCliChatClient.WorkFolderKey] as string;
+            folderDuringCall = h.Client.Received[^1].Options?.AdditionalProperties?[CodexCliChatClient.WorkFolderKey] as string;
             return ScriptedChatClient.Reply("리뷰 결과")(default);
         }];
 
@@ -1000,28 +974,9 @@ public sealed class CodexCliTests : IDisposable
     }
 
     [Fact]
-    public async Task Claude_mode_uses_the_repository_copy_only_when_the_mode_asks()
+    public async Task Agy_cli_agents_cannot_follow_up_and_the_result_says_so_early()
     {
-        using var h = new ModeRunnerHarness(Modes, providerType: ClaudeCliProvider.TypeName);
-        var repo = Repo();
-        h.Client.Script = [ScriptedChatClient.Reply("결과"), ScriptedChatClient.Reply("결과")];
-
-        await h.Runner.RunAsync("repo", "의도", null, null, [new ContextRange("Calc.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, rootDir: repo);
-        var withCopy = h.Client.Received[^1].Messages.Last().Text;
-        await h.Runner.RunAsync("nofb", "의도", null, null, [new ContextRange("Calc.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, rootDir: repo);
-        var withoutCopy = h.Client.Received[^1].Messages.Last().Text;
-
-        Assert.Contains("저장소 사본이다", withCopy);
-        Assert.DoesNotContain("저장소 사본이다", withoutCopy);
-        Assert.Contains("목록이 전부", withoutCopy);
-    }
-
-    [Theory]
-    [InlineData(ClaudeCliProvider.TypeName)]
-    [InlineData(AgyCliProvider.TypeName)]
-    public async Task Claude_cli_agents_cannot_follow_up_and_the_result_says_so_early(string providerType)
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: providerType);
+        using var h = new ModeRunnerHarness(Modes, providerType: AgyCliProvider.TypeName);
         h.Options.Agents[0].StructuredOutput = StructuredOutputMode.Schema;
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[{"what":"정의","path":null,"symbol":"A","why":"확인"}]}""")];
@@ -1100,7 +1055,7 @@ public sealed class CodexCliTests : IDisposable
         Assert.Equal(1, h.Client.Calls);
         Assert.Equal(1, h.FallbackClient.Calls);
         Assert.Contains("fallback MARK", ScriptedChatClient.UserText(h.FallbackClient.Received[^1]));   // API 쪽은 첨부 본문으로
-        Assert.Null(h.FallbackClient.Received[^1].Options?.AdditionalProperties?.GetValueOrDefault(ClaudeCliChatClient.WorkFolderKey));
+        Assert.Null(h.FallbackClient.Received[^1].Options?.AdditionalProperties?.GetValueOrDefault(CodexCliChatClient.WorkFolderKey));
         var records = h.Records();
         Assert.Equal(2, records.Count);                                                  // 실패한 Codex 호출도 기록
         Assert.Equal("Quota", records[0].ErrorKind);
@@ -1178,13 +1133,13 @@ public sealed class CodexCliTests : IDisposable
 
         Assert.DoesNotContain("섞을 수 없습니다", result);
         var codex = h.Client.Received[^1];
-        Assert.True(Has(codex.Options, ClaudeCliChatClient.WorkFolderKey));
+        Assert.True(Has(codex.Options, CodexCliChatClient.WorkFolderKey));
         Assert.False(Has(codex.Options, CodexCliChatClient.EmptyWorkFolderKey));
         Assert.Contains($"## 변경 diff ({diff.Name})", ScriptedChatClient.UserText(codex));     // 저장소 방식: 작업 폴더 안내 + diff
         var api = h.FallbackClient.Received[^1];
         Assert.Contains("MARK_BODY", ScriptedChatClient.UserText(api));                       // API 단계는 첨부 본문
         Assert.DoesNotContain("## 작업 폴더", ScriptedChatClient.UserText(api));
-        Assert.False(Has(api.Options, ClaudeCliChatClient.WorkFolderKey));                    // 로컬 경로를 API 요청에 싣지 않는다
+        Assert.False(Has(api.Options, CodexCliChatClient.WorkFolderKey));                    // 로컬 경로를 API 요청에 싣지 않는다
         Assert.False(Has(api.Options, CodexCliChatClient.EvidenceSourceKey));
         Assert.False(Has(api.Options, CodexCliChatClient.EmptyWorkFolderKey));
     }
@@ -1199,7 +1154,7 @@ public sealed class CodexCliTests : IDisposable
         var entries = -1;
         h.Client.Script = [_ =>
         {
-            folder = h.Client.Received[^1].Options?.AdditionalProperties?[ClaudeCliChatClient.WorkFolderKey] as string;
+            folder = h.Client.Received[^1].Options?.AdditionalProperties?[CodexCliChatClient.WorkFolderKey] as string;
             entries = Directory.EnumerateFileSystemEntries(folder!).Count();
             return ScriptedChatClient.Reply("코덱스")(default);
         }];
@@ -1230,7 +1185,7 @@ public sealed class CodexCliTests : IDisposable
         var ran = await h.Run("nofb");
         Assert.Contains("코덱스", ran);
         Assert.True(Has(h.Client.Received[^1].Options, CodexCliChatClient.EmptyWorkFolderKey));
-        Assert.True(Has(h.Client.Received[^1].Options, ClaudeCliChatClient.WorkFolderKey)); // 작업 폴더 없이 부르면 셸이 켜진 채 돈다
+        Assert.True(Has(h.Client.Received[^1].Options, CodexCliChatClient.WorkFolderKey)); // 작업 폴더 없이 부르면 셸이 켜진 채 돈다
     }
 
     [Fact]
@@ -1300,7 +1255,7 @@ public sealed class CodexCliTests : IDisposable
         Assert.Contains("반박", ScriptedChatClient.UserText(judge));                           // 토론 기록은 user 글로
         var api = h.FallbackClient.Received[^1];
         Assert.Contains("MARK_BODY", ScriptedChatClient.UserText(api));
-        Assert.False(Has(api.Options, ClaudeCliChatClient.WorkFolderKey));
+        Assert.False(Has(api.Options, CodexCliChatClient.WorkFolderKey));
     }
 
     [Fact]
@@ -1328,7 +1283,7 @@ public sealed class CodexCliTests : IDisposable
         Assert.Contains("needsInfo", text);
         Assert.Contains("## 보충 자료", text);
         Assert.Contains($"- {more.Name}:1-1", text);                                            // 저장소 방식: 새 작업 폴더의 주목 범위
-        Assert.True(Has(sent.Options, ClaudeCliChatClient.WorkFolderKey));
+        Assert.True(Has(sent.Options, CodexCliChatClient.WorkFolderKey));
     }
 
     [Fact]
@@ -1417,7 +1372,7 @@ public sealed class CodexCliTests : IDisposable
         });
         var message = new ChatMessage(ChatRole.User, [new TextContent("[이미지 1] a.png"), new DataContent(new byte[] { 0x89, 0x50 }, "image/png"), new TextContent("요청")]);
 
-        await client.GetResponseAsync([message], new ChatOptions { AdditionalProperties = new() { [ClaudeCliChatClient.WorkFolderKey] = folder } });
+        await client.GetResponseAsync([message], new ChatOptions { AdditionalProperties = new() { [CodexCliChatClient.WorkFolderKey] = folder } });
 
         Assert.Single(images!);
         Assert.True(existedDuringRun);
@@ -1432,7 +1387,7 @@ public sealed class CodexCliTests : IDisposable
     {
         var folder = Directory.CreateDirectory(Path.Combine(_dir, "empty")).FullName;
         var ran = false;
-        var options = new ChatOptions { AdditionalProperties = new() { [ClaudeCliChatClient.WorkFolderKey] = folder, [CodexCliChatClient.EmptyWorkFolderKey] = true } };
+        var options = new ChatOptions { AdditionalProperties = new() { [CodexCliChatClient.WorkFolderKey] = folder, [CodexCliChatClient.EmptyWorkFolderKey] = true } };
 
         var off = new CodexCliChatClient(Settings, (_, _, _) => { ran = true; return Task.FromResult(Ok(Events())); });
         var refused = await Assert.ThrowsAsync<ClaudeCliException>(() => off.GetResponseAsync([new ChatMessage(ChatRole.User, "p")], options));
@@ -1471,12 +1426,6 @@ public sealed class CodexCliTests : IDisposable
 
         Assert.Contains("코덱스", ran);
         Assert.Contains(codex.Client.Received[^1].Messages.SelectMany(m => m.Contents), c => c is DataContent { MediaType: "image/png" });
-
-        using var claude = new ModeRunnerHarness(Modes, providerType: ClaudeCliProvider.TypeName);
-        using var diff = new CwdFile("+ x\n");
-        var refused = await claude.Runner.RunAsync("nofb", "그림 보기", null, null, [new ContextRange(diff.Name, 1, 1)], [png.Name], ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
-        Assert.Contains("images를 받지 않습니다", refused);
-        Assert.Equal(0, claude.Client.Calls);
     }
 
     [Fact]

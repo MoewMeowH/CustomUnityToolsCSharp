@@ -80,24 +80,20 @@ public sealed class ReasoningEffortTests
             {
                 ["api"] = new ProviderOptions { Type = "fake" },
                 ["codex"] = new ProviderOptions { Type = CodexCliProvider.TypeName },
-                ["claude"] = new ProviderOptions { Type = ClaudeCliProvider.TypeName },
             },
             Agents =
             [
                 new AgentOptions { Name = "api_max", Provider = "api", Model = "m", ReasoningEffort = "max" },
                 new AgentOptions { Name = "codex_max", Provider = "codex", Model = "m", ReasoningEffort = "max" },
-                new AgentOptions { Name = "claude_max", Provider = "claude", Model = "m", ReasoningEffort = "max" },
             ],
         };
         var catalog = new AgentCatalog(new OrchestrationSource(() => options, null),
-            [new FakeProvider(), new FakeProvider(CodexCliProvider.TypeName), new FakeProvider(ClaudeCliProvider.TypeName)], NullLogger<AgentCatalog>.Instance);
+            [new FakeProvider(), new FakeProvider(CodexCliProvider.TypeName)], NullLogger<AgentCatalog>.Instance);
 
         Assert.False(catalog.TryGet("api_max", out _));
-        Assert.Contains("codex-cli · claude-cli", catalog.WhyUnavailable("api_max"));
+        Assert.Contains("max는 codex-cli 에이전트만", catalog.WhyUnavailable("api_max"));
         Assert.True(catalog.TryGet("codex_max", out var codex));
         Assert.Equal(AgentSettings.Max, codex.Reasoning);
-        Assert.True(catalog.TryGet("claude_max", out var claude));
-        Assert.Equal(AgentSettings.Max, claude.Reasoning);
     }
 
     private sealed class FakeProvider(string type = "fake") : IChatClientProvider
@@ -216,8 +212,8 @@ public sealed class ReasoningEffortTests
     [InlineData("a1", "형식 오류")]
     [InlineData("zz=low", "'zz'을(를) 쓰지 않습니다")]
     [InlineData("a1=ultra", "'ultra'")]
-    [InlineData("a1=max", "'a1': 추론 강도 max는 codex-cli · claude-cli 에이전트만")]
-    [InlineData("*=max", "'a1': 추론 강도 max는 codex-cli · claude-cli 에이전트만")]
+    [InlineData("a1=max", "'a1': 추론 강도 max는 codex-cli 에이전트만")]
+    [InlineData("*=max", "'a1': 추론 강도 max는 codex-cli 에이전트만")]
     public async Task Bad_override_is_rejected_before_calling(string raw, string expected)
     {
         using var h = new ModeRunnerHarness();
@@ -252,7 +248,7 @@ public sealed class ReasoningEffortTests
         Assert.Equal(0, h.Client.Calls);
     }
 
-    // ── 리뷰 반영 (/cross-review a5acd75c8a): none · Responses+웹검색 본문, followUp 조건 ──
+    // ── 리뷰 반영 (/cross-review a5acd75c8a): none · followUp 조건 ──
 
     [Fact]
     public async Task None_effort_is_sent_as_none()
@@ -262,56 +258,6 @@ public sealed class ReasoningEffortTests
 
         Assert.Equal("none", body.RootElement.GetProperty("reasoning_effort").GetString());
         Assert.Equal("none", record.ReasoningEffort);
-    }
-
-    private const string ResponsesReply = """
-        {"id":"resp_1","object":"response","created_at":1,"status":"completed","model":"m","output":[
-         {"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"끝","annotations":[]}]}],
-         "usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":1},"total_tokens":15},
-         "parallel_tool_calls":true,"tool_choice":"auto","tools":[],"text":{"format":{"type":"text"}}}
-        """;
-
-    private sealed class ResponsesCapture : HttpMessageHandler
-    {
-        public string? Body { get; private set; }
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ResponsesReply, Encoding.UTF8, "application/json") };
-        }
-    }
-
-    [Fact]
-    public async Task Responses_web_search_step_sends_reasoning_effort_and_keeps_search_tool()
-    {
-        var handler = new ResponsesCapture();
-        var options = new OpenAIClientOptions
-        {
-            Endpoint = new Uri("https://example.invalid/v1/"),
-            Transport = new HttpClientPipelineTransport(new HttpClient(handler)),
-            RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
-        };
-        options.AddPolicy(new WebSearchPolicy(), PipelinePosition.PerCall);
-#pragma warning disable OPENAI001
-        var client = new OpenAIClient(new ApiKeyCredential("k"), options).GetResponsesClient().AsIChatClient("m");
-#pragma warning restore OPENAI001
-        var agent = new AgentEntry(new AgentOptions { Name = "luna_web", Provider = "openai-web", Model = "m", MaxAttempts = 1 }, client)
-        {
-            ProviderOptions = new ProviderOptions { Type = OpenAIResponsesProvider.TypeName },
-            Reasoning = ReasoningEffort.Low,
-        };
-
-        using var h = new ModeRunnerHarness();
-        var runner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, h.LogPath);
-        var call = new StepCall("r000000001", "crash", 1, "CrashSearch", agent, "역할", "찾아", new CallMeta(null, [])) { WebSearch = new WebSearchSettings() };
-        var result = await runner.RunStepAsync(call, CancellationToken.None);
-
-        Assert.True(result.Success, result.Text);
-        using var body = JsonDocument.Parse(handler.Body!);
-        Assert.Equal("low", body.RootElement.GetProperty("reasoning").GetProperty("effort").GetString());
-        Assert.Contains(body.RootElement.GetProperty("tools").EnumerateArray(), t => t.GetProperty("type").GetString()!.StartsWith("web_search"));
-        Assert.Equal("low", h.Records().Single().ReasoningEffort);
     }
 
     private const string FollowUpModes = """

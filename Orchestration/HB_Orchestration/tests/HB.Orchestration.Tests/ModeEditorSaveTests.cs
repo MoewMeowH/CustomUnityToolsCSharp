@@ -51,7 +51,7 @@ public sealed class ModeEditorSaveTests : IDisposable
         File.WriteAllText(LivePath, Live);
         File.WriteAllText(SourcePath, Source);
         File.WriteAllText(Path.Combine(_dir, "live", "appsettings.json"), """
-            {"Orchestration":{"Providers":{"p":{"Type":"openai-compatible"},"w":{"Type":"openai-responses"}},
+            {"Orchestration":{"Providers":{"p":{"Type":"openai-compatible"},"w":{"Type":"codex-cli"}},
              "Agents":[{"Name":"a1","Provider":"p","Model":"m"},{"Name":"a2","Provider":"p","Model":"m"},{"Name":"s1","Provider":"w","Model":"m"}]}}
             """);
     }
@@ -246,22 +246,6 @@ public sealed class ModeEditorSaveTests : IDisposable
     }
 
     // ── 검증 ────────────────────────────────────────────────────────────────
-
-    [Theory]
-    [InlineData("""{ "Steps": [ { "Role": "R", "Agent": "s1", "WebSearch": { "MaxCalls": 0 } } ] }""", "WebSearch.MaxCalls")]
-    [InlineData("""{ "Steps": [ { "Role": "R", "Agent": "a1", "WebSearch": { "MaxCalls": 3 } } ] }""", "제공사 Type이 'openai-responses'")]
-    [InlineData("""{ "Steps": [ { "Role": "Reviewer", "Agent": "s1", "WebSearch": { "MaxCalls": 3 } } ] }""", "구조화 출력")]
-    public void Web_search_settings_the_server_would_refuse_are_rejected(string json, string expected)
-    {
-        var service = Service();
-
-        var result = service.SaveMode(Stamp(service), null, "fourth", json);
-
-        Assert.Contains(expected, Assert.Single(result.Errors));
-        Assert.Equal(Live, File.ReadAllText(LivePath));
-        var searching = """{ "Steps": [ { "Role": "R", "Agent": "s1", "WebSearch": { "MaxCalls": 3, "BlockedDomains": ["example.com"] } } ] }""";
-        Assert.True(service.SaveMode(Stamp(service), null, "fourth", searching).Ok);
-    }
 
     [Fact]
     public void An_error_already_in_another_mode_does_not_block_the_save_but_the_saved_mode_must_be_clean()

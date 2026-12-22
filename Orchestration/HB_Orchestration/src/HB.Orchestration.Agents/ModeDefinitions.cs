@@ -58,12 +58,6 @@ public sealed class ModeDefinition
     /// </summary>
     public bool RequireOwnReview { get; set; }
 
-    /// <summary>
-    /// true면 claude-cli 단계의 작업 폴더에 저장소 추적 파일 사본을 깐다 (코드를 찾아 읽는 리뷰). 없으면 지휘자가 고른 파일만 —
-    /// sub_direction처럼 요청 원문과 계획서만 보는 리뷰는 켜지 않는다. codex-cli는 이 값 대신 단계의 <see cref="StepDefinition.CodexMaterial"/>을 따른다.
-    /// </summary>
-    public bool RepoCopy { get; set; }
-
     /// <summary>true면 context 없이 부를 수 없다 (검토할 파일이 있어야 하는 리뷰 — sub_*). 없으면 codex-cli 단계는 context 없이 빈 폴더에서 돈다.</summary>
     public bool RequireContext { get; set; }
 
@@ -119,11 +113,6 @@ public sealed class StepDefinition
     public List<string>? From { get; set; }
 
     /// <summary>
-    /// 웹검색을 켠다 (없으면 끔). 에이전트 제공사가 openai-responses여야 한다 — 일반 모델의 web_search 도구는 Responses API에만 있다.
-    /// </summary>
-    public WebSearchSettings? WebSearch { get; set; }
-
-    /// <summary>
     /// codex-cli 단계가 자료를 받는 방식. 비우면 Repository (저장소 사본 + 주목 범위 · diff — 코드를 찾아 읽는 리뷰).
     /// Prompt는 첨부 본문을 프롬프트에 넣고 빈 폴더에서 돈다 (문서를 다 읽어야 하는 판정 · 설계). 입력을 보지 않는 단계와 context 없는 실행도 빈 폴더다.
     /// 다른 제공사 에이전트로 바꾼 실행에서는 쓰지 않는다.
@@ -138,34 +127,6 @@ public enum CodexMaterial
     Repository,
     /// <summary>첨부 본문을 프롬프트에 넣고 빈 작업 폴더에서 실행.</summary>
     Prompt,
-}
-
-/// <summary>단계의 웹검색 설정. 요청 본문에는 WebSearchPolicy가 넣는다 (max_tool_calls, filters.blocked_domains, search_context_size).</summary>
-public sealed class WebSearchSettings
-{
-    /// <summary>한 호출의 검색 도구 호출 상한 (max_tool_calls). 1~<see cref="MaxCallsHardCap"/>.</summary>
-    public int MaxCalls { get; set; } = 5;
-
-    /// <summary>검색에서 뺄 도메인 (프로토콜 없이, 하위 도메인 포함, 최대 100개). 비우면 제한 없음.</summary>
-    public List<string> BlockedDomains { get; set; } = [];
-
-    /// <summary>검색 결과 분량: low · medium · high. 비우면 제공사 기본값(medium).</summary>
-    public string? ContextSize { get; set; }
-
-    /// <summary>설정 실수로 검색이 늘어나는 것을 막는 서버 측 상한.</summary>
-    public const int MaxCallsHardCap = 15;
-
-    /// <summary>설정 문제. 정상이면 null.</summary>
-    public string? Problem()
-    {
-        if (MaxCalls is < 1 or > MaxCallsHardCap) return $"WebSearch.MaxCalls는 1~{MaxCallsHardCap}입니다 (지금 {MaxCalls}).";
-        if (BlockedDomains.Count > 100) return "WebSearch.BlockedDomains는 최대 100개입니다.";
-        if (BlockedDomains.Any(d => string.IsNullOrWhiteSpace(d) || d.Contains("://", StringComparison.Ordinal) || d.Contains('/')))
-            return "WebSearch.BlockedDomains에는 프로토콜·경로 없이 도메인만 씁니다 (예: example.com).";
-        if (ContextSize is { Length: > 0 } size && size is not ("low" or "medium" or "high"))
-            return $"WebSearch.ContextSize는 low · medium · high입니다 (지금 '{size}').";
-        return null;
-    }
 }
 
 public enum ModeFlow

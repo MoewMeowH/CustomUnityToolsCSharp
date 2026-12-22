@@ -4,8 +4,8 @@ using System.Text;
 namespace HB.Orchestration.Agents;
 
 /// <summary>
-/// claude-cli · codex-cli 단계의 작업 폴더.
-/// context가 가리키는 파일을 <b>파일 전체</b>로 상대 경로 그대로 복사한다 — 에이전트가 그 안을 직접 읽는다. 저장소 사본 스타일은 그 아래에 추적 파일을 먼저 깐다.
+/// codex-cli 단계의 작업 폴더.
+/// context가 가리키는 파일을 <b>파일 전체</b>로 상대 경로 그대로 복사한다 — 에이전트가 그 안을 직접 읽는다. 그 아래에 저장소 추적 파일을 먼저 깐다.
 /// 경로 규칙 · 추가 루트 · 전송 금지 · 파일 크기 상한은 기존 첨부(ContextLoader)와 같다. 지휘자가 하던 subagent_in 복사를 서버가 대신하고,
 /// 복사한 파일 목록과 SHA-256 앞자리를 프롬프트(= 호출 기록)에 남긴다 — 폴더는 실행 뒤 지워지므로 에이전트가 무엇을 받았는지 나중에 대조할 수 있게.
 /// </summary>
@@ -25,30 +25,24 @@ public static class ReviewWorkFolder
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(callLogPath))!, "review_in");
 
     /// <summary>
-    /// 저장소 사본 상한 (Codex · ClaudeRepo). 넘으면 사본을 만들지 않고 context 파일만 둔다 — 큰 Unity 저장소에서 복사가 리뷰보다 오래 걸리지 않게.
+    /// 저장소 사본 상한. 넘으면 사본을 만들지 않고 context 파일만 둔다 — 큰 Unity 저장소에서 복사가 리뷰보다 오래 걸리지 않게.
     /// </summary>
     public const int MaxTrackedFiles = 20_000;
     public const long MaxTrackedBytes = 64_000_000;
-
-    /// <summary>
-    /// 작업 폴더 모양: ClaudeRead는 context 파일만 · Read 안내, ClaudeRepo는 저장소 추적 파일 사본 + Glob · Grep 안내 (diff는 파일로),
-    /// Codex는 저장소 추적 파일 사본 + diff 본문 첨부 · 셸 명령 안내.
-    /// </summary>
-    public enum Style { ClaudeRead, ClaudeRepo, Codex }
 
     /// <summary>저장소 사본을 만들지 못했을 때 안내 앞부분 — ModeRunner가 이걸 보고 원본 자료 모드를 넘기지 않는다 (git 목록이 없으면 원본 범위도 정할 수 없음).</summary>
     public const string NoRepoCopyNote = "(저장소 사본 없음:";
 
     /// <summary>
-    /// 폴더를 만들고 파일을 복사한다. Focus = 프롬프트의 첨부 절 대신 넣을 "파일 목록 + 주목할 범위" (Codex는 + diff 본문).
+    /// 폴더를 만들고 파일을 복사한다. Focus = 프롬프트의 첨부 절 대신 넣을 "파일 목록 + 주목할 범위 + diff 본문".
     /// 실패하면(예상 밖 예외 포함) 만든 폴더를 지우고 오류 문구를 돌려준다. 취소는 폴더를 지운 뒤 그대로 던진다.
     /// <paramref name="onNote"/>: 결과 끝에 보일 안내 (저장소 사본을 만들지 못한 이유 · diff에 있는데 사본에서 뺀 파일) — 프롬프트에만 남기면 지휘자 눈에 띄지 않는다.
     /// </summary>
     public static (string? Folder, string? Focus, string? Error) Create(
-        string baseDir, IReadOnlyList<ContextRange>? ranges, ContextOptions options, string rootDir, CancellationToken ct = default, Style style = Style.ClaudeRead,
+        string baseDir, IReadOnlyList<ContextRange>? ranges, ContextOptions options, string rootDir, CancellationToken ct = default,
         Action<string>? onNote = null)
     {
-        var r = Prepare(baseDir, ranges, options, rootDir, ct, style, onNote);
+        var r = Prepare(baseDir, ranges, options, rootDir, ct, onNote);
         return (r.Folder, r.Focus, r.Error);
     }
 
@@ -57,11 +51,11 @@ public static class ReviewWorkFolder
 
     /// <summary><see cref="Create"/>와 같고, 저장소 사본 여부를 함께 돌려준다.</summary>
     public static Prepared Prepare(
-        string baseDir, IReadOnlyList<ContextRange>? ranges, ContextOptions options, string rootDir, CancellationToken ct = default, Style style = Style.ClaudeRead,
+        string baseDir, IReadOnlyList<ContextRange>? ranges, ContextOptions options, string rootDir, CancellationToken ct = default,
         Action<string>? onNote = null)
     {
         if (ranges is null || ranges.Count == 0)
-            return new(null, null, false, "작업 폴더를 쓰는 단계(claude-cli · codex-cli)는 context가 필요합니다 — 검토할 파일(변경이면 diff 파일 먼저)과 판단용 파일을 넘기세요.");
+            return new(null, null, false, "작업 폴더를 쓰는 단계(codex-cli)는 context가 필요합니다 — 검토할 파일(변경이면 diff 파일 먼저)과 판단용 파일을 넘기세요.");
         if (options.MaxRanges > 0 && ranges.Count > options.MaxRanges)
             return new(null, null, false, $"범위가 {ranges.Count}개 / 상한 {options.MaxRanges}개. 필요한 범위만 남기세요.");
 
@@ -69,7 +63,7 @@ public static class ReviewWorkFolder
         var folder = Path.Combine(baseDir, Guid.NewGuid().ToString("N")[..12]);
         try
         {
-            var (f, focus, error) = Fill(folder, ranges, options, rootDir, ct, style, onNote, out var repoCopied);
+            var (f, focus, error) = Fill(folder, ranges, options, rootDir, ct, onNote, out var repoCopied);
             return new(f, focus, repoCopied && error is null, error);
         }
         catch (OperationCanceledException)
@@ -105,22 +99,20 @@ public static class ReviewWorkFolder
     }
 
     private static (string? Folder, string? Focus, string? Error) Fill(
-        string folder, IReadOnlyList<ContextRange> ranges, ContextOptions options, string rootDir, CancellationToken ct, Style style, Action<string>? onNote,
+        string folder, IReadOnlyList<ContextRange> ranges, ContextOptions options, string rootDir, CancellationToken ct, Action<string>? onNote,
         out bool repoCopied)
     {
         repoCopied = false;
         Directory.CreateDirectory(folder);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir));
         // 저장소 사본: 추적 파일을 먼저 깔고 context 파일을 위에 덮는다 (작업 트리 상태라 내용은 같고, 비추적 diff 파일 · 추가 루트 파일이 여기서 들어간다).
-        var repoCopy = style != Style.ClaudeRead;
-        var tracked = repoCopy ? CopyTracked(root, folder, options, ct) : default;
-        repoCopied = repoCopy && tracked.Files > 0;
-        if (repoCopy && tracked.Files == 0)
+        var tracked = CopyTracked(root, folder, options, ct);
+        repoCopied = tracked.Files > 0;
+        if (tracked.Files == 0)
             onNote?.Invoke($"{NoRepoCopyNote} {tracked.Note ?? "복사할 수 있는 추적 파일 없음"} — 이 실행은 지휘자가 고른 파일만 봄)");
         var diffs = new List<(string Inside, string Dest)>();
         var instructionSkipped = new List<string>();
         var copied = new Dictionary<string, (string Inside, string Sha, int? Lines)>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        var copyOrder = new List<string>();   // 지휘자가 넘긴 순서 (색인 예산을 이 순서로 쓴다)
         var focus = new List<string>();
         long total = 0;
 
@@ -150,7 +142,7 @@ public static class ReviewWorkFolder
             // 폴더 안 자리: 루트 기준 정규화한 상대 경로 (a/../b 같은 표기가 폴더 밖으로 나가지 않게 다시 확인).
             var inside = prefix + Path.GetRelativePath(rangeRoot, full!).Replace('\\', '/');
             // Codex: 지휘자가 넘겼어도 Codex가 지시 · 설정으로 읽는 파일은 작업 폴더에 두지 않는다 (diff 본문에는 남는다 — b476ab3099 1-N1).
-            if (style == Style.Codex && IsCodexInstructionPath(inside))
+            if (IsCodexInstructionPath(inside))
             {
                 instructionSkipped.Add(inside);
                 continue;
@@ -188,8 +180,7 @@ public static class ReviewWorkFolder
                     }
                     if (last != (byte)'\n') lines++;   // 마지막 줄에 줄바꿈이 없으면 그 줄도 센다 (빈 파일은 0)
                     copied[dest] = (inside, Convert.ToHexStringLower(sha.GetHashAndReset())[..12], utf16 ? null : lines);
-                    copyOrder.Add(dest);
-                    if (repoCopy && IsDiff(inside)) diffs.Add((inside, dest));
+                    if (IsDiff(inside)) diffs.Add((inside, dest));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -200,60 +191,17 @@ public static class ReviewWorkFolder
         }
 
         var text = new StringBuilder();
-        if (style == Style.Codex)
-        {
-            var skipped = tracked.Skipped > 0 ? $", 뺀 파일 {tracked.Skipped:N0}개" : "";
-            var why = tracked.Note is { } note ? $" ({note})" : "";
-            text.AppendLine().AppendLine("## 작업 폴더 (서버가 복사함)")
-                .AppendLine(tracked.Files > 0
-                    ? $"지금 작업 폴더는 저장소 사본이다 — git 목록 파일(추적 파일 + .gitignore 밖 새 파일) {tracked.Files:N0}개를 지금 작업 트리 상태 그대로 같은 상대 경로로 복사했다 (무시 파일 · 금지 패턴 · 이진 · 큰 파일 · Codex 지시 · 설정 파일은 사본에 넣지 않았다{skipped}). 아래 '중심' 목록에서 시작하고 판단에 필요한 정의 · 호출부 · 시험을 확인한다. 실제 읽기 도구와 허용 루트는 실행 앞부분의 안내를 따른다."
-                    : $"지금 작업 폴더에는 지휘자가 고른 파일만 아래 경로 그대로 복사돼 있다{why}. 판단에 필요하면 목록의 다른 파일 · 다른 부분도 읽는다.")
-                .AppendLine("허용된 자료 범위만 확인한다. 파일을 만들거나 고치지 않는다.")
-                .AppendLine("확인할 수 없는 것은 추측하지 말고 자료 요청(needsInfo)으로 남긴다.")
-                .AppendLine().AppendLine("### 지휘자가 넘긴 파일 (경로 · SHA-256 앞 12자 · 줄 수)");
-        }
-        else if (style == Style.ClaudeRepo)
-        {
-            var skipped = tracked.Skipped > 0 ? $", 뺀 파일 {tracked.Skipped:N0}개" : "";
-            var why = tracked.Note is { } note ? $" ({note})" : "";
-            text.AppendLine().AppendLine("## 작업 폴더 (서버가 복사함)")
-                .AppendLine(tracked.Files > 0
-                    ? $"지금 작업 폴더는 저장소 사본이다 — git 목록 파일(추적 파일 + .gitignore 밖 새 파일) {tracked.Files:N0}개를 지금 작업 트리 상태 그대로 같은 상대 경로로 복사했다 (무시 파일 · 금지 패턴 · 이진 · 큰 파일 · 지시 · 규칙 · 계획 문서는 사본에 넣지 않았다{skipped}). 아래 '중심' 목록에서 시작하고, 판단에 필요한 정의 · 호출부 · 시험은 Glob · Grep으로 찾아 Read로 읽는다."
-                    : $"지금 작업 폴더에는 지휘자가 고른 파일만 아래 경로 그대로 복사돼 있다{why}. 판단에 필요하면 목록의 다른 파일 · 다른 부분도 읽는다.")
-                .AppendLine("폴더 밖은 읽지 않는다.")
-                .AppendLine("'정의' 줄은 서버가 정규식으로 뽑은 대략의 위치(이름 줄번호)다. 큰 파일은 필요한 범위만 Read(offset · limit)로 열고, 판단 전에 그 줄을 직접 확인한다.")
-                .AppendLine().AppendLine("### 지휘자가 넘긴 파일 (경로 · SHA-256 앞 12자 · 줄 수)");
-        }
-        else
-        {
-            text.AppendLine().AppendLine("## 작업 폴더 (서버가 복사함)")
-                .AppendLine("지금 작업 폴더에 지휘자가 고른 파일이 파일 전체로, 아래 경로 그대로 복사돼 있다. 폴더에 있는 파일은 아래 목록이 전부다.")
-                .AppendLine("Read로 연다 (검색 도구가 없을 수 있다). 판단에 필요하면 목록의 다른 파일 · 다른 부분도 읽는다. 폴더 밖은 읽지 않는다.")
-                .AppendLine("'정의' 줄은 서버가 정규식으로 뽑은 대략의 위치(이름 줄번호)다. 큰 파일은 필요한 범위만 Read(offset · limit)로 열고, 판단 전에 그 줄을 직접 확인한다.")
-                .AppendLine().AppendLine("### 파일 (경로 · SHA-256 앞 12자 · 줄 수)");
-        }
-        // 정의 색인: 예산은 지휘자가 넘긴 순서(보통 중심 파일이 앞)로 쓰고,
-        // 상한에 걸린 파일은 건너뛰고 다음 파일을 본다. 목록은 경로 순 (sub_self 535ca00022 C3).
-        var indexes = new Dictionary<string, string>(copied.Comparer);
-        var overBudget = new List<string>();
-        var indexChars = 0;
-        // Codex는 실행에 연결된 탐색 도구로 직접 찾으므로 정의 색인을 넣지 않는다.
-        foreach (var dest in style == Style.Codex ? [] : copyOrder)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (DefinitionIndex.ReadText(dest) is not { } body) continue;
-            if (DefinitionIndex.Format(DefinitionIndex.Outline(copied[dest].Inside, body)) is not { } index) continue;
-            if (indexChars + index.Length > DefinitionIndex.MaxTotalChars) { overBudget.Add(copied[dest].Inside); continue; }
-            indexes[dest] = index;
-            indexChars += index.Length;
-        }
-        foreach (var (dest, (inside, sha, lines)) in copied.OrderBy(v => v.Value.Inside, StringComparer.Ordinal))
-        {
+        var skipped = tracked.Skipped > 0 ? $", 뺀 파일 {tracked.Skipped:N0}개" : "";
+        var why = tracked.Note is { } note ? $" ({note})" : "";
+        text.AppendLine().AppendLine("## 작업 폴더 (서버가 복사함)")
+            .AppendLine(tracked.Files > 0
+                ? $"지금 작업 폴더는 저장소 사본이다 — git 목록 파일(추적 파일 + .gitignore 밖 새 파일) {tracked.Files:N0}개를 지금 작업 트리 상태 그대로 같은 상대 경로로 복사했다 (무시 파일 · 금지 패턴 · 이진 · 큰 파일 · Codex 지시 · 설정 파일은 사본에 넣지 않았다{skipped}). 아래 '중심' 목록에서 시작하고 판단에 필요한 정의 · 호출부 · 시험을 확인한다. 실제 읽기 도구와 허용 루트는 실행 앞부분의 안내를 따른다."
+                : $"지금 작업 폴더에는 지휘자가 고른 파일만 아래 경로 그대로 복사돼 있다{why}. 판단에 필요하면 목록의 다른 파일 · 다른 부분도 읽는다.")
+            .AppendLine("허용된 자료 범위만 확인한다. 파일을 만들거나 고치지 않는다.")
+            .AppendLine("확인할 수 없는 것은 추측하지 말고 자료 요청(needsInfo)으로 남긴다.")
+            .AppendLine().AppendLine("### 지휘자가 넘긴 파일 (경로 · SHA-256 앞 12자 · 줄 수)");
+        foreach (var (inside, sha, lines) in copied.Values.OrderBy(v => v.Inside, StringComparer.Ordinal))
             text.AppendLine($"- {inside} · {sha} · {(lines is { } n ? $"{n}줄" : "줄 수 모름(UTF-16)")}");
-            if (indexes.TryGetValue(dest, out var index)) text.AppendLine(index);
-        }
-        if (overBudget.Count > 0)
-            text.AppendLine($"(정의 색인 상한 {DefinitionIndex.MaxTotalChars:N0}자를 넘어 색인을 뺀 파일: {string.Join(", ", overBudget.Order(StringComparer.Ordinal))})");
         if (instructionSkipped.Count > 0)
             text.AppendLine($"(Codex가 지시 · 설정으로 읽는 파일이라 작업 폴더에 두지 않음: {string.Join(", ", instructionSkipped.Distinct())})");
         text.AppendLine().AppendLine("### 이번 검토의 중심 (경로:줄)");
@@ -268,8 +216,8 @@ public static class ReviewWorkFolder
             text.AppendLine().AppendLine($"(diff에 있지만 사본에서 뺀 파일: {names} — 파일 전체는 볼 수 없다)");
             onNote?.Invoke($"(사본에서 뺀 변경 파일: {names} — 리뷰어는 diff만 봄. 전체를 보게 하려면 context로 넘긴다)");
         }
-        // Codex: 변경 diff는 본문을 붙인다 — 실험에서 'diff 첨부 + 나머지는 직접 찾기'가 시간 · 발견 균형이 가장 좋았다.
-        foreach (var (inside, dest) in style == Style.Codex ? diffs : [])
+        // 변경 diff는 본문을 붙인다 — 실험에서 'diff 첨부 + 나머지는 직접 찾기'가 시간 · 발견 균형이 가장 좋았다.
+        foreach (var (inside, dest) in diffs)
         {
             var body = File.ReadAllText(dest);
             var fence = new string('`', Math.Max(3, LongestBacktickRun(body) + 1));

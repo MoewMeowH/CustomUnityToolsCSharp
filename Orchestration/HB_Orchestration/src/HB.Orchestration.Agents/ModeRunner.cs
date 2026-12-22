@@ -79,7 +79,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             return $"[입력이 너무 깁니다] {input.Length:N0}자 / 상한 {maxChars:N0}자. " +
                    "코드는 input 대신 context(경로·줄 범위)로 넘기고, 꼭 필요한 범위만 남겨 다시 호출하세요.";
 
-        // 실행 계획을 첨부보다 먼저 만든다: claude-cli 단계는 첨부 본문을 보내지 않으므로 그 길이로 상한을 재지 않는다
+        // 실행 계획을 첨부보다 먼저 만든다: 저장소 사본 단계는 첨부 본문을 보내지 않으므로 그 길이로 상한을 재지 않는다
         // (복사 총량은 ReviewWorkFolder가 막는다 — /self-review C9 · sub_self C8).
         var (prepared, planError) = BuildPlan(loaded, modeName, mode, agentOverrides, reasoningOverrides: reasoningOverrides);
         if (planError is not null) return planError;
@@ -90,13 +90,10 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         if (mode.Work)
             return await RunWorkModeAsync(modeName, prepared, admitted!, work, input, files, context, images, reason, ownReview, root, maxChars, tool, ct);
 
-        // 단계마다 자료를 받는 길 (StepKind). 작업 폴더 제공사(claude-cli · codex-cli)와 API 제공사는 한 모드에 섞을 수 있다 —
-        // 단계마다 프롬프트 입력 · 호출 정보를 따로 만든다. 작업 폴더 제공사끼리는 폴더 모양이 달라 섞지 않는다.
+        // 단계마다 자료를 받는 길 (StepKind). 작업 폴더 제공사(codex-cli)와 다른 제공사는 한 모드에 섞을 수 있다 —
+        // 단계마다 프롬프트 입력 · 호출 정보를 따로 만든다.
         // 제공사 Type은 AgentCatalog처럼 대소문자를 무시한다 (/self-review C4 · sub_self C6).
         var cliPlan = plan.Where(p => UsesWorkFolder(p.Agent.ProviderOptions?.Type)).ToList();
-        var cliType = cliPlan.FirstOrDefault()?.Agent.ProviderOptions?.Type;
-        if (cliPlan.Any(p => !string.Equals(p.Agent.ProviderOptions?.Type, cliType, StringComparison.OrdinalIgnoreCase)))
-            return $"[모드 '{modeName}'] claude-cli 에이전트와 codex-cli 에이전트를 한 모드에 섞을 수 없습니다.";
         var hasContext = context is { Count: > 0 };
         if (mode.RequireContext && !hasContext)
             return $"[모드 '{modeName}'] 이 모드는 context가 필요합니다 — 검토할 파일(변경이면 diff 파일 먼저)과 판단용 파일을 넘기세요.";
@@ -128,22 +125,19 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             return $"[모드 '{modeName}'] 이미지를 받지 않는 에이전트(Vision=false): {string.Join(", ", blind)}. images 없이 호출하거나 agents로 바꾸세요.";
 
         // 작업 폴더 단계: context 파일을 통째로 작업 폴더에 복사하고, 프롬프트의 첨부 본문 대신 "주목할 범위"만 넣는다
-        // (codex-cli는 저장소 추적 파일 사본 + diff 본문, RepoCopy 모드의 claude-cli는 저장소 추적 파일 사본).
+        // (저장소 추적 파일 사본 + diff 본문).
         // 빈 폴더 Codex 단계는 API 단계처럼 첨부 본문을 프롬프트로 받고, 따로 만든 빈 폴더에서 돈다.
-        if (cliType is not null)
+        if (cliPlan.Count > 0)
         {
-            if (loadedImages.Count > 0 && string.Equals(cliType, ClaudeCliProvider.TypeName, StringComparison.OrdinalIgnoreCase))
-                return $"[모드 '{modeName}'] {cliType} 단계는 images를 받지 않습니다.";
             // 크레딧 · 한도 소진 대체 규칙: 직전 판정 가능한 기록이 가까운 Quota면 부르지 않는다 (작업 폴더 제공사만 — API 제공사는 매 호출의 결과로 본다).
             // 단계에 대체 에이전트가 있으면 그 에이전트로 실행하고, 없으면 지휘자가 대신한다 (self-review.md).
             if (RecentQuota(cliPlan.Select(p => p.Agent.Provider).Distinct(), runner.LogPath, ClaudeCliQuotaHold, DateTimeOffset.Now) is { } quotaAt)
             {
                 if (fallbackNote is null && FallbackOverrides(plan, agentOverrides) is { } fallback)
                     return await RunFallbackAsync(fallback, reasoningOverrides,
-                        $"({cliType} 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm} — {ClaudeCliQuotaHold.TotalHours:0}시간 동안은 부르지 않고 대체 에이전트로 실행)");
-                return $"{AgentRunner.QuotaFailurePrefix} (최근) — {cliType} 크레딧 · 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm}. " +
-                       $"{ClaudeCliQuotaHold.TotalHours:0}시간 동안은 호출하지 않는다 — " +
-                       (string.Equals(cliType, ClaudeCliProvider.TypeName, StringComparison.OrdinalIgnoreCase) ? "서브에이전트로 대신하라" : "다른 에이전트로 대신하라") + " (그 뒤 한 번 다시 시도).";
+                        $"({CodexCliProvider.TypeName} 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm} — {ClaudeCliQuotaHold.TotalHours:0}시간 동안은 부르지 않고 대체 에이전트로 실행)");
+                return $"{AgentRunner.QuotaFailurePrefix} (최근) — {CodexCliProvider.TypeName} 크레딧 · 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm}. " +
+                       $"{ClaudeCliQuotaHold.TotalHours:0}시간 동안은 호출하지 않는다 — 다른 에이전트로 대신하라 (그 뒤 한 번 다시 시도).";
             }
         }
 
@@ -165,16 +159,14 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         {
             var focusInput = bodyInput;
             var folderMeta = meta;
-            if (kinds.Any(k => k is StepKind.ClaudeFolder or StepKind.CodexRepo))
+            if (kinds.Contains(StepKind.CodexRepo))
             {
-                var style = string.Equals(cliType, CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase) ? ReviewWorkFolder.Style.Codex
-                    : mode.RepoCopy ? ReviewWorkFolder.Style.ClaudeRepo : ReviewWorkFolder.Style.ClaudeRead;
                 // 저장소 사본(git · 복사)은 동기 작업이라 스레드 풀 밖으로 (/cross-review 90978dee2f C2).
-                var made = await Task.Run(() => ReviewWorkFolder.Prepare(ReviewWorkFolder.BaseFor(runner.LogPath), context, Options.Context, root, ct, style, folderNotes.Add), ct);
+                var made = await Task.Run(() => ReviewWorkFolder.Prepare(ReviewWorkFolder.BaseFor(runner.LogPath), context, Options.Context, root, ct, folderNotes.Add), ct);
                 if (made.Error is not null) return $"[첨부 코드 오류] {made.Error}";
                 workFolder = made.Folder;
-                // Codex는 diff 본문이 프롬프트에 들어간다 — 그 길이로 입력 상한을 다시 잰다.
-                if (style == ReviewWorkFolder.Style.Codex && maxChars > 0 && input.Length + made.Focus!.Length > maxChars)
+                // diff 본문이 프롬프트에 들어간다 — 그 길이로 입력 상한을 다시 잰다.
+                if (maxChars > 0 && input.Length + made.Focus!.Length > maxChars)
                     return $"[입력이 너무 깁니다] input {input.Length:N0}자 + 작업 폴더 안내 · diff {made.Focus.Length:N0}자 / 상한 {maxChars:N0}자. diff를 나눠 다시 호출하세요.";
                 focusInput = bodyInput with { Context = made.Focus! };
                 // 원본 자료 모드는 저장소 사본이 만들어졌을 때만 (git 목록이 있어야 범위를 정한다) — 아니면 사본 모드로 고른 파일만 (/cross-review 9d03bc8d2b).
@@ -197,7 +189,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             var provenance = RunProvenance(prepared);
             List<StepMaterial> materials = [.. kinds.Select(k => k switch
             {
-                StepKind.ClaudeFolder or StepKind.CodexRepo => new StepMaterial(focusInput, folderMeta with { Provenance = provenance }),
+                StepKind.CodexRepo => new StepMaterial(focusInput, folderMeta with { Provenance = provenance }),
                 StepKind.CodexEmpty => new StepMaterial(bodyInput, emptyMeta with { Provenance = provenance }),
                 _ => new StepMaterial(bodyInput, meta with { Provenance = provenance }),
             })];
@@ -253,7 +245,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             var folderNote = string.Join("\n", folderNotes);
             note = note is null ? folderNote : $"{folderNote}\n{note}";
         }
-        // 보충 재질문을 못 하는 것은 claude-cli · agy-cli 단계다 (codex-cli는 앞 기록을 한 user 글로 합쳐 다시 묻는다).
+        // 보충 재질문을 못 하는 것은 agy-cli 단계다 (codex-cli는 앞 기록을 한 user 글로 합쳐 다시 묻는다).
         if (mode.Flow != ModeFlow.Debate
             && results.Where(r => r.Structured?.Requests is { Count: > 0 }).Select(r => NoFollowUpHint(plan[r.Step - 1].Agent.ProviderOptions?.Type))
                 .OfType<string>().Distinct().ToList() is { Count: > 0 } hints)
@@ -340,36 +332,28 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     }
 
     /// <summary>
-    /// claude-cli Quota 뒤 호출을 쉬는 시간. 계속 막으면 성공 기록이 생길 수 없어 크레딧을 채워도 풀리지 않는다 —
+    /// CLI 제공사 Quota 뒤 호출을 쉬는 시간. 계속 막으면 성공 기록이 생길 수 없어 크레딧을 채워도 풀리지 않는다 —
     /// 이 시간이 지나면 한 번 시도한다 (크레딧이 없으면 실패 호출 비용은 0). 충전한 뒤 풀릴 때까지의 최대 대기라 짧게 둔다
     /// (12시간 → 1시간, 2차 리뷰 9ea51e562a 뒤 결정).
     /// </summary>
     public static readonly TimeSpan ClaudeCliQuotaHold = TimeSpan.FromHours(1);
-
-    /// <summary>claude-cli는 앞 응답을 이어 받는 호출을 받지 않는다 (codex-cli는 앞 기록을 user 글에 합쳐 보낸다).</summary>
-    private const string CliFollowUpHint = "claude-cli 에이전트는 앞 응답을 이어 받지 못합니다. 코드 자료가 더 필요하면 context를 넓혀 새로 run_mode를 부르세요.";
 
     /// <summary>agy-cli는 한 번 묻고 받기만 한다 (앞 응답을 assistant 메시지로 받지 않음).</summary>
     private const string AgyFollowUpHint = "agy_cli_* 에이전트(agy -p)는 앞 응답을 이어 받지 못합니다. 코드 자료가 더 필요하면 context를 넓혀 새로 run_mode를 부르세요.";
 
     /// <summary>보충 재질문(followUp)을 받지 않는 제공사면 그 안내, 받으면 null.</summary>
     private static string? NoFollowUpHint(string? type) =>
-        string.Equals(type, ClaudeCliProvider.TypeName, StringComparison.OrdinalIgnoreCase) ? CliFollowUpHint
-        : string.Equals(type, AgyCliProvider.TypeName, StringComparison.OrdinalIgnoreCase) ? AgyFollowUpHint
-        : null;
+        string.Equals(type, AgyCliProvider.TypeName, StringComparison.OrdinalIgnoreCase) ? AgyFollowUpHint : null;
 
-    /// <summary>작업 폴더를 쓰는 제공사 Type (claude-cli · codex-cli, 대소문자 무시 — /self-review C4 · sub_self C6).</summary>
+    /// <summary>작업 폴더를 쓰는 제공사 Type (codex-cli, 대소문자 무시 — /self-review C4 · sub_self C6).</summary>
     public static bool UsesWorkFolder(string? type) =>
-        string.Equals(type, ClaudeCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(type, CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase);
+        string.Equals(type, CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>단계가 자료를 받는 길.</summary>
     private enum StepKind
     {
         /// <summary>API 제공사: 첨부 본문을 프롬프트로, 작업 폴더 없음.</summary>
         Api,
-        /// <summary>claude-cli: 작업 폴더 + 주목 범위.</summary>
-        ClaudeFolder,
         /// <summary>codex-cli 저장소 방식: 저장소 사본 작업 폴더 + 주목 범위 · diff.</summary>
         CodexRepo,
         /// <summary>codex-cli 빈 폴더: 첨부 본문을 프롬프트로 (입력을 보지 않는 단계 · context 없는 실행 · Prompt 방식).</summary>
@@ -379,9 +363,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     /// <param name="seesInput">이 단계가 요청과 첨부를 받는지 (Debate는 모두 받는다).</param>
     private static StepKind KindOf(PlannedStep p, bool seesInput, bool hasContext)
     {
-        var type = p.Agent.ProviderOptions?.Type;
-        if (string.Equals(type, ClaudeCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)) return StepKind.ClaudeFolder;
-        if (!string.Equals(type, CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase)) return StepKind.Api;
+        if (!UsesWorkFolder(p.Agent.ProviderOptions?.Type)) return StepKind.Api;
         return seesInput && hasContext && (p.Def.CodexMaterial ?? CodexMaterial.Repository) == CodexMaterial.Repository
             ? StepKind.CodexRepo : StepKind.CodexEmpty;
     }
@@ -511,17 +493,6 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             try { role = ModeStore.ResolveRole(loaded, step.Role); }
             catch (ModeConfigException ex) { return (null, $"[모드 '{modeName}'] {ex.Message}"); }
 
-            if (step.WebSearch is { } search)
-            {
-                if (search.Problem() is { } searchProblem) return (null, $"[모드 '{modeName}'] {step.Role}@{agentName}: {searchProblem}");
-                if (!string.Equals(agent.ProviderOptions?.Type, OpenAIResponsesProvider.TypeName, StringComparison.OrdinalIgnoreCase))
-                    return (null, $"[모드 '{modeName}'] {step.Role}@{agentName}: WebSearch는 제공사 Type이 '{OpenAIResponsesProvider.TypeName}'인 에이전트에서만 됩니다 " +
-                                  $"(지금 '{agent.ProviderOptions?.Type}'). appsettings의 웹검색용 에이전트로 바꾸세요.");
-            }
-
-            if (role.Output is not null && step.WebSearch is not null)
-                return (null, $"[모드 '{modeName}'] {step.Role}@{agentName}: 구조화 출력(Output)과 WebSearch는 함께 쓸 수 없습니다 (웹검색 경로는 구조화 출력을 지원하지 않음).");
-
             // 모델별 덧붙임 (교체 뒤 에이전트 이름). 골든 --no-guidelines여도 붙인다 — 프로젝트 지침이 아니라 모델 버릇.
             PromptAppendLoader.Result? append;
             try { append = PromptAppendLoader.Load(appendRoot!, step.Role, agent.Name); }
@@ -530,11 +501,11 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
                 return (null, $"[모델별 덧붙임 읽기 실패] {step.Role}@{agent.Name}: {ex.GetType().Name}: {ex.Message} 파일을 닫거나 확인한 뒤 다시 호출하세요.");
             }
 
-            // 시스템 프롬프트 = 역할 + 출력 형식(구조화 출력) + 공통 규칙 (+ 웹검색 규칙) (+ 지침). 매번 같은 앞부분이라 제공사 프롬프트 캐시에 걸린다.
+            // 시스템 프롬프트 = 역할 + 출력 형식(구조화 출력) + 공통 규칙 (+ 지침). 매번 같은 앞부분이라 제공사 프롬프트 캐시에 걸린다.
             // 모델별 덧붙임은 여기 넣지 않고 NewCall이 맨 마지막에 붙인다 (Debate 토론 규칙보다도 뒤 — /self-review f3ecfed5ff C3).
             var attach = role.UseGuidelines && !withoutGuidelines;
             plan.Add(new PlannedStep(step, agent,
-                role.Prompt + (role.Output?.PromptText ?? "") + Prompts.CommonRules + (step.WebSearch is null ? "" : Prompts.WebSearchRules) + (attach ? guidelines.Text : ""),
+                role.Prompt + (role.Output?.PromptText ?? "") + Prompts.CommonRules + (attach ? guidelines.Text : ""),
                 ProvenanceBuilder.ForStep(guidelines, role.UseGuidelines, skipped: withoutGuidelines), mode.PromptCache, role.Output)
                 { Append = append, OutputSections = ModeStore.OutputSections(loaded, step.Role) });
         }
@@ -595,81 +566,37 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         return (runId, await runner.RunStepAsync(call, ct), null);
     }
 
-    /// <summary>
-    /// --golden의 crash 사례: Sequential 모드 전체를 run_mode와 같은 계획·프롬프트 조립(Sees)으로 돌린다.
-    /// input은 run_mode의 input과 같고 첨부(context)·이미지는 없다. ownReview는 쓰지 않는다. 기록 Tool은 tool.
-    /// expected를 주면 단계 수 · 단계마다 에이전트와 지침(붙음·해시)을 실행 전 확인과 비교해 다르면 호출하지 않는다
-    /// (사례를 차례로 도는 사이 modes.json·지침이 바뀌면 결과 줄의 에이전트·모델과 실제 실행이 어긋나므로).
-    /// </summary>
-    public async Task<(string? RunId, List<StepResult>? Results, string? Error)> RunFixedModeAsync(
-        string modeName, string input, IReadOnlyList<string>? agentOverrides, string tool, string reason, CancellationToken ct,
-        bool withoutGuidelines = false, IReadOnlyList<(string Agent, GuidelinesProvenance Guidelines, string? AppendSha256)>? expected = null, bool requireSearchLast = false,
-        IReadOnlyList<string>? reasoningOverrides = null)
-    {
-        var (plan, nodes, error) = PlanFixedMode(modeName, agentOverrides, input.Length, withoutGuidelines, requireSearchLast, reasoningOverrides);
-        if (error is not null) return (null, null, error);
-
-        if (expected is not null)
-        {
-            if (expected.Count != plan!.Steps.Count)
-                return (null, null, $"{GuidelinesChanged} 단계 수: 실행 전 확인 {expected.Count} / 지금 {plan.Steps.Count} (modes.json이 바뀜)");
-            for (var i = 0; i < expected.Count; i++)
-            {
-                var (was, now) = (expected[i], plan.Steps[i]);
-                if (was.Agent != now.Agent.Name)
-                    return (null, null, $"{GuidelinesChanged} 단계 {i + 1} 에이전트: 실행 전 확인 {was.Agent} / 지금 {now.Agent.Name} (modes.json이 바뀜)");
-                if (now.Guidelines.Attached != was.Guidelines.Attached || now.Guidelines.Sha256 != was.Guidelines.Sha256)
-                    return (null, null, $"{GuidelinesChanged} 단계 {i + 1}: 실행 전 확인: {Describe(was.Guidelines)} / 지금: {Describe(now.Guidelines)}");
-                if (now.Append?.Sha256 != was.AppendSha256)
-                    return (null, null, $"{GuidelinesChanged} 단계 {i + 1} 모델별 덧붙임: 실행 전 확인 {was.AppendSha256?[..12] ?? "없음"} / 지금 {now.Append?.Sha256[..12] ?? "없음"}");
-            }
-        }
-
-        var runId = Guid.NewGuid().ToString("N")[..10];
-        var meta = new CallMeta(null, []) { Reason = reason, Provenance = RunProvenance(plan!) };
-        var (results, _) = await RunGraphAsync(runId, modeName, plan!.Steps, nodes!, [.. plan.Steps.Select(_ => new StepMaterial(new PromptInput(input, "", []), meta))], ct, tool);
-        return (runId, results, null);
-    }
-
-    /// <summary>RunFixedModeAsync의 실행 전 확인: 단계마다 역할·에이전트·모델·지침. 외부 호출 없음.</summary>
+    /// <summary>--golden replay 사례의 실행 전 확인: 단계마다 역할·에이전트·모델·지침. 외부 호출 없음.</summary>
     public (IReadOnlyList<(string Role, string Agent, string Model, GuidelinesProvenance Guidelines, string? Effort, string? AppendSha256)>? Steps, string? Error) PreviewFixedMode(
-        string modeName, IReadOnlyList<string>? agentOverrides, int inputLength, bool withoutGuidelines = false, bool requireSearchLast = false,
-        IReadOnlyList<string>? reasoningOverrides = null)
+        string modeName, IReadOnlyList<string>? agentOverrides, int inputLength, IReadOnlyList<string>? reasoningOverrides = null)
     {
-        var (plan, _, error) = PlanFixedMode(modeName, agentOverrides, inputLength, withoutGuidelines, requireSearchLast, reasoningOverrides);
+        var (plan, error) = PlanFixedMode(modeName, agentOverrides, inputLength, reasoningOverrides);
         return error is not null ? (null, error) : ([.. plan!.Steps.Select(s => (s.Def.Role, s.Agent.Name, s.Agent.Model, s.Guidelines, s.EffortName, s.Append?.Sha256))], null);
     }
 
-    /// <summary>
-    /// Sequential 모드만 (crash처럼 단계마다 앞 결과를 받는 흐름). 구조화 출력은 요구하지 않는다 (텍스트·웹검색 기록으로 채점).
-    /// requireSearchLast: 단계 2개 이상이고 마지막 단계에 WebSearch가 있어야 한다 (crash 채점은 1단계 = 분류, 마지막 = 검색으로 읽으므로).
-    /// </summary>
-    /// <returns>계획과 그 단계 연결(실행기에 함께 넘긴다). 문제가 있으면 둘 다 null이고 Error.</returns>
-    private (PreparedPlan? Plan, IReadOnlyList<GraphNode>? Nodes, string? Error) PlanFixedMode(string modeName, IReadOnlyList<string>? agentOverrides, int inputLength, bool withoutGuidelines,
-        bool requireSearchLast, IReadOnlyList<string>? reasoningOverrides = null)
+    /// <summary>Sequential 모드만. 구조화 출력은 요구하지 않는다 (응답의 '## 지적'을 읽어 채점).</summary>
+    private (PreparedPlan? Plan, string? Error) PlanFixedMode(string modeName, IReadOnlyList<string>? agentOverrides, int inputLength,
+        IReadOnlyList<string>? reasoningOverrides)
     {
         ModeStore.Loaded loaded;
         try { loaded = store.Load(); }
-        catch (ModeConfigException ex) { return (null, null, $"[모드 설정 오류] {ex.Message}"); }
+        catch (ModeConfigException ex) { return (null, $"[모드 설정 오류] {ex.Message}"); }
 
         if (!loaded.File.Modes.TryGetValue(modeName, out var mode))
-            return (null, null, UnknownMode(modeName, loaded));
+            return (null, UnknownMode(modeName, loaded));
         if (mode.Steps.Count == 0 || mode.Flow != ModeFlow.Sequential)
-            return (null, null, $"[모드 '{modeName}'] 골든 다단계 실행은 Sequential 모드만 됩니다 (지금 {mode.Steps.Count}단계, {mode.Flow}).");
-        if (requireSearchLast && (mode.Steps.Count < 2 || mode.Steps[^1].WebSearch is null))
-            return (null, null, $"[모드 '{modeName}'] crash 사례는 단계가 2개 이상이고 마지막 단계에 WebSearch가 있는 모드여야 합니다 " +
-                          $"(1단계 = 분류, 마지막 = 검색으로 채점. 지금 {mode.Steps.Count}단계, 마지막 WebSearch {(mode.Steps[^1].WebSearch is null ? "없음" : "있음")}). case.json의 mode·--mode를 확인하세요.");
-        var (nodes, graphError) = ModeGraph.Resolve(mode);
-        if (graphError is not null) return (null, null, $"[모드 '{modeName}'] {graphError}");
+            return (null, $"[모드 '{modeName}'] 골든 다단계 실행은 Sequential 모드만 됩니다 (지금 {mode.Steps.Count}단계, {mode.Flow}).");
+        var (_, graphError) = ModeGraph.Resolve(mode);
+        if (graphError is not null) return (null, $"[모드 '{modeName}'] {graphError}");
 
         var maxChars = mode.MaxInputChars ?? Options.Budget.MaxInputChars;
         if (maxChars > 0 && inputLength > maxChars)
-            return (null, null, $"[입력이 너무 깁니다] {inputLength:N0}자 / 상한 {maxChars:N0}자 (모드 '{modeName}').");
+            return (null, $"[입력이 너무 깁니다] {inputLength:N0}자 / 상한 {maxChars:N0}자 (모드 '{modeName}').");
 
-        var (plan, error) = BuildPlan(loaded, modeName, mode, agentOverrides, withoutGuidelines, reasoningOverrides);
-        if (error is not null) return (null, null, error);
-        if (FixedCodexWithoutEvidence(modeName, plan!) is { } codexError) return (null, null, codexError);
-        return (plan, nodes, null);
+        var (plan, error) = BuildPlan(loaded, modeName, mode, agentOverrides, reasoningOverrides: reasoningOverrides);
+        if (error is not null) return (null, error);
+        if (FixedCodexWithoutEvidence(modeName, plan!) is { } codexError) return (null, codexError);
+        return (plan, null);
     }
 
     /// <summary>
@@ -795,7 +722,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
                 if (kind == StepKind.CodexRepo)
                 {
                     var made = await Task.Run(() => ReviewWorkFolder.Prepare(ReviewWorkFolder.BaseFor(runner.LogPath), context, Options.Context, Environment.CurrentDirectory, ct,
-                        ReviewWorkFolder.Style.Codex, folderNotes.Add), ct);
+                        folderNotes.Add), ct);
                     if (made.Error is not null) return $"[첨부 코드 오류] {made.Error}";
                     folder = made.Folder;
                     supplement = made.Focus!.Trim();
@@ -970,7 +897,6 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             ContextPrefix = prompt.ContextPrefix,
             ModePromptCache = p.PromptCache,
             Images = prompt.Images,
-            WebSearch = p.Def.WebSearch,
             Output = p.Output,
             OutputSections = p.OutputSections,
             ReasoningOverride = p.Reasoning,

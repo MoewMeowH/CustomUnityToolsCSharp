@@ -19,7 +19,7 @@ public static class UsageExtractor
         ["prompt_tokens_details", "cache_creation_tokens"],
         ["input_tokens_details", "cache_write_tokens"],
         ["cache_write_tokens"],
-        ["usage", "cache_creation_input_tokens"], // claude-cli 결과 JSON
+        ["usage", "cache_creation_input_tokens"], // 옛 claude-cli 기록
     ];
 
     /// <summary>캐시 적중 토큰 후보 경로. UsageDetails.CachedInputTokenCount가 비었을 때(OpenAI 호환 Gemini 등)만 쓴다.</summary>

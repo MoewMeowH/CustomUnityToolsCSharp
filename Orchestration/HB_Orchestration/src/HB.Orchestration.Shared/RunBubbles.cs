@@ -1,6 +1,6 @@
 namespace HB.Orchestration.Shared;
 
-/// <summary>실행 말풍선 종류: 실행 시작 줄 · 외부 에이전트 · API 리뷰(sub_*, claude-cli) · /self-review 기록.</summary>
+/// <summary>실행 말풍선 종류: 실행 시작 줄 · 외부 에이전트 · API 리뷰(sub_*, 옛 claude-cli 기록) · /self-review 기록.</summary>
 public enum RunBubbleKind
 {
     Start,

@@ -50,17 +50,6 @@ public sealed class GoldenTests
         Assert.Empty(GoldenScorer.Score(c, [F("b", "ResultSaver.cs", 10, "장치 이름")]).Found);
     }
 
-    [Theory]
-    [InlineData("threads와 loads", "ADS", false)]   // 영문 키워드는 단어 안에서 맞지 않는다
-    [InlineData("NTFS ADS 우회", "ADS", true)]
-    [InlineData("(ADS)로", "ADS", true)]
-    [InlineData("Assets/csc.rsp에", "rsp", true)]
-    [InlineData("::$DATA", "$DATA", true)]          // 키워드 앞이 기호면 그쪽은 경계를 안 본다
-    [InlineData("대체데이터스트림", "데이터", true)] // 한국어는 부분 문자열
-    [InlineData("ArgumentOutOfRangeException 발생", "ArgumentOutOfRange", true)] // 오른쪽은 보지 않는다 (식별자 앞부분)
-    public void Ascii_keywords_match_on_word_boundaries(string text, string keyword, bool expected) =>
-        Assert.Equal(expected, GoldenScorer.ContainsKeyword(text, keyword));
-
     [Fact]
     public void Keyword_is_case_insensitive_and_reads_detail()
     {
@@ -294,6 +283,8 @@ public sealed class GoldenTests
         Directory.CreateDirectory(Path.Combine(d.Root, "_보관"));
         Directory.CreateDirectory(Path.Combine(d.Root, ".git"));       // 골든 폴더를 별도 저장소로 둠
         Directory.CreateDirectory(Path.Combine(d.Root, "_company"));   // 따로 돌리는 사례 묶음
+        var crash = d.Add("crash-old", """{ "id": "crash-old", "kind": "crash", "mode": "crash" }""",
+            expected: """[ { "id": "T", "step": "triage", "keywords": ["원인"] }, { "id": "S", "step": "search", "urls": ["example.com/1"] } ]""");   // 채점을 없앤 예전 사례
 
         var (cases, errors) = GoldenCaseLoader.LoadMany(d.Root, "all");
 
@@ -301,6 +292,7 @@ public sealed class GoldenTests
         Assert.Equal(["a", "b"], cases.Select(c => c.Info.Id));
         Assert.Equal("설계", Assert.Single(cases[0].Traps).Why);
         Assert.Equal((40, 42), (cases[0].Expected[0].From, cases[0].Expected[0].To));
+        Assert.Contains("crash 사례 채점은 없앴습니다", GoldenCaseLoader.Load(crash).Error);   // 이름을 대고 돌리면 거절
     }
 
     [Theory]

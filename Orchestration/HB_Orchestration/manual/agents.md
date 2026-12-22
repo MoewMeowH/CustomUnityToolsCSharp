@@ -25,7 +25,7 @@
 
 agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서만 돕니다 (밖이면 바로 실패, agy가 스스로 올라가면 카나리를 다시 돌릴 때까지 실패). 강도는 모델 이름 끝에 붙습니다 (`agy models`).
 
-제공사는 셋입니다. 2026-12-19부터 API 호출 제공사(OpenAI · Gemini · Fireworks API, claude-cli)는 원본 설정에 두지 않습니다 — 코드와 아래 필드 설명은 남아 있습니다.
+제공사는 셋입니다. 2026-12-19부터 API 호출 제공사(OpenAI · Gemini · Fireworks API)는 원본 설정에 두지 않습니다 — `openai-compatible` 코드는 `local`이 쓰므로 아래 필드 설명과 함께 남아 있습니다. `claude-cli`(Claude API 키)와 `openai-responses`(웹검색 단계) 제공사는 2026-12-22에 코드까지 지웠습니다. 예전 호출 기록은 대시보드에서 그대로 보입니다.
 
 | 제공사 | Type |
 |---|---|
@@ -62,7 +62,7 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 | 키 | 생략하면 | 의미 |
 |---|---|---|
 | `Type` | — | 아래 Type 표 |
-| `ExecutablePath` | `claude`는 PATH, `codex`는 npm 전역 설치 → PATH | `claude-cli` · `codex-cli` 전용. 실행 파일 절대 경로 |
+| `ExecutablePath` | npm 전역 설치 → PATH | `codex-cli` 전용. 실행 파일 절대 경로 |
 | `Endpoint` | (OpenAI는 비움) | API 주소. 아래 주소 표 |
 | `ApiKeyEnv` | (로컬처럼 키가 필요 없으면 생략) | API 키를 담은 **환경 변수 이름** (`OPENAI_API_KEY` · `GEMINI_API_KEY` · `FIREWORKS_API_KEY`). 키 값은 서버 프로세스가 시작될 때 물려받은 값만 보입니다 |
 | `TimeoutSeconds` | SDK 기본 100초 | 요청 하나의 네트워크 타임아웃(초). 에이전트에 값이 없을 때 적용 |
@@ -71,6 +71,7 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 | `ImageDetail` | 보내지 않음 (= 제공사 기본값) | 이미지 부분에 실을 `detail` 값 (OpenAI: `auto` · `low` · `high` · `original`) |
 | `Stream` | `false` | `openai-compatible` 전용. 응답을 스트리밍으로 받아 한 응답으로 합칩니다. 원본 설정은 `gemini`에만 켭니다 — 스트리밍이 아니면 carbon · argon 출력이 32,768 토큰(추론 포함)에서 끊깁니다 |
 | `StructuredOutput` | `Prompt` | 구조화 출력 요청 방식. 아래 [구조화 출력](#구조화-출력-structuredoutput) |
+| `MonthlyCreditUsd` · `CreditResetDay` | 없음 · 1일 | 대시보드 첫 화면 플랫폼 표에 지난 갱신일(매달 1~28)부터의 사용량을 크레딧 대비로 보입니다. 호출 기록으로 센 값이고 서버 동작에는 쓰지 않습니다 |
 
 `ImageDetail`이 제공사 단위인 까닭: Gemini OpenAI 호환 엔드포인트가 이 필드를 문서화하지 않습니다.
 
@@ -79,8 +80,6 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 | 값 | 뜻 |
 |---|---|
 | `openai-compatible` | Chat Completions — OpenAI · Gemini · Fireworks · Ollama · LM Studio |
-| `openai-responses` | OpenAI Responses API, 웹검색 단계용 |
-| `claude-cli` | 아래 [claude-cli 제공사](#claude-cli-제공사-sub_-모드) |
 | `codex-cli` | 아래 [codex-cli 제공사](#codex-cli-제공사-sol-자리) |
 
 **Endpoint**
@@ -104,8 +103,6 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 | `TimeoutSeconds` | 제공사 값 → SDK 기본 100초 | 요청 하나의 네트워크 타임아웃(초). 긴 응답을 쓰는 모델(sol 등)만 길게 잡을 때 씁니다. 대시보드 에이전트 표의 "타임아웃(초)" 칸 |
 | `MaxAttempts` | 제공사 값 → 2 (= 최대 1회 재시도) | 한 단계의 최대 시도 횟수 (첫 시도 포함, 1~5). 아래 [재시도](#재시도) |
 | `Enabled` | 켬 | `false`면 끕니다 |
-| `MaxTurns` | 40 | `claude-cli` 전용. 도구 턴 상한 (`--max-turns`) |
-| `MaxBudgetUsd` | 없음 | `claude-cli` 전용. 실행 1회 비용 상한 USD (`--max-budget-usd`). CLI 추정 기준이라 한 응답만큼 넘을 수 있습니다 |
 | `Vision` | `true` | 이미지 입력을 받는 모델인지. `false`인 에이전트가 낀 모드에 `images`가 오면 실행 전에 거절합니다 |
 | `StructuredOutput` | 제공사 값 → `Prompt` | 아래 [구조화 출력](#구조화-출력-structuredoutput) |
 | `ReasoningEffort` | 보내지 않음 | 추론 강도. 아래 [추론 강도](#추론-강도-reasoningeffort) |
@@ -145,8 +142,8 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 - **에이전트 전용**입니다. 같은 제공사라도 모델마다 받는 값이 달라 제공사 기본값은 없습니다.
 - 비우면 보내지 않는다 = 제공사 · 모델 기본값.
 - 목록에 없는 값이면 그 에이전트를 건너뜁니다.
-- `max`는 codex-cli · claude-cli 에이전트만 받습니다. 그 밖의 제공사에 주면 설정은 그 에이전트를 건너뛰고, `run_mode` 덮어쓰기 · 대시보드 저장은 오류로 돌려줍니다 (MEAI에 max 값이 없어 API로는 보내지 않음).
-- 나가는 필드: Chat Completions는 `reasoning_effort`, Responses(openai-web)는 `reasoning.effort`.
+- `max`는 codex-cli 에이전트만 받습니다. 그 밖의 제공사에 주면 설정은 그 에이전트를 건너뛰고, `run_mode` 덮어쓰기 · 대시보드 저장은 오류로 돌려줍니다 (MEAI에 max 값이 없어 API로는 보내지 않음).
+- 나가는 필드: Chat Completions의 `reasoning_effort`.
 
 덮어쓰기:
 
@@ -170,7 +167,6 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 | Gemini OpenAI 호환 | low~high (xhigh 매핑 없음, 3.x · 4는 끌 수 없음) |
 | Fireworks | low~xhigh · none (모델별 기본값 문서 없음) |
 | codex-cli gpt-6.3-astra | low~max (none은 서버가 먼저 막음, 기본 medium) |
-| claude-cli | low~max (none은 서버가 먼저 막음) |
 
 **Gemini OpenAI 호환의 특이점**
 
@@ -256,7 +252,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 | `CachedInputPerMillion` | 입력과 같음 | 캐시 읽기 |
 | `CacheWritePerMillion` | 입력과 같음 | 캐시 쓰기. OpenAI GPT-5.6 이후는 입력의 1.25배. 쓰기 토큰은 호출 기록 `CacheWriteTokens` |
 | `OutputPerMillion` | — | 출력 |
-| `WebSearchPerThousand` | — | 웹검색 단계를 쓰는 모델만. 1,000회당 USD |
+| `WebSearchPerThousand` | — | 예전 웹검색 기록의 비용 계산용. 1,000회당 USD |
 
 - 키는 에이전트 이름이 아니라 **모델 ID**(기록에 남는 값)입니다.
 - 지금 안 쓰는 예전 모델도 남겨 두면 예전 기록의 비용이 계속 계산됩니다.
@@ -278,129 +274,19 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 
 누가 쓰나: 서버는 비용 계산에 쓰지 않습니다 (설정을 읽을 때 `Changes` 문제만 경고). 대시보드 비용과 골든 실행 전 비용 추정이 씁니다.
 
-## claude-cli 제공사 (`sub_*` 모드)
+## `sub_*` 모드 (검토형 리뷰)
 
-검토형 서브에이전트(self-reviewer 등)를 Claude Code 구독 대신 **Anthropic API 키**로 돌립니다. 2026-11-04부터 `sub_*`의 기본은 `codex_cli_sol`(Codex 구독)이고, 이 제공사는 Codex 한도 소진 때의 대체(`FallbackAgent`)였습니다. 2026-12-19부터 원본 설정에 이 제공사 · 에이전트가 없고 `sub_*`에 대체도 없습니다 (API 호출을 쓰지 않음).
-
-- 서버가 `claude --safe-mode --restricted --strict-mcp-config -p`를 읽기 전용 에이전트로 띄웁니다.
-- claude-cli로 돌 때 `sub_self` · `sub_perf` · `sub_security`는 작업 폴더가 저장소 사본입니다 (모드의 `RepoCopy`). 사본 목록은 `git ls-files --cached --others --exclude-standard` — 추적 파일과 `.gitignore` 밖 새 파일입니다. 에이전트가 Glob · Grep으로 찾아 Read로 읽습니다. `sub_direction`은 지휘자가 넘긴 파일만 받습니다. (Codex로 돌 때는 단계의 `CodexMaterial`을 따릅니다 — sub_* 넷 모두 `Repository`.)
-- 사본에서 빼는 것: `.gitignore` 대상 · 이진 · 큰 파일, 지시 · 규칙 · 계획 문서 · `docs/preflight`, `DenyPatterns`, 비밀 모양 이름(`.mcp*.json` · `.mcp*.json.*`(백업) · SSH 키 `id_rsa*` 등 · `*.ppk` · `.npmrc` · `.netrc` · `.git-credentials` · `*.tfstate` · `*.har` · `*.log` · `appsettings.*.json` · `google-services.json` · 이름에 secret · token이 든 설정 파일). 코드 · 에셋 안에 박힌 비밀은 이름으로 거르지 못합니다. 더 빼려면 `Context.DenyPatterns`에 넣습니다.
-- diff에 든 파일이 사본에서 빠지면 결과 끝에 `(사본에서 뺀 변경 파일: …)`이 붙습니다. 전체를 보게 하려면 그 파일을 `context`로 넘깁니다.
-- **`--bare`는 쓰지 않습니다.** `--tools`에 Glob · Grep을 줘도 Read만 나옵니다 (Claude Code 2.1.312).
-
-모드 · 에이전트:
+검토형 서브에이전트(self-reviewer 등)와 같은 검토를 `codex_cli_sol`(Codex 구독)로 돌립니다. 한도 소진이면 대체 없이 실패합니다.
 
 | 항목 | 값 |
 |---|---|
 | 모드 | `sub_self` · `sub_perf` · `sub_security` · `sub_direction` |
-| 역할 | `SubSelf` · `SubPerf` · `SubSecurity` · `SubDirection` = 각 검토형 서브에이전트 정의 본문 (읽는 것만 작업 폴더 · Read 기준) |
-| 에이전트 | (2026-12-18까지) 기본 `codex_cli_sol` · 한도 소진 대체 `claude_cli_opus` 공용 = claude-opus-5-5 · effort medium · MaxTurns 40 · MaxBudgetUsd 2 · 재시도 없음 (제공사도 MaxAttempts 1) |
+| 역할 | `SubSelf` · `SubPerf` · `SubSecurity` · `SubDirection` = 각 검토형 서브에이전트 정의 본문 (읽는 것만 작업 폴더 기준) |
+| 자료 | 넷 모두 `CodexMaterial: Repository` — [작업 폴더](#작업-폴더-reviewworkfolder) |
 
-`sub_*`는 `/self-review`의 기본입니다. `/cross-review`(main · high) 2단계와 `perf_*` ownReview는 외부 쪽 sol도 Codex라 기본이 서브에이전트입니다. 서브에이전트는 `/self-review sub …`로 고르거나 한도 · 크레딧이 소진됐을 때도 씁니다.
+`sub_*`는 `/self-review`의 기본입니다. `/cross-review`(main · high) 2단계와 `perf_*` ownReview는 외부 쪽 sol도 Codex라 기본이 서브에이전트입니다. 서브에이전트는 `/self-review sub …`로 고르거나 한도가 소진됐을 때도 씁니다.
 
-### 실행
-
-```
-claude --safe-mode --restricted --strict-mcp-config -p --no-session-persistence --output-format json
-  --model <Model> --effort <ReasoningEffort> --max-turns <MaxTurns> [--max-budget-usd <MaxBudgetUsd>]
-  --permission-mode dontAsk --tools Read,Glob,Grep
-  --settings <폴더 밖 읽기 막음 · 훅 끔>
-  --append-system-prompt-file <역할 + 출력 형식 + 공통 규칙 + 지침>
-```
-
-사용자 프롬프트는 stdin, 작업 폴더는 [아래](#작업-폴더).
-
-플래그를 고른 까닭:
-
-- `blockReadsOutsideWorkingDirectories`는 상대 · 절대 경로 모두 폴더 밖 읽기를 거절합니다.
-- `--restricted`는 사용자 · 프로젝트 · 로컬 설정 파일을 무시하고, `--settings`만 적용하고, 파일 도구를 작업 폴더로 제한합니다.
-- `--safe-mode`는 CLAUDE.md · 스킬 · 플러그인 · 훅 · MCP · 커스텀 명령을 끕니다. `--strict-mcp-config`는 MCP 서버를 하나도 붙이지 않게 합니다.
-- 훅은 `--settings`의 `disableAllHooks`로도 끕니다.
-- `claude -p`는 세션 기록(소스 사본 포함)을 `~/.claude/projects`에 남깁니다. `--no-session-persistence`로 끕니다.
-
-실행 파일 찾기:
-
-- `ExecutablePath`(절대 경로만) 또는 PATH의 **절대 경로 항목에서만** `claude.exe`를 찾습니다.
-  - 까닭: 상대 이름을 넘기면 Windows가 서버의 현재 폴더(프로젝트 루트)를 먼저 찾아, 거기 놓인 claude.exe가 키를 받을 수 있습니다.
-- npm 설치본(claude.cmd)은 찾지 않습니다. 그런 PC는 `ExecutablePath`에 실행 파일을 넣습니다.
-
-### 과금 · 키
-
-- 자식 프로세스에만 `ANTHROPIC_API_KEY` = `ApiKeyEnv`(기본 `HB_REVIEWER_API_KEY`) 값을 줍니다.
-- 자식 환경에서 지우는 것:
-  - `ANTHROPIC_AUTH_TOKEN` · `CLAUDE_CODE_OAUTH_TOKEN` · 클라우드 제공사 플래그 · `ANTHROPIC_BASE_URL`
-  - 키를 담은 원래 변수
-  - 이름이 `_API_KEY` · `_ADMIN_KEY` · `_TOKEN` · `_SECRET`으로 끝나는 변수 (다른 제공사 키)
-- 설정 · 실행 기록(record의 ToString)에 키 값은 찍히지 않습니다.
-- 키가 비어 있으면 서버가 시작하지 않습니다. 틀린 키는 구독으로 넘어가지 않고 실패합니다 (Claude Code 2.1.312).
-- `ApiKeyEnv`에 `ANTHROPIC_API_KEY`를 쓰면 에이전트를 건너뜁니다. 사용자 환경 변수로 두면 Claude Code 자체가 API 과금으로 바뀌기 때문입니다.
-- 제공사에 `MonthlyCreditUsd` · `CreditResetDay`(매달 1~28, 비우면 1일)를 넣으면 대시보드 첫 화면 플랫폼 표에 지난 갱신일부터의 사용량이 크레딧 대비로 보입니다. 호출 기록으로 센 값이고 서버 동작에는 쓰지 않습니다.
-
-키는 각 프로젝트 `.mcp.json`의 `env`로 넘깁니다.
-
-```json
-"env": { "HB_REVIEWER_API_KEY": "${HB_REVIEWER_API_KEY:-}" }
-```
-
-환경 변수를 새로 넣었으면 Claude Code(백그라운드에 남은 claude 프로세스 포함)를 모두 끄고 다시 켜야 MCP 서버가 값을 받습니다. /mcp 재연결만으로는 옛 환경 그대로입니다.
-
-### 작업 폴더
-
-- 서버가 `<데이터 폴더>/review_in/<임의>/`에 `context`가 가리키는 파일을 **파일 전체**로, 상대 경로 그대로 복사합니다.
-  - 경로 규칙 · 추가 루트 `@이름/` · 전송 금지 · 파일 크기 상한은 첨부와 같습니다.
-  - 합계 4,000,000바이트 상한.
-- 프롬프트의 첨부 절에는 본문 대신 두 목록만 들어갑니다:
-  - **파일 목록** (경로 · SHA-256 앞 12자 — 기록에 남아 나중에 대조)
-  - "이번 검토의 중심" (경로:줄)
-- 본문을 보내지 않으므로 모드 입력 상한(MaxInputChars)은 input에만 적용합니다.
-- context가 없으면 실행하지 않습니다 (claude-cli). codex-cli는 아래 "자료 방식"을 따릅니다.
-- API 제공사 단계와는 한 모드에 섞을 수 있습니다 — 단계마다 입력 · 호출 정보를 따로 만들고, API 단계에는 작업 폴더를 싣지 않습니다. claude-cli와 codex-cli는 폴더 모양이 달라 한 모드에 섞지 않습니다.
-- claude-cli는 images · followUp을 받지 않습니다.
-
-**정의 색인** (`DefinitionIndex`): claude -p가 Read만 주므로, 파일 목록에 줄 수와 정의 위치를 붙입니다.
-
-```
-정의: class X 12 · Run() 40 · …
-```
-
-- 대상: C# · Python · Markdown · JSON 얕은 키 · PowerShell. 줄 단위 정규식이라 대략의 위치입니다.
-- 파일당 80개 · 전체 2만 자 · 1MB 이하 UTF-8 파일만.
-
-### 결과
-
-- CLI JSON의 `result`가 응답입니다.
-- 토큰: 입력 = 캐시 안 됨 + 캐시 쓰기 + 캐시 읽기. 캐시 읽기 · 쓰기는 따로 기록합니다.
-- 단가 `claude-opus-5-5`: 입력 4 / 읽기 0.2 / 쓰기 5 / 출력 20.
-- usageRaw에 CLI 원문을 남깁니다 (본문 제외: `total_cost_usd` · `num_turns` · `permission_denials` …).
-
-실패 처리:
-
-| 상황 | 처리 |
-|---|---|
-| `error_max_turns` · `error_max_budget_usd` · refusal | 재시도 없는 실패. 이때도 결과 JSON의 토큰 · usageRaw를 실패 기록에 남겨 비용에서 빠지지 않습니다 |
-| "credit balance" 문구 | 상태 코드와 상관없이 Quota |
-| 429 · 5xx | [재시도](#재시도) 규칙대로 |
-| CLI가 입력을 읽기 전에 끝남 (인자 오류 · 판 변경) | 네트워크 오류가 아니라 CLI 출력으로 실패를 남깁니다 |
-| 추론 강도 `none` | 거절 (Opus 5.5는 thinking을 끌 수 없음) |
-| 결과 JSON에 `permission_denials`가 있음 | `[경고] claude-cli 도구 사용 N건이 거절됨` |
-| 결과에 `result` · `usage`가 없음 | CLI 판이 바뀐 것으로 보고 실패 |
-
-시간: 에이전트 · 제공사 `TimeoutSeconds`(없으면 15분)를 넘으면 프로세스 트리를 끝내고, 종료를 기다린 뒤(작업 폴더 잠김 방지) Timeout으로 남깁니다.
-
-### 크레딧 소진 대체
-
-- claude-cli 단계는 그 제공사의 최근 판정 가능한 기록(성공 또는 Quota)이 1시간 안의 Quota면, 호출 없이 `[실패] Quota (최근) …`를 돌려줍니다. 지휘자는 서브에이전트로 대신합니다.
-- 1시간 뒤에는 한 번 시도합니다.
-  - 까닭: 계속 막으면 성공 기록이 생기지 않아, 크레딧을 채워도 풀리지 않습니다.
-  - 크레딧이 없을 때 실패 호출은 비용 0입니다. 충전 뒤 최대 1시간이면 풀립니다.
-- 대시보드 첫 화면:
-  - `API 리뷰(sub_*) 이번 달 N회 · $X` (claude-cli 제공사 기준, 단가 없는 기록은 건수로)
-  - 마지막 판정 가능한 기록이 Quota면 `크레딧 소진 — 서브에이전트로 대체 중` (1시간이 지났으면 `다음 호출에서 다시 시도`)
-- 절차는 `/self-review` 명령 파일 "API 리뷰".
-
-### ownReview로 쓸 때
-
-`/cross-review` 2단계 · `perf_*`에서:
+ownReview로 쓸 때 (`/cross-review` 2단계 · `perf_*`):
 
 - 응답 본문(`## 지적`부터)만 넣습니다.
 - reason 태그는 `[ownReview:sub_self]` · `[ownReview:sub_perf]` · `[ownReview:sub_self+sub_security]`.
@@ -408,7 +294,7 @@ claude --safe-mode --restricted --strict-mcp-config -p --no-session-persistence 
 
 ## codex-cli 제공사 (sol 자리)
 
-외부 에이전트의 sol 자리(웹검색 단계 밖)를 OpenAI API 대신 **Codex CLI + ChatGPT 구독 로그인**으로 돌립니다 (2026-11-21부터 — 처음은 `review_main`만). 코드 리뷰 단계는 리뷰어가 저장소 사본에서 정의 · 호출부를 직접 찾아 읽습니다 (지휘자가 고른 첨부에 갇히지 않게). 판정 · 설계 단계는 첨부 본문을 받습니다 — 아래 "자료 방식".
+외부 에이전트의 sol 자리를 OpenAI API 대신 **Codex CLI + ChatGPT 구독 로그인**으로 돌립니다 (2026-11-21부터 — 처음은 `review_main`만). 코드 리뷰 단계는 리뷰어가 저장소 사본에서 정의 · 호출부를 직접 찾아 읽습니다 (지휘자가 고른 첨부에 갇히지 않게). 판정 · 설계 단계는 첨부 본문을 받습니다 — 아래 "자료 방식".
 
 ### 실행
 
@@ -498,14 +384,19 @@ Git 조회는 디스크 허용 목록과 함께 고정 HEAD에서도 일반 파�
 
 도구가 켜진 입력에는 evidence_list/search/read, Git 조회 조건과 다음 페이지 커서 안내를 제공합니다. 기존 셸 읽기 안내는 도구를 연결하지 않은 실행에만 넣습니다. 감사 기록은 과거 본문도 경로·커밋·blob·SHA-256·반환 범위만 저장하며 본문·커밋 메시지는 저장하지 않습니다. 외부 CLI 실측은 별도입니다.
 
-### 작업 폴더 (`ReviewWorkFolder` Codex 모양)
+### 작업 폴더 (`ReviewWorkFolder`)
+
+서버가 `<데이터 폴더>/review_in/<임의>/`에 만들고 실행이 끝나면 지웁니다. 경로 규칙 · 추가 루트 `@이름/` · 전송 금지 · 파일 크기 상한은 첨부와 같고, context 파일은 합계 4,000,000바이트까지입니다.
 
 **루트가 git이면** `git ls-files --cached --others --exclude-standard`(추적 · intent-to-add · `.gitignore` 밖 새 파일)의 파일을 작업 트리 상태로 복사합니다.
 
 - 빼는 것:
   - `.gitignore` 대상 파일 · 금지 패턴
   - Codex 지시 · 설정 자리: `AGENTS.md` · `AGENTS.override.md` · `.codex/` · `.agents/` (context로 넘겨도 뺍니다)
+  - 지시 · 규칙 · 계획 문서 · `docs/preflight`
+  - 비밀 모양 이름: `.mcp*.json` · `.mcp*.json.*`(백업) · SSH 키 `id_rsa*` 등 · `*.ppk` · `.npmrc` · `.netrc` · `.git-credentials` · `*.tfstate` · `*.har` · `*.log` · `appsettings.*.json` · `google-services.json` · 이름에 secret · token이 든 설정 파일. 코드 · 에셋 안에 박힌 비밀은 이름으로 거르지 못합니다. 더 빼려면 `Context.DenyPatterns`에 넣습니다.
   - 링크 · 이진 · `MaxFileBytes` 초과
+- diff에 든 파일이 사본에서 빠지면 결과 끝에 `(사본에서 뺀 변경 파일: …)`이 붙습니다. 전체를 보게 하려면 그 파일을 `context`로 넘깁니다.
 - 구현 메모: 금지 패턴은 한 번만 컴파일하고, 링크는 폴더마다 한 번 봅니다. git은 `core.fsmonitor=false`. 사본 만들기는 `Task.Run`에서 합니다.
 - context 파일은 그 위에 덮어 복사합니다 (비추적 diff 포함).
 
@@ -516,8 +407,7 @@ Git 조회는 디스크 허용 목록과 함께 고정 HEAD에서도 일반 파�
 프롬프트에 들어가는 것:
 
 - context의 `.diff` · `.patch` **본문**
-- 나머지 context의 "중심 (경로:줄)" 목록
-- 정의 색인은 넣지 않습니다 (rg로 찾습니다).
+- context 파일 목록 (경로 · SHA-256 앞 12자 · 줄 수 — 기록에 남아 나중에 대조)와 "중심 (경로:줄)" 목록
 - 읽는 법 안내: 파이프 없는 `rg -n '^' 경로`로 읽습니다. 샌드박스 PowerShell은 CP949로 내보내 `Get-Content` · 파이프를 거친 한글이 깨지고, Git Bash는 샌드박스에서 돌지 않습니다 (0.165.0 실측).
 
 **주의**: 읽기 전용 샌드박스는 쓰기만 막습니다 — 디스크 전체를 읽을 수 있습니다. 셸 명령의 네트워크는 막힙니다.
@@ -573,9 +463,9 @@ codex-cli 단계가 자료를 받는 길입니다.
 
 ### 한도 소진 대체 (`StepDefinition.FallbackAgent`)
 
-2026-12-19부터 기본 모드에는 대체가 없습니다 (그 전에는 `sub_*` → `claude_cli_opus`). Codex 단계는 한도 소진이면 대체 없이 실패합니다. 아래는 모드에 `FallbackAgent`를 넣었을 때의 동작입니다.
+2026-12-19부터 기본 모드에는 대체가 없습니다. Codex 단계는 한도 소진이면 대체 없이 실패합니다. 아래는 모드에 `FallbackAgent`를 넣었을 때의 동작입니다.
 
-- Codex가 `[실패] Quota`면 같은 입력으로 대체 에이전트에 한 번 다시 보냅니다. context는 대체 에이전트의 길로 갑니다 (`claude_cli_opus`면 claude-cli 작업 폴더, API 에이전트면 첨부 본문).
+- Codex가 `[실패] Quota`면 같은 입력으로 대체 에이전트에 한 번 다시 보냅니다. context는 대체 에이전트의 길로 갑니다 (codex-cli가 아니면 첨부 본문).
 - 최근 1시간 안에 Quota 기록이 있으면 Codex를 부르지 않고 바로 대체합니다.
 - 결과 끝에 이유 줄 · 에이전트 교체 줄이 붙습니다. 실패한 호출도 기록에 남습니다.
 - `agents`로 바꾼 실행에는 대체하지 않습니다.
@@ -614,7 +504,6 @@ SDK 자동 재시도(기본 3회, 기록에 안 남음)는 끄고 서버가 직�
 **성공한 시도가 없으면** 입력만 어림합니다: (프롬프트 + 지침 UTF-8 바이트) × 0.3.
 
 - `Timeout` · `Network`은 "출력 미상"으로 표시합니다 (실제 청구는 더 클 수 있습니다).
-- 웹검색 호출은 검색 결과가 입력에 붙으므로 어림이 하한이 됩니다.
 - followUp · 이미지 호출의 바이트 어림은 "하한"으로 표시합니다.
 
 **넣지 않는 것**: HTTP 상태로 거절된 실패(4xx · 5xx · `Quota` · `RateLimit`, 그리고 `Timeout`으로 분류되는 HTTP 408)는 청구되지 않는 것으로 봅니다.
@@ -752,7 +641,7 @@ SDK 자동 재시도(기본 3회, 기록에 안 남음)는 끄고 서버가 직�
 | `calls.jsonl` | 호출 기록. 한 줄 = 시도 1회 (UTF-8, camelCase). 여러 서버 프로세스가 같이 덧붙입니다 |
 | `blobs/<sha256>.txt` | 시스템 프롬프트 · 지침 · modes.json · (선택) 설정 원문, 그리고 **4,096바이트 이상인 프롬프트**. `Records.BlobFolder`로 위치를 바꿀 수 있습니다 |
 | `inflight/<기록 Id>.json` | 호출 중 표시 ([위](#호출-중-표시-inflight)) |
-| `review_in/<임의 이름>/` | `claude-cli` · `codex-cli` 단계의 작업 폴더 (claude는 context 파일 전체 복사, codex는 저장소 추적 파일 사본 + context). 실행이 끝나면 지우고, 남은 것은 하루 뒤 다음 실행이 지웁니다 |
+| `review_in/<임의 이름>/` | `codex-cli` 단계의 작업 폴더 (저장소 추적 파일 사본 + context). 실행이 끝나면 지우고, 남은 것은 하루 뒤 다음 실행이 지웁니다 |
 | `verdicts.jsonl` | `record_verdicts` 판정. 같은 키는 마지막 줄이 이깁니다. `HB_ORCH_VERDICTS_PATH`로 따로 둘 수 있습니다 |
 | `sessions/<pid>.json` | 서버 프로세스별 모드 실행 횟수 |
 | `subagents/<agentId>_<호출 id>.json` | 검토형 서브에이전트가 지휘자에게 넘긴 결과 원문의 보관본 |

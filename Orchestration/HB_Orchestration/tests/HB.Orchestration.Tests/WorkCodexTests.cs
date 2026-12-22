@@ -77,7 +77,7 @@ public sealed class WorkCodexTests
         Assert.False(started);
 
         var noSpec = await Assert.ThrowsAsync<ClaudeCliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "x")],
-            new ChatOptions { AdditionalProperties = new() { [ClaudeCliChatClient.WorkFolderKey] = Path.GetTempPath() } }));
+            new ChatOptions { AdditionalProperties = new() { [CodexCliChatClient.WorkFolderKey] = Path.GetTempPath() } }));
         Assert.Contains("작업 에이전트(Work)", noSpec.Message);
 
         var plain = new CodexCliChatClient(Settings with { Work = false }, (_, _, _) => throw new InvalidOperationException());

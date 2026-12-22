@@ -109,7 +109,7 @@ public sealed record CallRecord
     public IReadOnlyList<string>? Images { get; init; }
 
     /// <summary>
-    /// 이 호출에서 에이전트가 한 웹검색 (modes.json 단계의 WebSearch). 검색 도구를 주지 않은 호출에는 필드 자체를 남기지 않는다.
+    /// 이 호출에서 에이전트가 한 웹검색 (옛 기록 읽기용 — 웹검색 단계는 없앴다). 검색 도구를 주지 않은 호출에는 필드 자체를 남기지 않는다.
     /// 도구를 줬지만 검색하지 않았으면 Calls = 0.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

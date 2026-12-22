@@ -281,7 +281,6 @@ public static class GoldenScorer
     /// 리뷰 채점(판 2)의 키워드 검사. 대소문자 무시 포함 검사이고, 키워드 첫 글자가 ASCII 영숫자면 그 앞,
     /// 끝 글자가 ASCII 영숫자면 그 뒤도 ASCII 영숫자가 아니어야 한다 ('NUL'이 'null'에 걸리지 않게, W5).
     /// 키워드 끝의 '*'는 앞부분 일치 ("ArgumentOutOfRange*" → "ArgumentOutOfRangeException"). 한국어는 그대로 부분 문자열.
-    /// crash 채점은 예전 <see cref="ContainsKeyword"/>를 그대로 쓴다 (정답지를 다시 보지 않은 채 경계 규칙을 바꾸지 않음).
     /// </summary>
     internal static bool ContainsTerm(string text, string keyword)
     {
@@ -295,23 +294,6 @@ public static class GoldenScorer
             var end = at + term.Length;
             var rightOk = prefix || !Word(term[^1]) || end == text.Length || !Word(text[end]);
             if (leftOk && rightOk) return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// 대소문자 무시 포함 검사. 키워드 첫 글자가 ASCII 영숫자면 그 앞 글자는 ASCII 영숫자가 아니어야 한다
-    /// ("ADS"가 "loads"·"threads" 안에서 맞지 않게, "rsp"는 "csc.rsp"에서는 맞게). 오른쪽은 보지 않는다 —
-    /// 식별자 앞부분 키워드("ArgumentOutOfRange" → "ArgumentOutOfRangeException")를 살리기 위해 (sol rec-4942에서 확인).
-    /// 한국어 키워드는 그대로 부분 문자열.
-    /// </summary>
-    internal static bool ContainsKeyword(string text, string keyword)
-    {
-        static bool Word(char c) => char.IsAsciiLetterOrDigit(c);
-        for (var at = text.IndexOf(keyword, StringComparison.OrdinalIgnoreCase); at >= 0;
-             at = text.IndexOf(keyword, at + 1, StringComparison.OrdinalIgnoreCase))
-        {
-            if (!Word(keyword[0]) || at == 0 || !Word(text[at - 1])) return true;
         }
         return false;
     }

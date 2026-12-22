@@ -15,7 +15,7 @@ namespace HB.Orchestration.Agents.Providers;
 /// 과금은 API 키가 아니라 ChatGPT 구독 로그인(CODEX_HOME의 auth.json)이다 — 키 변수는 자식 환경에서 지운다.
 /// 에이전트는 작업 폴더(<see cref="ReviewWorkFolder"/>, 저장소 추적 파일 사본)에서 셸 명령(rg)으로 직접 찾아 읽는다.
 /// 읽기 전용 샌드박스는 쓰기만 막는다 — 디스크 전체를 읽을 수는 있다 (HB_Chat 실측). 그래서 웹 검색 · 앱 · 플러그인 · 브라우저를 끄고, 사용자 설정을 읽지 않는다.
-/// 실패 종류 · 쓴 토큰 · 기록 원문은 claude-cli와 같은 형(<see cref="ClaudeCliException"/> · <see cref="ClaudeCliRawResponse"/>)으로 넘겨
+/// 실패 종류 · 쓴 토큰 · 기록 원문은 CLI 제공사 공용 형(<see cref="ClaudeCliException"/> · <see cref="ClaudeCliRawResponse"/>)으로 넘겨
 /// AgentRunner · RetryClassifier · UsageExtractor 경로를 그대로 쓴다.
 /// </summary>
 public sealed class CodexCliProvider : IChatClientProvider
@@ -88,6 +88,9 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
 {
     /// <summary>ChatOptions.AdditionalProperties 키: 구조화 출력 스키마 JSON (AgentRunner가 Schema 모드일 때 넣는다 → --output-schema).</summary>
     public const string OutputSchemaKey = "hb.outputSchema";
+
+    /// <summary>ChatOptions.AdditionalProperties 키: 작업 폴더 (ModeRunner → AgentRunner가 넣는다).</summary>
+    public const string WorkFolderKey = "hb.workFolder";
     public const string EvidenceSourceKey = "hb.evidenceSource";
 
     /// <summary>ChatOptions.AdditionalProperties 키: 작업 실행 묶음 (<see cref="WorkExecSpec"/>). 작업 에이전트에만, 작업 에이전트에는 늘.</summary>
@@ -135,7 +138,7 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
         if (list.Any(m => m.Role == ChatRole.Assistant))
             throw new ClaudeCliException("[codex-cli] 앞 응답을 assistant 메시지로 받지 않습니다 — 앞 응답은 user 글에 합쳐 보냅니다 (ModeRunner followUp · 토론).", ErrorKind.Client, retryable: false);
         string? folder = null;
-        if (options?.AdditionalProperties?.TryGetValue(ClaudeCliChatClient.WorkFolderKey, out var f) == true)
+        if (options?.AdditionalProperties?.TryGetValue(WorkFolderKey, out var f) == true)
         {
             if (f is not string s || !Directory.Exists(s))
                 throw new ClaudeCliException("[codex-cli] 작업 폴더가 없습니다.", ErrorKind.Client, retryable: false);
@@ -300,7 +303,7 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
             }
         }
         if (envNames.Count > 0) args.AddRange(["-c", $"shell_environment_policy.exclude=[{string.Join(",", envNames.Select(TomlString))}]"]);
-        if (ClaudeCliChatClient.EffortName(effort) is { } e) args.AddRange(["-c", "model_reasoning_effort=" + TomlString(e)]);
+        if (EffortName(effort) is { } e) args.AddRange(["-c", "model_reasoning_effort=" + TomlString(e)]);
         if (!string.IsNullOrWhiteSpace(system)) args.AddRange(["-c", "developer_instructions=" + TomlString(system)]);
         args.Add("-");
         return args;
@@ -318,6 +321,17 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
     /// <summary>실행 파일 + 인자의 Windows 명령줄 길이 (인자마다 따옴표 · 이스케이프를 넉넉히 센 상한 + 구분 공백).</summary>
     public static int WorkCommandLineLength(string executable, IReadOnlyList<string> args) =>
         CommandLineLength(executable) + args.Sum(a => CommandLineLength(a) + 1);
+
+    /// <summary>MEAI 추론 강도 → CLI 값. none은 GetResponseAsync가 먼저 거절한다.</summary>
+    private static string? EffortName(ReasoningEffort? effort) => effort switch
+    {
+        ReasoningEffort.Low => "low",
+        ReasoningEffort.Medium => "medium",
+        ReasoningEffort.High => "high",
+        ReasoningEffort.ExtraHigh => "xhigh",
+        AgentSettings.Max => "max",
+        _ => null,
+    };
 
     /// <summary>
     /// 작업 실행 결과 해석 — 수집기 기록으로 (<see cref="Parse"/>와 같은 실패 규칙: turn.failed · 답 없음 · usage 없음은 실패).
@@ -460,7 +474,7 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
             if (evidenceSource is not null && Environment.GetEnvironmentVariable(ReviewWorkFolder.XdgConfigHome) is { Length: > 0 } xdg)
                 args.AddRange(["-c", $"mcp_servers.hb_evidence.env={{ {ReviewWorkFolder.XdgConfigHome} = {TomlString(xdg)} }}"]);
         }
-        if (ClaudeCliChatClient.EffortName(effort) is { } e) args.AddRange(["-c", "model_reasoning_effort=" + TomlString(e)]);
+        if (EffortName(effort) is { } e) args.AddRange(["-c", "model_reasoning_effort=" + TomlString(e)]);
         if (!string.IsNullOrWhiteSpace(system)) args.AddRange(["-c", "developer_instructions=" + TomlString(system)]);
         if (schemaFile is not null) args.AddRange(["--output-schema", schemaFile]);
         args.Add("-");

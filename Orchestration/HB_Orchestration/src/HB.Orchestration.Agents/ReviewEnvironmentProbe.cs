@@ -32,7 +32,7 @@ internal static class ReviewEnvironmentProbe
             var path = ReviewExecutablePolicy.SearchPath(root, searchPath ?? Environment.GetEnvironmentVariable("PATH"));
             var executable = tool switch
             {
-                "claude" => ClaudeCliProvider.ResolveExecutable("environment-probe", null, path),
+                "claude" => FindClaude(path),
                 "codex" => CodexCliProvider.ResolveExecutable("environment-probe", null, path),
                 "git" => ReviewExecutablePolicy.Git(root, path) ?? throw new IOException(),
                 _ => throw new ArgumentException("지원하지 않는 관측입니다.")
@@ -43,6 +43,16 @@ internal static class ReviewEnvironmentProbe
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ProviderConfigurationException)
         { return new(tool, "unavailable", null, now); }
+    }
+
+    private static string FindClaude(string path)
+    {
+        var name = OperatingSystem.IsWindows() ? "claude.exe" : "claude";
+        return path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => d.Trim().Trim('"'))
+            .Where(Path.IsPathFullyQualified) // "." 같은 상대 항목은 현재 폴더를 뜻한다
+            .Select(d => Path.Combine(d, name))
+            .FirstOrDefault(File.Exists) ?? throw new FileNotFoundException(name);
     }
 
     internal static (string Status, string? Version) RunVersion(string executable, string path)

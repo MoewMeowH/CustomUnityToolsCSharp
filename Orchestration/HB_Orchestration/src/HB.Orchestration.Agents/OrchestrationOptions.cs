@@ -398,8 +398,7 @@ public sealed class ImageOptions
 public sealed class ProviderOptions
 {
     /// <summary>
-    /// 클라이언트 구현 종류. "openai-compatible"(Chat Completions — OpenAI·Gemini·Fireworks·Ollama·LM Studio)과
-    /// "openai-responses"(OpenAI Responses API — 웹검색 단계용).
+    /// 클라이언트 구현 종류. "openai-compatible"(Chat Completions — OpenAI·Gemini·Fireworks·Ollama·LM Studio) · "codex-cli" · "agy-cli".
     /// </summary>
     public string Type { get; set; } = "openai-compatible";
 
@@ -409,7 +408,7 @@ public sealed class ProviderOptions
     /// <summary>API 키를 담은 환경 변수 이름. 로컬 모델처럼 키가 필요 없으면 비운다.</summary>
     public string? ApiKeyEnv { get; set; }
 
-    /// <summary>claude-cli · codex-cli 전용: 실행 파일 절대 경로. 비우면 claude는 PATH, codex는 npm 전역 설치 → PATH.</summary>
+    /// <summary>codex-cli 전용: 실행 파일 절대 경로. 비우면 npm 전역 설치 → PATH.</summary>
     public string? ExecutablePath { get; set; }
 
     /// <summary>codex-cli 전용: 같은 리뷰 실행에 사본 읽기·검색 MCP 도구를 연결한다. 기본은 기존 셸 탐색.</summary>
@@ -511,17 +510,11 @@ public sealed class AgentOptions
     public StructuredOutputMode? StructuredOutput { get; set; }
 
     /// <summary>
-    /// 추론 강도: none · low · medium · high · xhigh · max (대소문자 무시, max는 codex-cli · claude-cli만). 비우면 보내지 않는다 (제공사·모델 기본값).
+    /// 추론 강도: none · low · medium · high · xhigh · max (대소문자 무시, max는 codex-cli만). 비우면 보내지 않는다 (제공사·모델 기본값).
     /// 제공사 단위 기본값은 두지 않는다 — 같은 제공사라도 모델마다 받는 값이 다르다.
     /// 실행마다 run_mode reasoning · 골든 --reasoning으로 덮어쓸 수 있다.
     /// </summary>
     public string? ReasoningEffort { get; set; }
-
-    /// <summary>claude-cli 전용: 도구를 쓰는 턴 상한 (--max-turns). 비우면 40.</summary>
-    public int? MaxTurns { get; set; }
-
-    /// <summary>claude-cli 전용: 실행 1회 비용 상한 USD (--max-budget-usd, CLI의 추정 기준이라 한 응답만큼 넘을 수 있다). 비우면 걸지 않는다.</summary>
-    public decimal? MaxBudgetUsd { get; set; }
 
     /// <summary>
     /// codex-cli 전용: 이 에이전트는 실제 작업 폴더에 쓴다 (work_main — 샌드박스 셸 · 방 MCP 서버). 작업 모드(ModeDefinition.Work)에서만 쓰이고,

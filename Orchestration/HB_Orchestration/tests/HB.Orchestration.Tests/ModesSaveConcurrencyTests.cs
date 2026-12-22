@@ -111,7 +111,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
         var result = service.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "a", "p", "model", "", true, false, ReasoningEffort: "max")]);
 
         Assert.False(result.Ok);
-        Assert.Contains(result.Errors, e => e.Contains("codex-cli · claude-cli"));
+        Assert.Contains(result.Errors, e => e.Contains("max는 codex-cli 에이전트만"));
         Assert.Equal(original, File.ReadAllText(Path.Combine(_dir, "appsettings.json")));
     }
 

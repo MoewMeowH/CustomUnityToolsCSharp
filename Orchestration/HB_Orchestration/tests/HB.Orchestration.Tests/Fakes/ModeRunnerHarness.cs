@@ -48,7 +48,7 @@ public sealed class ModeRunnerHarness : IDisposable
     /// <summary>대체 에이전트 a2(제공사 plain, 보통 API 제공사 자리)의 클라이언트. withFallbackAgent일 때만 등록된다.</summary>
     public ScriptedChatClient FallbackClient { get; } = new(ScriptedChatClient.Reply("대체 응답"));
 
-    /// <param name="providerType">가짜 제공사의 Type. 제공사 Type을 보는 검사(웹검색 = openai-responses)를 시험할 때 바꾼다.</param>
+    /// <param name="providerType">가짜 제공사의 Type. 제공사 Type을 보는 검사(작업 폴더 = codex-cli)를 시험할 때 바꾼다.</param>
     /// <param name="withFallbackAgent">다른 Type의 제공사 plain · 에이전트 a2를 더한다 (FallbackAgent 시험).</param>
     public ModeRunnerHarness(string? modesJson = null, string guidelines = "# 지침\n- 한글 규칙\n", string settings = """{ "Orchestration": { "Providers": { "fake": { "ApiKeyEnv": "FAKE_KEY" } } } }""",
         string providerType = "fake", bool withFallbackAgent = false, Agents.Work.WorkRun? work = null, bool withWorkAgent = false)

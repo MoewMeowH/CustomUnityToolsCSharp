@@ -290,7 +290,6 @@
     else if (get(step, 'Id')) title += ' · ' + get(step, 'Id');
     const badges = [];
     if (flow !== 'Debate' && (same(get(def, 'Return'), 'All') || terminals(def).includes(index))) badges.push('반환');
-    if (get(step, 'WebSearch')) badges.push('웹검색');
     if (get(step, 'FallbackAgent')) badges.push('대체');
     box.append(el('div', { class: 'me-node-title' }, el('span', { text: title }), badges.map((b) => el('span', { class: 'me-chip', text: b }))));
 
@@ -517,7 +516,6 @@
 
     box.append(
       field('자체 검토 필수', checkbox(get(def, 'RequireOwnReview'), (v) => { set(def, 'RequireOwnReview', v ? true : undefined); markDirty(); }), 'run_mode의 ownReview가 없으면 거절'),
-      field('저장소 사본', checkbox(get(def, 'RepoCopy'), (v) => { set(def, 'RepoCopy', v ? true : undefined); markDirty(); }), 'claude-cli 단계의 작업 폴더에 저장소 추적 파일 사본을 깐다'),
       field('프롬프트 캐시', choice([['', '기본 (제공사 설정)'], ['Off', 'Off'], ['Context', 'Context']], get(def, 'PromptCache') || '', (v) => { set(def, 'PromptCache', v || undefined); markDirty(); })),
       field('입력 상한(글자)', numberInput(def, 'MaxInputChars', { min: 1, placeholder: '기본' })));
 
@@ -571,24 +569,6 @@
         }), ' ' + label));
       }
       box.append(field('보는 것', sees, !link.input && link.sees.length === 0 ? '아무것도 보지 않는 단계는 저장이 거절됩니다.' : null));
-    }
-
-    // 웹검색
-    const search = get(step, 'WebSearch');
-    box.append(field('웹검색', checkbox(!!search, (v) => { set(step, 'WebSearch', v ? { MaxCalls: 5, BlockedDomains: [] } : undefined); again(); })));
-    if (search) {
-      const current = data.agents.find((a) => same(a.name, get(step, 'Agent')));
-      if (current && current.providerType !== data.limits.searchProviderType) {
-        box.append(el('div', { class: 'me-warn', text: '이 에이전트는 검색할 수 없습니다 — 제공사 형식이 ' + data.limits.searchProviderType + '여야 합니다.' }));
-      }
-      const domains = get(search, 'BlockedDomains');
-      box.append(
-        field('검색 최대 횟수', numberInput(search, 'MaxCalls', { min: 1, max: data.limits.maxSearchCalls })),
-        field('검색 결과 분량', choice([['', '기본 (medium)'], ['low', 'low'], ['medium', 'medium'], ['high', 'high']], get(search, 'ContextSize') || '', (v) => { set(search, 'ContextSize', v || undefined); markDirty(); })),
-        field('막는 도메인', el('textarea', {
-          rows: 3, placeholder: 'example.com (한 줄에 하나)',
-          oninput: (e) => { set(search, 'BlockedDomains', e.target.value.split('\n').map((d) => d.trim()).filter(Boolean)); markDirty(); },
-        }, Array.isArray(domains) ? domains.join('\n') : '')));
     }
 
     const minSteps = flow === 'Debate' ? 2 : 1;

@@ -46,7 +46,7 @@ public sealed class ModesSnapshot
     /// <summary>제공사별 TimeoutSeconds. 에이전트 칸이 비었을 때 실제로 적용되는 값을 안내하는 데 쓴다.</summary>
     public Dictionary<string, int?> ProviderTimeouts { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>제공사별 Type (openai-compatible · openai-responses …). 웹검색 단계가 검색 가능한 에이전트인지 표시할 때 쓴다.</summary>
+    /// <summary>제공사별 Type (openai-compatible · codex-cli …). 추론 강도 max를 받는지 볼 때 쓴다.</summary>
     public Dictionary<string, string> ProviderTypes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>제공사별 ImageDetail (run_mode images의 detail). 비어 있으면 제공사 기본값. 표시 전용.</summary>
@@ -637,11 +637,7 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
         "이 화면을 연 뒤에 설정 파일이 다른 곳에서 바뀌었습니다. '다시 불러오기' 후 다시 수정하세요.";
 
     /// <summary>MCP 서버가 실행 시 거부할 설정을 저장 전에 걸러낸다.</summary>
-    /// <param name="providerTypes">
-    /// 제공사 이름 → Type. 주면 웹검색 단계도 실행 때와 같이 검사한다 (설정 값 · 검색할 수 있는 제공사 · 구조화 출력과 함께 쓰기)
-    /// — 편집기 저장만 준다. 에이전트 표 저장은 웹검색을 고치지 않으므로 주지 않는다.
-    /// </param>
-    public static SaveResult Validate(string json, IReadOnlyList<AgentInfo> agents, IReadOnlyDictionary<string, string>? providerTypes = null)
+    public static SaveResult Validate(string json, IReadOnlyList<AgentInfo> agents)
     {
         var errors = new List<string>();
         var warnings = new List<string>();
@@ -680,17 +676,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             {
                 if (!roles.Contains(step.Role))
                     errors.Add($"[{name}] 역할 '{step.Role}'이(가) 정의되지 않았습니다.");
-
-                if (providerTypes is not null && step.WebSearch is { } search)
-                {
-                    if (search.Problem() is { } searchProblem)
-                        errors.Add($"[{name}] {step.Role}@{step.Agent}: {searchProblem}");
-                    if (RoleOutput(file, step.Role) is not null)
-                        errors.Add($"[{name}] {step.Role}@{step.Agent}: 구조화 출력(Output)이 있는 역할은 WebSearch와 함께 쓸 수 없습니다.");
-                    if (known.TryGetValue(step.Agent, out var searcher) && providerTypes.TryGetValue(searcher.Provider, out var type)
-                        && !string.Equals(type, OpenAIResponsesProvider.TypeName, StringComparison.OrdinalIgnoreCase))
-                        errors.Add($"[{name}] {step.Role}@{step.Agent}: WebSearch는 제공사 Type이 '{OpenAIResponsesProvider.TypeName}'인 에이전트에서만 됩니다 (지금 '{type}').");
-                }
 
                 if (agents.Count == 0) continue; // MCP appsettings를 못 읽었으면 에이전트 검사는 건너뜀
 

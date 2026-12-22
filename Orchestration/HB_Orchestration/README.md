@@ -68,8 +68,8 @@ HB_Orchestration/
 | 문서 | 내용 |
 |---|---|
 | [설치 · 빌드 · 실행](manual/setup.md) | 패키지 · 빌드, `HB_Orchestration.bat` 메뉴 · 설정, publish와 실행 중인 서버, 빌드 에러 |
-| [에이전트 설정](manual/agents.md) | `appsettings.json` 필드, 제공사(claude-cli · codex-cli 포함), 재시도, 비용 추정, 응답 검사기, 데이터 폴더, 재시작이 필요한 경우 |
-| [모드와 run_mode](manual/modes.md) | `modes.json` 구조(역할 · 모드 · 단계), 웹검색 · 토론, run_mode 인자 · 결과 형식, 구조화 출력, save_result · record_verdicts, 토큰 절약 |
+| [에이전트 설정](manual/agents.md) | `appsettings.json` 필드, 제공사(codex-cli · agy-cli 포함), 재시도, 비용 추정, 응답 검사기, 데이터 폴더, 재시작이 필요한 경우 |
+| [모드와 run_mode](manual/modes.md) | `modes.json` 구조(역할 · 모드 · 단계), 토론, run_mode 인자 · 결과 형식, 구조화 출력, save_result · record_verdicts, 토큰 절약 |
 | [프로젝트에 연결하기](manual/project-setup.md) | 처음 설치, 동기화 스크립트, 명령 · 훅 목록, Unity CLI 연동 |
 | [대시보드](manual/dashboard.md) | 화면별 설명 (호출 · 모드 · 판정 · 세션 · 채팅방 등) |
 | [골든 세트](manual/golden.md) | 프롬프트 · 모드 · 모델을 바꿀 때 하는 회귀 평가 |

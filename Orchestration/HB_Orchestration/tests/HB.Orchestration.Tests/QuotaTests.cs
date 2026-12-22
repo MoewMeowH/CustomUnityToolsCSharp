@@ -87,10 +87,9 @@ public sealed class QuotaTests
 
     private const string Modes = """
         {
-          "Roles": { "Rev": { "Prompt": "역할", "Output": "findings" }, "Tri": { "Prompt": "분류자" }, "Sea": { "Prompt": "검색자", "UseGuidelines": false } },
+          "Roles": { "Rev": { "Prompt": "역할", "Output": "findings" } },
           "Modes": {
-            "r": { "Steps": [ { "Role": "Rev", "Agent": "a1" } ] },
-            "c": { "Steps": [ { "Role": "Tri", "Agent": "a1" }, { "Role": "Sea", "Agent": "a1", "Sees": "InputAndPrevious", "WebSearch": { "MaxCalls": 3 } } ] }
+            "r": { "Steps": [ { "Role": "Rev", "Agent": "a1" } ] }
           }
         }
         """;
@@ -99,14 +98,12 @@ public sealed class QuotaTests
     {
         public string Root { get; } = Directory.CreateTempSubdirectory("hb-golden-quota-").FullName;
 
-        public void Add(string id, string kind = "seeded", string mode = "r")
+        public void Add(string id)
         {
             var dir = Directory.CreateDirectory(Path.Combine(Root, id)).FullName;
-            File.WriteAllText(Path.Combine(dir, "case.json"), $$"""{ "id": "{{id}}", "kind": "{{kind}}", "mode": "{{mode}}" }""");
+            File.WriteAllText(Path.Combine(dir, "case.json"), $$"""{ "id": "{{id}}", "kind": "seeded", "mode": "r" }""");
             File.WriteAllText(Path.Combine(dir, "input.md"), "## 요청\n봐 줘");
-            File.WriteAllText(Path.Combine(dir, "expected.json"), kind == "crash"
-                ? """[ { "id": "T", "step": "triage", "keywords": ["원인"] } ]"""
-                : """[ { "id": "E1", "keywords": ["k"] } ]""");
+            File.WriteAllText(Path.Combine(dir, "expected.json"), """[ { "id": "E1", "keywords": ["k"] } ]""");
         }
 
         public void Dispose()
@@ -135,80 +132,6 @@ public sealed class QuotaTests
 
         Assert.Equal(3, code);
         Assert.Equal(1, h.Client.Calls);  // b · c는 호출 0
-        Assert.Contains("[Quota]", err);
-    }
-
-    /// <param name="errorKind">null이면 성공 기록.</param>
-    private static Task SeedRecord(ModeRunnerHarness h, string? errorKind, string provider = "fake") =>
-        CallLog.AppendAsync(new CallRecord
-        {
-            Id = Guid.NewGuid().ToString("N")[..12], Timestamp = DateTimeOffset.Now, Tool = "run_mode", Provider = provider, Agent = "a1", Model = "m", Prompt = "p",
-            Success = errorKind is null, ErrorKind = errorKind,
-        }, h.LogPath);
-
-    [Theory]
-    [InlineData("Timeout", "fake")]   // 판정 불가 실패는 건너뜀
-    [InlineData("Network", "fake")]
-    [InlineData(null, "other")]       // 다른 제공사의 성공으로는 안 풀림
-    public async Task Quota_block_is_not_cleared_by_undecisive_failure_or_other_provider(string? laterKind, string laterProvider)
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: OpenAIResponsesProvider.TypeName);
-        using var d = new Dir();
-        d.Add("x", kind: "crash", mode: "c");
-        await SeedRecord(h, "Quota");
-        await SeedRecord(h, laterKind, laterProvider);
-
-        var (code, _, err) = await Cli(h, "run", "--dir", d.Root, "--yes");
-
-        Assert.Equal(3, code);
-        Assert.Equal(0, h.Client.Calls);
         Assert.Contains("[Quota] 제공사 fake", err); // 푸는 방법을 제공사와 함께
-    }
-
-    [Fact]
-    public async Task Quota_during_crash_search_step_stops_remaining_cases()
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: OpenAIResponsesProvider.TypeName);
-        using var d = new Dir();
-        d.Add("x1", kind: "crash", mode: "c");
-        d.Add("x2", kind: "crash", mode: "c");
-        h.Client.Script = [ScriptedChatClient.Reply("원인 후보"), ScriptedChatClient.Throw(QuotaError()), ScriptedChatClient.Reply("다음 사례")];
-
-        var (code, _, err) = await Cli(h, "run", "all", "--dir", d.Root, "--yes");
-
-        Assert.Equal(3, code);
-        Assert.Equal(2, h.Client.Calls);  // x1의 분류·검색만, x2는 호출 0 (2026-10-19 사고 경로)
-        Assert.Contains("[Quota] 제공사 fake", err);
-    }
-
-    [Fact]
-    public async Task Crash_case_does_not_call_any_step_when_a_step_provider_last_failed_with_quota()
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: OpenAIResponsesProvider.TypeName);
-        using var d = new Dir();
-        d.Add("x", kind: "crash", mode: "c");
-        await SeedRecord(h, "Quota");
-
-        var (code, _, err) = await Cli(h, "run", "--dir", d.Root, "--yes");
-
-        Assert.Equal(3, code);
-        Assert.Equal(0, h.Client.Calls);  // 1단계(분류)도 돌리지 않음
-        Assert.Contains("직전 호출이 Quota", err);
-    }
-
-    [Fact]
-    public async Task Crash_case_runs_once_the_provider_has_a_later_success()
-    {
-        using var h = new ModeRunnerHarness(Modes, providerType: OpenAIResponsesProvider.TypeName);
-        using var d = new Dir();
-        d.Add("x", kind: "crash", mode: "c");
-        await SeedRecord(h, "Quota");
-        await SeedRecord(h, null); // 충전 뒤 작은 확인 호출 성공
-        h.Client.Script = [ScriptedChatClient.Reply("원인 후보"), ScriptedChatClient.Reply("검색 결과")];
-
-        var (_, _, err) = await Cli(h, "run", "--dir", d.Root, "--yes");
-
-        Assert.True(h.Client.Calls == 2, err); // 가장 최근 기록(성공)을 본다
-        Assert.DoesNotContain("[Quota]", err);
     }
 }

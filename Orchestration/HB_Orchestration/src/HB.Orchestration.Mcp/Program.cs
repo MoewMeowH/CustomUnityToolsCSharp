@@ -91,8 +91,6 @@ builder.Services.AddSingleton(new OrchestrationSource(
 
 // 제공사 구현. 전용 SDK가 필요한 제공사가 생기면 여기에 추가.
 builder.Services.AddSingleton<IChatClientProvider, OpenAICompatibleProvider>();
-builder.Services.AddSingleton<IChatClientProvider, OpenAIResponsesProvider>(); // 웹검색 단계 (Responses API)
-builder.Services.AddSingleton<IChatClientProvider, ClaudeCliProvider>(); // claude -p 읽기 전용 검토 (sub_* 모드)
 builder.Services.AddSingleton<IChatClientProvider, CodexCliProvider>(); // codex exec 읽기 전용 리뷰, ChatGPT 구독 (review_main)
 builder.Services.AddSingleton<IChatClientProvider, AgyCliProvider>(); // agy -p 헤드리스 — HB_Chat이 agy를 켠 방에서만 (Google 구독)
 

@@ -142,15 +142,18 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>이 이름 끝을 가진 변수를 지운다 — 다른 제공사 키 · 토큰을 자식에게 넘기지 않는다.</summary>
+    internal static readonly IReadOnlyList<string> RemovedSuffixes = ["_API_KEY", "_ADMIN_KEY", "_TOKEN", "_SECRET"];
+
     /// <summary>
-    /// 자식 환경에서 지우는 변수: 다른 제공사 키 · 토큰 (claude-cli와 같은 끝 이름) · Google 서비스 계정 —
+    /// 자식 환경에서 지우는 변수: 다른 제공사 키 · 토큰 · Google 서비스 계정 —
     /// agy가 키를 보고 구독 대신 API 인증으로 넘어가거나, 도구 · 셸이 키를 읽어 문맥으로 보내지 않게. agy 로그인은 자기 파일에 있다.
     /// </summary>
     internal static Dictionary<string, string?> ChildEnvironment(IEnumerable<string>? currentNames = null)
     {
         var env = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["GOOGLE_APPLICATION_CREDENTIALS"] = null };
         foreach (var name in currentNames ?? Environment.GetEnvironmentVariables().Keys.Cast<string>())
-            if (ClaudeCliChatClient.RemovedSuffixes.Any(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase)) || name.StartsWith("HB_AGY_", StringComparison.OrdinalIgnoreCase))
+            if (RemovedSuffixes.Any(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase)) || name.StartsWith("HB_AGY_", StringComparison.OrdinalIgnoreCase))
                 env[name] = null;
         return env;
     }

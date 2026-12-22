@@ -150,11 +150,11 @@ public sealed partial class ModesConfigService
     {
         var snap = Load();
         if (snap.Stamp != expectedStamp) return SaveResult.Fail(ChangedElsewhere);
-        var before = Validate(Serialize(snap.Root), snap.Agents, snap.ProviderTypes);
+        var before = Validate(Serialize(snap.Root), snap.Agents);
         if (edit(snap.Root, strict: true) is { } error) return SaveResult.Fail(error);
 
         var json = Serialize(snap.Root);
-        var result = Validate(json, snap.Agents, snap.ProviderTypes);
+        var result = Validate(json, snap.Agents);
         if (NewErrors(before, result, ownPrefix) is { Count: > 0 } errors) return new SaveResult(errors, result.Warnings);
 
         WriteSafely(snap.ModesPath, json, "modes-backup");
@@ -198,14 +198,13 @@ public sealed partial class ModesConfigService
             if (JsonNode.Parse(text, nodeOptions: null, documentOptions: DocOptions) is not JsonObject root || Child(root, "Modes") is not JsonObject)
                 return Failed($"Modes가 있는 modes.json이 아닙니다 ({path}).");
 
-            // 원본 쪽 에이전트 · 제공사는 모르므로 빈 목록 (웹검색은 설정 값 · 구조화 출력만 본다)
-            var noTypes = new Dictionary<string, string>();
+            // 원본 쪽 에이전트 · 제공사는 모르므로 빈 목록
             var unchanged = Serialize(root);
-            var before = Validate(unchanged, [], noTypes);
+            var before = Validate(unchanged, []);
             if (edit(root, strict: false) is { } error) return Failed(error);
             var json = Serialize(root);
             if (json == unchanged) return "git 원본은 바꿀 것이 없었습니다 (이미 같은 내용이거나 그 항목이 없음).";
-            if (NewErrors(before, Validate(json, [], noTypes), ownPrefix) is { Count: > 0 } errors) return Failed(string.Join(" / ", errors));
+            if (NewErrors(before, Validate(json, []), ownPrefix) is { Count: > 0 } errors) return Failed(string.Join(" / ", errors));
 
             WriteSafely(path, json, backupFolderName: null);
             return $"git 원본에도 반영했습니다 ({path}).";
