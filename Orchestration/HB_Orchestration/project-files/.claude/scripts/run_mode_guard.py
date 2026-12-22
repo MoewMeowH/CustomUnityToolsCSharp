@@ -214,7 +214,7 @@ def check(data: dict, today: datetime.date | None = None) -> None:
         api = all(a in API_REVIEWERS for a in agents)
         if not api and any(a in API_REVIEWERS for a in agents):
             deny(f"reason 태그 '{tag.group(0)}'에 서브에이전트와 API 리뷰(sub_*)가 섞였다: 한쪽으로만 쓴다 "
-                 "(크레딧 소진으로 서브에이전트로 넘어갔으면 둘 다 서브에이전트로).")
+                 "(한도 소진으로 서브에이전트로 넘어갔으면 둘 다 서브에이전트로).")
         problem = self_review_problem(own, api) or blocks_problem(own, len(agents), api)
         if problem is not None:
             keys = '' if own else f" (받은 입력 키: {', '.join(sorted(ti))})"

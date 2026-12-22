@@ -19,12 +19,12 @@ USER_DIRS = re.compile(r'(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]+Users[\\/]+[^\\/\s"\'`<
                        r'|\\\\[^\\\s]+\\[A-Z]\$\\Users\\[^\\\s"\'`<>|]+')
 
 
-def load_local(project_dir: str) -> tuple[list[re.Pattern], list[re.Pattern], str | None]:
+def load_local(project_dir: str) -> tuple[list[re.Pattern], list[re.Pattern]]:
     path = os.path.join(project_dir, LOCAL_FILE)
     pats: list[re.Pattern] = []
     allows: list[re.Pattern] = []
     if not os.path.isfile(path):
-        return pats, allows, None
+        return pats, allows
     for line in open(path, encoding='utf-8-sig'):
         line = line.strip()
         if not line or line.startswith('#'):
@@ -33,14 +33,14 @@ def load_local(project_dir: str) -> tuple[list[re.Pattern], list[re.Pattern], st
             allows.append(re.compile(line[len('allow:'):].strip()))
         else:
             pats.append(re.compile(line))
-    return pats, allows, path
+    return pats, allows
 
 
 def outbound_hits(text: str, project_dir: str) -> list[str]:
     """외부 모델 · 웹 검색으로 나가는 글(run_mode input · web-searcher 위임 메시지)의 비밀 · 개인 값 · 프로젝트 패턴 · 펼친 사용자 폴더 경로.
     작업 경로(드라이브 경로) · 무시 폴더 언급은 받는다 (사용자 결정 2026-11-07 "비밀 값 + 사용자 폴더 경로")."""
     secret_pats, allows, _ = load_patterns(project_dir)
-    local_pats, local_allows, _ = load_local(project_dir)
+    local_pats, local_allows = load_local(project_dir)
     allows += local_allows
     rules = [(p, '비밀 · 개인 값') for p in secret_pats] + [(p, '프로젝트 패턴') for p in local_pats] + [(USER_DIRS, '사용자 폴더 경로')]
     hits = []
