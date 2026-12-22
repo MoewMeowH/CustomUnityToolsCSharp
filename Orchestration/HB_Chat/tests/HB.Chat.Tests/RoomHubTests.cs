@@ -770,6 +770,17 @@ public sealed class RoomHubTests : IDisposable
     }
 
     [Fact]
+    public async Task AutoCompactWindow_SettingReachesRunSpec()
+    {
+        _options.AutoCompactWindow = 150_000;
+        var room = NewRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "env");
+        await Echoed(ch);
+        Assert.Equal(150_000, Assert.Single(_specs).AutoCompactWindow);
+    }
+
+    [Fact]
     public async Task SubagentEffort_ReachesChildProcess_OnlyAgentLevels()
     {
         // claude 2.1.316 CLAUDE_CODE_SUBAGENT_EFFORT: 읽기 방은 설정값(기본 medium)이 자식 환경에, 명령 방은 넣지 않는다 (서브에이전트 없음)

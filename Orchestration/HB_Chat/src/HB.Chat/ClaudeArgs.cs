@@ -30,6 +30,9 @@ public sealed record RunSpec(
     /// <summary>추론 강도 (--effort, <see cref="RoomEffort.Levels"/>). null이면 넣지 않는다.</summary>
     public string? Effort { get; init; }
 
+    /// <summary>자동 압축 창 (--autocompact, 토큰, <see cref="ChatOptions.AutoCompactWindow"/>). 0이면 넣지 않는다.</summary>
+    public int AutoCompactWindow { get; init; }
+
     /// <summary>계획 모드로 시작 (Claude 앱 기능 C — "계획 먼저"). 명령 단계만 (<see cref="ClaudeArgs.PlanMode"/>).</summary>
     public bool Plan { get; init; }
 
@@ -169,6 +172,9 @@ public static partial class ClaudeArgs
     /// <remarks>`__`도 받지 않는다 — 도구 이름 <c>mcp__서버__도구</c>에서 서버 이름을 첫 `__`로 자르므로.</remarks>
     public static bool IsServerName(string? value) => value is not null && ServerName().IsMatch(value) && !value.Contains("__", StringComparison.Ordinal);
 
+    /// <summary>claude --autocompact가 받는 가장 작은 창 (토큰, claude --help).</summary>
+    public const int MinAutoCompactWindow = 100_000;
+
     public static IReadOnlyList<string> Build(RunSpec spec, IReadOnlyCollection<string> allowedModels)
     {
         if (!allowedModels.Contains(spec.Model, StringComparer.Ordinal) || !IsSafeName(spec.Model))
@@ -189,6 +195,13 @@ public static partial class ClaudeArgs
         {
             if (!RoomEffort.Levels.Contains(effort, StringComparer.Ordinal)) throw new ArgumentException($"알 수 없는 추론 강도: {effort}");
             args.AddRange(["--effort", effort]);
+        }
+        // 자동 압축 창: 이 실행에만 걸린다 (-p stream-json · --resume에서도 들음, 2.1.354 실측 — 이미 넘은 세션은 다음 말에서 바로 압축된다)
+        if (spec.AutoCompactWindow != 0)
+        {
+            if (spec.AutoCompactWindow < MinAutoCompactWindow)
+                throw new ArgumentException($"설정 Chat:AutoCompactWindow는 0(끔) 또는 {MinAutoCompactWindow} 이상이어야 합니다: {spec.AutoCompactWindow}");
+            args.AddRange(["--autocompact", spec.AutoCompactWindow.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         }
         // 첨부 폴더: 작업 폴더 밖이라 없으면 Read가 거절된다 (2-2 0번 실측).
         // --add-dir는 여러 값을 받으므로 바로 뒤에 다른 플래그가 온다.

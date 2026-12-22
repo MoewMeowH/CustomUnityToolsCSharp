@@ -100,6 +100,12 @@ public sealed class ChatOptions
     /// </summary>
     public string? SubagentEffort { get; set; } = "medium";
 
+    /// <summary>
+    /// Claude 방의 자동 압축 창 (claude --autocompact, 토큰). 실제 압축은 창보다 약 3.3만 아래에서 걸린다 — 233000이면 약 20만 (CLI 기본은 창 40만 · 약 36.7만).
+    /// 0이면 넣지 않는다 (CLI 기본값). <see cref="ClaudeArgs.MinAutoCompactWindow"/>보다 작으면 그 방 실행이 오류로 끝난다.
+    /// </summary>
+    public int AutoCompactWindow { get; set; } = 233_000;
+
     /// <summary>읽기 · 명령 단계에 붙이는 MCP 서버 이름 (작업 폴더 .mcp.json의 항목).</summary>
     public string McpServer { get; set; } = "hb-orchestration";
 

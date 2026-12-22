@@ -1465,6 +1465,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             AttachDir = attachDir,
             InheritedAttachDirs = inheritedDirs, // 갈래 방: 원래 방들의 첨부
             Effort = room.Effort, // 곁칸에서 바꾸면 다음 실행부터 (Claude 앱 기능 B)
+            AutoCompactWindow = o.AutoCompactWindow,
             Plan = room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null && !playground, // "계획 먼저" (C) — 명령 단계만
             Playground = playground, // 놀이터 구성원: 판 폴더 안 편집 · 웹 검색 · 웹 페이지 읽기
             AskRunMode = room.AskRunMode || runPick is not null, // 외부 요청 전에 묻기 · + 요청 창 말

@@ -24,6 +24,19 @@ public sealed class ClaudeArgsTests
         Assert.Throws<ArgumentException>(() => ClaudeArgs.Build(Spec(PermissionLevel.Read) with { Effort = "high --dangerously" }, Models));
     }
 
+    [Theory]
+    [InlineData(PermissionLevel.Read)]
+    [InlineData(PermissionLevel.Command)]
+    [InlineData(PermissionLevel.App)]
+    public void AutoCompactWindow_AddedAtEveryLevel_ZeroOmits_TooSmallThrows(PermissionLevel level)
+    {
+        Assert.Contains("--autocompact | 233000 | ", Joined(ClaudeArgs.Build(Spec(level) with { AutoCompactWindow = 233_000 }, Models)));
+        Assert.Contains("--autocompact | 100000 | ", Joined(ClaudeArgs.Build(Spec(level, resume: true) with { AutoCompactWindow = 100_000 }, Models)));
+        Assert.DoesNotContain("--autocompact", ClaudeArgs.Build(Spec(level), Models));
+        Assert.Throws<ArgumentException>(() => ClaudeArgs.Build(Spec(level) with { AutoCompactWindow = 99_999 }, Models));
+        Assert.Throws<ArgumentException>(() => ClaudeArgs.Build(Spec(level) with { AutoCompactWindow = -1 }, Models));
+    }
+
     [Fact]
     public void RunEnvironment_SubagentEffort_OnlyAgentLevels_KnownValues()
     {
