@@ -545,7 +545,11 @@ try:
     os.makedirs(os.path.join(tmp, '.claude'), exist_ok=True)
     open(os.path.join(tmp, '.claude', 'share_guard.local.txt'), 'w', encoding='utf-8').write('# 사내 이름\nAcmeInternal\n')
     expect('나가는 글 프로젝트 패턴', rm('design_lite', 'AcmeInternal 서버 구조'), 2, '프로젝트 패턴')
+    open(os.path.join(tmp, '.claude', 'share_guard.local.txt'), 'a', encoding='utf-8').write('allow: ^AcmeInternal-공개$\n')
+    expect('나가는 글 프로젝트 패턴 allow 예외', rm('design_lite', 'AcmeInternal-공개 서버 구조'), 0)
+    expect('나가는 글 allow 밖은 그대로 막음', rm('design_lite', 'AcmeInternal-비공개 서버 구조'), 2, '프로젝트 패턴')
     os.remove(os.path.join(tmp, '.claude', 'share_guard.local.txt'))
+    expect('share_guard는 훅 입구가 없다 (등록이 남아도 셸을 막지 않음)', run('share_guard.py', {'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}), 0)
     hunk = 'diff --git a/x.cs b/x.cs\n--- a/x.cs\n+++ b/x.cs\n@@ -1,2 +1,3 @@\n+a\n'
     expect('diff 본문 sub_self', rm('sub_self', '의도: x\n' + hunk), 2, 'diff 본문')
     expect('diff 본문 perf_main', rm('perf_main', '@@ -10 +10,2 @@\n+b'), 2, 'diff 본문')
@@ -557,241 +561,6 @@ try:
     expect('.diff 둘째 항목', rm('sub_self', '의도: x', [other, first]), 2, '첫 항목')
     expect('.diff 없음', rm('sub_security', '의도: x', [other]), 0)
     expect('context가 JSON 글', rm('sub_perf', '의도: x', json.dumps([other, first])), 2, '첫 항목')
-finally:
-    shutil.rmtree(tmp, ignore_errors=True)
-
-# ── H5 share_guard ────
-tmp = tempfile.mkdtemp(prefix='hb-shareguard-')
-try:
-    proj = os.path.join(tmp, 'proj')  # CLAUDE_PROJECT_DIR · 셸 현재 폴더
-    bot = os.path.join(tmp, 'SlackPlanBot')  # SLACKPLAN_ROOT
-    os.makedirs(os.path.join(proj, '.claude'))
-    os.makedirs(os.path.join(proj, 'docs', 'plans'))
-    os.makedirs(os.path.join(bot, 'threads', 'C1-2'))
-    with open(os.path.join(proj, '.claude', 'push_guard.local.txt'), 'w', encoding='utf-8') as f:
-        f.write('person@example\\.com\n')
-    with open(os.path.join(proj, '.claude', 'share_guard.local.txt'), 'w', encoding='utf-8') as f:
-        f.write('(?i)projectx\nallow: ^F:/ok/\n')
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=proj, SLACKPLAN_ROOT=bot)
-    SECRET = 'sk-' + 'Q7vR2mK9pL4xN8wT3bZ6'
-
-    def plan(name: str, text: str) -> str:
-        with open(os.path.join(proj, 'docs', 'plans', name), 'w', encoding='utf-8') as f:
-            f.write(text)
-        return f'docs/plans/{name}'
-
-    def h5(args: str, tool: str = 'Bash', cwd: str = proj, extra: dict | None = None) -> tuple[int, str]:
-        root = '$env:SLACKPLAN_ROOT' if tool == 'PowerShell' else '$SLACKPLAN_ROOT'
-        cmd = f'dotnet run --no-build --project "{root}/src/SlackPlanBot" -- {args}'
-        return run('share_guard.py', {'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': cwd}, dict(env, **(extra or {})))
-
-    def h5raw(cmd: str, tool: str = 'Bash', cwd: str = proj) -> tuple[int, str]:
-        return run('share_guard.py', {'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': cwd}, env)
-
-    clean = plan('clean.md', '# 계획\n- 내용\n')
-    expect('H5 깨끗한 계획서 new', h5(f'new {clean} --title "제목"'), 0)
-    expect('H5 깨끗한 계획서 new (PowerShell)', h5(f'new {clean}', 'PowerShell'), 0)
-    expect('H5 SLACKPLAN_ROOT 경로의 계획서', h5('revise C1-2 "$SLACKPLAN_ROOT/threads/C1-2/../../../proj/' + clean + '"'), 0)
-    expect('H5 읽기 명령 find', h5(f'find {clean}'), 0)
-    expect('H5 읽기 명령 thread', h5('thread C1-2 --reader 지휘자'), 0)
-    expect('H5 읽기 명령 status', h5('status C1-2'), 0)
-    expect('H5 slackplan 직접 호출', h5raw(f'slackplan new {clean}'), 0)
-    expect('H5 따옴표 안 글 (커밋 메시지 -m은 막힘, 2026-10-23 결정)', h5raw('git commit -m "slackplan new 형식 정리"'), 2)
-    expect('H5 grep 인자', h5raw('grep -rn slackplan README.md'), 0)
-    expect('H5 dotnet test (run 아님)', h5raw('dotnet test F:/AI/SlackPlanBot/tests'), 0)
-    expect('H5 heredoc 본문', h5raw("git commit -F - <<'EOF'\nslackplan new x.md --allow-warnings\nEOF"), 0)
-
-    expect('H5 --allow-warnings', h5(f'new {clean} --allow-warnings'), 2, '--allow-warnings')
-    expect('H5 --allow-warnings + --dry-run도 막음', h5(f'new {clean} --dry-run --allow-warnings'), 2, '--allow-warnings')
-    bad = plan('secret.md', f'키 {SECRET}\n')
-    expect('H5 비밀 모양 (값은 가림)', h5(f'new {bad}'), 2, 'sk-Q…')
-    expect('H5 비밀 모양이어도 --dry-run은 통과', h5(f'new {bad} --dry-run'), 0)
-    fake = plan('fake.md', 'InlineData("sk-abcdefghijklmnopqrstu")\n')
-    expect('H5 가짜 값 표식도 막음 (밖으로 나감)', h5(f'new {fake}'), 2, '비밀')
-    expect('H5 개인 값 (push_guard.local)', h5(f'new {plan("p.md", "person@example.com")}'), 2, '비밀 · 개인 값')
-    expect('H5 프로젝트 패턴 (share_guard.local)', h5(f'new {plan("x.md", "ProjectX 출시")}'), 2, '프로젝트 패턴')
-    expect('H5 GoldenSet 언급', h5(f'new {plan("g.md", "GoldenSet/case1 참고")}'), 2, 'GoldenSet/')
-    img = plan('i.md', 'docs\\image\\a.png')
-    expect('H5 docs/image 언급 (역슬래시)', h5(f'new {img}'), 2, 'docs/image/')
-    expect('H5 드라이브 문자 경로', h5(f'new {plan("d.md", "F:/AI/ToolWithCS 에서")}'), 2, '드라이브')
-    expect('H5 allow: 예외', h5(f'new {plan("ok.md", "F:/ok/a 에서")}'), 0)
-    expect('H5 Git Bash 경로', h5(f'new {plan("b.md", "cd /f/AI/x")}'), 2, 'Git Bash')
-    unc = plan('u.md', '\\\\srv\\share')
-    expect('H5 UNC 경로', h5(f'new {unc}'), 2, 'UNC')
-    expect('H5 URL은 통과', h5(f'new {plan("url.md", "https://docs.unity.com/a/b")}'), 0)
-    expect('H5 --title에 비밀', h5(f'new {clean} --title "{SECRET}"'), 2, '--title')
-    expect('H5 reply 글', h5(f'reply C1-2 "경로 C:/Users/me"'), 2, 'reply 글')
-    expect('H5 ask-consent --text', h5(f'ask-consent C1-2 --text "{SECRET}"'), 2, '--text')
-    expect('H5 파일 없음', h5('new docs/plans/none.md'), 2, '읽지 못했다')
-    expect('H5 풀 수 없는 변수', h5('new "$HOME/x.md"'), 2, '변수')
-    expect('H5 SLACKPLAN_ROOT 없음', h5('new "$SLACKPLAN_ROOT/x.md"', extra={'SLACKPLAN_ROOT': ''}), 2, 'SLACKPLAN_ROOT')
-    expect('H5 모르는 옵션', h5(f'new {clean} --file x'), 2, '모른다')
-    expect('H5 revise 인자 수', h5(f'revise {clean}'), 2, '인자 수')
-    expect('H5 --text 없는 update-summary', h5('update-summary C1-2'), 2, '--text')
-    expect('H5 update-summary --text', h5('update-summary C1-2 --text "깨끗한 요약"'), 0)
-    # /cross-review 32ab98a8a9 반영
-    expect('H5 reply 글의 셸 변수', h5('reply C1-2 "$OPENAI_API_KEY"'), 2, '셸 변수')
-    expect('H5 --title의 %변수%', h5(f'new {clean} --title "%USERPROFILE%"'), 2, '셸 변수')
-    expect('H5 --text의 PowerShell 변수', h5('ask-consent C1-2 --text "$env:SECRET_X"', 'PowerShell'), 2, '셸 변수')
-    expect('H5 따옴표로 감싼 확장자 없는 실행 파일', h5raw(f'"$SLACKPLAN_ROOT/bin/slackplan" new {clean} --allow-warnings'), 2, '--allow-warnings')
-    expect("H5 PowerShell & 'slackplan'", h5raw(f"& 'slackplan' new {bad}", 'PowerShell'), 2, '비밀')
-    expect('H5 dotnet <dll>', h5raw(f'dotnet "$SLACKPLAN_ROOT/bin/slackplan.dll" new {bad}'), 2, '비밀')
-    expect('H5 dotnet exec <dll>', h5raw(f'dotnet exec bin/slackplan.dll new {bad}'), 2, '비밀')
-    expect('H5 커밋 메시지 속 slackplan.exe (-m은 막힘, 2026-10-23 결정)', h5raw('git commit -m "bin/Debug의 slackplan.exe 잠금"'), 2)
-    expect('H5 파일 이름 (제목 기본값)', h5(f'new {plan("ProjectX-출시.md", "깨끗")}'), 2, '파일 이름')
-    os.makedirs(os.path.join(proj, 'GoldenSet'))
-    with open(os.path.join(proj, 'GoldenSet', 'a.md'), 'w', encoding='utf-8') as f:
-        f.write('깨끗\n')
-    expect('H5 무시 폴더 아래 계획서', h5('new GoldenSet/a.md'), 2, 'GoldenSet/')
-    expect('H5 PowerShell here-string 인자', h5raw("slackplan reply C1-2 @'\nProjectX\n'@", 'PowerShell'), 2, 'here-string')
-    expect('H5 모르는 하위 명령', h5(f'publish {clean}'), 2, '모른다')
-    expect('H5 react (이모지만)', h5('react C1-2 eyes'), 0)
-    expect('H5 list', h5('list'), 0)
-    expect('H5 approval-record', h5(f'approval-record C1-2 --plan {clean}'), 0)
-    expect('H5 status --link', h5('status C1-2 --link'), 0)
-    expect('H5 unlink 미리보기', h5('unlink C1-2'), 0)
-    expect('H5 purge 미리보기', h5('purge --days 30'), 0)
-    expect('H5 unlink --yes', h5('unlink C1-2 --yes'), 2, 'unlink --yes')
-    expect('H5 purge --yes', h5('purge --days 30 --yes'), 2, 'purge --yes')
-    expect('H5 purge --yes (PowerShell 실행 파일)', h5raw(f'& "{bot}\\bin\\slackplan.exe" purge --yes', 'PowerShell'), 2, 'purge --yes')
-    expect('H5 unlink 실제 스레드 키 모양', h5('unlink C0AB12CD_1792741463.590179'), 0)
-    # /self-review 8c1412729e C1: 셸이 펼쳐 --yes가 되는 인자
-    expect("H5 purge $'--yes'", h5raw("slackplan purge --days 30 $'--yes'"), 2, '셸이 펼칠')
-    expect('H5 unlink {--yes,}', h5raw('slackplan unlink C1-2 {--yes,}'), 2, '셸이 펼칠')
-    expect('H5 purge ${V:---yes}', h5raw('slackplan purge --days 30 ${V:---yes}'), 2, '셸이 펼칠')
-    # tokenize가 PowerShell 백틱 이스케이프를 셸처럼 풀어 --yes로 본다 (/self-review security C6 — 이전에는 '셸이 펼칠'로 막힘)
-    expect('H5 unlink PS 백틱', h5raw('& slackplan.exe unlink C1-2 --`yes', 'PowerShell'), 2, 'unlink --yes')
-    expect("H5 purge PS 괄호 식", h5raw("& slackplan.exe purge --days 30 ('--yes')", 'PowerShell'), 2, '셸이 펼칠')
-    expect("H5 따옴표로 감싼 '--yes'", h5raw("slackplan unlink C1-2 '--yes'"), 2, 'unlink --yes')
-    expect('H5 inbox --note (로컬 작업 로그)', h5('inbox done C1-3 --note "처리함"'), 0)
-    expect('H5 reply의 --dry-run은 통과 아님 (봇이 글로 올림)', h5(f'reply C1-2 "{SECRET}" --dry-run'), 2, "'--dry-run'")
-    expect('H5 옵션 값 자리의 --dry-run (봇도 dry-run)', h5(f'new {bad} --title --dry-run'), 0)
-    expect('H5 리다이렉트 2>&1', h5(f'new {clean} 2>&1'), 2, '리다이렉트')
-    expect('H5 new --thread · --item', h5(f'new {clean} --thread C1-2 --item C1-3'), 0)
-    expect('H5 --thread 값이 ID가 아님', h5(f'new {clean} --thread "a b"'), 2, 'ID 모양')
-    expect('H5 슬래시 UNC', h5(f'new {plan("u2.md", "//srv/share/x")}'), 2, 'UNC')
-    expect('H5 POSIX 절대 경로', h5(f'new {plan("t.md", "로그 /tmp/x.log")}'), 2, 'POSIX')
-    expect('H5 URL 속 /var/ (오탐 아님)', h5(f'new {plan("url2.md", "https://example.org/var/x")}'), 0)
-    # 봇 secret_scan 시험과 같은 비교 목록 (봇 test_secret_scan.ShareCheck SHARED_HIT/SHARED_PASS)
-    for i, s in enumerate(['sk-' + 'Q7vR2mK9pL4xN8wT3bZ6', '-----BEGIN RSA ' + 'PRIVATE KEY-----', 'F:/AI/x', 'C:\\Users\\me', '\\\\srv\\share', '/Users/me/x', '/f/AI/x']):
-        expect(f'H5 비교 목록 걸림 {i}', h5(f'new {plan(f"hit{i}.md", s)}'), 2, '막는 패턴')
-    for i, s in enumerate(['https://example.org/var/x', 'e.g. 1:2', 'and/or', 'A/B', '1/2/3', 'a/b/c']):
-        expect(f'H5 비교 목록 안 걸림 {s}', h5(f'new {plan(f"pass{i}.md", s)}'), 0)
-    expect('H5 묶음', h5raw(f'cd {proj} && dotnet run --project "$SLACKPLAN_ROOT/src/SlackPlanBot" -- new {clean}'), 2)
-    expect('H5 명령 치환', h5raw('dotnet run --project "$SLACKPLAN_ROOT/src/SlackPlanBot" -- new "$(echo x.md)"'), 2, '명령 치환')
-    expect('H5 -- 없음', h5raw(f'dotnet run --project "$SLACKPLAN_ROOT/src/SlackPlanBot" new {clean}'), 2, '`--`')
-    bad_abs = os.path.join(proj, bad).replace('\\', '/')
-    expect('H5 셸 현재 폴더가 SlackPlanBot', h5raw(f'dotnet run -- new {bad_abs}', cwd=bot), 2, '비밀')
-    expect('H5 PowerShell 실행 파일 경로', h5raw(f'& "{bot}\\bin\\slackplan.exe" new {bad}', 'PowerShell'), 2, '비밀')
-    expect('H5 cmd /c 형식', h5raw(f'cmd /c slackplan new {clean}'), 2, '해석하지 못했다')
-    # 앞 낱말 · 따옴표 · 줄 이음으로 감싸면 이전에는 검사 없이 통과 (/self-review e256053430 — 실측 exit 0)
-    unparsed, chained = '해석하지 못했다', '다른 명령과 묶여'
-    for pre in ['env', 'X=1', 'env X=1', 'command', 'exec', 'nice', 'time', 'sudo', 'nohup', 'eval']:
-        expect(f'H5 앞 낱말 {pre} purge --yes', h5raw(f'{pre} slackplan purge --yes'), 2, unparsed)
-        expect(f'H5 앞 낱말 {pre} new', h5raw(f'{pre} slackplan new {clean}'), 2, unparsed)
-    for name, cmd, why in [
-        ('따옴표 경로', 'env "$SLACKPLAN_ROOT/bin/slackplan" purge --yes', unparsed),
-        ('공백 든 따옴표 경로', 'env "C:/Program Files/x/slackplan.exe" new secret.md', unparsed),
-        ('따옴표 하위 명령', "env slackplan 'purge' --yes", unparsed),
-        ('쪼갠 하위 명령', "nohup slackplan pur''ge --yes", unparsed),
-        ("$'…' 하위 명령", "env slackplan $'purge' --yes", unparsed),
-        ('이스케이프 하위 명령', 'env slackplan p\\urge --yes', unparsed),
-        ('쪼갠 실행 파일 이름', "env slack''plan purge --yes", unparsed),
-        ('전역 옵션 뒤 하위 명령', 'env slackplan --verbose purge --yes', unparsed),
-        ('env dotnet …dll', 'env dotnet "$SLACKPLAN_ROOT/bin/slackplan.dll" purge --yes', unparsed),
-        ('eval 따옴표', 'eval "slackplan purge --yes"', unparsed),
-        ('env -S', "env -S 'slackplan purge --yes'", unparsed),
-        ('xargs -I', 'xargs -I{} slackplan {} --yes', unparsed),
-        ('stdin xargs', 'echo purge --yes | xargs slackplan', chained),
-        ('xargs 하위 명령', 'echo a | xargs slackplan purge --yes', chained),
-        ('줄 이음', 'env slackplan \\\npurge --yes', chained),
-        ('검색 뒤 실행', 'grep x f | xargs slackplan purge', chained),
-        ('git alias', "git -c alias.x='!slackplan purge --yes' x", unparsed),
-        ('echo 명령 치환', 'echo $(slackplan purge --yes)', '명령 치환'),
-    ]:
-        expect(f'H5 우회 {name}', h5raw(cmd), 2, why)
-    expect('H5 앞 낱말 env + .exe 경로', h5raw(f'env {bot}/bin/slackplan.exe unlink C1-2 --yes'), 2, unparsed)
-    expect('H5 PowerShell 점 연산자', h5raw('. slackplan.exe purge --yes', 'PowerShell'), 2, unparsed)
-    expect('H5 PowerShell 점 연산자 따옴표', h5raw(". 'slackplan.exe' purge --yes", 'PowerShell'), 2, unparsed)
-    expect('H5 PowerShell 점 연산자 (읽기도 막음)', h5raw('. slackplan list', 'PowerShell'), 2, unparsed)
-    expect('H5 PowerShell 하위 식', h5raw('Get-Content (slackplan purge --yes)', 'PowerShell'), 2)
-    # 2회차 (/self-review 3efd4d0922, 실측 exit 0이던 형식)
-    for name, cmd, tool in [
-        ('공백 없는 &', 'echo x&env slackplan purge --yes', 'Bash'),
-        ("$'' 쪼개기", "env slack$''plan purge --yes", 'Bash'),
-        ('$"" 쪼개기', 'env slack$""plan purge --yes', 'Bash'),
-        ('스크립트 블록', 'gci x | Get-Content -Path {slackplan purge --yes}', 'PowerShell'),
-        ('해시 테이블', 'echo @{a=slackplan purge --yes}', 'PowerShell'),
-        ('git grep -O', "git grep -O'slackplan purge --yes #' -e .", 'Bash'),
-        ('rg --pre', 'rg --pre slackplan x purge', 'Bash'),
-        ('heredoc을 bash에', "bash <<'EOF'\nslackplan purge --yes\nEOF", 'Bash'),
-        ('here-string을 iex에', "@'\nslackplan purge --yes\n'@ | iex", 'PowerShell'),
-        ('리다이렉트 + git hook', 'echo slackplan purge --yes > .git/hooks/post-commit; git commit -m x', 'Bash'),
-        ('백슬래시 경로 (PowerShell)', '. C:\\bot\\bin\\slackplan.exe purge --yes', 'PowerShell'),
-        ('백슬래시 경로 (Bash)', 'env C:\\\\bot\\\\slackplan.exe purge --yes', 'Bash'),
-    ]:
-        expect(f'H5 우회 {name}', h5raw(cmd, tool), 2, '[공유 차단]')
-    # 단독 읽기 명령의 인자로만 나오면 통과
-    for cmd in ['grep -rn "slackplan purge" docs', 'grep slackplan purge.txt', 'grep -rn slackplan files/', 'rg slackplan list',
-                'git log --grep slackplan']:
-        expect(f'H5 읽기 명령 {cmd}', h5raw(cmd), 0)
-    expect('H5 읽기 명령 (PowerShell)', h5raw('Select-String -Path README.md -Pattern slackplan', 'PowerShell'), 0)
-    expect('H5 heredoc 본문을 git에 (셸 아님)', h5raw("git commit -F - <<'EOF'\nslackplan purge --yes 정리\nEOF"), 0)
-    # 따옴표 짝 · 주석 · heredoc 경계 + 본문은 허용 목록 (security-reviewer 7282089076 — 이전 판 실측 exit 0)
-    for name, cmd, tool in [
-        ("C2 $'\\''로 묶음 숨김", "slackplan status $'\\'' ; slackplan purge X --yes ; 'z'", 'Bash'),
-        ("C2 읽기 예외로 묶음 숨김", "grep $'\\'' ; slackplan purge X --yes ; 'z' f", 'Bash'),
-        ('C3 따옴표 없는 heredoc 속 $()', 'cat <<EOF\n$(slackplan purge X --yes)\nEOF', 'Bash'),
-        ('C3 PS @"…"@ 속 $()', '$m = @"\n$(slackplan purge X --yes)\n"@', 'PowerShell'),
-        ('C4 따옴표 안 <<EOF', 'echo "<<EOF"\nslackplan purge X --yes\nEOF', 'Bash'),
-        ("C4 따옴표 안 <<'EOF'", "echo \"<<'EOF'\"\nslackplan purge X --yes\nEOF", 'Bash'),
-        ("C4 PS 따옴표 안 @'", "echo \"@'\nslackplan purge X --yes\n'@\"", 'PowerShell'),
-        ('C7 heredoc을 tclsh', "tclsh <<'EOF'\nslackplan purge --yes\nEOF", 'Bash'),
-        ('C7 heredoc을 perl', "perl <<'EOF'\nslackplan purge --yes\nEOF", 'Bash'),
-        ('C7 heredoc을 python 스크립트', "python -I x.py <<'EOF'\nslackplan purge --yes\nEOF", 'Bash'),
-        ('C7 대입 뒤 Invoke-Expression', "$m = @'\nslackplan purge --yes\n'@\nInvoke-Expression $m", 'PowerShell'),
-        ('주석 속 따옴표', "grep x f # '\nslackplan purge X --yes\n'", 'Bash'),
-        ('PS 주석 속 따옴표', "Select-String x f # '\nslackplan purge X --yes\n'", 'PowerShell'),
-        ('C1 PS 굽은 따옴표', "sls 'a’; slackplan purge X --yes ; ‘' f", 'PowerShell'),
-        ('C6 ~ 펼침', 'slackplan reply C1-2 로그는 ~/x 참고', 'Bash'),
-        ('C6 글롭', 'slackplan reply C1-2 파일 *.md', 'Bash'),
-        ('C6 따옴표 밖 물음표', 'slackplan reply C1-2 할까요?', 'Bash'),
-        ('중괄호 펼침 {~,x}', 'slackplan reply C1-2 {~,x}/a', 'Bash'),
-        # /cross-review 8722c947f7 반영
-        ('PS <# #> 뒤 reply 글', 'slackplan reply C1-2 a <# c #> C:/Users/me/secret', 'PowerShell'),
-        ('PS 굽은 따옴표로 쪼갠 이름', '& { sl\u2018\u2019ackplan purge X --yes }', 'PowerShell'),
-        ('경로 붙은 cat', "./cat <<'EOF'\nslackplan purge --yes\nEOF", 'Bash'),
-        ('<<<의 둘째 <', 'grep x <<<true\nslackplan purge X --yes\ntrue', 'Bash'),
-        ('이스케이프 공백 뒤 # (읽기 예외)', 'grep \\ #; slackplan purge X --yes', 'Bash'),
-        ('본문의 dotnet run SlackPlanBot', "bash <<'EOF'\ndotnet run --project \"$SLACKPLAN_ROOT/src/SlackPlanBot\" -- purge --yes\nEOF", 'Bash'),
-        ('cat &bash heredoc', "cat &bash <<'EOF'\nslackplan purge --yes\nEOF", 'Bash'),
-        ('PS 백틱으로 숨긴 --allow-warnings', 'slackplan ask-consent C1-2 `"x --allow-warnings', 'PowerShell'),
-    ]:
-        expect(f'H5 셸 문법 {name}', h5raw(cmd, tool), 2, '[공유 차단]')
-    for name, cmd, tool in [
-        ('커밋 -m "$(cat heredoc)"', "git commit -m \"$(cat <<'EOF'\nslackplan 정리 don't (x)\nEOF\n)\"", 'Bash'),
-        ('커밋 -F - 따옴표 든 본문', "git commit -F - <<'EOF'\nslackplan don't \"x\" $(y)\nEOF", 'Bash'),
-        ('cat > 파일', "cat > notes.md <<'EOF'\nslackplan new\nEOF", 'Bash'),
-        ('PS 대입', "$m = @'\nslackplan new\n'@", 'PowerShell'),
-        ('PS here-string | Set-Content', "@'\nslackplan new\n'@ | Set-Content x.md", 'PowerShell'),
-        ('reply 따옴표 안 물음표', 'slackplan reply C1-2 "할까요?"', 'Bash'),
-        ('주석 속 낱말 (읽기)', 'grep -n x f # slackplan 메모', 'Bash'),
-    ]:
-        expect(f'H5 셸 문법 통과 {name}', h5raw(cmd, tool), 0)
-    # 읽기 예외를 좁혀 막히는 것 (단독 읽기 명령만, git commit 속 낱말도 막힘 — 사용자 "git 명령어는 크게 신경 안써도되")
-    for cmd in ['cat notes.md | grep slackplan', 'echo slackplan list', 'ls bin/slackplan.exe', 'git commit -m "slackplan new 형식"']:
-        expect(f'H5 좁힌 예외 {cmd}', h5raw(cmd), 2)
-    # 2026-11-07 오탐 완화: cd · mkdir 조각은 데이터 전용 판정에서 중립 (작업 로그 heredoc 속 SlackPlanBot · slackplan 글자)
-    expect('H5 완화 cd 뒤 작업 로그 heredoc', h5raw("cd /tmp && cat >> docs/log.md <<'EOF'\n- SlackPlanBot 고침, slackplan new 로 올림\nEOF"), 0)
-    expect('H5 완화 mkdir 뒤 heredoc', h5raw("mkdir -p /tmp/d && cat > /tmp/d/a.md <<'EOF'\nslackplan reply X 글\nEOF"), 0)
-    expect('H5 완화 PS Set-Location 뒤 here-string', h5raw("Set-Location C:\\t; @'\nslackplan new a.md\n'@ | Add-Content log.md", 'PowerShell'), 0)
-    expect('H5 cd 뒤 bash heredoc은 계속 막음', h5raw("cd /tmp && bash <<'EOF'\nslackplan new a.md\nEOF"), 2, '데이터 전용')
-    expect('H5 cd 뒤 heredoc + echo는 계속 막음', h5raw("cd /tmp && cat >> log.md <<'EOF'\nslackplan new a.md\nEOF\necho done"), 2, '데이터 전용')
-    expect('H5 셸 감싸개 속 SlackPlanBot은 계속 대상', h5raw('powershell -Command "foreach ($t in \'F:\\AI\\SlackPlanBot\') { Write-Host $t }"'), 2)
-    subprocess.run(['git', 'init', '-q', proj], check=True, capture_output=True)
-    subprocess.run(['git', '-C', proj, 'add', '-f', '.claude/share_guard.local.txt'], check=True, capture_output=True)
-    expect('H5 share_guard.local.txt 추적됨', h5(f'new {clean}'), 2, '추적')
-    expect('H5 깨진 입력은 막음', (lambda r: (r.returncode, r.stderr.decode('utf-8', 'replace')))(subprocess.run([sys.executable, '-I', os.path.join(HERE, 'share_guard.py')], input=b'{', capture_output=True)), 2)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -913,7 +682,8 @@ finally:
 # ── H7 habit_guard ──
 # (가) 백슬래시 코드: 셸 종류와 상관없이 돈다. (나) cd: Windows 경로 기준이라 Windows에서만.
 ROOT7 = 'F:\\AI\\Proj' if os.name == 'nt' else '/proj'
-env7 = dict(os.environ, CLAUDE_PROJECT_DIR=ROOT7, LOCALAPPDATA='C:\\Users\\x\\AppData\\Local', TEMP='C:\\Users\\x\\AppData\\Local\\Temp')
+KEEP7 = 'CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR'
+env7 = dict({k: v for k, v in os.environ.items() if k != KEEP7}, CLAUDE_PROJECT_DIR=ROOT7, LOCALAPPDATA='C:\\Users\\x\\AppData\\Local', TEMP='C:\\Users\\x\\AppData\\Local\\Temp')
 
 
 def h7(cmd: str, tool: str = 'Bash', cwd: str | None = ROOT7, env: dict | None = None) -> tuple[int, str]:
@@ -955,6 +725,14 @@ if os.name == 'nt':
     expect('H7 cd 절대 하위 (Git Bash)', h7('cd /f/AI/Proj/src && dotnet build'), 2)
     expect('H7 cd 하위 ; 묶음', h7('cd src; grep -n x y'), 2)
     expect('H7 cd 하위 단독', h7('cd src'), 2)
+    keep7 = dict(env7, **{KEEP7: '1'})  # HB_Chat 방: 명령마다 셸 폴더가 되돌아온다
+    expect('H7 폴더 되돌리기 켬: 하위 cd', h7('cd src && ls', env=keep7), 0)
+    expect('H7 폴더 되돌리기 켬: PS 하위 cd', h7('Set-Location src; ls', tool='PowerShell', env=keep7), 0)
+    expect('H7 폴더 되돌리기 켬: 풀 수 없는 cd', h7('S=src; cd $S && ls', env=keep7), 0)
+    expect('H7 폴더 되돌리기 0은 막음', h7('cd src && ls', env=dict(env7, **{KEEP7: '0'})), 2, '하위 폴더')
+    expect('H7 폴더 되돌리기 켬: cd 뒤 사용자용 앱은 막음', h7('cd Orchestration/HB_Chat && ./HB_Chat.bat', env=keep7), 2)
+    expect('H7 폴더 되돌리기 켬: 풀 수 없는 cd 뒤 dotnet run은 막음', h7('cd $S && dotnet run', env=keep7), 2)
+    expect('H7 폴더 되돌리기 켬: 백슬래시 코드는 막음', h7('cd src && python -c "print(\'\\n\')"', env=keep7), 2, '-c')
     expect('H7 서브셸 cd', h7('(cd docs && ls)'), 0)
     expect('H7 명령 치환 안 cd', h7('x=$(cd src && pwd); echo $x'), 0)
     expect('H7 bash -c 안 cd', h7('bash -c "cd src && ls"'), 0)

@@ -9,6 +9,7 @@
   - cd · chdir · pushd · Set-Location · sl · Push-Location을 차례로 따라가 명령 끝 위치를 구한다. Bash 서브셸 ( … ) 안은 빼고,
     popd · Pop-Location은 짝을 되돌린다. 상대 경로는 입력 cwd 기준, ~ · 환경 변수는 펼친다.
   - 끝 위치가 $CLAUDE_PROJECT_DIR 안이면서 루트가 아니면 막는다. 풀 수 없는 대상(셸 변수 · cd - · 명령 치환)도 막는다.
+  - CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1(HB_Chat 방)이면 명령마다 셸 폴더가 되돌아오므로 (나)를 보지 않는다 (실측 2026-12-22).
 (다) 사용자용 HB 앱 실행 — 감싸개(cmd /c · start · Start-Process · powershell -File/-Command · bash -c · iex · env · nohup 등)를
   벗긴 실행 자리만 본다 (감싸개의 다른 인자 · 폴더 경로는 아님). 실행기 · 셸로 넘기는 heredoc · here-string 본문도 명령으로 본다.
   - HB_Chat(.bat) · HB_Chat_Desktop(.bat) · HB.Chat.Desktop(.exe) · dotnet run/watch/exec HB.Chat.Desktop은 늘 막는다.
@@ -495,7 +496,8 @@ def check(data: dict) -> None:
     shell = shell_of(tool)
     raw = join_continuations((data.get('tool_input') or {}).get('command') or '', shell)
     check_code(raw, shell)
-    check_cd(raw, shell, data.get('cwd'))
+    if os.environ.get('CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR') != '1':
+        check_cd(raw, shell, data.get('cwd'))
     check_launch(raw, shell, data.get('cwd'))
 
 

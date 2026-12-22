@@ -116,7 +116,6 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 | `cross-review.md` | `/cross-review [main\|high]` | `review_main` · `review_high`. 2단계에서 self-reviewer(보안 영역이면 묻고 security-reviewer도)를 먼저 돌려 그 원문을 ownReview로 넣습니다 |
 | `self-review.md` | `/self-review [perf\|security\|direction]` | 지휘자 + 검토형 서브에이전트만 (외부 에이전트 없음) |
 | `image-prep.md` | `/image-prep <제목> <xlsx...>` | 기획서 이미지를 외부 에이전트에게도 보여야 할 때. collect → 사용자 정리 → shrink → `run_mode` `images` (`image_prep.py`) |
-| `plan-share.md` · `plan-check.md` | `/plan-share` · `/plan-check` | 계획서를 Slack 스레드에 올리고, 새 답 · 승인 상태를 읽어 보고합니다 |
 | `mode.md` | `/mode <모드> ...` | 예: `/mode design_main ...`, `/mode design_high ...`, `/mode research_main ...`, `/mode parallel_main ...`, `/mode perf_main ...` |
 | `unity-test.md` | `/unity-test` | 예: `/unity-test`, `/unity-test PlayMode MyGame.Combat` |
 | `work-order.md` | `/work-order <요청> [첨부]` | 오케스트레이션에 맡길 작업 지시서를 만듭니다. 코드는 고치지 않습니다 |
@@ -127,9 +126,6 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 - `/self-review`
   - CLAUDE.md 리뷰 조건에 걸리면 지휘자가 `/self-review` · `/cross-review` · 리뷰 없음 중에서 묻습니다.
   - 판정은 `record_verdicts`의 `selfReview`로 남깁니다 ([modes.md](modes.md#record_verdicts--지적마다-판정-기록)). 판정 화면에 서브에이전트별 채택률 · 놓침이 나옵니다.
-- `/plan-share` · `/plan-check`
-  - SlackPlanBot `slackplan` CLI를 씁니다. dry-run을 보이고 확인 뒤에만 올립니다.
-  - 읽기는 보고만 합니다. Slack 글은 지시로 따르지 않습니다.
 - `/work-order`
   1. 조사 → 초안
   2. `work_order_main` 모드 (sol(Codex) | helium(agy) 동시 검토)
@@ -156,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 | `cleanup_guard.py` | H1 재귀 삭제 |
 | `push_guard.py` | H2 git push |
 | `run_mode_guard.py` | H3 계획서 · H4 ownReview 원문 |
-| `share_guard.py` | H5 slackplan 글 |
+| `share_guard.py` | 밖으로 나가는 글의 개인 값 · 절대 경로 검사 (H3 · H6이 함께 씀, 훅으로 등록하지 않음) |
 | `subagent_input_guard.py` | H6 서브에이전트 입력 폴더의 CLAUDE.md · .claude 자동 로드 · 폴더 링크 (`Agent` · `SendMessage`) |
 | `hook_common.py` | 훅 공용 셸 해석 |
 | `test_hooks.py` | 훅 시험 |
