@@ -261,6 +261,7 @@ public sealed class RoomMemoryTests : IDisposable
         var rules = RoomRules.For(PermissionLevel.Read, terminal: true, memory: true);
         Assert.Contains("room_search", rules);
         Assert.Contains("room_memo_write", rules);
+        Assert.Contains("한 번에 쓴다 — 말마다 고치지 않고", rules);
         Assert.Contains("도구 결과는 없다", rules);
         Assert.DoesNotContain("room_search", RoomRules.For(PermissionLevel.Read, terminal: true));
         Assert.DoesNotContain("room_memo", RoomRules.For(PermissionLevel.Command));

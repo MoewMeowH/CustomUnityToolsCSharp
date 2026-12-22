@@ -337,12 +337,19 @@ public static partial class ClaudeArgs
     public const string SubagentEffortVariable = "CLAUDE_CODE_SUBAGENT_EFFORT";
 
     /// <summary>
-    /// 실행 환경 변수: 서브에이전트를 쓰는 단계(<see cref="AllowsAgents"/>)에 <see cref="ChatOptions.SubagentEffort"/>를 넣는다. 비면 넣지 않는다(방 강도를 이어받음).
+    /// 1이면 Bash · PowerShell 명령이 끝날 때마다 셸 폴더가 작업 폴더로 돌아온다 (claude 2.1.355 실측, resume · 서브에이전트 포함).
+    /// 셸 습관 훅(habit_guard.py)은 이 값이 1일 때 하위 폴더로 cd하는 것을 막지 않는다.
+    /// </summary>
+    public const string KeepWorkingDirVariable = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR";
+
+    /// <summary>
+    /// 실행 환경 변수: 셸 폴더 되돌리기(<see cref="KeepWorkingDirVariable"/>)는 늘, 서브에이전트를 쓰는 단계(<see cref="AllowsAgents"/>)에는
+    /// <see cref="ChatOptions.SubagentEffort"/>도 넣는다. 강도가 비면 넣지 않는다(방 강도를 이어받음).
     /// 목록 밖 값이면 예외 — 모델 이름처럼 그 실행을 오류로 끝낸다 (조용히 빼면 설정이 먹은 줄 안다).
     /// </summary>
     public static IReadOnlyDictionary<string, string> RunEnvironment(PermissionLevel level, string? subagentEffort)
     {
-        var env = new Dictionary<string, string>(StringComparer.Ordinal);
+        var env = new Dictionary<string, string>(StringComparer.Ordinal) { [KeepWorkingDirVariable] = "1" };
         if (!AllowsAgents(level) || string.IsNullOrWhiteSpace(subagentEffort)) return env;
         var (value, error) = RoomEffort.Clean(subagentEffort);
         if (error is not null || value is null) throw new ArgumentException($"설정 Chat:SubagentEffort가 알 수 없는 추론 강도입니다: {subagentEffort}");

@@ -155,7 +155,7 @@ public sealed class MemoryTools(Terminals terminals, RoomStore store, ChatTransc
     }
 
     [McpServerTool(Name = "room_memo_write")]
-    [Description("이 방 메모를 통째로 바꾼다 (8,000자까지, 빈 글이면 지움). 남길 것은 지금 메모를 읽어 합친 전체 글로 쓴다. 사용자도 곁칸에서 본다 — 비밀 값은 적지 않는다.")]
+    [Description("이 방 메모를 통째로 바꾼다 (8,000자까지, 빈 글이면 지움). 남길 것은 지금 메모를 읽어 합친 전체 글로 쓴다. 자주 고치지 말고 묶어서 쓴다. 사용자도 곁칸에서 본다 — 비밀 값은 적지 않는다.")]
     public string MemoWrite([Description("메모 전체 글 (Markdown)")] string text)
     {
         if (CurrentRoom is not { } room) return Refused;

@@ -80,7 +80,7 @@ public static class RoomRules
         // 방 기억 (room_search · room_read · room_memo_*)
         (memory
             ? " 앞 대화의 정확한 내용이 필요하면(압축 뒤 · 오래전 말) 추측하지 말고 room_search로 찾아 room_read로 읽는다 — 사용자 글 · 지휘자 글 · 서브에이전트 답만 있고 그 밖의 도구 결과는 없다. " +
-              "이 방에서 이어 갈 것(결정 · 답을 기다리는 일 · runId · 커밋)은 room_memo_write로 적어 두고, 압축 뒤나 방을 이어받았을 때 room_memo_read로 먼저 본다. 메모는 사용자도 곁칸에서 본다."
+              "이 방에서 이어 갈 것(결정 · 답을 기다리는 일 · runId · 커밋)은 room_memo_write로 적어 두되, 작업 묶음이 끝나거나 오래 기다리게 될 때 한 번에 쓴다 — 말마다 고치지 않고, 계획서 · 작업 로그에 있는 것은 경로만 적는다. 압축 뒤나 방을 이어받았을 때 room_memo_read로 먼저 본다. 메모는 사용자도 곁칸에서 본다."
             : "") +
         // agy 헤드리스 실행 (설정에서 켰을 때) — 앱이 샌드박스 설정으로 agy -p를 띄운다
         (agy

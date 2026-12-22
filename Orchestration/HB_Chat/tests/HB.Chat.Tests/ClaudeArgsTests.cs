@@ -38,16 +38,26 @@ public sealed class ClaudeArgsTests
     }
 
     [Fact]
+    public void RunEnvironment_KeepsWorkingDir_AtEveryLevel()
+    {
+        foreach (var level in Enum.GetValues<PermissionLevel>())
+        {
+            Assert.Equal("1", ClaudeArgs.RunEnvironment(level, null)["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"]);
+            Assert.Equal("1", ClaudeArgs.RunEnvironment(level, "medium")["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"]);
+        }
+    }
+
+    [Fact]
     public void RunEnvironment_SubagentEffort_OnlyAgentLevels_KnownValues()
     {
         // claude 2.1.316 CLAUDE_CODE_SUBAGENT_EFFORT: 서브에이전트를 쓰는 단계(읽기 · 앱)만, 빈 값은 넣지 않음, 모르는 값은 실행 전에 막음
         Assert.Equal("medium", ClaudeArgs.RunEnvironment(PermissionLevel.Read, "medium")[ClaudeArgs.SubagentEffortVariable]);
         Assert.Equal("low", ClaudeArgs.RunEnvironment(PermissionLevel.App, " low ")[ClaudeArgs.SubagentEffortVariable]);
-        Assert.Empty(ClaudeArgs.RunEnvironment(PermissionLevel.Command, "medium"));
-        Assert.Empty(ClaudeArgs.RunEnvironment(PermissionLevel.App, ""));
-        Assert.Empty(ClaudeArgs.RunEnvironment(PermissionLevel.App, null));
+        Assert.DoesNotContain(ClaudeArgs.SubagentEffortVariable, ClaudeArgs.RunEnvironment(PermissionLevel.Command, "medium"));
+        Assert.DoesNotContain(ClaudeArgs.SubagentEffortVariable, ClaudeArgs.RunEnvironment(PermissionLevel.App, ""));
+        Assert.DoesNotContain(ClaudeArgs.SubagentEffortVariable, ClaudeArgs.RunEnvironment(PermissionLevel.App, null));
         Assert.Throws<ArgumentException>(() => ClaudeArgs.RunEnvironment(PermissionLevel.App, "ultra"));
-        Assert.Empty(ClaudeArgs.RunEnvironment(PermissionLevel.Command, "ultra")); // 서브에이전트가 없는 단계는 값을 보지 않는다
+        Assert.DoesNotContain(ClaudeArgs.SubagentEffortVariable, ClaudeArgs.RunEnvironment(PermissionLevel.Command, "ultra")); // 서브에이전트가 없는 단계는 값을 보지 않는다
     }
 
     [Fact]

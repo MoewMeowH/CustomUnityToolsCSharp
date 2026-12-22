@@ -38,7 +38,7 @@ public static class CodexRoomRules
             : "") +
         (memory
             ? "앞 대화의 정확한 내용이 필요하면 추측하지 말고 room_search로 찾아 room_read로 읽는다. " +
-              "이 방에서 이어 갈 것(결정 · 답을 기다리는 일 · runId · 커밋)은 room_memo_write로 적어 두고, 방을 이어받았을 때 room_memo_read로 먼저 본다. 메모는 사용자도 곁칸에서 본다. "
+              "이 방에서 이어 갈 것(결정 · 답을 기다리는 일 · runId · 커밋)은 room_memo_write로 적어 두되, 작업 묶음이 끝나거나 오래 기다리게 될 때 한 번에 쓴다 — 말마다 고치지 않고, 계획서 · 작업 로그에 있는 것은 경로만 적는다. 방을 이어받았을 때 room_memo_read로 먼저 본다. 메모는 사용자도 곁칸에서 본다. "
             : "") +
         (agy
             ? "agy(Antigravity CLI)는 사용자가 agy로 보내 달라고 할 때만 agy_run으로 쓴다 — 사용자 승인 카드를 거친다. agy를 명령으로 직접 띄우지 않는다. " +
