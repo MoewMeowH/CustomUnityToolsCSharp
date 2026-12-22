@@ -664,7 +664,7 @@
       window.alert('그래프 모드는 단계가 ' + data.limits.maxGraphSteps + '개까지입니다.');
       return;
     }
-    if (!window.confirm('지금 연결 그대로 그래프 흐름으로 바꿉니다 (저장해야 반영).\n되돌리기는 없고, 다단계 골든 실행(crash)은 순차 모드만 받습니다. 계속할까요?')) return;
+    if (!window.confirm('지금 연결 그대로 그래프 흐름으로 바꿉니다 (저장해야 반영).\n되돌리기는 없고, 골든 replay 실행은 순차 모드만 받습니다. 계속할까요?')) return;
 
     const link = links(def);
     steps.forEach((step, i) => { if (!get(step, 'Id')) set(step, 'Id', uniqueId(steps, i)); });

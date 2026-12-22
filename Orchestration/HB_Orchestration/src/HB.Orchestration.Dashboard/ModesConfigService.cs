@@ -692,15 +692,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
         return new SaveResult(errors, warnings);
     }
 
-    /// <summary>역할의 구조화 출력 이름 (실행기 ModeStore와 같은 순서: 파일의 프롬프트가 있으면 그 Output, 없으면 내장 역할의 것). 없으면 null.</summary>
-    private static string? RoleOutput(ModesFile file, string role)
-    {
-        var def = file.Roles.FirstOrDefault(r => string.Equals(r.Key, role, StringComparison.OrdinalIgnoreCase)).Value;
-        var output = string.IsNullOrWhiteSpace(def?.Output) ? null : def?.Output;
-        if (def is not null && (!string.IsNullOrWhiteSpace(def.Prompt) || !string.IsNullOrWhiteSpace(def.PromptFile))) return output;
-        return output ?? Prompts.BuiltInOutputs.GetValueOrDefault(role);
-    }
-
     // ── 파일 쓰기 ────────────────────────────────────────────────────────────
 
     // 저장은 동기 처리다. 여러 대시보드 프로세스도 같은 Mutex로 읽기부터 교체까지 직렬화한다.

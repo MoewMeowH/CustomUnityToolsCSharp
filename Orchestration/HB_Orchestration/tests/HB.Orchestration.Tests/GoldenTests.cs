@@ -284,7 +284,7 @@ public sealed class GoldenTests
         Directory.CreateDirectory(Path.Combine(d.Root, ".git"));       // 골든 폴더를 별도 저장소로 둠
         Directory.CreateDirectory(Path.Combine(d.Root, "_company"));   // 따로 돌리는 사례 묶음
         var crash = d.Add("crash-old", """{ "id": "crash-old", "kind": "crash", "mode": "crash" }""",
-            expected: """[ { "id": "T", "step": "triage", "keywords": ["원인"] }, { "id": "S", "step": "search", "urls": ["example.com/1"] } ]""");   // 채점을 없앤 예전 사례
+            input: null, expected: "{ 깨짐");   // 채점을 없앤 예전 사례 — 곁 파일이 없거나 깨져도 all을 막지 않는다
 
         var (cases, errors) = GoldenCaseLoader.LoadMany(d.Root, "all");
 

@@ -346,7 +346,8 @@ public static class GoldenCli
     private static void QuotaStopNotice(TextWriter error, string provider) =>
         error.WriteLine($"[Quota] 제공사 {provider} 크레딧·한도 소진 — 남은 사례는 돌리지 않았습니다. " +
                         "충전 뒤 그 제공사로 가는 가장 작은 호출 1회(그 제공사 에이전트의 리뷰 사례 하나, 또는 --agents로 그 제공사에 연결한 리뷰 사례)로 " +
-                        "성공을 확인하고 다시 실행하세요.");
+                        "성공을 확인하고 다시 실행하세요. " +
+                        $"codex-cli의 replay 사례는 소진 기록 뒤 {ModeRunner.ClaudeCliQuotaHold.TotalHours:0}시간 동안 부르지 않으므로 확인용으로 쓰지 않습니다.");
 
     /// <summary>
     /// replay 사례 하나: run_mode와 같은 경로(ModeRunner.RunAsync)로 사례의 files/를 작업 폴더 원본 삼아 돌리고,

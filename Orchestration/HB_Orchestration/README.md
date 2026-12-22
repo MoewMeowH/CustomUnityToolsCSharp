@@ -1,6 +1,6 @@
 # HB_Orchestration
 
-Claude Code를 **지휘자**로 두고, 다른 회사 모델(GPT · Gemini · DeepSeek · Codex)을 **모드** 단위로 불러 쓰는 MCP 서버와 대시보드입니다.
+Claude Code를 **지휘자**로 두고, 다른 회사 모델(GPT · Gemini)을 구독 CLI(Codex · Antigravity)로, **모드** 단위로 불러 쓰는 MCP 서버와 대시보드입니다.
 
 지휘자(Claude Code)가 `run_mode("review_main", …)`처럼 부르면, 서버가 정해 둔 에이전트들에게 코드 · 설계를 보내고 결과를 모아 돌려줍니다. 모든 호출은 기록되고 대시보드에서 비용 · 판정과 함께 볼 수 있습니다.
 
@@ -17,12 +17,12 @@ Claude Code ──MCP──▶ HB.Orchestration.Mcp
 
 | 하고 싶은 것 | 모드 (예) | 하는 일 |
 |---|---|---|
-| 코드 리뷰 | `review_main` · `review_high` | Codex(또는 GPT) · DeepSeek가 변경을 리뷰 |
-| 검토형 리뷰 (API) | `sub_self` · `sub_perf` · `sub_security` · `sub_direction` | Claude(API 키)가 읽기 전용으로 코드 · 성능 · 보안 · 방향을 검토 |
+| 코드 리뷰 | `review_main` · `review_high` | Codex(GPT)가 변경을 리뷰, `review_high`는 Gemini도 함께 |
+| 검토형 리뷰 | `sub_self` · `sub_perf` · `sub_security` · `sub_direction` | Codex(GPT)가 읽기 전용으로 코드 · 성능 · 보안 · 방향을 검토 |
 | 설계 결정 | `design_lite` · `design_main` · `design_high` | 비평 → 반박 · 논리 검증 → 다회차 토론 후 판정 |
 | 성능 점검 | `perf_main` · `perf_high` | 핫패스 · 할당 · 동기화 위주 검토 |
 | 기능 · 도구 조사 | `research_main` | 웹검색으로 후보를 모으고 적용 가능성 판단 |
-| 크래시 조사 | `crash_main` | 분류 · 비슷한 사례 검색 · 재현 스텝 |
+| 크래시 조사 | `crash_main` | 원인 분류와 검색할 목록 (검색 · 종합은 지휘자) |
 | 큰 작업 사전 점검 | `preflight_*` | 반박 · 위험 · 성능을 동시에 보고 확정 사항을 정리 |
 | 작업 지시서 검토 | `work_order_main` | `/work-order`가 만든 지시서 초안 검토 |
 
@@ -30,7 +30,7 @@ Claude Code ──MCP──▶ HB.Orchestration.Mcp
 
 ## 빠른 시작
 
-**필요한 것**: Windows · .NET 10 SDK · Claude Code · 쓸 모델의 API 키(환경 변수 `OPENAI_API_KEY` · `GEMINI_API_KEY` · `FIREWORKS_API_KEY` 등).
+**필요한 것**: Windows · .NET 10 SDK · Claude Code · 로그인한 Codex CLI(ChatGPT 구독). Gemini 단계가 있는 모드는 Antigravity CLI(Google 구독)가 더 필요하고, agy를 켠 HB_Chat 방에서만 돕니다. API 키는 키로 부르는 제공사를 직접 더할 때만 필요합니다.
 
 1. **빌드 · 시험**
    ```powershell

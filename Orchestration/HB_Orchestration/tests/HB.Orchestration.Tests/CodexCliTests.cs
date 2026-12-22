@@ -1415,7 +1415,7 @@ public sealed class CodexCliTests : IDisposable
     }
 
     [Fact]
-    public async Task Images_reach_codex_steps_but_claude_cli_steps_still_refuse_them()
+    public async Task Images_reach_codex_steps()
     {
         using var png = new CwdBytes(".png", Convert.FromBase64String(OnePixelPng));
         using var codex = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName);

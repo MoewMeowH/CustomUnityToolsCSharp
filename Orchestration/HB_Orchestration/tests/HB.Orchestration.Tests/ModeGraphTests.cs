@@ -348,7 +348,7 @@ public sealed class ModeGraphTests
 
         Assert.Null(h.Runner.PreviewFixedPrompt("gone", null, 10).Error);
         Assert.Contains("1단계의 From 'x'은(는) 이 모드에 없는 Id", h.Runner.PreviewFixedPrompt("gbad", null, 10).Error);
-        Assert.Contains("골든 다단계 실행은 Sequential 모드만 됩니다", h.Runner.PreviewFixedMode("merge", null, 10).Error);
+        Assert.Contains("골든 replay 실행은 Sequential 모드만 됩니다", h.Runner.PreviewFixedMode("merge", null, 10).Error);
     }
 
     // ── 표기 ────────────────────────────────────────────────────────────────

@@ -390,7 +390,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
 
     /// <summary>
     /// providers 중 하나라도, hold 안에서 가장 최근의 판정 가능한 기록(성공 또는 Quota)이 Quota면 그 시각. 아니면 null.
-    /// Timeout · Network 같은 실패는 크레딧 상태를 알려 주지 않아 건너뛴다 (GoldenCli.QuotaProviders와 같은 규칙). 기록을 못 읽으면 막지 않는다.
+    /// Timeout · Network 같은 실패는 크레딧 상태를 알려 주지 않아 건너뛴다. 기록을 못 읽으면 막지 않는다.
     /// </summary>
     public static DateTimeOffset? RecentQuota(IEnumerable<string> providers, string logPath, TimeSpan hold, DateTimeOffset now)
     {
@@ -585,7 +585,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         if (!loaded.File.Modes.TryGetValue(modeName, out var mode))
             return (null, UnknownMode(modeName, loaded));
         if (mode.Steps.Count == 0 || mode.Flow != ModeFlow.Sequential)
-            return (null, $"[모드 '{modeName}'] 골든 다단계 실행은 Sequential 모드만 됩니다 (지금 {mode.Steps.Count}단계, {mode.Flow}).");
+            return (null, $"[모드 '{modeName}'] 골든 replay 실행은 Sequential 모드만 됩니다 (지금 {mode.Steps.Count}단계, {mode.Flow}).");
         var (_, graphError) = ModeGraph.Resolve(mode);
         if (graphError is not null) return (null, $"[모드 '{modeName}'] {graphError}");
 
@@ -916,7 +916,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     /// 서로 기다리지 않는 단계는 동시에 돈다. WaitFor는 앞 번호만 가리키므로 차례로 만들면 기다릴 작업이 이미 있다.
     /// 기다린 단계가 실패했거나 실행되지 않았으면 그 단계도 호출하지 않는다 (앞 결과 없이는 의미가 없으므로 토큰을 쓰지 않는다).
     /// </summary>
-    /// <param name="tool">호출 기록의 Tool (골든 crash 실행이면 "golden"). null이면 run_mode.</param>
+    /// <param name="tool">호출 기록의 Tool (골든 replay 실행이면 "golden"). null이면 run_mode.</param>
     /// <param name="materials">단계(plan 차례)마다의 입력 · 호출 정보.</param>
     /// <returns>실행한 단계의 결과(단계 번호 차례)와 실행하지 않은 단계 번호.</returns>
     private async Task<(List<StepResult> Results, List<int> Skipped)> RunGraphAsync(

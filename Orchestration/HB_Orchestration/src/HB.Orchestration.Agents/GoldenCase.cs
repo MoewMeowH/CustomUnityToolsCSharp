@@ -151,6 +151,7 @@ public static class GoldenCaseLoader
         try
         {
             var info = Read<GoldenCaseInfo>(dir, CaseFile, required: true);
+            if (info?.Kind == "crash") return (null, RetiredCrash); // 곁 파일보다 먼저 — 파일이 빠진 예전 사례가 all을 막지 않게
             var inputPath = Path.Combine(dir, InputFile);
             if (!File.Exists(inputPath)) return (null, $"{InputFile}이(가) 없습니다.");
             var input = GuidelinesLoader.DecodeLikeReadAllText(File.ReadAllBytes(inputPath));
@@ -160,7 +161,6 @@ public static class GoldenCaseLoader
             var name = Path.GetFileName(dir.TrimEnd('/', '\\'));
             if (info is null || string.IsNullOrWhiteSpace(info.Id)) return (null, $"{CaseFile}에 id가 없습니다.");
             if (!string.Equals(info.Id, name, StringComparison.OrdinalIgnoreCase)) return (null, $"{CaseFile}의 id '{info.Id}'가 폴더 이름 '{name}'과 다릅니다.");
-            if (info.Kind == "crash") return (null, RetiredCrash);
             if (info.Kind is not ("record" or "seeded" or GoldenCaseInfo.Replay))
                 return (null, $"{CaseFile}의 kind는 record · seeded · replay 중 하나여야 합니다 (지금 '{info.Kind}').");
             if (string.IsNullOrWhiteSpace(info.Mode)) return (null, $"{CaseFile}의 mode가 비어 있습니다 (생략하면 review_main).");

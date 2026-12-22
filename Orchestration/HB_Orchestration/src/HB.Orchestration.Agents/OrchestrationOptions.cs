@@ -175,7 +175,7 @@ public sealed class ModelPrice
     public decimal OutputPerMillion { get; set; }
 
     /// <summary>
-    /// 웹검색 1,000회당 USD (OpenAI web_search: 10, 2026-10-19 공식 가격표). 비우면 0 — 검색을 켠 에이전트의 모델에는 넣는다.
+    /// 웹검색 1,000회당 USD (OpenAI web_search: 10, 2026-10-19 공식 가격표). 비우면 0. 지금 웹검색을 하는 제공사는 없고, 검색이 남은 예전 기록의 비용 계산에만 쓴다.
     /// 검색으로 가져온 내용 토큰은 입력 토큰에 들어 있어 입력 단가로 계산된다.
     /// </summary>
     public decimal? WebSearchPerThousand { get; set; }

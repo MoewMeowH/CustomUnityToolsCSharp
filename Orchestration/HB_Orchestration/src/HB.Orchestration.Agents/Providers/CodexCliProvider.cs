@@ -41,7 +41,7 @@ public sealed class CodexCliProvider : IChatClientProvider
     /// <summary>
     /// 실행 파일을 절대 경로로 정한다: 설정(절대 경로) → npm 전역 설치의 네이티브 codex.exe → PATH의 절대 경로 폴더.
     /// npm이 PATH에 두는 codex.cmd는 cmd를 거쳐야 해 UseShellExecute=false로 직접 실행할 수 없다 (HB_Chat ChatOptions.ResolveCodex와 같은 규칙).
-    /// 상대 PATH 항목은 건너뛴다 — 서버의 현재 폴더(프로젝트 루트)의 codex.exe가 실행되지 않게 (ClaudeCliProvider.ResolveExecutable과 같음).
+    /// 상대 PATH 항목은 건너뛴다 — 서버의 현재 폴더(프로젝트 루트)의 codex.exe가 실행되지 않게.
     /// </summary>
     public static string ResolveExecutable(string providerName, string? configured, string? pathVariable = null, string? appData = null)
     {
