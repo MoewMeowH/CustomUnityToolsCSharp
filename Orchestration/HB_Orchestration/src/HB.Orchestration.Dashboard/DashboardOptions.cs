@@ -1,4 +1,3 @@
-using HB.Orchestration.Agents;
 using HB.Orchestration.ChatUi;
 using HB.Orchestration.Shared;
 
@@ -46,12 +45,6 @@ public sealed class DashboardOptions
     public string? RiderRecentSolutionsPath { get; set; }
 
     /// <summary>
-    /// (예전 방식) 모델별 1M 토큰당 가격(USD). 단가는 이제 MCP appsettings.json의 Orchestration:Pricing에 두고
-    /// 모드 화면에서 편집한다. 여기 값은 그쪽에 없는 모델에만 쓰인다.
-    /// </summary>
-    public Dictionary<string, ModelPrice> Prices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>
     /// Claude Code 세션 기록 폴더 (projects). 비우면 CLAUDE_CONFIG_DIR/projects → %USERPROFILE%/.claude/projects.
     /// 'Claude 세션' 화면이 읽기만 한다.
     /// </summary>
@@ -62,9 +55,6 @@ public sealed class DashboardOptions
 
     /// <summary>채팅방 · 방 목록 실시간 갱신 간격(초). 0이면 끔. 기본 3.</summary>
     public int RoomPollSeconds { get; set; } = 3;
-
-    /// <summary>'청구 대조' 화면 설정 (Admin 키 환경 변수 이름).</summary>
-    public BillingOptions Billing { get; set; } = new();
 
     /// <summary>'채팅방' 화면의 스티커 (폴더 · 태그 → 파일 · 자동 스티커). 폴더 경로는 appsettings.local.json에 둔다.</summary>
     public StickerOptions Stickers { get; set; } = new();
@@ -77,20 +67,6 @@ public sealed class DashboardOptions
 
     /// <summary>채팅 앱 주소 (방 목록 · 채팅방의 "앱에서 열기" 링크). 비우면 링크 없이 표시만.</summary>
     public string? ChatAppUrl { get; set; } = "http://localhost:5290";
-
-    /// <summary>
-    /// Admin 키 값. 프로세스 환경 변수 → (Windows) 사용자 환경 변수 순으로 읽는다.
-    /// 사용자 환경 변수를 직접 읽으므로 키를 새로 넣어도 대시보드를 다시 켜지 않아도 된다. 화면·로그에 쓰지 않는다.
-    /// </summary>
-    public string? ReadAdminKey()
-    {
-        var name = Billing.AdminKeyEnv;
-        if (string.IsNullOrWhiteSpace(name)) return null;
-        var value = Environment.GetEnvironmentVariable(name);
-        if (string.IsNullOrWhiteSpace(value) && OperatingSystem.IsWindows())
-            value = Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User);
-        return string.IsNullOrWhiteSpace(value) ? null : value;
-    }
 
     public string ResolvedLogPath => string.IsNullOrWhiteSpace(LogPath) ? CallLog.DefaultPath : LogPath;
 }

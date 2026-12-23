@@ -6,10 +6,8 @@ using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Dashboard.Pages;
 
-public sealed class CallModel(IOptions<DashboardOptions> options, PricingService pricing, ClaudeSessionsService sessions, CallLogCache log, ModesConfigService config, RiderProjects rider, VerdictLogCache verdicts) : PageModel
+public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessionsService sessions, CallLogCache log, ModesConfigService config, RiderProjects rider, VerdictLogCache verdicts) : PageModel
 {
-    public PricingService Pricing => pricing;
-
     public DashboardOptions Opt => options.Value;
     public CallRecord Call { get; private set; } = null!;
 
@@ -25,7 +23,6 @@ public sealed class CallModel(IOptions<DashboardOptions> options, PricingService
 
     /// <summary>보낸 이미지 (기록 순서). Match는 지금 파일이 기록의 sha와 같은지.</summary>
     public List<(int Index, string Path, string Detail, ImageMatch Match)> Images { get; private set; } = [];
-    public decimal? Cost { get; private set; }
 
     /// <summary>같은 모드 실행(RunId)에 속한 단계들. 단계 순서대로.</summary>
     public List<CallRecord> RunSteps { get; private set; } = [];
@@ -64,7 +61,6 @@ public sealed class CallModel(IOptions<DashboardOptions> options, PricingService
         var projects = rider.All;
         Links = call.Files.Select(f => FileLinks.Build(f, call.ProjectDir, Opt.FileLinkTemplate, projects: projects)).ToList();
         ContextLinks = call.Context.Select(f => FileLinks.Build(f, call.ProjectDir, Opt.FileLinkTemplate, call.ContextRoots, projects)).ToList();
-        Cost = pricing.CostOf(call);
         if (call.Images is { Count: > 0 } images)
         {
             var mcp = config.McpOptionsOrDefault();

@@ -20,16 +20,12 @@ builder.Services.AddSingleton<ModesConfigService>();
 builder.Services.AddSingleton<CallLogCache>();
 builder.Services.AddSingleton<VerdictLogCache>();
 builder.Services.AddSingleton<RiderProjects>();
-builder.Services.AddSingleton<PricingService>();
 builder.Services.AddSingleton<ClaudeSessionsService>();
 builder.Services.AddHostedService<ClaudeSessionsWarmup>(); // 첫 Claude 세션 화면이 기록 전체를 읽느라 멈추지 않게
 builder.Services.AddSingleton<SubagentResultsService>();
-builder.Services.AddSingleton<BillingStore>();
 builder.Services.AddSingleton(sp => new StickerCatalog(() => sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<DashboardOptions>>().CurrentValue.Stickers));
 builder.Services.AddSingleton<ChatRoomService>();
 builder.Services.AddSingleton<ChatAppRooms>();
-builder.Services.AddHttpClient<BillingApi>(c => c.Timeout = TimeSpan.FromSeconds(30))
-    .AddTypedClient((http, sp) => new BillingApi(http, () => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DashboardOptions>>().Value.ReadAdminKey()));
 
 var app = builder.Build();
 app.MapRazorPages();

@@ -45,7 +45,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         using var secondStarted = new ManualResetEventSlim();
-        // 첫 저장은 늘 에이전트 저장(줄 목록을 읽다 멈출 수 있는 진입점). 둘째가 단가 저장(true) 또는 편집기의 모드 저장(false).
+        // 첫 저장은 늘 에이전트 저장(줄 목록을 읽다 멈출 수 있는 진입점). 둘째도 에이전트 저장(true) 또는 편집기의 모드 저장(false).
         var firstTask = Task.Factory.StartNew(() =>
             first.SaveAgents(snap.SettingsStamp, snap.Stamp, new BlockingList<AgentEdit>(
                 new("a", "renamed", "p", "model", "", true, false), entered, release)),
@@ -58,7 +58,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
             {
                 secondStarted.Set();
                 return agents
-                    ? second.SavePrices(snap.SettingsStamp, [], "1500")
+                    ? second.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "other", "p", "model", "", true, false)])
                     : second.SaveMode(snap.Stamp, "m", "m", """{"Steps":[{"Role":"r","Agent":"a"}],"Return":"All"}""");
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             Assert.True(secondStarted.Wait(TimeSpan.FromSeconds(5)));
@@ -73,8 +73,9 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
         }
         Assert.True((await firstTask).Ok);
         Assert.False((await secondTask!).Ok);
-        Assert.Equal(2, first.WriteCount); // 이름 변경은 설정과 모드 두 파일에 쓴다.
-        Assert.Equal(0, second.WriteCount);
+        // 백업은 쓸 때마다 하나: 이름 변경(첫 저장)이 두 파일에 한 번씩 썼고 둘째는 쓰지 않았다.
+        Assert.Single(Directory.GetFiles(Path.Combine(_dir, "settings-backup")));
+        Assert.Single(Directory.GetFiles(Path.Combine(_dir, "modes-backup")));
         var final = first.Load();
         Assert.Equal("renamed", final.Typed.Modes["m"].Steps[0].Agent);
         Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
@@ -95,7 +96,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
         File.WriteAllText(path, changed);
         File.SetLastWriteTimeUtc(path, timestamp);
         var result = settings
-            ? service.SavePrices(before.SettingsStamp, [], "1600")
+            ? service.SaveAgents(before.SettingsStamp, before.Stamp, [new("a", "a", "p", "model2", "", true, false)])
             : service.SaveMode(before.Stamp, "m", "m", """{"Steps":[{"Role":"r","Agent":"a"}]}""");
         Assert.False(result.Ok);
         Assert.Equal(changed, File.ReadAllText(path));
@@ -119,10 +120,15 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
     public void Rapid_saves_keep_distinct_backups()
     {
         var service = Service();
+        SaveResult SaveModel(string model)
+        {
+            var snap = service.Load();
+            return service.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "a", "p", model, "", true, false)]);
+        }
         var original = File.ReadAllText(Path.Combine(_dir, "appsettings.json"));
-        Assert.True(service.SavePrices(service.Load().SettingsStamp, [], "1500").Ok);
+        Assert.True(SaveModel("model2").Ok);
         var intermediate = File.ReadAllText(Path.Combine(_dir, "appsettings.json"));
-        Assert.True(service.SavePrices(service.Load().SettingsStamp, [], "1600").Ok);
+        Assert.True(SaveModel("model3").Ok);
         var backups = Directory.GetFiles(Path.Combine(_dir, "settings-backup"), "*.json");
         Assert.Equal(2, backups.Length);
         var texts = backups.Select(File.ReadAllText).ToArray();

@@ -5,11 +5,10 @@ using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Dashboard.Pages;
 
-public sealed class IndexModel(IOptions<DashboardOptions> options, PricingService pricing, CallLogCache log, VerdictLogCache verdicts,
+public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache log, VerdictLogCache verdicts,
     SubagentResultsService subagents, ModesConfigService modes) : PageModel
 {
     public DashboardOptions Opt => options.Value;
-    public PricingService Pricing => pricing;
 
     /// <summary>최근 N일. 0이면 전체.</summary>
     [BindProperty(SupportsGet = true)] public int Days { get; set; } = 7;
@@ -22,7 +21,7 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, PricingServic
     /// <summary>true면 10초마다 자동 새로고침.</summary>
     [BindProperty(SupportsGet = true)] public bool Live { get; set; }
 
-    /// <summary>표의 쪽 (1부터). 합계 · 비용 · 일별 그래프는 걸러진 전체 기준이고 표만 나눈다.</summary>
+    /// <summary>표의 쪽 (1부터). 합계 · 일별 그래프는 걸러진 전체 기준이고 표만 나눈다.</summary>
     [BindProperty(SupportsGet = true)] public int P { get; set; } = 1;
 
     /// <summary>한 쪽의 행 수 (사용자 결정 2026-10-23: 200).</summary>
@@ -57,36 +56,18 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, PricingServic
 
     /// <summary>입력 토큰은 있는데 캐시 값이 없는 기록 수. 0(미적중)과 다르다: 제공사가 값을 주지 않았거나(Gemini 미적중 등) 예전 기록.</summary>
     public int CacheUnknown => Calls.Count(c => c.InputTokens is not null && c.CachedInputTokens is null && c.Estimate is null);
-    /// <summary>캐시 쓰기 토큰 합계. 비용은 CacheWritePerMillion 단가로 계산된다 (ModelPrice.CostOf).</summary>
+    /// <summary>캐시 쓰기 토큰 합계.</summary>
     public long TotalCacheWrite => Calls.Sum(c => c.CacheWriteTokens ?? 0);
     public long TotalOut => Calls.Sum(c => c.OutputTokens ?? 0);
     public long TotalReasoning => Calls.Sum(c => c.ReasoningTokens ?? 0);
     public int Failures => Calls.Count(c => !c.Success);
     public double AvgSeconds => Calls.Count == 0 ? 0 : Calls.Average(c => c.ElapsedMs) / 1000.0;
 
-    /// <summary>걸러진 기록 중 따로 청구되는 것 (FreeProviders 제외 — 구독 Codex를 API 단가로 합치면 실제로 나가지 않는 돈이 섞인다).</summary>
-    public List<CallRecord> PaidCalls { get; private set; } = [];
-
-    /// <summary>청구되는 기록이 없으면 0 ("값 없음"과 "낼 돈 없음"을 가른다). 단가를 모르면 null.</summary>
-    public decimal? TotalCost => PaidCalls.Count == 0 && Calls.Count > 0 ? 0m : pricing.TotalOf(PaidCalls);
-
-    /// <summary>플랫폼별 비용. 표끼리 비교하려는 것이라 기간만 따르고 모드 · 제공사 · 검색 필터는 따르지 않는다.</summary>
-    public IReadOnlyList<PlatformCost> Platforms { get; private set; } = [];
-
     /// <summary>
     /// 오늘(로컬 0시부터) 사용 토큰 (FreeProviders 제외). 화면 필터와 상관없이 전체 기록에서 센다 (하루 상한은 없음).
     /// 위 기간 필터의 "최근 24시간"은 지금부터 24시간 전까지라 이 값과 다르다.
     /// </summary>
     public long TodayCounted { get; private set; }
-
-    /// <summary>오늘 비용 (USD). MCP appsettings의 단가만 쓴다 (대시보드 예전 단가 보완 없음).</summary>
-    public decimal TodayCost { get; private set; }
-
-    /// <summary>오늘 비용에 섞인 끊긴 호출 추정분 안내 (없으면 빈 문자열).</summary>
-    public string TodayEstimateNote { get; private set; } = "";
-
-    /// <summary>오늘 기록 중 단가가 없어 비용에 넣지 못한 건수.</summary>
-    public int TodayUnpriced { get; private set; }
 
     /// <summary>최근 7일 검토형 서브에이전트 결과 중 서버 기록에 없는 수.</summary>
     public int UnrecordedSubagents { get; private set; }
@@ -116,24 +97,17 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, PricingServic
         ToolNames = all.Select(c => c.Tool).Distinct().Order().ToList();
         ProviderNames = all.Select(ProviderOf).Distinct().Order().ToList();
 
-        var budget = pricing.Budget;
         var today = new DateTimeOffset(DateTime.Today);
-        var todayCalls = all.Where(c => c.Timestamp >= today).ToList();
-        TodayCounted = budget.CountedTokens(todayCalls);
-        TodayCost = budget.CountedCost(todayCalls, pricing.Current);
-        TodayUnpriced = budget.UnpricedCalls(todayCalls, pricing.Current);
-        // 오늘 비용과 같은 기준(MCP 단가 · 무료 제공사 제외)으로 추정분을 센다.
-        TodayEstimateNote = pricing.EstimateNote(todayCalls, 2, estimated => budget.CountedCost(estimated, pricing.Current));
+        TodayCounted = modes.McpOptionsOrDefault().Budget.CountedTokens(all.Where(c => c.Timestamp >= today));
 
         var since = DateTimeOffset.Now.AddDays(-Days);
-        var inDays = all.Where(c => Days <= 0 || c.Timestamp >= since).ToList();
-        Calls = inDays
+        Calls = all
+            .Where(c => Days <= 0 || c.Timestamp >= since)
             .Where(c => string.IsNullOrEmpty(Tool) || c.Tool == Tool)
             .Where(c => string.IsNullOrEmpty(Provider) || ProviderOf(c) == Provider)
             .Where(c => string.IsNullOrWhiteSpace(Run) || (c.RunId?.StartsWith(Run.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))
             .Where(c => string.IsNullOrWhiteSpace(Q) || Matches(c, Q.Trim()))
             .ToList();
-        PaidCalls = Calls.Where(c => !budget.IsFree(ProviderOf(c))).ToList();
 
         P = Math.Clamp(P, 1, PageCount);
         PageCalls = Calls.Skip((P - 1) * PageSize).Take(PageSize).ToList();
@@ -147,9 +121,6 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, PricingServic
         _verdictCounts = verdicts.Latest.GroupBy(v => v.RunId).ToDictionary(g => g.Key, g => g.Count());
         UnrecordedSubagents = subagents.UnrecordedRecent(all);
 
-        var providers = modes.McpOptionsOrDefault().Providers;
-        // 설정을 잠깐 못 읽으면(빈 설정) 키로 묶지 못해 표가 달라 보인다 — 그때는 표를 그리지 않는다
-        Platforms = providers.Count > 0 ? PlatformCosts.Build(all, inDays, ProviderOf, pricing.CostOf, providers, budget, DateTimeOffset.Now) : [];
         _attempts = all
             .Where(c => c.RunId is not null && c.Step is not null)
             .GroupBy(c => (c.RunId!, c.Step!.Value))
