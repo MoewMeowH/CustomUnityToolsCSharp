@@ -26,8 +26,7 @@ public sealed class CallLogCache(IOptions<DashboardOptions> options, ILogger<Cal
             SweepIfDue(path);
 
             // 읽기 전에 Stamp를 잡는다: 읽는 도중 기록이 붙으면 다음 요청에서 Stamp가 달라 다시 읽는다.
-            var info = new FileInfo(path);
-            var stamp = info.Exists ? $"{info.LastWriteTimeUtc.Ticks}:{info.Length}" : "";
+            var stamp = StampOf(path);
 
             lock (_gate)
             {
@@ -38,6 +37,22 @@ public sealed class CallLogCache(IOptions<DashboardOptions> options, ILogger<Cal
                 return _cached;
             }
         }
+    }
+
+    /// <summary>파일이 마지막으로 읽은 뒤 바뀌었는가. 파일을 열지 않고 크기 · 시각만 본다.</summary>
+    public bool IsStale
+    {
+        get
+        {
+            var stamp = StampOf(options.Value.ResolvedLogPath);
+            lock (_gate) return stamp != _stamp;
+        }
+    }
+
+    private static string StampOf(string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists ? $"{info.LastWriteTimeUtc.Ticks}:{info.Length}" : "";
     }
 
     /// <summary>강제 종료된 프로세스의 호출 중 표시를 Lost 기록으로 옮긴다 (기록 파일에 쓰므로 Stamp보다 먼저). 실패해도 화면은 보여 준다.</summary>

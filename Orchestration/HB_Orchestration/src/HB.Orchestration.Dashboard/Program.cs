@@ -18,6 +18,7 @@ builder.Services.Configure<DashboardOptions>(builder.Configuration.GetSection("D
 builder.Services.PostConfigure<DashboardOptions>(o => o.Stickers.Dir = StickerOptions.Resolve(o.Stickers.Dir, builder.Environment.ContentRootPath));
 builder.Services.AddSingleton<ModesConfigService>();
 builder.Services.AddSingleton<CallLogCache>();
+builder.Services.AddHostedService<CallLogWarmup>(); // 호출이 끝난 직후의 화면이 바뀐 기록을 여느라 멈추지 않게
 builder.Services.AddSingleton<VerdictLogCache>();
 builder.Services.AddSingleton<RiderProjects>();
 builder.Services.AddSingleton<ClaudeSessionsService>();
