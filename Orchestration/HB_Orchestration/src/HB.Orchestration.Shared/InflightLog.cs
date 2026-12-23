@@ -59,6 +59,32 @@ public static class InflightLog
     }
 
     /// <summary>
+    /// 지금 도는 호출의 표시와, 읽지 못해 도는지 알 수 없는 파일. 아무것도 옮기거나 지우지 않는다.
+    /// 끝난 프로세스의 표시는 빼고, 읽는 사이에 사라진 표시는 방금 끝난 호출이라 뺀다.
+    /// </summary>
+    public static (IReadOnlyList<Marker> Running, IReadOnlyList<string> Unreadable) List(string logPath, Func<int, DateTimeOffset, bool>? isAlive = null)
+    {
+        isAlive ??= IsAlive;
+        var running = new List<Marker>();
+        var unreadable = new List<string>();
+        var folder = FolderFor(logPath);
+        string[] files;
+        try { files = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.json") : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (running, [folder]); }
+
+        foreach (var file in files)
+        {
+            Marker? marker;
+            try { marker = JsonSerializer.Deserialize<Marker>(ReadShared(file), CallLog.Json); }
+            catch (FileNotFoundException) { continue; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { marker = null; }
+            if (marker?.Record is null) unreadable.Add(file);
+            else if (isAlive(marker.Pid, marker.ProcessStart)) running.Add(marker);
+        }
+        return (running, unreadable);
+    }
+
+    /// <summary>
     /// 남긴 프로세스가 끝난 표시를 Lost 기록으로 옮긴다. 옮긴 건수를 돌려준다.
     /// 여러 프로세스(MCP 서버 여러 개 · 대시보드)가 동시에 정리해도 표시 파일 이름을 먼저 바꾼 쪽만 옮긴다.
     /// </summary>

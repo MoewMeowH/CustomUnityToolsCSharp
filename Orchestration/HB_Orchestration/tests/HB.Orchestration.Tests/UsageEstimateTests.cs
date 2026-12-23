@@ -195,6 +195,40 @@ public sealed class UsageEstimateTests : IDisposable
         Assert.Contains(records, r => r.Id == "orphan" && r.ErrorKind == InflightLog.LostKind);
     }
 
+    [Fact]
+    public void Inflight_report_lists_live_calls_and_leaves_markers()
+    {
+        var path = InflightLog.Begin(Rec("live", false), _log, out _);
+        var output = new StringWriter();
+
+        Assert.Equal(3, InflightReport.Run([InflightReport.Flag, _log], output, TextWriter.Null));
+        Assert.Contains("review · a", output.ToString());
+        Assert.Contains($"PID {Environment.ProcessId}", output.ToString());
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public void Inflight_report_ignores_dead_process_and_missing_folder()
+    {
+        Assert.Equal(0, InflightReport.Run([InflightReport.Flag, _log], TextWriter.Null, TextWriter.Null)); // 폴더 없음
+
+        var path = InflightLog.Begin(Rec("dead", false), _log, out _);
+        Assert.Equal(0, InflightReport.Run([InflightReport.Flag, _log], TextWriter.Null, TextWriter.Null, (_, _) => false));
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public void Inflight_report_says_unknown_for_broken_marker()
+    {
+        Directory.CreateDirectory(InflightDir);
+        File.WriteAllText(Path.Combine(InflightDir, "broken.json"), "{");
+        var output = new StringWriter();
+
+        Assert.Equal(1, InflightReport.Run([InflightReport.Flag, _log], output, TextWriter.Null));
+        Assert.Contains("broken.json", output.ToString());
+        Assert.Equal(2, InflightReport.Run([InflightReport.Flag, _log, "more"], TextWriter.Null, TextWriter.Null));
+    }
+
     // ── /cross-review 39552cf537 반영 ──
 
     [Fact]
