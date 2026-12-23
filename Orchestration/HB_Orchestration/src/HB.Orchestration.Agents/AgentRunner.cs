@@ -132,6 +132,9 @@ public sealed record StepResult(int Step, string Role, string Agent, bool Succes
     /// <summary>마지막 시도의 실패 종류 (호출 기록 ErrorKind — Timeout 등). 성공이면 null. work_main이 상태(timeout · failed)를 가른다.</summary>
     public string? ErrorKind { get; init; }
 
+    /// <summary>크레딧 · 한도 소진으로 실패했는지.</summary>
+    public bool IsQuota => !Success && ErrorKind == nameof(Agents.ErrorKind.Quota);
+
     /// <summary>결과에 붙일 안내 줄: 재시도 알림 + 경고.</summary>
     public IEnumerable<string> Notices => RetryNote is null ? Warnings : Warnings.Prepend(RetryNote);
 
@@ -490,7 +493,7 @@ public sealed class AgentRunner
         }
     }
 
-    /// <summary>크레딧·한도 소진 실패 문구의 머리. 골든 일괄 실행이 이 머리로 남은 사례를 멈춘다.</summary>
+    /// <summary>크레딧·한도 소진 실패 문구의 머리 (지휘자용). 코드는 <see cref="StepResult.IsQuota"/>로 가린다.</summary>
     public const string QuotaFailurePrefix = "[실패] Quota";
 
     /// <summary>"Timeout · " / "Client 402 · " 처럼 실패 문구 앞에 붙는 분류.</summary>

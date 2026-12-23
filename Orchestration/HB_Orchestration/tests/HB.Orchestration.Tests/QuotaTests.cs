@@ -83,6 +83,43 @@ public sealed class QuotaTests
         Assert.Equal(3, client.Calls);
     }
 
+    // ── 모드 실행 결과의 실패 종류 ──────────────────────────────────────
+
+    private static Task<ModeRunResult> RunMode(ModeRunnerHarness h, string mode, string? reason = ModeRunnerHarness.DefaultReason) =>
+        h.Runner.RunAsync(mode, "요청", null, null, null, null, reason, null, CancellationToken.None);
+
+    [Fact]
+    public async Task Refused_run_has_no_run_id_and_no_call()
+    {
+        using var h = new ModeRunnerHarness(Modes);
+
+        var unknown = await RunMode(h, "없는모드");
+        var noReason = await RunMode(h, "r", reason: null);
+
+        Assert.Equal((ModeFailure.Refused, null), (unknown.Failure, unknown.RunId));
+        Assert.Equal((ModeFailure.Refused, null), (noReason.Failure, noReason.RunId));
+        Assert.Equal(0, h.Client.Calls);
+    }
+
+    [Fact]
+    public async Task Finished_run_carries_its_run_id_and_failure_kind()
+    {
+        using var h = new ModeRunnerHarness(Modes);
+        h.Client.Script = [
+            ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}"""),
+            ScriptedChatClient.Throw(QuotaError()),
+            ScriptedChatClient.Throw(new InvalidOperationException("다른 오류")),
+        ];
+
+        var ok = await RunMode(h, "r");
+        var quota = await RunMode(h, "r");
+        var other = await RunMode(h, "r");
+
+        Assert.Equal([ModeFailure.None, ModeFailure.Quota, ModeFailure.StepFailed], new[] { ok, quota, other }.Select(r => r.Failure));
+        Assert.All([ok, quota, other], r => Assert.StartsWith($"runId: {r.RunId}\n", r.Text.Replace("\r\n", "\n")));
+        Assert.Equal(3, new[] { ok, quota, other }.Select(r => r.RunId).Distinct().Count());
+    }
+
     // ── 골든 일괄 실행 ──────────────────────────────────────────────────
 
     private const string Modes = """
@@ -133,5 +170,25 @@ public sealed class QuotaTests
         Assert.Equal(3, code);
         Assert.Equal(1, h.Client.Calls);  // b · c는 호출 0
         Assert.Contains("[Quota] 제공사 fake", err); // 푸는 방법을 제공사와 함께
+    }
+
+    [Fact]
+    public async Task Quota_words_inside_another_error_do_not_stop_remaining_cases()
+    {
+        using var h = new ModeRunnerHarness(Modes);
+        using var d = new Dir();
+        d.Add("a"); d.Add("b");
+        h.Client.Script = [
+            ScriptedChatClient.Throw(new InvalidOperationException($"검토한 글에 '{AgentRunner.QuotaFailurePrefix}'가 있음")),
+            ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}"""),
+        ];
+
+        var (code, output, err) = await Cli(h, "run", "all", "--dir", d.Root, "--yes");
+
+        Assert.Equal(1, code);
+        Assert.Equal(2, h.Client.Calls);
+        Assert.Contains("[a] 실행 실패", err);
+        Assert.DoesNotContain("[Quota]", err);
+        Assert.Contains("m: 호출 2번", output); // 실행 계획은 달러가 아니라 호출 수
     }
 }

@@ -115,7 +115,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
             return ScriptedChatClient.Reply("## 지적\n- 문제 없음")(default);
         }];
 
-        var result = await h.Runner.RunAsync("cli", "의도", null, null, [new ContextRange("src/a.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null,
+        var result = await h.Runner.RunText("cli", "의도", null, null, [new ContextRange("src/a.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null,
             CancellationToken.None, rootDir: root, tool: GoldenCli.Tool);
 
         Assert.Contains("문제 없음", result);
@@ -140,7 +140,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         }];
         try
         {
-            var result = await h.Runner.RunAsync("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            var result = await h.Runner.RunText("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             Assert.Contains("문제 없음", result);
             Assert.StartsWith("### 1.", result.Split('\n')[1]);                          // 첨부 여유 줄 없음 (첨부 본문을 보내지 않음 — sub_self 11b9c52eba C6)
@@ -171,7 +171,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         h.Client.Script = [ScriptedChatClient.Reply("## 지적\n- 문제 없음")];
         try
         {
-            var result = await h.Runner.RunAsync("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+            var result = await h.Runner.RunText("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
                 reasoningOverrides: ["*=max"]);
 
             Assert.Equal(AgentSettings.Max, h.Client.Received.Single().Options?.Reasoning?.Effort);
@@ -202,7 +202,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         h.Client.Script = [ScriptedChatClient.Reply("## 지적\n- 문제 없음")];
         try
         {
-            var result = await h.Runner.RunAsync("mix", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+            var result = await h.Runner.RunText("mix", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
                 reasoningOverrides: overrides);
 
             if (error is null)
@@ -241,7 +241,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
             new ClaudeCliSpent(51010, 50000, 1000, 9000, null, """{"total_cost_usd":2.1}""")))];
         try
         {
-            await h.Runner.RunAsync("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            await h.Runner.RunText("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             var r = h.Records().Single();
             Assert.False(r.Success);
@@ -326,7 +326,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         File.WriteAllText(Path.Combine(Environment.CurrentDirectory, name), "x\n");
         try
         {
-            var result = await h.Runner.RunAsync("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            var result = await h.Runner.RunText("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             Assert.StartsWith(AgentRunner.QuotaFailurePrefix, result);
             Assert.Contains("다른 에이전트로 대신하라", result);
@@ -369,7 +369,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         File.WriteAllText(Path.Combine(Environment.CurrentDirectory, name), string.Concat(Enumerable.Repeat("// 긴 줄로 첨부 본문이 상한을 넘게 한다\n", 400)));
         try
         {
-            var result = await h.Runner.RunAsync("cli", "의도", null, null, [new ContextRange(name, 1, 400)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            var result = await h.Runner.RunText("cli", "의도", null, null, [new ContextRange(name, 1, 400)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             Assert.DoesNotContain("[입력이 너무 깁니다]", result);
             Assert.DoesNotContain("[첨부 코드 오류]", result);

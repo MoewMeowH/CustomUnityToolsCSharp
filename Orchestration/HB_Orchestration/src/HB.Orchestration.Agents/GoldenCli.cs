@@ -16,7 +16,7 @@ namespace HB.Orchestration.Agents;
 /// run은 --yes가 없으면 사례·에이전트·입력 크기만 보여 주고 외부 호출 없이 멈춘다.
 /// 지침을 쓰는 역할인데 지침 파일을 못 찾으면 실행 전 거절한다. --no-guidelines는 파일이 있어도 지침을 빼고 돈다 (지침 있음·없음 비교용).
 /// 종료 코드: 0 성공 / 1 일부 사례 실패(호출 실패·지적을 못 읽음) / 2 사용법·사례 형식 오류(실행 전 거절) /
-/// 3 크레딧·한도 소진(Quota)으로 남은 사례를 멈춤 — 충전 뒤 작은 호출 1회로 확인하고 다시 돈다.
+/// 3 한도 소진(Quota)으로 남은 사례를 멈춤 — 한도가 초기화된 뒤 다시 돈다.
 /// </summary>
 public static class GoldenCli
 {
@@ -227,13 +227,8 @@ public static class GoldenCli
             output.WriteLine($"  {c.Info.Id} ({c.Info.Kind}) · {mode}: {string.Join(" → ", steps.Select(s => $"{s.Role}@{s.Agent}({s.Model}{(s.Effort is null ? "" : $", 추론 {s.Effort}")}) [{GuidelinesText(s.Guidelines)}{(s.AppendSha256 is { } ap ? $" · 모델별 덧붙임 {ap[..12]}" : "")}]"))} · 입력 {c.Input.Length:N0}자 · 기대 {c.Expected.Count} · 함정 {c.Traps.Count}");
         var chars = plans.Sum(p => p.Case.Input.Length);
         output.WriteLine($"  입력 합계 {chars:N0}자 (시스템 프롬프트 제외). 입력 토큰 추정 ≈ {chars / 3:N0} (글자 수 ÷ 3, 대략값)");
-        foreach (var model in plans.SelectMany(p => p.Steps).Select(s => s.Model).Distinct())
-        {
-            if (!options.Pricing.Models.TryGetValue(model, out var configured)) { output.WriteLine($"  {model}: 단가 없음"); continue; }
-            var price = configured.PriceAt(DateTimeOffset.UtcNow); // 날짜별 변경(Changes)이 있으면 지금 적용되는 값
-            var modelChars = plans.Sum(p => p.Steps.Count(s => s.Model == model) * p.Case.Input.Length);
-            output.WriteLine($"  {model}: 입력만 ≈ ${modelChars / 3 / 1_000_000m * price.InputPerMillion:0.000} (출력 단가 ${price.OutputPerMillion}/1M은 응답 길이에 따라 더해짐)");
-        }
+        foreach (var g in plans.SelectMany(p => p.Steps).GroupBy(s => s.Model))
+            output.WriteLine($"  {g.Key}: 호출 {g.Count()}번 (구독 한도를 씁니다)");
         if (plans.Where(p => p.Case.Info.IsReplay).ToList() is { Count: > 0 } replays)
             output.WriteLine($"  replay 사례 {replays.Count}개 (작업 폴더 파일 {replays.Sum(p => p.Case.Context.Count)}개): 에이전트가 파일을 읽어 실제 입력은 위 추정보다 훨씬 크다.");
 
@@ -280,8 +275,8 @@ public static class GoldenCli
             }
 
             var step = steps[0];
-            string? runId; StepResult? result; string? runError;
-            try { (runId, result, runError) = await runner.RunFixedPromptAsync(mode, c.Input, a.Agents, Tool, $"golden {c.Info.Id}", ct, a.NoGuidelines, step.Guidelines, a.Reasoning, step.AppendSha256); }
+            string? runId; StepResult? result; ModeRunResult? refusal;
+            try { (runId, result, refusal) = await runner.RunFixedPromptAsync(mode, c.Input, a.Agents, Tool, $"golden {c.Info.Id}", ct, a.NoGuidelines, step.Guidelines, a.Reasoning, step.AppendSha256); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 error.WriteLine($"[취소] {c.Info.Id} 실행 중 취소. 남은 사례는 돌리지 않았습니다.");
@@ -292,14 +287,15 @@ public static class GoldenCli
             var baseLine = new ResultRecord { CaseId = c.Info.Id, Kind = c.Info.Kind, Mode = mode, RunId = runId, Agent = step.Agent, Model = step.Model,
                 ReasoningEffort = step.Effort, InputSha256 = Sha(c.Input), KeySha256 = c.KeySha256,
                 GuidelinesAttached = step.Guidelines.Attached, GuidelinesSha256 = step.Guidelines.Sha256, GuidelinesReason = step.Guidelines.Reason };
-            if (runError is not null || result is null || !result.Success)
+            if (result is not { Success: true })
             {
-                var why = runError ?? result?.Text ?? "결과 없음";
+                var why = refusal?.Text ?? result?.Text ?? "결과 없음";
                 error.WriteLine($"[{c.Info.Id}] 실행 실패: {Short(why)}");
                 Save(baseLine with { Error = Short(why) });
                 failed = true;
-                if (IsQuota(why)) { quota = true; QuotaStopNotice(error, ProviderOf(step.Agent) ?? step.Agent); break; }
-                if (StopsRemaining(runError)) break;
+                if (result is { IsQuota: true }) { quota = true; QuotaStopNotice(error, ProviderOf(step.Agent) ?? step.Agent); break; }
+                // 지침이 실행 전 확인과 달라졌으면 남은 사례도 다른 조건으로 돈다
+                if (refusal?.Failure == ModeFailure.GuidelinesChanged) break;
                 continue;
             }
 
@@ -339,14 +335,10 @@ public static class GoldenCli
         return quota ? 3 : failed ? 1 : 0;
     }
 
-    /// <summary>크레딧·한도 소진 실패 문구인지 (AgentRunner가 붙이는 머리, 재시도 끝에 감싸져도 찾는다).</summary>
-    private static bool IsQuota(string? text) => text is not null && text.Contains(AgentRunner.QuotaFailurePrefix, StringComparison.Ordinal);
-
     /// <summary>멈춘 이유와 푸는 방법.</summary>
     private static void QuotaStopNotice(TextWriter error, string provider) =>
-        error.WriteLine($"[Quota] 제공사 {provider} 크레딧·한도 소진 — 남은 사례는 돌리지 않았습니다. " +
-                        "충전 뒤 그 제공사로 가는 가장 작은 호출 1회(그 제공사 에이전트의 리뷰 사례 하나, 또는 --agents로 그 제공사에 연결한 리뷰 사례)로 " +
-                        "성공을 확인하고 다시 실행하세요. " +
+        error.WriteLine($"[Quota] 제공사 {provider} 한도 소진 — 남은 사례는 돌리지 않았습니다. " +
+                        "한도가 초기화된 뒤 그 제공사로 가는 리뷰 사례 하나로 먼저 성공을 확인하고 다시 실행하세요. " +
                         $"codex-cli의 replay 사례는 소진 기록 뒤 {ModeRunner.ClaudeCliQuotaHold.TotalHours:0}시간 동안 부르지 않으므로 확인용으로 쓰지 않습니다.");
 
     /// <summary>
@@ -359,10 +351,10 @@ public static class GoldenCli
         var baseLine = new ResultRecord { CaseId = c.Info.Id, Kind = c.Info.Kind, Mode = mode, Agent = step.Agent, Model = step.Model,
             ReasoningEffort = step.Effort, InputSha256 = InputHash(c), KeySha256 = c.KeySha256,
             GuidelinesAttached = step.Guidelines.Attached, GuidelinesSha256 = step.Guidelines.Sha256, GuidelinesReason = step.Guidelines.Reason };
-        string text;
+        ModeRunResult run;
         try
         {
-            text = await runner.RunAsync(mode, c.Input, null, a.Agents, c.Context, null, $"golden {c.Info.Id}", null, ct, a.Reasoning,
+            run = await runner.RunAsync(mode, c.Input, null, a.Agents, c.Context, null, $"golden {c.Info.Id}", null, ct, a.Reasoning,
                 rootDir: c.FilesFolder, tool: Tool);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -371,15 +363,16 @@ public static class GoldenCli
             return (null, true, false);
         }
 
-        var runId = text.StartsWith("runId: ", StringComparison.Ordinal) ? text.Split('\n')[0]["runId: ".Length..].Trim() : null;
+        var runId = run.RunId;
         var record = runId is null ? null : FindRecord(runId, logPath);
         if (record?.Response is not { } response)
         {
-            var why = Short(text);
+            var why = Short(run.Text);
             error.WriteLine($"[{c.Info.Id}] 실행 실패: {why}");
             save(baseLine with { RunId = runId, Error = why });
-            if (IsQuota(text)) { QuotaStopNotice(error, providerOf(step.Agent) ?? step.Agent); return (null, true, true); }
-            return (null, StopsRemaining(text), false);
+            if (run.Failure != ModeFailure.Quota) return (null, false, false);
+            QuotaStopNotice(error, providerOf(step.Agent) ?? step.Agent);
+            return (null, true, true);
         }
 
         var (findings, readError) = GoldenScorer.ReadFindings(response);
@@ -401,10 +394,6 @@ public static class GoldenCli
         });
         return (score, false, false);
     }
-
-    /// <summary>지침이 실행 전 확인과 달라짐: 남은 사례도 다른 조건으로 돈다. (하루 비용·토큰 상한은 없앴다)</summary>
-    private static bool StopsRemaining(string? runError) =>
-        runError is not null && runError.StartsWith(ModeRunner.GuidelinesChanged, StringComparison.Ordinal);
 
     // ── 출력 ─────────────────────────────────────────────────────────────
 

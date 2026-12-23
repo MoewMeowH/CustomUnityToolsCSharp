@@ -124,7 +124,7 @@ public sealed class PromptAppendTests : IDisposable
         WriteAppend("a1 전용", agent: "a1");
         WriteAppend("a2 전용", agent: "a2");
 
-        await _h.Runner.RunAsync("seq", "요청", null, ["a1=a2"], null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        await _h.Runner.RunText("seq", "요청", null, ["a1=a2"], null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         var sent = ScriptedChatClient.SystemText(_h.Client.Received[0]);
         Assert.Contains("a2 전용", sent);
@@ -162,8 +162,8 @@ public sealed class PromptAppendTests : IDisposable
         File.WriteAllText(path, "실행 전 확인 뒤에 생김");
         var (_, _, runError) = await g.Runner.RunFixedPromptAsync("rv", "입력", null, "golden", "r", CancellationToken.None,
             expectedGuidelines: step.Value.Guidelines, expectedAppendSha256: step.Value.AppendSha256);
-        Assert.StartsWith(ModeRunner.GuidelinesChanged, runError);
-        Assert.Contains("모델별 덧붙임", runError);
+        Assert.Equal(ModeFailure.GuidelinesChanged, runError?.Failure);
+        Assert.StartsWith("[지침이 실행 전 확인과 다름] 모델별 덧붙임", runError!.Text);
         Assert.Empty(g.Client.Received);
 
         // 실행 전 확인에 덧붙임이 있었으면 같은 해시로 호출까지 간다 — --no-guidelines여도 덧붙임은 붙는다

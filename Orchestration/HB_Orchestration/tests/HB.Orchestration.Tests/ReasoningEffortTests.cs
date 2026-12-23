@@ -187,7 +187,7 @@ public sealed class ReasoningEffortTests
         h.Options.Agents[0].ReasoningEffort = "medium";
         Reload(h);
 
-        var result = await h.Runner.RunAsync("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+        var result = await h.Runner.RunText("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
             reasoningOverrides: ["a1=low"]);
 
         Assert.Equal(ReasoningEffort.Low, h.Client.Received.Single().Options?.Reasoning?.Effort);
@@ -218,7 +218,7 @@ public sealed class ReasoningEffortTests
     {
         using var h = new ModeRunnerHarness();
 
-        var result = await h.Runner.RunAsync("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+        var result = await h.Runner.RunText("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
             reasoningOverrides: [raw]);
 
         Assert.StartsWith("[모드 'seq']", result);
@@ -241,7 +241,7 @@ public sealed class ReasoningEffortTests
     {
         using var h = new ModeRunnerHarness();
 
-        var result = await h.Runner.RunAsync("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+        var result = await h.Runner.RunText("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
             reasoningOverrides: ["a1=low", "A1=high"]);
 
         Assert.Contains("두 번 왔습니다", result);
@@ -275,7 +275,7 @@ public sealed class ReasoningEffortTests
     {
         var h = new ModeRunnerHarness(FollowUpModes);
         h.Client.Script = [ScriptedChatClient.Reply(AnswerWithRequest), ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
-        var result = await h.Runner.RunAsync("r", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+        var result = await h.Runner.RunText("r", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
             reasoningOverrides: reasoning);
         return (h, result.Split('\n')[0]["runId: ".Length..].Trim());
     }

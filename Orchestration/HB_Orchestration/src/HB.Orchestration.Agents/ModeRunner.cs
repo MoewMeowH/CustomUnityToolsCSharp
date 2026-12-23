@@ -32,7 +32,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     /// <param name="images">서버가 읽어 보낼 이미지 경로 (프로젝트 루트 기준, image_prep.py shrink 결과). 입력을 받는 단계에만 붙는다.</param>
     /// <param name="reason">지휘자가 이 모드를 부른 이유 (필수). 기록에만 남고 에이전트에게는 보내지 않는다.</param>
     /// <param name="ownReview">결과를 보기 전의 자체 검토 (RequireOwnReview 모드에서 필수). 기록에만 남는다.</param>
-    public async Task<string> RunAsync(
+    public async Task<ModeRunResult> RunAsync(
         string modeName, string input, IReadOnlyList<string>? files, IReadOnlyList<string>? agentOverrides,
         IReadOnlyList<ContextRange>? context, IReadOnlyList<string>? images, string? reason, string? ownReview, CancellationToken ct,
         IReadOnlyList<string>? reasoningOverrides = null, string? rootDir = null, string? tool = null, string? fallbackNote = null,
@@ -45,48 +45,48 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         // ── 1. 실행 전 검증: 여기서 걸리면 토큰을 한 개도 쓰지 않는다 ──────────────
         ModeStore.Loaded loaded;
         try { loaded = store.Load(); }
-        catch (ModeConfigException ex) { return $"[모드 설정 오류] {ex.Message}"; }
+        catch (ModeConfigException ex) { return ModeRunResult.Refused($"[모드 설정 오류] {ex.Message}"); }
 
         if (!loaded.File.Modes.TryGetValue(modeName, out var mode))
-            return UnknownMode(modeName, loaded);
+            return ModeRunResult.Refused(UnknownMode(modeName, loaded));
 
         // 작업 모드: 승인 파일을 다른 검사보다 먼저 소비한다 (뒤 검사에서 걸려도 파일이 남아 다음 요청을 막지 않게).
         WorkRun.Admission? admitted = null;
         if (mode.Work)
         {
             var (admission, admitError) = workRun.Admit(modeName, work);
-            if (admitError is not null) return admitError;
+            if (admitError is not null) return ModeRunResult.Refused(admitError);
             if (agentOverrides is { Count: > 0 } || reasoningOverrides is { Count: > 0 })
-                return $"[모드 '{modeName}'] 작업 모드는 에이전트 · 추론 강도를 바꾸지 않습니다 — agents · reasoning 없이 다시 호출하세요.";
+                return ModeRunResult.Refused($"[모드 '{modeName}'] 작업 모드는 에이전트 · 추론 강도를 바꾸지 않습니다 — agents · reasoning 없이 다시 호출하세요.");
             admitted = admission;
         }
 
         if (mode.Steps.Count == 0)
-            return $"[모드 '{modeName}'] Steps가 비어 있습니다.";
+            return ModeRunResult.Refused($"[모드 '{modeName}'] Steps가 비어 있습니다.");
 
         if (mode.Flow == ModeFlow.Debate && mode.Steps.Count is not (2 or 3))
-            return $"[모드 '{modeName}'] Debate는 Steps가 2개(토론자 둘) 또는 3개(+판정자)여야 합니다.";
+            return ModeRunResult.Refused($"[모드 '{modeName}'] Debate는 Steps가 2개(토론자 둘) 또는 3개(+판정자)여야 합니다.");
 
         // 단계 연결(무엇을 기다리고 볼지)을 푼다. Id · From 설정이 틀리면 여기서 거절한다.
         var (nodes, graphError) = ModeGraph.Resolve(mode);
-        if (graphError is not null) return $"[모드 '{modeName}'] {graphError}";
+        if (graphError is not null) return ModeRunResult.Refused($"[모드 '{modeName}'] {graphError}");
 
         // 지휘자의 판단 근거: 기록에만 남긴다 (CallMeta → CallRecord). 프롬프트·시스템 프롬프트 조립에는 넘기지 않는다.
-        if (CheckConductorNotes(modeName, mode, reason, ownReview) is { } notesError) return notesError;
+        if (CheckConductorNotes(modeName, mode, reason, ownReview) is { } notesError) return ModeRunResult.Refused(notesError);
 
         var maxChars = mode.MaxInputChars ?? Options.Budget.MaxInputChars;
         if (maxChars > 0 && input.Length > maxChars)
-            return $"[입력이 너무 깁니다] {input.Length:N0}자 / 상한 {maxChars:N0}자. " +
-                   "코드는 input 대신 context(경로·줄 범위)로 넘기고, 꼭 필요한 범위만 남겨 다시 호출하세요.";
+            return ModeRunResult.Refused($"[입력이 너무 깁니다] {input.Length:N0}자 / 상한 {maxChars:N0}자. " +
+                   "코드는 input 대신 context(경로·줄 범위)로 넘기고, 꼭 필요한 범위만 남겨 다시 호출하세요.");
 
         // 실행 계획을 첨부보다 먼저 만든다: 저장소 사본 단계는 첨부 본문을 보내지 않으므로 그 길이로 상한을 재지 않는다
         // (복사 총량은 ReviewWorkFolder가 막는다 — /self-review C9 · sub_self C8).
         var (prepared, planError) = BuildPlan(loaded, modeName, mode, agentOverrides, reasoningOverrides: reasoningOverrides);
-        if (planError is not null) return planError;
+        if (planError is not null) return ModeRunResult.Refused(planError);
         var (swap, plan) = (prepared!.Swap, prepared.Steps);
 
         // 작업 모드 (work_main): 사본 · 빈 폴더 · 한도 소진 대체 경로를 타지 않고 WorkRun으로 넘긴다.
-        if (WorkPlanError(modeName, mode, plan, work) is { } workError) return workError;
+        if (WorkPlanError(modeName, mode, plan, work) is { } workError) return ModeRunResult.Refused(workError);
         if (mode.Work)
             return await RunWorkModeAsync(modeName, prepared, admitted!, work, input, files, context, images, reason, ownReview, root, maxChars, tool, ct);
 
@@ -96,25 +96,25 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         var cliPlan = plan.Where(p => UsesWorkFolder(p.Agent.ProviderOptions?.Type)).ToList();
         var hasContext = context is { Count: > 0 };
         if (mode.RequireContext && !hasContext)
-            return $"[모드 '{modeName}'] 이 모드는 context가 필요합니다 — 검토할 파일(변경이면 diff 파일 먼저)과 판단용 파일을 넘기세요.";
+            return ModeRunResult.Refused($"[모드 '{modeName}'] 이 모드는 context가 필요합니다 — 검토할 파일(변경이면 diff 파일 먼저)과 판단용 파일을 넘기세요.");
         var seesInput = plan.Select((_, i) => mode.Flow == ModeFlow.Debate || nodes![i].SeesInput).ToList();
         var kinds = plan.Select((p, i) => KindOf(p, seesInput[i], hasContext)).ToList();
         // 빈 폴더 Codex는 자료 도구를 붙여 셸을 끈 실행만 — 자료 도구가 꺼져 있으면 셸이 켜진 채 돈다.
         if (plan.Where((_, i) => kinds[i] == StepKind.CodexEmpty).FirstOrDefault(p => p.Agent.ProviderOptions?.CodexEvidenceTools != true) is { } noTools)
-            return $"[모드 '{modeName}'] {noTools.Def.Role}@{noTools.Agent.Name}: context 없는 · 첨부 본문 방식 codex-cli 단계는 제공사 CodexEvidenceTools=true가 필요합니다 (셸을 끈 실행만 허용).";
+            return ModeRunResult.Refused($"[모드 '{modeName}'] {noTools.Def.Role}@{noTools.Agent.Name}: context 없는 · 첨부 본문 방식 codex-cli 단계는 제공사 CodexEvidenceTools=true가 필요합니다 (셸을 끈 실행만 허용).");
         // 첨부 본문을 프롬프트로 받는 단계(API · 빈 폴더 Codex)가 있을 때만 그 길이로 상한을 잰다 — 작업 폴더 단계만이면 복사 총량은 ReviewWorkFolder가 막는다 (/self-review C9 · sub_self C8).
         var bodySteps = kinds.Where((k, i) => seesInput[i] && k is StepKind.Api or StepKind.CodexEmpty).Any();
 
         var (attached, contextError) = ContextLoader.Load(context, Options.Context, root, bodySteps ? maxChars : 0, ct);
-        if (contextError is not null) return $"[첨부 코드 오류] {contextError}";
+        if (contextError is not null) return ModeRunResult.Refused($"[첨부 코드 오류] {contextError}");
 
         // 상한은 에이전트가 실제로 받는 양(input + 첨부) 기준이다.
         if (bodySteps && maxChars > 0 && input.Length + attached!.Text.Length > maxChars)
-            return $"[입력이 너무 깁니다] input {input.Length:N0}자 + 첨부 코드 {attached!.Text.Length:N0}자 / 상한 {maxChars:N0}자. " +
-                   "context 범위를 줄여 다시 호출하세요.";
+            return ModeRunResult.Refused($"[입력이 너무 깁니다] input {input.Length:N0}자 + 첨부 코드 {attached!.Text.Length:N0}자 / 상한 {maxChars:N0}자. " +
+                   "context 범위를 줄여 다시 호출하세요.");
 
         var (loadedImages, imageError) = ImageLoader.Load(images, Options.Images, Options.Context, root, ct);
-        if (imageError is not null) return $"[첨부 이미지 오류] {imageError}";
+        if (imageError is not null) return ModeRunResult.Refused($"[첨부 이미지 오류] {imageError}");
 
         // 결과 머리말의 첨부 여유 (작업 폴더 단계는 첨부 본문을 보내지 않아 이 상한과 무관 — 본문 단계가 있을 때만)
         var headroom = bodySteps ? ResultFormatter.AttachmentHeadroom(attached!.Text.Length, input.Length, maxChars) : null;
@@ -122,7 +122,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         // 이미지는 요청을 받는 단계에만 붙는다 (BuildPrompt). Graph에서는 요청을 보지 않는 단계의 에이전트에 Vision을 요구하지 않는다.
         var imageSteps = mode.Flow == ModeFlow.Graph ? plan.Where((_, i) => nodes![i].SeesInput) : plan;
         if (loadedImages!.Count > 0 && imageSteps.Where(p => !p.Agent.Options.Vision).Select(p => p.Agent.Name).Distinct().ToList() is { Count: > 0 } blind)
-            return $"[모드 '{modeName}'] 이미지를 받지 않는 에이전트(Vision=false): {string.Join(", ", blind)}. images 없이 호출하거나 agents로 바꾸세요.";
+            return ModeRunResult.Refused($"[모드 '{modeName}'] 이미지를 받지 않는 에이전트(Vision=false): {string.Join(", ", blind)}. images 없이 호출하거나 agents로 바꾸세요.");
 
         // 작업 폴더 단계: context 파일을 통째로 작업 폴더에 복사하고, 프롬프트의 첨부 본문 대신 "주목할 범위"만 넣는다
         // (저장소 추적 파일 사본 + diff 본문).
@@ -136,15 +136,15 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
                 if (fallbackNote is null && FallbackOverrides(plan, agentOverrides) is { } fallback)
                     return await RunFallbackAsync(fallback, reasoningOverrides,
                         $"({CodexCliProvider.TypeName} 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm} — {ClaudeCliQuotaHold.TotalHours:0}시간 동안은 부르지 않고 대체 에이전트로 실행)");
-                return $"{AgentRunner.QuotaFailurePrefix} (최근) — {CodexCliProvider.TypeName} 크레딧 · 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm}. " +
-                       $"{ClaudeCliQuotaHold.TotalHours:0}시간 동안은 호출하지 않는다 — 다른 에이전트로 대신하라 (그 뒤 한 번 다시 시도).";
+                return new ModeRunResult($"{AgentRunner.QuotaFailurePrefix} (최근) — {CodexCliProvider.TypeName} 크레딧 · 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm}. " +
+                       $"{ClaudeCliQuotaHold.TotalHours:0}시간 동안은 호출하지 않는다 — 다른 에이전트로 대신하라 (그 뒤 한 번 다시 시도).", ModeFailure.Quota, null);
             }
         }
 
         // 부를 수 없는 제공사(agy를 켜지 않은 방 등)는 어느 단계도 시작하기 전에 거절한다 — 뒤 단계에서 실패하면 앞 단계에 쓴 한도를 버린다.
         foreach (var step in plan.DistinctBy(p => p.Agent.Provider, StringComparer.OrdinalIgnoreCase))
             if (await catalog.WhyNotNowAsync(step.Agent, ct) is { } notNow)
-                return $"[모드 '{modeName}'] {step.Def.Role}@{step.Agent.Name}을(를) 지금 쓸 수 없어 어느 단계도 시작하지 않았습니다.\n{notNow}";
+                return ModeRunResult.Refused($"[모드 '{modeName}'] {step.Def.Role}@{step.Agent.Name}을(를) 지금 쓸 수 없어 어느 단계도 시작하지 않았습니다.\n{notNow}");
 
         // 첨부 자료는 input과 따로 들고 다니다가 프롬프트 맨 앞에 둔다 (같은 자료로 다시 물을 때 앞부분이 같아야 캐시에 걸린다).
         var bodyInput = new PromptInput(input, attached!.Text, loadedImages!);
@@ -168,11 +168,11 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             {
                 // 저장소 사본(git · 복사)은 동기 작업이라 스레드 풀 밖으로 (/cross-review 90978dee2f C2).
                 var made = await Task.Run(() => ReviewWorkFolder.Prepare(ReviewWorkFolder.BaseFor(runner.LogPath), context, Options.Context, root, ct, folderNotes.Add), ct);
-                if (made.Error is not null) return $"[첨부 코드 오류] {made.Error}";
+                if (made.Error is not null) return ModeRunResult.Refused($"[첨부 코드 오류] {made.Error}");
                 workFolder = made.Folder;
                 // diff 본문이 프롬프트에 들어간다 — 그 길이로 입력 상한을 다시 잰다.
                 if (maxChars > 0 && input.Length + made.Focus!.Length > maxChars)
-                    return $"[입력이 너무 깁니다] input {input.Length:N0}자 + 작업 폴더 안내 · diff {made.Focus.Length:N0}자 / 상한 {maxChars:N0}자. diff를 나눠 다시 호출하세요.";
+                    return ModeRunResult.Refused($"[입력이 너무 깁니다] input {input.Length:N0}자 + 작업 폴더 안내 · diff {made.Focus.Length:N0}자 / 상한 {maxChars:N0}자. diff를 나눠 다시 호출하세요.");
                 focusInput = bodyInput with { Context = made.Focus! };
                 // 원본 자료 모드는 저장소 사본이 만들어졌을 때만 (git 목록이 있어야 범위를 정한다) — 아니면 사본 모드로 고른 파일만 (/cross-review 9d03bc8d2b).
                 folderMeta = meta with { WorkFolder = workFolder, EvidenceSource = made.RepoCopied ? EvidenceSourceFor(root, context!) : null };
@@ -181,7 +181,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             if (kinds.Contains(StepKind.CodexEmpty))
             {
                 var (folder, emptyError) = ReviewWorkFolder.CreateEmpty(ReviewWorkFolder.BaseFor(runner.LogPath));
-                if (emptyError is not null) return $"[첨부 코드 오류] {emptyError}";
+                if (emptyError is not null) return ModeRunResult.Refused($"[첨부 코드 오류] {emptyError}");
                 emptyFolder = folder;
                 emptyMeta = meta with { WorkFolder = emptyFolder, EmptyWorkFolder = true };
             }
@@ -219,7 +219,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
 
         // 한도 소진으로 실패한 단계에 대체 에이전트가 있으면 같은 입력으로 한 번 다시 (실패한 호출은 기록에 남는다).
         if (fallbackNote is null && mode.Flow != ModeFlow.Debate
-            && results.FirstOrDefault(r => !r.Success && r.Text.StartsWith(AgentRunner.QuotaFailurePrefix, StringComparison.Ordinal) && plan[r.Step - 1].Def.FallbackAgent is not null) is { } quotaFailed
+            && results.FirstOrDefault(r => r.IsQuota && plan[r.Step - 1].Def.FallbackAgent is not null) is { } quotaFailed
             && FallbackOverrides(plan, agentOverrides) is { } retry)
             return await RunFallbackAsync(retry, reasoningOverrides,
                 $"(runId {runId}: {plan[quotaFailed.Step - 1].Agent.ProviderOptions?.Type} 한도 소진으로 실패 → 대체 에이전트로 다시 실행)");
@@ -263,16 +263,16 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         if (FindingOverlap.Lines(results.SelectMany(r => r.Structured?.Findings ?? [])) is { Count: > 0 } overlaps)
             note = note is null ? string.Join("\n", overlaps) : $"{string.Join("\n", overlaps)}\n{note}";
 
-        return ResultFormatter.Format(runId, results, returnAll, note, headroom, shownSteps);
+        return new ModeRunResult(ResultFormatter.Format(runId, results, returnAll, note, headroom, shownSteps), ModeRunResult.FailureOf(results), runId);
 
         // 대체 에이전트로 같은 입력을 다시 부른다. 추론 강도 덮어쓰기는 교체 뒤 이름으로 옮기고 (b476ab3099 1-F1 · 90978dee2f C1),
         // 대체 실행이 실행 전 검증에서 걸리면 왜 대체했는지를 앞에 붙인다 — 지휘자가 요청하지 않은 교체 · 상한 오류만 보지 않게.
-        async Task<string> RunFallbackAsync(List<string> swaps, IReadOnlyList<string>? efforts, string why)
+        async Task<ModeRunResult> RunFallbackAsync(List<string> swaps, IReadOnlyList<string>? efforts, string why)
         {
             var map = swaps.Select(s => s.Split('=', 2)).ToDictionary(p => p[0], p => p[1], StringComparer.Ordinal);
             var moved = efforts?.Select(e => e.Split('=', 2) is [var agent, var level] && map.TryGetValue(agent.Trim(), out var to) ? $"{to}={level}" : e).ToList();
             var result = await RunAsync(modeName, input, files, swaps, context, images, reason, ownReview, ct, moved, rootDir, tool, why);
-            return result.StartsWith('[') ? $"{why}\n{result}" : result;
+            return result.RunId is null ? result with { Text = $"{why}\n{result.Text}" } : result;
         }
     }
 
@@ -305,20 +305,20 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     /// work_main: context는 사본 없이 첨부 본문으로 (기준 폴더 = root, 지금처럼 방 루트), images는 Codex 경로 그대로.
     /// 실행 순서 · 마무리 · 결과 글은 <see cref="WorkRun"/>이 하고, 여기서는 Codex 한 단계 호출(CallMeta.Work)만 만들어 넘긴다.
     /// </summary>
-    private async Task<string> RunWorkModeAsync(string modeName, PreparedPlan prepared, WorkRun.Admission admitted, WorkRequest? work, string input, IReadOnlyList<string>? files,
+    private async Task<ModeRunResult> RunWorkModeAsync(string modeName, PreparedPlan prepared, WorkRun.Admission admitted, WorkRequest? work, string input, IReadOnlyList<string>? files,
         IReadOnlyList<ContextRange>? context, IReadOnlyList<string>? images, string? reason, string? ownReview, string root, int maxChars, string? tool,
         CancellationToken ct)
     {
         var step = prepared.Steps[0];
         var (attached, contextError) = ContextLoader.Load(context, Options.Context, root, maxChars, ct);
-        if (contextError is not null) return $"[첨부 코드 오류] {contextError}";
+        if (contextError is not null) return ModeRunResult.Refused($"[첨부 코드 오류] {contextError}");
         if (maxChars > 0 && input.Length + attached!.Text.Length > maxChars)
-            return $"[입력이 너무 깁니다] input {input.Length:N0}자 + 첨부 코드 {attached.Text.Length:N0}자 / 상한 {maxChars:N0}자. " +
-                   "context 범위를 줄여 다시 호출하세요.";
+            return ModeRunResult.Refused($"[입력이 너무 깁니다] input {input.Length:N0}자 + 첨부 코드 {attached.Text.Length:N0}자 / 상한 {maxChars:N0}자. " +
+                   "context 범위를 줄여 다시 호출하세요.");
         var (loadedImages, imageError) = ImageLoader.Load(images, Options.Images, Options.Context, root, ct);
-        if (imageError is not null) return $"[첨부 이미지 오류] {imageError}";
+        if (imageError is not null) return ModeRunResult.Refused($"[첨부 이미지 오류] {imageError}");
         if (loadedImages!.Count > 0 && !step.Agent.Options.Vision)
-            return $"[모드 '{modeName}'] 이미지를 받지 않는 에이전트(Vision=false): {step.Agent.Name}. images 없이 호출하세요.";
+            return ModeRunResult.Refused($"[모드 '{modeName}'] 이미지를 받지 않는 에이전트(Vision=false): {step.Agent.Name}. images 없이 호출하세요.");
 
         var prompt = BuildPrompt(new PromptInput(input, attached!.Text, loadedImages), [], includeInput: true);
         var meta = new CallMeta(files, attached.Sources)
@@ -328,12 +328,16 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             OwnReview = string.IsNullOrWhiteSpace(ownReview) ? null : ownReview,
             Provenance = RunProvenance(prepared),
         };
-        var result = await workRun.ExecuteAsync(admitted, work, (runId, spec, stepCt) =>
+        string? startedRun = null;
+        StepResult? done = null;
+        var text = await workRun.ExecuteAsync(admitted, work, async (runId, spec, stepCt) =>
         {
             sessions.Count(modeName); // 실행 전 검사 · before를 다 통과한 실행만 센다
-            return runner.RunStepAsync(NewCall(runId, modeName, 1, step, step.Instructions, prompt, meta with { Work = spec }) with { Tool = tool }, stepCt);
+            startedRun = runId;
+            return done = await runner.RunStepAsync(NewCall(runId, modeName, 1, step, step.Instructions, prompt, meta with { Work = spec }) with { Tool = tool }, stepCt);
         }, ct);
-        return result;
+        return startedRun is null ? ModeRunResult.Refused(text)
+            : new ModeRunResult(text, done is null ? ModeFailure.StepFailed : ModeRunResult.FailureOf([done]), startedRun);
     }
 
     /// <summary>
@@ -547,20 +551,20 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     /// </summary>
     /// <param name="expectedGuidelines">실행 전 확인 때의 지침. 주면 호출 직전에 다시 읽은 지침(붙음 여부·해시)과 비교해 다르면 호출하지 않는다
     /// (사례를 차례로 도는 수 분 사이에 지침 파일이 바뀌거나 사라지면 뒤쪽 사례가 말없이 다른 조건으로 돌지 않게).</param>
-    public async Task<(string? RunId, StepResult? Result, string? Error)> RunFixedPromptAsync(
+    public async Task<(string? RunId, StepResult? Result, ModeRunResult? Refusal)> RunFixedPromptAsync(
         string modeName, string prompt, IReadOnlyList<string>? agentOverrides, string tool, string reason, CancellationToken ct,
         bool withoutGuidelines = false, GuidelinesProvenance? expectedGuidelines = null, IReadOnlyList<string>? reasoningOverrides = null,
         string? expectedAppendSha256 = null)
     {
         var (plan, error) = PlanFixedPrompt(modeName, agentOverrides, prompt.Length, withoutGuidelines, reasoningOverrides);
-        if (error is not null) return (null, null, error);
+        if (error is not null) return (null, null, ModeRunResult.Refused(error));
 
         var now = plan!.Steps[0].Guidelines;
         if (expectedGuidelines is not null && (now.Attached != expectedGuidelines.Attached || now.Sha256 != expectedGuidelines.Sha256))
-            return (null, null, $"{GuidelinesChanged} 실행 전 확인: {Describe(expectedGuidelines)} / 지금: {Describe(now)}");
+            return Changed($"실행 전 확인: {Describe(expectedGuidelines)} / 지금: {Describe(now)}");
         // 실행 전 확인을 줬으면(골든) 모델별 덧붙임도 같아야 한다 — 없음 → 없음 포함
         if (expectedGuidelines is not null && plan.Steps[0].Append?.Sha256 != expectedAppendSha256)
-            return (null, null, $"{GuidelinesChanged} 모델별 덧붙임: 실행 전 확인 {expectedAppendSha256?[..12] ?? "없음"} / 지금 {plan.Steps[0].Append?.Sha256[..12] ?? "없음"}");
+            return Changed($"모델별 덧붙임: 실행 전 확인 {expectedAppendSha256?[..12] ?? "없음"} / 지금 {plan.Steps[0].Append?.Sha256[..12] ?? "없음"}");
 
         var runId = Guid.NewGuid().ToString("N")[..10];
         var meta = new CallMeta(null, []) { Reason = reason, Provenance = RunProvenance(plan!) };
@@ -569,6 +573,9 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         var step = plan!.Steps[0] with { PromptCache = PromptCacheMode.Context };
         var call = NewCall(runId, modeName, 1, step, step.Instructions, new BuiltPrompt(prompt, RepeatCachePrefix(prompt)), meta) with { Tool = tool };
         return (runId, await runner.RunStepAsync(call, ct), null);
+
+        static (string?, StepResult?, ModeRunResult?) Changed(string what) =>
+            (null, null, new ModeRunResult($"[지침이 실행 전 확인과 다름] {what}", ModeFailure.GuidelinesChanged, null));
     }
 
     /// <summary>--golden replay 사례의 실행 전 확인: 단계마다 역할·에이전트·모델·지침. 외부 호출 없음.</summary>
@@ -820,9 +827,6 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         var s = plan!.Steps[0];
         return ((s.Def.Role, s.Agent.Name, s.Agent.Model, s.Guidelines, s.EffortName, s.Append?.Sha256), null);
     }
-
-    /// <summary>RunFixedPromptAsync가 지침이 실행 전 확인과 달라 호출하지 않았을 때 오류 문구의 머리.</summary>
-    public const string GuidelinesChanged = "[지침이 실행 전 확인과 다름]";
 
     private static string Describe(GuidelinesProvenance g) =>
         g.Attached ? $"붙음 {g.Path} (sha256 {g.Sha256?[..Math.Min(12, g.Sha256.Length)]})" : $"없음 ({g.Reason})";

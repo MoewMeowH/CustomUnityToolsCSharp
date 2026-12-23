@@ -175,7 +175,7 @@ public sealed class ImageAttachmentTests : IDisposable
     }
 
     private Task<string> Run(string mode, string[] images, ContextRange[]? context = null) =>
-        _h.Runner.RunAsync(mode, "질문", null, null, context, images, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        _h.Runner.RunText(mode, "질문", null, null, context, images, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
     [Fact]
     public async Task Run_SendsLabelsAndImagesBeforeRequest()

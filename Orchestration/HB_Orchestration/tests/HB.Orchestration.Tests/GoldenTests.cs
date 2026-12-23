@@ -534,7 +534,7 @@ public sealed class GoldenTests
 
         Assert.Equal(1, code);
         Assert.Contains("[a] 찾음", output);
-        Assert.Contains($"[b] 실행 실패: {ModeRunner.GuidelinesChanged}", err);
+        Assert.Contains($"[b] 실행 실패: [지침이 실행 전 확인과 다름]", err);
         Assert.Equal(1, h.Client.Calls); // b는 호출하지 않음
     }
 

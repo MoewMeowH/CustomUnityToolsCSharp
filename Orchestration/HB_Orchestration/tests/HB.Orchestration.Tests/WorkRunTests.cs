@@ -25,7 +25,7 @@ public sealed class WorkRunTests
         """;
 
     private static Task<string> Run(ModeRunnerHarness h, string mode, string[]? agents = null, WorkRequest? work = null) =>
-        h.Runner.RunAsync(mode, "요청", null, agents, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, work: work);
+        h.Runner.RunText(mode, "요청", null, agents, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, work: work);
 
     /// <summary>ModeRunner 작업 검사용: 방 환경이 있는 WorkRun (실행 폴더는 없는 경로 — 검사에서 멈추는 호출만 쓴다).</summary>
     private sealed class HostedHarness : IDisposable

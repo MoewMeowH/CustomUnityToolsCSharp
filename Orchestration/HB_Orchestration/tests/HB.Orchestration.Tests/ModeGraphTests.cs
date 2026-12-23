@@ -261,7 +261,7 @@ public sealed class ModeGraphTests
         h.Client.Script = [_ => { cts.Cancel(); throw new OperationCanceledException(cts.Token); }];
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            h.Runner.RunAsync("blind", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, cts.Token));
+            h.Runner.RunText("blind", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, cts.Token));
 
         Assert.Equal(1, h.Client.Calls); // 1단계를 기다리던 2단계는 부르지 않는다
     }
@@ -275,7 +275,7 @@ public sealed class ModeGraphTests
         h.Options.Agents[1].Vision = false; // a2
 
         Task<string> Run(string mode) =>
-            h.Runner.RunAsync(mode, "질문", null, null, null, ["@tc/a.png"], ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            h.Runner.RunText(mode, "질문", null, null, null, ["@tc/a.png"], ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.StartsWith("runId: ", await Run("imgOk"));   // a2 단계는 앞 단계 결과만 본다 — 이미지가 가지 않는다
         Assert.StartsWith("[모드 'imgNo'] 이미지를 받지 않는 에이전트(Vision=false): a2", await Run("imgNo"));

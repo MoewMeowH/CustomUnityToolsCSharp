@@ -45,7 +45,7 @@ public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
             ? "[followUp 불가] followUp에는 agents · reasoning · images · ownReview를 함께 쓸 수 없습니다 (원래 단계의 에이전트·추론 강도로 보내고, 이미지는 보충하지 않습니다)."
             : followUp is not null
             ? await modes.RunFollowUpAsync(mode, followUp, input, files, context, reason, cancellationToken)
-            : await modes.RunAsync(mode, input, files, agents, context, images, reason, ownReview, cancellationToken, reasoning, work: work);
+            : (await modes.RunAsync(mode, input, files, agents, context, images, reason, ownReview, cancellationToken, reasoning, work: work)).Text;
         modes.DumpToolResult("run_mode", mode, result); // Debug.DumpToolResults가 켜졌을 때만 (반환 직전 문자열 그대로)
         return result;
     }

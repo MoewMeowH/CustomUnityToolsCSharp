@@ -928,7 +928,7 @@ public sealed class CodexCliTests : IDisposable
             return ScriptedChatClient.Reply("리뷰 결과")(default);
         }];
 
-        var result = await h.Runner.RunAsync("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.Contains("리뷰 결과", result);
         Assert.NotNull(folderDuringCall);
@@ -948,7 +948,7 @@ public sealed class CodexCliTests : IDisposable
         using var h = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName, withFallbackAgent: true);
         h.Client.Script = [ScriptedChatClient.Reply("리뷰 결과")];
 
-        await h.Runner.RunAsync("cx", "의도", null, null, [new ContextRange("review_tmp/c.diff", 1, 5), new ContextRange("Calc.cs", 1, 1)],
+        await h.Runner.RunText("cx", "의도", null, null, [new ContextRange("review_tmp/c.diff", 1, 5), new ContextRange("Calc.cs", 1, 1)],
             null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, rootDir: repo);
 
         var source = Assert.IsType<ReviewEvidenceSource>(h.Client.Received[^1].Options?.AdditionalProperties?[CodexCliChatClient.EvidenceSourceKey]);
@@ -966,8 +966,8 @@ public sealed class CodexCliTests : IDisposable
         var repo = Repo();
         h.Client.Script = [ScriptedChatClient.Reply("리뷰 결과"), ScriptedChatClient.Reply("리뷰 결과")];
 
-        var withoutCopy = await h.Runner.RunAsync("nofb", "의도", null, null, [new ContextRange("a.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, rootDir: plain);
-        var withCopy = await h.Runner.RunAsync("nofb", "의도", null, null, [new ContextRange("Calc.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, rootDir: repo);
+        var withoutCopy = await h.Runner.RunText("nofb", "의도", null, null, [new ContextRange("a.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, rootDir: plain);
+        var withCopy = await h.Runner.RunText("nofb", "의도", null, null, [new ContextRange("Calc.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, rootDir: repo);
 
         Assert.Contains("(저장소 사본 없음:", withoutCopy);
         Assert.DoesNotContain("저장소 사본 없음", withCopy);
@@ -981,7 +981,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[{"what":"정의","path":null,"symbol":"A","why":"확인"}]}""")];
 
-        var result = await h.Runner.RunAsync("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
         var followUp = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충", null, null, "자료 보충", CancellationToken.None);
 
@@ -1001,7 +1001,7 @@ public sealed class CodexCliTests : IDisposable
         var busy = ScriptedChatClient.Throw(new ClaudeCliException("[codex-cli] 모델 용량 초과.", ErrorKind.Server, true) { RetryAfter = TimeSpan.Zero });
         h.Client.Script = [busy, busy, ScriptedChatClient.Reply("리뷰 결과")];
 
-        var result = await h.Runner.RunAsync("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.Contains("리뷰 결과", result);
         Assert.Equal(3, h.Client.Calls);
@@ -1018,7 +1018,7 @@ public sealed class CodexCliTests : IDisposable
         var busy = ScriptedChatClient.Throw(new ClaudeCliException("[codex-cli] 모델 용량 초과.", ErrorKind.Server, true) { RetryAfter = TimeSpan.Zero });
         h.Client.Script = [busy, busy, busy];
 
-        var result = await h.Runner.RunAsync("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.Contains("3/3회 시도 모두 실패", result);
         Assert.Equal(0, h.FallbackClient.Calls);
@@ -1032,7 +1032,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
 
-        await h.Runner.RunAsync("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         var schema = h.Client.Received[^1].Options?.AdditionalProperties?[CodexCliChatClient.OutputSchemaKey] as string;
         Assert.NotNull(schema);
@@ -1047,7 +1047,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ fallback MARK\n");
         h.Client.Script = [QuotaThrow()];
 
-        var result = await h.Runner.RunAsync("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.Contains("대체 응답", result);
         Assert.Contains("한도 소진으로 실패 → 대체 에이전트로 다시 실행", result);
@@ -1073,7 +1073,7 @@ public sealed class CodexCliTests : IDisposable
         }, h.LogPath);
         using var diff = new CwdFile("+ x\n");
 
-        var result = await h.Runner.RunAsync("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.Contains("대체 응답", result);
         Assert.Contains("한도 소진 기록", result);
@@ -1088,7 +1088,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [QuotaThrow()];
 
-        var moved = await h.Runner.RunAsync("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null,
+        var moved = await h.Runner.RunText("cx", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null,
             CancellationToken.None, reasoningOverrides: ["a1=high"]);
 
         Assert.Contains("대체 응답", moved);
@@ -1096,7 +1096,7 @@ public sealed class CodexCliTests : IDisposable
 
         // 대체(API) 실행이 실행 전 검증에서 걸리면(여기서는 첨부 본문이 입력 상한을 넘음) 오류 앞에 대체 이유가 붙는다.
         using var big = new CwdFile(string.Concat(Enumerable.Repeat("+ 긴 줄로 첨부 본문이 상한을 넘게 한다\n", 20)));
-        var rejected = await h.Runner.RunAsync("cxsm", "의도", null, null, [new ContextRange(big.Name, 1, 20)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var rejected = await h.Runner.RunText("cxsm", "의도", null, null, [new ContextRange(big.Name, 1, 20)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.True(rejected.StartsWith("(", StringComparison.Ordinal), rejected);
         Assert.Contains("한도 소진", rejected.Split('\n')[0]);
@@ -1110,8 +1110,8 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [QuotaThrow()];
 
-        var plain = await h.Runner.RunAsync("nofb", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
-        var swapped = await h.Runner.RunAsync("cx", "의도", null, ["a1=a1"], [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var plain = await h.Runner.RunText("nofb", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var swapped = await h.Runner.RunText("cx", "의도", null, ["a1=a1"], [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.Contains(AgentRunner.QuotaFailurePrefix, plain);
         Assert.Contains("다른 에이전트로 대신하라", swapped);                                // 두 번째는 최근 Quota로 바로 막힘 (대체 없음)
@@ -1129,7 +1129,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ MARK_BODY\n");
         h.Client.Script = [ScriptedChatClient.Reply("코덱스")];
 
-        var result = await h.Runner.RunAsync("mix", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("mix", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.DoesNotContain("섞을 수 없습니다", result);
         var codex = h.Client.Received[^1];
@@ -1159,7 +1159,7 @@ public sealed class CodexCliTests : IDisposable
             return ScriptedChatClient.Reply("코덱스")(default);
         }];
 
-        await h.Runner.RunAsync("mixc", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        await h.Runner.RunText("mixc", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         var codex = h.Client.Received[^1];
         Assert.True(Has(codex.Options, CodexCliChatClient.EmptyWorkFolderKey));
@@ -1209,7 +1209,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ MARK_BODY\n");
         h.Client.Script = [ScriptedChatClient.Reply("코덱스")];
 
-        await h.Runner.RunAsync("prev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        await h.Runner.RunText("prev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         var codex = h.Client.Received[^1];
         Assert.True(Has(codex.Options, CodexCliChatClient.EmptyWorkFolderKey));
@@ -1229,7 +1229,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [ScriptedChatClient.Reply("코덱스")];
 
-        var result = await h.Runner.RunAsync("mix", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("mix", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.DoesNotContain(AgentRunner.QuotaFailurePrefix, result);
         Assert.Equal(1, h.Client.Calls);
@@ -1244,7 +1244,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ MARK_BODY\n");
         h.Client.Script = [ScriptedChatClient.Reply("반박"), ScriptedChatClient.Reply("판정")];
 
-        await h.Runner.RunAsync("mixd", "원안", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        await h.Runner.RunText("mixd", "원안", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.Equal(2, h.Client.Calls);
         var (first, judge) = (h.Client.Received[0], h.Client.Received[1]);
@@ -1268,7 +1268,7 @@ public sealed class CodexCliTests : IDisposable
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[{"what":"정의","path":null,"symbol":"A","why":"확인"}]}"""),
                            ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
 
-        var result = await h.Runner.RunAsync("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
         var followUp = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충 메모", null, [new ContextRange(more.Name, 1, 1)], "자료 보충", CancellationToken.None);
 
@@ -1294,7 +1294,7 @@ public sealed class CodexCliTests : IDisposable
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[{"what":"정의","path":null,"symbol":"A","why":"확인"}]}"""),
                            ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
-        var result = await h.Runner.RunAsync("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
 
         var refused = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "메모만", null, null, "자료 보충", CancellationToken.None);
@@ -1315,7 +1315,7 @@ public sealed class CodexCliTests : IDisposable
         h.Options.Agents[0].StructuredOutput = StructuredOutputMode.Schema;
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[{"what":"정의","path":null,"symbol":"A","why":"확인"}]}""")];
-        var result = await h.Runner.RunAsync("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
         await HB.Orchestration.Shared.CallLog.AppendAsync(new HB.Orchestration.Shared.CallRecord
         {
@@ -1422,7 +1422,7 @@ public sealed class CodexCliTests : IDisposable
         codex.Options.Providers["fake"].CodexEvidenceTools = true;
         codex.Client.Script = [ScriptedChatClient.Reply("코덱스")];
 
-        var ran = await codex.Runner.RunAsync("nofb", "그림 보기", null, null, null, [png.Name], ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var ran = await codex.Runner.RunText("nofb", "그림 보기", null, null, null, [png.Name], ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.Contains("코덱스", ran);
         Assert.Contains(codex.Client.Received[^1].Messages.SelectMany(m => m.Contents), c => c is DataContent { MediaType: "image/png" });
@@ -1472,7 +1472,7 @@ public sealed class CodexCliTests : IDisposable
         h.Options.Agents[0].StructuredOutput = StructuredOutputMode.Schema;
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[{"what":"정의","path":null,"symbol":"A","why":"확인"}]}""")];
-        var result = await h.Runner.RunAsync("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
         File.WriteAllText(h.ModesPath, """
             { "Roles": { "R": { "Prompt": "역할 R" } },
@@ -1496,7 +1496,7 @@ public sealed class CodexCliTests : IDisposable
             h.Client.Script = [ScriptedChatClient.Reply("코덱스")];
 
             // 1단계 Codex(저장소 방식 — 본문 대신 주목 범위) + 2단계 API(앞 결과만): 본문을 받는 단계가 없으니 본문 상한으로 거절하지 않는다.
-            var result = await h.Runner.RunAsync("capA", "의도", null, null, [new ContextRange(name, 1, 200)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            var result = await h.Runner.RunText("capA", "의도", null, null, [new ContextRange(name, 1, 200)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             Assert.DoesNotContain("[입력이 너무 깁니다]", result);
             Assert.Equal(1, h.FallbackClient.Calls);
@@ -1511,7 +1511,7 @@ public sealed class CodexCliTests : IDisposable
         h.Options.Agents[0].StructuredOutput = StructuredOutputMode.Schema;
         using var diff = new CwdFile("+ x\n");
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[{"what":"정의","path":null,"symbol":"A","why":"확인"}]}""")];
-        var result = await h.Runner.RunAsync("cxsm2", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("cxsm2", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
 
         var followUp = await h.Runner.RunFollowUpAsync("cxsm2", new FollowUpRequest(runId, 1, ["1-N1"]), new string('메', 4000), null, [new ContextRange(diff.Name, 1, 1)], "자료 보충", CancellationToken.None);
