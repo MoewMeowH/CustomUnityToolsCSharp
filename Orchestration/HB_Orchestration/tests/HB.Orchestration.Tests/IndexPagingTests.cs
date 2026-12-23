@@ -52,6 +52,22 @@ public sealed class IndexPagingTests : IDisposable
     }
 
     [Fact]
+    public async Task Totals_with_a_cut_call_say_they_are_estimates()
+    {
+        Assert.Null(EstimateLabel.OfSum((await Model(3, page: 1)).Calls));
+
+        await CallLog.AppendAsync(new CallRecord
+        {
+            Id = "cut", Timestamp = DateTimeOffset.Now, Tool = "review", Model = "m", Prompt = "보낸 글", Success = false,
+            Error = "[실패] Timeout · x", ErrorKind = "Timeout", RunId = "cutrun", Step = 1,
+        }, Path.Combine(_dir, "calls.jsonl"));
+        var m = await Model(0, page: 1);
+
+        Assert.Equal("끊긴 호출 1건은 추정 (출력 미상 1건은 0으로 셈)", EstimateLabel.OfSum(m.Calls));
+        Assert.Equal(EstimateLabel.OfSum(m.Calls), m.TodayEstimate);
+    }
+
+    [Fact]
     public async Task Page_out_of_range_is_clamped_and_url_keeps_filters()
     {
         var m = await Model(10, page: 99, q: "a b");

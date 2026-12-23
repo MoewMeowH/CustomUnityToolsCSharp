@@ -20,7 +20,10 @@ public sealed class RoomModel(ChatRoomService rooms, ChatAppRooms appRooms) : Pa
     /// <summary>이 세션이 채팅 앱의 방이면 그 방.</summary>
     public ChatAppRoom? AppRoom { get; private set; }
 
-    public string SessionTitle => AppRoom?.Title ?? Detail.Chat?.Title ?? Detail.Session.FileSessionId;
+    public string SessionTitle => AppRoom?.Title ?? Detail.Chat?.Title ?? rooms.TitleOf(Detail.Session);
+
+    /// <summary>실행으로 이어지지 않은 run_mode 호출 (실행 전 거절 · 후보 여럿 · 겹침).</summary>
+    public int UnlinkedCalls => Detail.Links.Count(l => l.Kind is not (RunLinkKind.Confirmed or RunLinkKind.Estimated));
 
     public int InstructionFiles => Detail.Session.Instructions.SelectMany(i => i.Files).Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
@@ -34,9 +37,9 @@ public sealed class RoomModel(ChatRoomService rooms, ChatAppRooms appRooms) : Pa
 
     private readonly HashSet<string> _anchored = new(StringComparer.Ordinal);
 
-    /// <summary>#run-… 링크가 닿을 자리. 대화를 보일 때는 대화 쪽에 있으므로 표에는 두지 않는다. 같은 실행이 두 줄이면 첫 줄만.</summary>
+    /// <summary>#run-… 링크가 닿을 자리. 대화에 그 실행의 말풍선이 있으면 대화 쪽에 있으므로 표에는 두지 않는다. 같은 실행이 두 줄이면 첫 줄만.</summary>
     public string? RunAnchor(string? runId) =>
-        Detail.Chat is null && runId is not null && _anchored.Add(runId) ? $"run-{runId}" : null;
+        runId is not null && Detail.Chat?.Messages.Any(m => m.RunId == runId) != true && _anchored.Add(runId) ? $"run-{runId}" : null;
 
     public static string KindLabel(RunLink l) => l.Kind switch
     {

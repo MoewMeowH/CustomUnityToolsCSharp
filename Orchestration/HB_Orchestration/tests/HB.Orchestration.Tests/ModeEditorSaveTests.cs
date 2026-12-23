@@ -383,6 +383,32 @@ public sealed class ModeEditorSaveTests : IDisposable
         Assert.Contains("되돌렸습니다", Assert.Single(result.Errors));
         Assert.Equal(settings, File.ReadAllBytes(SettingsPath)); // 바이트까지 같아 화면의 스탬프로 다시 저장할 수 있다
         Assert.Equal(Live, File.ReadAllText(LivePath));
+        // 되돌리며 덮은 내용도 백업에 남는다 (그 사이 밖에서 고친 것이 있을 수 있다)
+        Assert.Contains(Directory.GetFiles(Path.Combine(_dir, "live", "settings-backup")), f => File.ReadAllText(f).Contains("\"a9\""));
+    }
+
+    [Fact]
+    public async Task Failing_to_put_the_first_file_back_says_the_files_differ()
+    {
+        var service = Service();
+        var snap = service.Load();
+        var settings = File.ReadAllBytes(SettingsPath);
+        Task<SaveResult> saving;
+        // 읽기만 함께 쓰게 잡으면 교체가 실패한다. modes.json 저장이 재시도하는 사이 appsettings.json도 잡는다.
+        using (new FileStream(LivePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            saving = Task.Run(() => service.SaveAgents(snap.SettingsStamp, snap.Stamp, [Row("a1", "a9"), Row("a2", "a2"), Row("s1", "s1", provider: "w")]));
+            // modes-backup은 appsettings.json을 다 쓴 뒤에 생긴다
+            while (!saving.IsCompleted && !Directory.Exists(Path.Combine(_dir, "live", "modes-backup"))) await Task.Delay(5);
+            using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Read)) await Task.WhenAny(saving);
+        }
+
+        var error = Assert.Single((await saving).Errors);
+        Assert.Contains("되돌리지도 못했습니다", error);
+        var backup = Directory.GetFiles(Path.Combine(_dir, "live", "settings-backup")).Single(f => File.ReadAllBytes(f).AsSpan().SequenceEqual(settings));
+        Assert.Contains(backup, error);
+        Assert.Contains("\"a9\"", File.ReadAllText(SettingsPath));
+        Assert.Equal(Live, File.ReadAllText(LivePath));
     }
 
     [Fact]

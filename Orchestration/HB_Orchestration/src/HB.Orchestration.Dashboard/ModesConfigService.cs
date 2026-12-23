@@ -467,7 +467,7 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
 
         // appsettings를 먼저 쓴다. 이름 변경이 있으면 modes.json도 바로 이어서 쓴다.
         var oldSettings = File.ReadAllBytes(snap.McpSettingsPath);
-        WriteSafely(snap.McpSettingsPath, settingsJson, "settings-backup");
+        var backup = WriteSafely(snap.McpSettingsPath, settingsJson, "settings-backup");
         if (renamedSteps > 0)
         {
             try
@@ -477,7 +477,15 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // 새 이름이 한 파일에만 남으면 그 에이전트를 쓰는 모드가 모두 거절된다
-                WriteSafely(snap.McpSettingsPath, oldSettings, backupFolderName: null);
+                try
+                {
+                    WriteSafely(snap.McpSettingsPath, oldSettings, "settings-backup");
+                }
+                catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
+                {
+                    return SaveResult.Fail($"modes.json에 새 이름을 쓰지 못했고 ({ex.GetType().Name}: {ex.Message}), appsettings.json을 되돌리지도 못했습니다 ({undo.GetType().Name}: {undo.Message}). "
+                        + $"지금 appsettings.json에는 새 이름, modes.json에는 옛 이름이 있어 그 에이전트를 쓰는 모드가 거절됩니다. 저장 전 appsettings.json: {backup}");
+                }
                 return SaveResult.Fail($"modes.json에 새 이름을 쓰지 못해 appsettings.json도 원래대로 되돌렸습니다 ({ex.GetType().Name}: {ex.Message}).");
             }
         }
@@ -598,17 +606,20 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
 
     /// <summary>백업을 남기고, 임시 파일에 쓴 뒤 한 번에 교체한다 (MCP 서버가 읽는 도중이어도 반쯤 쓴 파일을 보지 않게).</summary>
     /// <param name="backupFolderName">백업 폴더 이름. null이면 백업하지 않는다 (git 원본 — 이력은 git이 가진다).</param>
-    private static void WriteSafely(string path, string json, string? backupFolderName) =>
+    /// <returns>쓰기 전 내용을 담은 백업 파일. backupFolderName이 null이면 null.</returns>
+    private static string? WriteSafely(string path, string json, string? backupFolderName) =>
         WriteSafely(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json), backupFolderName);
 
-    private static void WriteSafely(string path, byte[] content, string? backupFolderName)
+    private static string? WriteSafely(string path, byte[] content, string? backupFolderName)
     {
         var dir = Path.GetDirectoryName(path)!;
+        string? backup = null;
         if (backupFolderName is not null)
         {
             var backupDir = Path.Combine(dir, backupFolderName);
             Directory.CreateDirectory(backupDir);
-            File.Copy(path, Path.Combine(backupDir, $"{Path.GetFileNameWithoutExtension(path)}-{DateTime.Now:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.json"), overwrite: false);
+            backup = Path.Combine(backupDir, $"{Path.GetFileNameWithoutExtension(path)}-{DateTime.Now:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.json");
+            File.Copy(path, backup, overwrite: false);
 
             foreach (var old in new DirectoryInfo(backupDir).GetFiles("*.json")
                          .OrderByDescending(f => f.LastWriteTimeUtc).Skip(BackupKeep))
@@ -627,7 +638,7 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
                 try
                 {
                     File.Replace(tmp, path, destinationBackupFileName: null);
-                    return;
+                    return backup;
                 }
                 catch (IOException) when (attempt < 5)
                 {

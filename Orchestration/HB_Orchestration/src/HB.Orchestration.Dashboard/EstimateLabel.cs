@@ -5,6 +5,15 @@ namespace HB.Orchestration.Dashboard;
 /// <summary>끊긴 호출(<see cref="UsageEstimator"/>)의 토큰 수 앞에 붙는 ≈의 뜻.</summary>
 public static class EstimateLabel
 {
+    /// <summary>합계에 추정이 섞였으면 그 설명, 아니면 null.</summary>
+    public static string? OfSum(IEnumerable<CallRecord> calls)
+    {
+        var estimates = calls.Select(c => c.Estimate).OfType<UsageEstimate>().ToList();
+        if (estimates.Count == 0) return null;
+        var unknown = estimates.Count(e => e.OutputUnknown);
+        return $"끊긴 호출 {estimates.Count}건은 추정" + (unknown > 0 ? $" (출력 미상 {unknown}건은 0으로 셈)" : "");
+    }
+
     /// <summary>호출 한 건의 추정 근거 설명. 추정이 아니면 null.</summary>
     public static string? Of(CallRecord r)
     {

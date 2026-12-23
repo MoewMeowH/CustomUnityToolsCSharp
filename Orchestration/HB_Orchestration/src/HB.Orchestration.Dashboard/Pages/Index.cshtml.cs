@@ -69,6 +69,9 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
     /// </summary>
     public long TodayCounted { get; private set; }
 
+    /// <summary>오늘 토큰에 추정이 섞였으면 그 설명.</summary>
+    public string? TodayEstimate { get; private set; }
+
     /// <summary>최근 7일 검토형 서브에이전트 결과 중 서버 기록에 없는 수.</summary>
     public int UnrecordedSubagents { get; private set; }
 
@@ -98,7 +101,10 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
         ProviderNames = all.Select(ProviderOf).Distinct().Order().ToList();
 
         var today = new DateTimeOffset(DateTime.Today);
-        TodayCounted = modes.McpOptionsOrDefault().Budget.CountedTokens(all.Where(c => c.Timestamp >= today));
+        var budget = modes.McpOptionsOrDefault().Budget;
+        var todayCalls = all.Where(c => c.Timestamp >= today).ToList();
+        TodayCounted = budget.CountedTokens(todayCalls);
+        TodayEstimate = EstimateLabel.OfSum(todayCalls.Where(c => !budget.IsFree(c.Provider)));
 
         var since = DateTimeOffset.Now.AddDays(-Days);
         Calls = all

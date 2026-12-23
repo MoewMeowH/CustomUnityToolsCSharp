@@ -156,11 +156,14 @@ public static class ChatRoomBuilder
         }
         var sorted = keyed.OrderBy(x => x.At).ThenBy(x => x.Index).Select(x => x.Message).ToList();
 
-        var firstUser = transcript.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User)?.Text;
-        var title = transcript.Title ?? (firstUser is null ? transcript.FileSessionId : Shorten(firstUser, 60));
         var orderedRuns = runCalls.GroupBy(c => c.RunId!).OrderBy(g => g.Min(c => c.Timestamp)).Select(g => g.Key).ToList();
-        return new ChatRoom { Transcript = transcript, Title = title, Messages = sorted, RunIds = orderedRuns };
+        return new ChatRoom { Transcript = transcript, Title = TitleOf(transcript), Messages = sorted, RunIds = orderedRuns };
     }
+
+    /// <summary>세션 제목: 붙인 이름 → 첫 사용자 말 → 세션 ID. 목록과 세션 화면이 같이 쓴다.</summary>
+    public static string TitleOf(ChatTranscript transcript) =>
+        transcript.Title
+        ?? (transcript.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User)?.Text is { } firstUser ? Shorten(firstUser, 60) : transcript.FileSessionId);
 
     /// <summary>Shared 실행 말풍선 → 대화 말풍선 (시작 줄은 안내, 스티커는 상황 → 태그, 링크는 호출 상세).</summary>
     /// <summary>기록의 서브에이전트 답 머리 옆 글: 설명 · 중간 보고 (없으면 null).</summary>
@@ -235,7 +238,7 @@ public sealed record RunRoom(string SessionId, bool IsEstimated);
 
 /// <summary>
 /// 세션 목록 · 세션 하나 · 실행 → 세션 찾기. 실행 → 세션은 세션 요약(run_mode 연결 · record_verdicts runId)만 보고 본문은 읽지 않는다.
-/// 본문은 목록의 그 쪽 · 대화를 그릴 때만 읽고, 최근 쓴 것부터 한 쪽(Dashboard:ClaudeSessionLimit) + 20개만 들고 있는다.
+/// 본문은 대화를 그릴 때와 목록에 보일 제목 · 말 수를 처음 셀 때만 읽고, 최근 쓴 것부터 한 쪽(Dashboard:ClaudeSessionLimit) + 20개만 들고 있는다.
 /// </summary>
 public sealed class ChatRoomService(
     CallLogCache log,
@@ -250,9 +253,15 @@ public sealed class ChatRoomService(
 
     private readonly ChatTranscriptCache _cache = new(() => PageSize(options.Value) + CacheSpare);
 
+    /// <summary>세션 파일 → 목록에 보일 제목 · 말 수. 본문과 달리 작아서 모두 들고 있는다 — 쪽을 오갈 때 본문을 다시 읽지 않게.</summary>
+    private readonly ConcurrentDictionary<string, (long Bytes, DateTime WriteUtc, SessionLabel Label)> _labels = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed record SessionLabel(string Title, int Entries);
+
     private static int PageSize(DashboardOptions o) => Math.Max(1, o.ClaudeSessionLimit);
 
-    public sealed record SessionRow(TranscriptSummary Session, ChatTranscript Chat, int RunCount, string Title, IReadOnlyList<RunLink> Links);
+    /// <param name="Entries">대화의 말 수.</param>
+    public sealed record SessionRow(TranscriptSummary Session, int Entries, int RunCount, string Title, IReadOnlyList<RunLink> Links);
 
     /// <summary>세션을 연 폴더와 그 폴더의 세션 수 (거르기 목록).</summary>
     public sealed record FolderCount(string Dir, int Count);
@@ -264,9 +273,10 @@ public sealed class ChatRoomService(
 
     /// <summary>세션 하나: 연결된 실행과 (withChat이면) 엮은 대화.</summary>
     /// <param name="VerdictRunIds">run_mode 연결은 없고 record_verdicts로만 이어진 실행.</param>
+    /// <param name="RunCount">이어진 실행 수 (확정 · 추정 · 판정의 서로 다른 runId) — 목록의 "실행"과 같은 값.</param>
     /// <param name="FirstCallOfRun">RunId → 그 실행의 첫 기록 Id (호출 상세 링크).</param>
     public sealed record SessionDetail(
-        TranscriptSummary Session, IReadOnlyList<RunLink> Links, IReadOnlyList<string> VerdictRunIds, IReadOnlyDictionary<string, string> FirstCallOfRun, ChatRoom? Chat);
+        TranscriptSummary Session, IReadOnlyList<RunLink> Links, IReadOnlyList<string> VerdictRunIds, int RunCount, IReadOnlyDictionary<string, string> FirstCallOfRun, ChatRoom? Chat);
 
     public StickerCatalog Stickers => stickers;
 
@@ -288,8 +298,8 @@ public sealed class ChatRoomService(
         page = Math.Clamp(page, 1, pageCount);
         var rows = matched.Skip((page - 1) * size).Take(size).Select(s =>
         {
-            var chat = _cache.Get(s);
-            return new SessionRow(s, chat, RunIdsFor(s, snap.Links).Count, TitleOf(chat), LinksOf(s, snap));
+            var label = LabelOf(s);
+            return new SessionRow(s, label.Entries, RunIdsFor(s, snap.Links).Count, label.Title, LinksOf(s, snap));
         }).ToList();
         return new SessionPage(snap.Root, snap.RootError, rows, folders, matched.Count, snap.AllSessions.Count, page, pageCount);
     }
@@ -303,15 +313,29 @@ public sealed class ChatRoomService(
         if (session is null) return null;
 
         var links = LinksOf(session, snap);
+        var runIds = RunIdsFor(session, snap.Links);
         var linked = links.Where(l => l.Kind is RunLinkKind.Confirmed or RunLinkKind.Estimated).Select(l => l.RunId).ToHashSet();
         var firstCalls = calls.Where(c => c.RunId is not null)
             .GroupBy(c => c.RunId!)
             .ToDictionary(g => g.Key, g => g.OrderBy(c => c.Timestamp).ThenBy(c => c.Step).First().Id);
         var chat = withChat
-            ? ChatRoomBuilder.Build(_cache.Get(session), RunIdsFor(session, snap.Links), calls, subagents.Load(calls).Views, verdicts.Latest, stickers.ForSituation)
+            ? ChatRoomBuilder.Build(_cache.Get(session), runIds, calls, subagents.Load(calls).Views, verdicts.Latest, stickers.ForSituation)
                 with { EstimatedRunIds = EstimatedRunIds(session, snap.Links) }
             : null;
-        return new SessionDetail(session, links, session.VerdictRunIds.Where(r => !linked.Contains(r)).ToList(), firstCalls, chat);
+        return new SessionDetail(session, links, session.VerdictRunIds.Where(r => !linked.Contains(r)).ToList(), runIds.Count, firstCalls, chat);
+    }
+
+    /// <summary>세션 제목 (목록과 같은 값).</summary>
+    public string TitleOf(TranscriptSummary session) => LabelOf(session).Title;
+
+    /// <summary>파일이 그대로면 본문을 읽지 않는다. 읽기에 실패한 값은 기억하지 않는다.</summary>
+    private SessionLabel LabelOf(TranscriptSummary session)
+    {
+        if (_labels.TryGetValue(session.FilePath, out var had) && had.Bytes == session.FileBytes && had.WriteUtc == session.LastWriteUtc) return had.Label;
+        var chat = _cache.Get(session);
+        var label = new SessionLabel(ChatRoomBuilder.TitleOf(chat), chat.Entries.Count);
+        if (chat.FormatError is null) _labels[session.FilePath] = (session.FileBytes, session.LastWriteUtc, label);
+        return label;
     }
 
     private static List<RunLink> LinksOf(TranscriptSummary session, ClaudeSessionsService.Snapshot snap) =>
@@ -369,9 +393,6 @@ public sealed class ChatRoomService(
                     ids.Add(id);
         return ids.ToList();
     }
-
-    private static string TitleOf(ChatTranscript chat) =>
-        chat.Title ?? chat.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User)?.Text.Split('\n')[0] ?? chat.FileSessionId;
 }
 
 /// <summary>

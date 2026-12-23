@@ -25,11 +25,11 @@ public sealed class CallLogCache(IOptions<DashboardOptions> options, ILogger<Cal
             var path = options.Value.ResolvedLogPath;
             SweepIfDue(path);
 
-            // 읽기 전에 Stamp를 잡는다: 읽는 도중 기록이 붙으면 다음 요청에서 Stamp가 달라 다시 읽는다.
-            var stamp = StampOf(path);
-
             lock (_gate)
             {
+                // 읽기 전에 Stamp를 잡는다: 읽는 도중 기록이 붙으면 다음 요청에서 Stamp가 달라 다시 읽는다.
+                // 잠금 안에서 잡는다: 기다리는 동안 다른 요청이 새 기록까지 읽었으면 그대로 쓴다.
+                var stamp = StampOf(path);
                 if (stamp == _stamp) return _cached;
                 // 파일 순서는 대략 시각 순서지만 Lost 기록은 원래 시작 시각을 단 채 늦게 붙는다 → 시각순으로 맞춘다 (같은 시각은 파일 역순 유지).
                 _cached = UsageEstimator.Apply(CallLog.ReadAll(path)).OrderByDescending(r => r.Timestamp).ToList();

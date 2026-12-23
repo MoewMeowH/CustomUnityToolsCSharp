@@ -58,6 +58,10 @@
 <form method="get" class="toolbar">
     <select name="Folder" aria-label="폴더" onchange="this.form.submit()">
         <option value="">모든 폴더 (@list.AllTotal)</option>
+        @if (!string.IsNullOrEmpty(Model.Folder) && !list.Folders.Any(f => string.Equals(f.Dir, Model.Folder, StringComparison.OrdinalIgnoreCase)))
+        {
+            <option value="@Model.Folder" selected>@FolderName.Of(Model.Folder) (0) — @Model.Folder</option>
+        }
         @foreach (var f in list.Folders)
         {
             <option value="@f.Dir" selected="@string.Equals(f.Dir, Model.Folder, StringComparison.OrdinalIgnoreCase)">@FolderName.Of(f.Dir) (@f.Count) — @f.Dir</option>
@@ -82,7 +86,7 @@
                 <td class="mono" style="white-space:nowrap">@r.Session.LastWriteUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
                 <td><a class="session-title" href="/Room/@r.Session.FileSessionId">@(app?.Title ?? r.Title)</a></td>
                 <td class="muted" title="@r.Session.Cwd">@FolderName.Of(r.Session.Cwd)</td>
-                <td class="num">@r.Chat.Entries.Count</td>
+                <td class="num">@r.Entries</td>
                 <td class="num">@r.RunCount</td>
                 <td>
                     @if (app is not null)

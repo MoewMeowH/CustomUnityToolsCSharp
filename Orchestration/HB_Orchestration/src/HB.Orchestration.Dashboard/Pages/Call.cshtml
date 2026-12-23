@@ -172,9 +172,10 @@
 {
     var runIn = Model.RunSteps.Sum(r => r.InputTokens ?? 0);
     var runOut = Model.RunSteps.Sum(r => r.OutputTokens ?? 0);
+    var runEstimate = EstimateLabel.OfSum(Model.RunSteps);
     <section class="panel files">
-        <span class="muted" style="font-size:12.5px">
-            이 실행의 단계 — 합계 입력 @runIn.ToString("N0") / 출력 @runOut.ToString("N0") 토큰
+        <span class="muted" style="font-size:12.5px" title="@runEstimate">
+            이 실행의 단계 — 합계 입력 @(runEstimate is null ? "" : "≈")@runIn.ToString("N0") / 출력 @(runEstimate is null ? "" : "≈")@runOut.ToString("N0") 토큰
         </span>
         <ol class="steps">
             @foreach (var s in Model.RunSteps)

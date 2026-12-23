@@ -2,6 +2,7 @@ using System.Text;
 using HB.Orchestration.ChatUi;
 using HB.Orchestration.Dashboard;
 using HB.Orchestration.Dashboard.Pages;
+using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -37,12 +38,13 @@ public sealed class SessionPagesTests : IDisposable
         File.SetLastWriteTimeUtc(FileOf(i), new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i));
     }
 
-    private (ChatRoomService Rooms, ChatAppRooms App) Make(int pageSize = 50, int? appSession = null, string appUrl = "http://localhost:5290")
+    private (ChatRoomService Rooms, ChatAppRooms App) Make(
+        int pageSize = 50, int? appSession = null, string appUrl = "http://localhost:5290", string? appTitle = "앱 방")
     {
         var data = Directory.CreateDirectory(Path.Combine(_dir, "data")).FullName;
         var appRooms = Path.Combine(data, "rooms.json");
         if (appSession is { } s)
-            File.WriteAllText(appRooms, $$"""{"rooms":[{"id":"0123456789ab","title":"앱 방","sessionId":"{{Id(s)}}"}]}""", Utf8NoBom);
+            File.WriteAllText(appRooms, $$"""{"rooms":[{"id":"0123456789ab","title":{{(appTitle is null ? "null" : $"\"{appTitle}\"")}},"sessionId":"{{Id(s)}}"}]}""", Utf8NoBom);
         var options = Microsoft.Extensions.Options.Options.Create(new DashboardOptions
         {
             LogPath = Path.Combine(data, "calls.jsonl"), ClaudeProjectsDir = Path.Combine(_dir, "projects"),
@@ -128,12 +130,72 @@ public sealed class SessionPagesTests : IDisposable
         Assert.Equal(["aaaaaaaaaa"], page.Detail.VerdictRunIds);
         Assert.Equal("run-aaaaaaaaaa", page.RunAnchor("aaaaaaaaaa"));
         Assert.Null(page.RunAnchor("aaaaaaaaaa")); // 같은 id가 화면에 둘 생기지 않게
+        Assert.Equal(1, page.Detail.RunCount);
 
         (rooms, app) = Make(appSession: 1, appUrl: "");
         page = new RoomModel(rooms, app);
         page.OnGet(Id(1));
         Assert.NotNull(page.Detail.Chat);
-        Assert.Null(page.RunAnchor("aaaaaaaaaa"));
+    }
+
+    [Fact]
+    public void Room_AppRoomWithoutName_UsesTheListTitle()
+    {
+        Session(1, @"F:\proj");
+        var (rooms, app) = Make(appSession: 1, appTitle: null);
+        var page = new RoomModel(rooms, app);
+        page.OnGet(Id(1));
+        Assert.Null(page.Detail.Chat);
+        Assert.Equal("말 1", page.SessionTitle);
+        Assert.Equal(rooms.List(null, 1).Rows.Single().Title, page.SessionTitle);
+    }
+
+    [Fact]
+    public void Room_RunAnchor_IsInTheTableOnlyWhenTheChatHasNoPlaceForTheRun()
+    {
+        Session(1, @"F:\proj", verdictRun: "aaaaaaaaaa");
+        Session(2, @"F:\proj", verdictRun: "bbbbbbbbbb");
+        var (rooms, app) = Make();
+        VerdictLog.Append([new VerdictRecord
+        {
+            Id = "v1", Timestamp = DateTimeOffset.Now, RunId = "bbbbbbbbbb", FindingKey = "k", Summary = "s", Verdict = Verdicts.Adopted,
+        }], VerdictLog.PathFor(Path.Combine(_dir, "data", "calls.jsonl")));
+
+        var page = new RoomModel(rooms, app);
+        page.OnGet(Id(1)); // 호출 기록도 판정 기록도 없는 실행: 대화에는 말풍선이 없다
+        Assert.Equal("run-aaaaaaaaaa", page.RunAnchor("aaaaaaaaaa"));
+
+        page = new RoomModel(rooms, app);
+        page.OnGet(Id(2));
+        Assert.Contains(page.Detail.Chat!.Messages, m => m.RunId == "bbbbbbbbbb");
+        Assert.Null(page.RunAnchor("bbbbbbbbbb")); // 같은 id가 화면에 둘 생기지 않게
+    }
+
+    [Fact]
+    public void Room_RunCount_SkipsCallsWithoutARun_LikeTheList()
+    {
+        Session(1, @"F:\proj", verdictRun: "aaaaaaaaaa");
+        File.AppendAllText(FileOf(1),
+            """{"type":"assistant","timestamp":"2026-11-04T01:00:05Z","message":{"id":"m3","role":"assistant","content":[{"type":"tool_use","id":"t9","name":"mcp__hb-orchestration__run_mode","input":{"mode":"design_main","input":"x"}}]}}""" + "\n", Utf8NoBom);
+        var (rooms, app) = Make();
+        var page = new RoomModel(rooms, app);
+        page.OnGet(Id(1));
+        Assert.Single(page.Detail.Links); // 결과가 없는 호출도 표에는 한 줄
+        Assert.Equal((1, 1), (page.Detail.RunCount, page.UnlinkedCalls));
+        Assert.Equal(rooms.List(null, 1).Rows.Single().RunCount, page.Detail.RunCount);
+    }
+
+    [Fact]
+    public void List_GoingBackToAPage_DoesNotReadTheTranscriptsAgain()
+    {
+        const int Count = ChatRoomService.CacheSpare + 5; // 본문 캐시(한 쪽 1개 + 여유)보다 많게
+        for (var i = 1; i <= Count; i++) Session(i, @"F:\proj");
+        var (rooms, _) = Make(pageSize: 1);
+        for (var p = 1; p <= Count; p++) rooms.List(null, p);
+
+        using var locked = new FileStream(FileOf(Count), FileMode.Open, FileAccess.Read, FileShare.None);
+        var row = Assert.Single(rooms.List(null, 1).Rows);
+        Assert.Equal((Id(Count), $"말 {Count}"), (row.Session.FileSessionId, row.Title));
     }
 
     [Theory]

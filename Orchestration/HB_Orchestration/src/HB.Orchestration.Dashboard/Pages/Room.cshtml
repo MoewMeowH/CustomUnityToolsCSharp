@@ -50,7 +50,7 @@
 }
 
 <details class="panel info" open="@(chat is null)">
-    <summary>이어진 실행 @(Model.Detail.Links.Count + Model.Detail.VerdictRunIds.Count)</summary>
+    <summary>이어진 실행 @Model.Detail.RunCount@(Model.UnlinkedCalls > 0 ? $" · 이어지지 않은 호출 {Model.UnlinkedCalls}" : "")</summary>
     @if (Model.Detail.Links.Count + Model.Detail.VerdictRunIds.Count == 0)
     {
         <p class="muted">이 세션에서 부른 run_mode가 없습니다.</p>
