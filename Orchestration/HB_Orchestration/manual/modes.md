@@ -41,7 +41,7 @@
       "MaxInputChars": 100000,
       "Steps": [
         { "Role": "Rebuttal",   "Agent": "codex_cli_sol", "CodexMaterial": "Prompt" },
-        { "Role": "LogicCheck", "Agent": "gemini_main_hydrogen", "Sees": "InputAndPrevious" }
+        { "Role": "LogicCheck", "Agent": "agy_cli_neon", "Sees": "InputAndPrevious" }
       ]
     }
   }
@@ -209,9 +209,9 @@ codex-cli 단계는 agy 단계와 한 모드에 섞을 수 있습니다 (단계�
   "Description": "두 리뷰어 동시 → 한 판정자가 합쳐 봄",
   "Flow": "Graph",
   "Steps": [
-    { "Id": "a", "Role": "Reviewer", "Agent": "gpt_main_sol" },
-    { "Id": "b", "Role": "Reviewer", "Agent": "deepseek_main_flash" },
-    { "Role": "Judge", "Agent": "gemini_high_carbon", "From": ["input", "a", "b"] }
+    { "Id": "a", "Role": "Reviewer", "Agent": "codex_cli_sol" },
+    { "Id": "b", "Role": "Reviewer", "Agent": "agy_cli_neon" },
+    { "Role": "Judge", "Agent": "agy_cli_helium", "From": ["input", "a", "b"] }
   ]
 }
 ```
@@ -224,7 +224,7 @@ codex-cli 단계는 agy 단계와 한 모드에 섞을 수 있습니다 (단계�
 - 단계는 8개까지입니다 (서버 상한).
 - 실행 전에 거절하는 설정: `Id` 형식 · 겹침, 없는 `Id` · 뒤 단계 · 자기 자신을 가리키는 `From`, 빈 `From`, 같은 값을 두 번 적은 `From`, Graph에 적은 `Sees`, Graph가 아닌 흐름에 적은 `From`, 네 흐름 이름이 아닌 `Flow` 값(숫자 등).
 - `images`는 요청을 보는 단계에만 갑니다. 이미지 입력(Vision) 검사도 그 단계의 에이전트만 봅니다.
-- `list_modes`는 요청만 보는 단계가 아니면 보는 것을 붙여 보여 줍니다: `[Reviewer@gpt_main_sol, Reviewer@deepseek_main_flash, Judge@gemini_high_carbon←요청·1·2]`.
+- `list_modes`는 요청만 보는 단계가 아니면 보는 것을 붙여 보여 줍니다: `[Reviewer@codex_cli_sol, Reviewer@agy_cli_neon, Judge@agy_cli_helium←요청·1·2]`.
 - 골든 replay 사례는 Sequential 모드만 받습니다.
 
 ### Debate 흐름
@@ -285,7 +285,7 @@ codex-cli 단계는 agy 단계와 한 모드에 섞을 수 있습니다 (단계�
 | 값 | 뜻 |
 |---|---|
 | `"agy_cli_neon=agy_cli_carbon"` | 그 에이전트만 교체 |
-| `"*=gpt_high_astra"` | 모든 단계를 교체. 단계마다 다른 에이전트를 쓰는 실행(`second=true` 비교 · 단계별 분담)에서는 서버가 거절합니다 — 바꿀 에이전트만 지정 |
+| `"*=codex_cli_astra63"` | 모든 단계를 교체. 단계마다 다른 에이전트를 쓰는 실행(`second=true` 비교 · 단계별 분담)에서는 서버가 거절합니다 — 바꿀 에이전트만 지정 |
 
 - 교체 대상은 appsettings에 등록 · 활성화된 에이전트여야 합니다. 잘못되면 토큰 없이 거절됩니다.
 - 결과 끝에 `(에이전트 교체: a→b)`가 붙고, 대시보드에는 실제 실행한 에이전트로 기록됩니다.

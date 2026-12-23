@@ -13,7 +13,7 @@ public enum ErrorKind
     Client,
     /// <summary>연결 · 파이프가 끊김.</summary>
     Network,
-    /// <summary>크레딧 · 구독 한도 소진. 풀리기 전까지 다시 보내도 같으므로 재시도하지 않는다.</summary>
+    /// <summary>구독 한도 소진. 풀리기 전까지 다시 보내도 같으므로 재시도하지 않는다.</summary>
     Quota,
 }
 

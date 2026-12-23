@@ -415,7 +415,7 @@ public sealed class ProviderOptions
     /// <summary>자료 도구만 원본 루트에서 읽는다. 셸은 계속 사본에서 실행한다.</summary>
     public bool CodexEvidenceOriginalRoot { get; set; }
 
-    /// <summary>호출 하나의 시간 상한(초). 에이전트에 값이 없을 때 쓴다. 비우면 100초.</summary>
+    /// <summary>호출 하나의 시간 상한(초). 에이전트에 값이 없을 때 쓴다. 비우면 15분 (두 제공사 공통).</summary>
     public int? TimeoutSeconds { get; set; }
 
     /// <summary>한 단계의 최대 시도 횟수 (첫 시도 포함). 에이전트에 값이 없을 때 쓴다. 비우면 2.</summary>
@@ -459,7 +459,7 @@ public sealed class AgentOptions
     public int? MaxOutputTokens { get; set; }
 
     /// <summary>
-    /// 호출 하나의 시간 상한(초). 비우면 제공사 값 → 100초 순.
+    /// 호출 하나의 시간 상한(초). 비우면 제공사 값 → 15분 순.
     /// 같은 제공사라도 빠른 모델과 긴 응답을 쓰는 모델의 필요 시간이 달라 에이전트 단위로 둔다.
     /// </summary>
     public int? TimeoutSeconds { get; set; }

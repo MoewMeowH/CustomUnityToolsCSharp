@@ -109,7 +109,7 @@ public sealed record StepResult(int Step, string Role, string Agent, bool Succes
     /// <summary>마지막 시도의 실패 종류 (호출 기록 ErrorKind — Timeout 등). 성공이면 null. work_main이 상태(timeout · failed)를 가른다.</summary>
     public string? ErrorKind { get; init; }
 
-    /// <summary>크레딧 · 한도 소진으로 실패했는지.</summary>
+    /// <summary>구독 한도 소진으로 실패했는지.</summary>
     public bool IsQuota => !Success && ErrorKind == nameof(Agents.ErrorKind.Quota);
 
     /// <summary>결과에 붙일 안내 줄: 재시도 알림 + 경고.</summary>
@@ -440,7 +440,7 @@ public sealed class AgentRunner
         }
     }
 
-    /// <summary>크레딧·한도 소진 실패 문구의 머리 (지휘자용). 코드는 <see cref="StepResult.IsQuota"/>로 가린다.</summary>
+    /// <summary>구독 한도 소진 실패 문구의 머리 (지휘자용). 코드는 <see cref="StepResult.IsQuota"/>로 가린다.</summary>
     public const string QuotaFailurePrefix = "[실패] Quota";
 
     /// <summary>"Timeout · " / "Client 402 · " 처럼 실패 문구 앞에 붙는 분류.</summary>
@@ -457,7 +457,7 @@ public sealed class AgentRunner
         {
             // last.Text는 "[실패] Quota 429 · 예외: 메시지" — 머리를 다시 붙이지 않도록 예외 부분만
             var detail = last.Text.IndexOf(" · ", StringComparison.Ordinal) is var at and >= 0 ? last.Text[(at + 3)..] : last.Text;
-            return $"{QuotaFailurePrefix} — 크레딧/한도 소진, 충전 전까지 재실행 금지 ({call.Agent.Provider}). 마지막 오류: {detail}";
+            return $"{QuotaFailurePrefix} — 구독 한도 소진, 초기화 전까지 재실행 금지 ({call.Agent.Provider}). 마지막 오류: {detail}";
         }
         if (last.Failure is not { Retryable: true } failure) return last.Text;
 

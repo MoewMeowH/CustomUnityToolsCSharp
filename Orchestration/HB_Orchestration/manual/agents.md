@@ -61,7 +61,7 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 |---|---|---|
 | `Type` | — | `codex-cli` ([codex-cli 제공사](#codex-cli-제공사-sol-자리)) · `agy-cli` |
 | `ExecutablePath` | npm 전역 설치 → PATH | `codex-cli` 전용. 실행 파일 절대 경로 |
-| `TimeoutSeconds` | 100초 | 호출 하나의 시간 상한(초). 에이전트에 값이 없을 때 적용 |
+| `TimeoutSeconds` | 15분 | 호출 하나의 시간 상한(초). 에이전트에 값이 없을 때 적용 |
 | `MaxAttempts` | 2 | 한 단계의 최대 시도 횟수 (첫 시도 포함). 에이전트에 값이 없을 때 적용 |
 | `StructuredOutput` | `Prompt` | 구조화 출력 요청 방식. 아래 [구조화 출력](#구조화-출력-structuredoutput) |
 | `MonthlyCreditUsd` · `CreditResetDay` | 없음 · 1일 | 대시보드 첫 화면 플랫폼 표에 지난 갱신일(매달 1~28)부터의 사용량을 크레딧 대비로 보입니다. 호출 기록으로 센 값이고 서버 동작에는 쓰지 않습니다 |
@@ -76,7 +76,7 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 | `Provider` | — | 위 `Providers`의 이름 |
 | `Model` | — | 제공사의 모델 ID |
 | `MaxOutputTokens` | 제한 없음 | 응답 상한 |
-| `TimeoutSeconds` | 제공사 값 → 100초 | 호출 하나의 시간 상한(초). 긴 응답을 쓰는 모델(sol 등)만 길게 잡을 때 씁니다. 대시보드 에이전트 표의 "타임아웃(초)" 칸 |
+| `TimeoutSeconds` | 제공사 값 → 15분 | 호출 하나의 시간 상한(초). 긴 응답을 쓰는 모델(sol 등)만 길게 잡을 때 씁니다. 대시보드 에이전트 표의 "타임아웃(초)" 칸 |
 | `MaxAttempts` | 제공사 값 → 2 (= 최대 1회 재시도) | 한 단계의 최대 시도 횟수 (첫 시도 포함, 1~5). 아래 [재시도](#재시도) |
 | `Enabled` | 켬 | `false`면 끕니다 |
 | `Vision` | `true` | 이미지 입력을 받는 모델인지. `false`인 에이전트가 낀 모드에 `images`가 오면 실행 전에 거절합니다 |
@@ -262,7 +262,7 @@ codex exec --json --ephemeral --ignore-user-config
 - `ApiKeyEnv`를 두면 설정 오류입니다.
 - `forced_login_method="chatgpt"`라서, 저장된 인증이 API 키여도 쓰지 않습니다.
 - 인증은 `CODEX_HOME`(`~/.codex/auth.json`).
-- 자식 환경은 **허용 목록**(`CodexCliChatClient.KeptEnvironment` — PATH · SystemRoot · TEMP · USERPROFILE · APPDATA · CODEX_HOME · 프록시 등)만 남기고 모두 지웁니다.
+- 자식 환경은 **허용 목록**(`CodexEnvironment.Kept` — PATH · SystemRoot · TEMP · USERPROFILE · APPDATA · CODEX_HOME · 프록시 등)만 남기고 모두 지웁니다.
   - 까닭: API 과금으로 넘어가거나, 셸 명령(`Get-ChildItem Env:`)으로 비밀이 모델 문맥에 들어가지 않게.
   - git ls-files · `--version`도 같은 환경에서 돕니다.
 - 제공사 `codex`는 `Budget.FreeProviders`에 있어 비용 0이고 사용량 집계에서 빠집니다. 대신 구독 한도(5시간 · 주간)를 씁니다. `exec --json`에는 한도 %가 없어 기록하지 않습니다.
@@ -379,7 +379,7 @@ codex-cli 단계가 자료를 받는 길입니다.
 
 - 입력을 보지 않는 단계(`Sees: "Previous"` 등)와 context 없는 실행도 빈 폴더입니다.
 - 빈 폴더에도 자료 도구(`hb_evidence`)를 붙여 셸을 끄고 사후 검사를 겁니다 — 작업 폴더 없이 부르면 셸이 켜진 채 임시 폴더에서 돌기 때문입니다. 그래서 제공사 `CodexEvidenceTools`가 꺼져 있으면 빈 폴더 단계는 실행 전에 거절합니다. 원본 자료 정책은 넘기지 않습니다.
-- 모드의 `RequireContext: true`(sub_*)는 context 없이 부를 수 없습니다.
+- 모드의 `RequireContext: true`(sub_main)는 context 없이 부를 수 없습니다.
 - 다른 제공사 에이전트로 바꾼 실행에서는 이 값을 쓰지 않습니다.
 
 ### 그림 (`images`)

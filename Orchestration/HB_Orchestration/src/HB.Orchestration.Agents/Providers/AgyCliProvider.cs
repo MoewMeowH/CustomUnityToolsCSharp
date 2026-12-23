@@ -94,7 +94,7 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
             {
                 throw new CliException($"[agy-cli] {settings.Timeout.TotalMinutes:0}분 안에 agy가 끝나지 않았습니다.", ErrorKind.Timeout, retryable: false);
             }
-            catch (CliException ex) when (ex.Kind is null) // 공용 실행기의 "띄우지 못함" — claude 문구가 아니라 agy 문구로
+            catch (CliException ex) when (ex.Kind is null) // 공용 실행기의 "띄우지 못함" — 실행 파일만 말하는 공용 문구 대신 agy 문구로
             {
                 throw new CliException($"[agy-cli] '{box.Executable}'를 띄우지 못했습니다.", ErrorKind.Client, retryable: false);
             }

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HB.Orchestration.Tests;
 
-/// <summary>크레딧·한도 소진(Quota) 재시도·연속 실행 방지.</summary>
+/// <summary>구독 한도 소진(Quota) 재시도·연속 실행 방지.</summary>
 public sealed class QuotaTests
 {
     [Fact]
@@ -21,7 +21,7 @@ public sealed class QuotaTests
 
         Assert.False(result.Success);
         Assert.Equal(1, client.Calls);                                     // MaxAttempts 3이어도 다시 보내지 않음
-        Assert.StartsWith($"{AgentRunner.QuotaFailurePrefix} — 크레딧/한도 소진, 충전 전까지 재실행 금지 (openai)", result.Text);
+        Assert.StartsWith($"{AgentRunner.QuotaFailurePrefix} — 구독 한도 소진, 초기화 전까지 재실행 금지 (openai)", result.Text);
         Assert.Equal("Quota", h.Records().Single().ErrorKind);
     }
 

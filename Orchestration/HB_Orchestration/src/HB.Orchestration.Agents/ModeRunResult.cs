@@ -8,7 +8,7 @@ public enum ModeFailure
     None,
     /// <summary>실행 전에 거절 (설정 · 입력 오류). 외부 호출 없음.</summary>
     Refused,
-    /// <summary>크레딧 · 한도 소진. 최근 소진 기록 때문에 부르지 않은 것도 포함.</summary>
+    /// <summary>구독 한도 소진. 최근 소진 기록 때문에 부르지 않은 것도 포함.</summary>
     Quota,
     /// <summary>골든: 지침이 실행 전 확인과 달라 부르지 않음.</summary>
     GuidelinesChanged,

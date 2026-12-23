@@ -213,7 +213,7 @@ public sealed class AgyCliTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir, "request-*.md"));
 
         var start = new AgyCliChatClient(new AgyCliSettings("antigravity", TimeSpan.FromMinutes(1)), () => new AgySandbox(_settings, _dir, _exe, "1.5.21"),
-            (inv, _, _) => Throwing(inv, new CliException("[claude-cli] 'x'를 실행하지 못했습니다. Claude Code 설치", null, false)));
+            (inv, _, _) => Throwing(inv, new CliException("'x'를 실행하지 못했습니다 (없음). CLI 설치 · 제공사 ExecutablePath를 확인하세요.", null, false)));
         var failed = await Assert.ThrowsAsync<CliException>(() => start.GetResponseAsync(Ask, Options));
         Assert.StartsWith("[agy-cli]", failed.Message);
     }

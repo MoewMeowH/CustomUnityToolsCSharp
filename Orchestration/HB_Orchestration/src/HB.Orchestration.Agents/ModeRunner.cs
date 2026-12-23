@@ -132,7 +132,7 @@ public sealed class ModeRunner
         if (plan.Where((_, i) => kinds[i] == StepKind.CodexEmpty).FirstOrDefault(p => p.Agent.ProviderOptions?.CodexEvidenceTools != true) is { } noTools)
             return ModeRunResult.Refused($"[모드 '{modeName}'] {noTools.Def.Role}@{noTools.Agent.Name}: context 없는 · 첨부 본문 방식 codex-cli 단계는 제공사 CodexEvidenceTools=true가 필요합니다 (셸을 끈 실행만 허용).");
         // 첨부 본문을 프롬프트로 받는 단계(agy · 빈 폴더 Codex)가 있을 때만 그 길이로 상한을 잰다 — 작업 폴더 단계만이면 복사 총량은 ReviewWorkFolder가 막는다 (/self-review C9 · sub_self C8).
-        var bodySteps = kinds.Where((k, i) => seesInput[i] && k is StepKind.Api or StepKind.CodexEmpty).Any();
+        var bodySteps = kinds.Where((k, i) => seesInput[i] && k is StepKind.Prompt or StepKind.CodexEmpty).Any();
 
         var (attached, contextError) = ContextLoader.Load(context, Options.Context, root, bodySteps ? maxChars : 0, ct);
         if (contextError is not null) return ModeRunResult.Refused($"[첨부 코드 오류] {contextError}");
@@ -158,7 +158,7 @@ public sealed class ModeRunner
         // 빈 폴더 Codex 단계는 agy 단계처럼 첨부 본문을 프롬프트로 받고, 따로 만든 빈 폴더에서 돈다.
         if (cliPlan.Count > 0)
         {
-            // 크레딧 · 한도 소진 대체 규칙: 직전 판정 가능한 기록이 가까운 Quota면 부르지 않는다 (작업 폴더 제공사만).
+            // 구독 한도 소진 대체 규칙: 직전 판정 가능한 기록이 가까운 Quota면 부르지 않는다 (작업 폴더 제공사만).
             // 단계에 대체 에이전트가 있으면 그 에이전트로 실행하고, 없으면 지휘자가 대신한다 (self-review.md).
             if (CliQuota.Recent(cliPlan.Select(p => p.Agent.Provider).Distinct(), _runner.LogPath, CliQuota.Hold, DateTimeOffset.Now) is { } quotaAt)
             {

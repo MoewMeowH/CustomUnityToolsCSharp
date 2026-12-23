@@ -37,7 +37,7 @@ public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
         [Description("이번 실행만 추론 강도 변경 (선택). '에이전트=강도' 또는 '*=강도', 강도는 none·low·medium·high·xhigh·max (max는 codex-cli 에이전트만). 에이전트는 agents 교체 뒤 이름. 사용자가 강도를 요청했을 때만 사용. 지금 값은 list_modes 에이전트 줄 참고.")] string[]? reasoning = null,
         [Description("자료 보충 재질문 (선택). 앞 결과의 '자료 요청 1-N1'에 대해 찾은 코드를 context로, 메모를 input으로 같은 에이전트에게 1회 다시 묻는다. 실행마다 1회.")] FollowUpRequest? followUp = null,
         [Description("work_main 전용 (선택): 붙일 MCP 서버 · 작업 폴더. 생략하면 서버 없이 방 루트")] WorkRequest? work = null,
-        [Description("모드의 종류 (선택). list_modes에 [kind: …]가 있는 모드만. 생략하면 첫 종류")] string? kind = null,
+        [Description("모드의 종류 (선택). list_modes에 [kind: …]가 있는 모드만. 생략하면 단계에 적힌 기본 역할")] string? kind = null,
         [Description("true면 둘째 검토자(다른 회사 모델)도 동시에 (선택). list_modes에 (second=true일 때만) 단계가 있는 모드만")] bool second = false,
         CancellationToken cancellationToken = default)
     {

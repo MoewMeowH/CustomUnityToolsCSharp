@@ -6,7 +6,7 @@ namespace HB.Orchestration.Agents;
 public enum StepKind
 {
     /// <summary>작업 폴더를 쓰지 않는 제공사(agy): 첨부 본문을 프롬프트로, 작업 폴더 없음.</summary>
-    Api,
+    Prompt,
     /// <summary>codex-cli 저장소 방식: 저장소 사본 작업 폴더 + 주목 범위 · diff.</summary>
     CodexRepo,
     /// <summary>codex-cli 빈 폴더: 첨부 본문을 프롬프트로 (입력을 보지 않는 단계 · context 없는 실행 · Prompt 방식).</summary>
@@ -24,7 +24,7 @@ public static class StepRouting
     /// <param name="seesInput">이 단계가 요청과 첨부를 받는지 (Debate는 모두 받는다).</param>
     public static StepKind KindOf(PlannedStep p, bool seesInput, bool hasContext)
     {
-        if (!UsesWorkFolder(p.Agent.ProviderOptions?.Type)) return StepKind.Api;
+        if (!UsesWorkFolder(p.Agent.ProviderOptions?.Type)) return StepKind.Prompt;
         return seesInput && hasContext && (p.Def.CodexMaterial ?? CodexMaterial.Repository) == CodexMaterial.Repository
             ? StepKind.CodexRepo : StepKind.CodexEmpty;
     }

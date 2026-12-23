@@ -54,15 +54,15 @@ public static class CodexEvidence
         var serverArgs = evidenceSource is null ? "\"--review-evidence\"," + CodexArguments.TomlString(workspace)
             : "\"--review-evidence-original\"," + CodexArguments.TomlString(evidenceSource.Root) + "," + Json64(evidenceSource.DenyPatterns)
               + (evidenceSource.ContextPaths is { Length: > 0 } paths ? "," + Json64(paths) : "");
-        args.AddRange(["-c", "mcp_servers.hb_evidence.command=" + CodexArguments.TomlString(command),
-            "-c", "mcp_servers.hb_evidence.args=[" + (isDll ? CodexArguments.TomlString(evidenceHost) + "," : "") + serverArgs + "]",
-            "-c", "mcp_servers.hb_evidence.required=true",
+        args.AddRange(["-c", $"mcp_servers.{ServerName}.command=" + CodexArguments.TomlString(command),
+            "-c", $"mcp_servers.{ServerName}.args=[" + (isDll ? CodexArguments.TomlString(evidenceHost) + "," : "") + serverArgs + "]",
+            "-c", $"mcp_servers.{ServerName}.required=true",
             // 원본 모드는 시작 때 git 목록(최대 30초) · 파일 검사를 한다 — 그보다 넉넉히 (/self-review a9ebd62541 C2)
-            "-c", "mcp_servers.hb_evidence.startup_timeout_sec=60"]);
+            "-c", $"mcp_servers.{ServerName}.startup_timeout_sec=60"]);
         // Codex는 MCP 서버를 기본 허용 목록 환경으로 띄운다 — 원본 모드 git 목록이 사본과 같은 전역 무시 규칙을 쓰도록
         // XDG_CONFIG_HOME만 그 서버에 직접 넘긴다 (Codex 본 실행 · 셸 환경은 넓히지 않음, 556a41088d C2 · C3).
         if (evidenceSource is not null && Environment.GetEnvironmentVariable(ReviewWorkFolder.XdgConfigHome) is { Length: > 0 } xdg)
-            args.AddRange(["-c", $"mcp_servers.hb_evidence.env={{ {ReviewWorkFolder.XdgConfigHome} = {CodexArguments.TomlString(xdg)} }}"]);
+            args.AddRange(["-c", $"mcp_servers.{ServerName}.env={{ {ReviewWorkFolder.XdgConfigHome} = {CodexArguments.TomlString(xdg)} }}"]);
         return args;
     }
 
@@ -88,7 +88,7 @@ public static class CodexEvidence
     {
         var entry = new JsonObject { ["server"] = Head(Str(item?["server"]) ?? "", 80),
             ["tool"] = Head(Str(item?["tool"]) ?? "", 80), ["status"] = Head(Str(item?["status"]) ?? "", 40) };
-        if (Str(item?["server"]) != "hb_evidence") return entry;
+        if (Str(item?["server"]) != ServerName) return entry;
         var tool = Str(item?["tool"]);
         if (tool is not ("evidence_read" or "evidence_search" or "evidence_list" or "evidence_git_history" or "evidence_git_read" or "evidence_environment")) return entry;
         static JsonObject? Object(JsonNode? node)

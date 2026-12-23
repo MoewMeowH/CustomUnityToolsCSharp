@@ -211,6 +211,7 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, CliRunner run,
             try { Directory.Delete(temp, recursive: true); } catch (Exception) { /* 임시 파일 정리 실패는 무시 */ }
         }
     }
+
     /// <summary>
     /// user 메시지의 글과 그림. 글 조각은 경계가 붙지 않게 줄을 바꿔 잇는다 (AgentRunner.WithImages의 "[이미지 N] 경로" 이름표 뒤에 다음 글이 바로 붙지 않게).
     /// 글 · 그림 밖의 내용은 조용히 버리지 않고 거절한다.

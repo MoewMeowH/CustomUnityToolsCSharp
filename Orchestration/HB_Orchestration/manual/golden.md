@@ -59,6 +59,7 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 
 - 리뷰 사례(rec-* · seed-*)만 돕니다. 저장소 루트 · Publish_Output dll 기준입니다.
 - 지정한 `HB_MODES_PATH` · `REVIEW_GUIDELINES_PATH`가 절대 경로가 아니거나 파일이 없으면 시작 전에 종료 2.
+- 모드를 늘 `--mode`로 넘기므로 사례의 `modeKind`는 쓰지 않습니다. 종류가 있는 사례(성능 등)는 위 `--golden run`으로 `--mode` 없이 돌립니다.
 - 골든 종료 코드에 따라:
   - 2(실행 전 거절) · 3(Quota): 그 사례에서 멈춥니다.
   - 1(사례 실패): 계속하고, 끝에 `[실패 사례 N개]`와 종료 1.
@@ -81,7 +82,7 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 CLI가 한도 소진 문구(usage limit 등)로 끝나면 `ErrorKind.Quota`로 분류해 재시도하지 않습니다.
 
 ```
-[실패] Quota — 크레딧/한도 소진, 충전 전까지 재실행 금지
+[실패] Quota — 구독 한도 소진, 초기화 전까지 재실행 금지
 ```
 
 - 골든은 Quota가 나오면 남은 사례를 돌리지 않습니다.

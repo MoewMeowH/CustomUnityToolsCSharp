@@ -102,7 +102,7 @@ public sealed class FollowUpRunner(ModeStore store, AgentCatalog catalog, ModePl
             if (StepRouting.NoFollowUpHint(type) is { } hint) return Fail + hint;
             var codex = StepRouting.UsesWorkFolder(type);
             // codex-cli: 앞 기록을 한 user 글로 합쳐 새로 부른다. 보충 자료는 원래 단계의 자료 방식대로 (저장소 방식이고 보충 context가 있으면 새 저장소 사본 + 주목 범위, 아니면 빈 폴더 + 본문).
-            var kind = StepKind.Api;
+            var kind = StepKind.Prompt;
             if (codex)
             {
                 // 원래 실행 뒤 modes.json의 연결이 깨졌으면 그 오류를 돌려준다.

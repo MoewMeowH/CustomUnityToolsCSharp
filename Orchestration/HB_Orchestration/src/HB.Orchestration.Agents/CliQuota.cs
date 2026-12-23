@@ -7,15 +7,15 @@ namespace HB.Orchestration.Agents;
 public static class CliQuota
 {
     /// <summary>
-    /// CLI 제공사 Quota 뒤 호출을 쉬는 시간. 계속 막으면 성공 기록이 생길 수 없어 크레딧을 채워도 풀리지 않는다 —
-    /// 이 시간이 지나면 한 번 시도한다 (크레딧이 없으면 실패 호출 비용은 0). 충전한 뒤 풀릴 때까지의 최대 대기라 짧게 둔다
+    /// CLI 제공사 Quota 뒤 호출을 쉬는 시간. 계속 막으면 성공 기록이 생길 수 없어 한도가 초기화돼도 풀리지 않는다 —
+    /// 이 시간이 지나면 한 번 시도한다 (한도가 아직 없으면 바로 실패하고 쓰는 것은 없다). 초기화된 뒤 풀릴 때까지의 최대 대기라 짧게 둔다
     /// (12시간 → 1시간, 2차 리뷰 9ea51e562a 뒤 결정).
     /// </summary>
     public static readonly TimeSpan Hold = TimeSpan.FromHours(1);
 
     /// <summary>
     /// providers 중 하나라도, hold 안에서 가장 최근의 판정 가능한 기록(성공 또는 Quota)이 Quota면 그 시각. 아니면 null.
-    /// Timeout · Network 같은 실패는 크레딧 상태를 알려 주지 않아 건너뛴다. 기록을 못 읽으면 막지 않는다.
+    /// Timeout · Network 같은 실패는 한도 상태를 알려 주지 않아 건너뛴다. 기록을 못 읽으면 막지 않는다.
     /// </summary>
     public static DateTimeOffset? Recent(IEnumerable<string> providers, string logPath, TimeSpan hold, DateTimeOffset now)
     {
@@ -39,6 +39,6 @@ public static class CliQuota
 
     /// <summary>쉬는 동안의 호출에 돌려줄 글.</summary>
     public static string Refusal(DateTimeOffset quotaAt) =>
-        $"{AgentRunner.QuotaFailurePrefix} (최근) — {CodexCliProvider.TypeName} 크레딧 · 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm}. " +
+        $"{AgentRunner.QuotaFailurePrefix} (최근) — {CodexCliProvider.TypeName} 구독 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm}. " +
         $"{Hold.TotalHours:0}시간 동안은 호출하지 않는다 — 다른 에이전트로 대신하라 (그 뒤 한 번 다시 시도).";
 }
