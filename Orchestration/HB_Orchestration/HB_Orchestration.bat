@@ -383,6 +383,11 @@ if not exist "%MODES_LIVE%" (
     echo [ERROR] There is no live modes.json. Run publish first.
     exit /b 1
 )
+rem A server built before Kinds and Second ignores them: it would run every reviewer on every call and refuse kind.
+findstr /m /c:get_Kinds "%PUBLISH_DIR%\HB.Orchestration.Agents.dll" >nul 2>nul || (
+    echo [ERROR] The published server is too old for the source modes.json. Run publish first. Nothing was changed.
+    exit /b 1
+)
 fc /b "%MODES_SRC%" "%MODES_LIVE%" >nul 2>nul && (
     echo [OK] Already the same. Nothing to do.
     exit /b 0
