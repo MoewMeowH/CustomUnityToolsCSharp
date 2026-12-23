@@ -1,6 +1,3 @@
-using System.ClientModel;
-using System.ClientModel.Primitives;
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using HB.Orchestration.Agents;
@@ -8,8 +5,8 @@ using HB.Orchestration.Agents.Providers;
 using HB.Orchestration.Shared;
 using HB.Orchestration.Tests.Fakes;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenAI;
 
 namespace HB.Orchestration.Tests;
 
@@ -96,83 +93,45 @@ public sealed class ReasoningEffortTests
         Assert.Equal(AgentSettings.Max, codex.Reasoning);
     }
 
+    /// <summary>배포본 설정에는 없어진 제공사 종류와 칸이 남아 있을 수 있다 → 그 에이전트만 빠지고 나머지는 그대로 쓴다.</summary>
+    [Fact]
+    public void Settings_from_older_servers_only_drop_agents_of_removed_providers()
+    {
+        const string json = """
+            { "Orchestration": {
+                "Providers": {
+                  "local": { "Type": "openai-compatible", "Endpoint": "http://localhost:1/v1", "PromptCache": "Context", "Stream": true },
+                  "codex": { "Type": "codex-cli", "PromptCache": "Off", "ImageDetail": "high" } },
+                "Agents": [
+                  { "Name": "local", "Provider": "local", "Model": "m" },
+                  { "Name": "sol", "Provider": "codex", "Model": "m" } ] } }
+            """;
+        var section = new ConfigurationBuilder().AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(json))).Build().GetSection("Orchestration");
+        var catalog = new AgentCatalog(new OrchestrationSource(() => section.Get<OrchestrationOptions>()!, null),
+            [new FakeProvider(CodexCliProvider.TypeName)], NullLogger<AgentCatalog>.Instance);
+
+        Assert.True(catalog.TryGet("sol", out _));
+        Assert.False(catalog.TryGet("local", out _));
+        Assert.Contains("openai-compatible", catalog.WhyUnavailable("local"));
+    }
+
+    [Fact]
+    public async Task Modes_with_the_removed_cache_setting_still_run()
+    {
+        using var h = new ModeRunnerHarness("""
+            { "Roles": { "R": { "Prompt": "역할" } },
+              "Modes": { "old": { "PromptCache": "Context", "Steps": [ { "Role": "R", "Agent": "a1" } ] } } }
+            """);
+
+        await h.Run("old");
+
+        Assert.Equal(1, h.Client.Calls);
+    }
+
     private sealed class FakeProvider(string type = "fake") : IChatClientProvider
     {
         public string Type => type;
         public IChatClient Create(string providerName, ProviderOptions options, AgentOptions agent) => new ScriptedChatClient(ScriptedChatClient.Reply("응답"));
-    }
-
-    // ── 실제 HTTP 본문: reasoning_effort가 실린다 (일반 · Schema · 없음) ───────
-
-    private sealed class CaptureHandler : HttpMessageHandler
-    {
-        public string? Body { get; private set; }
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            const string reply = """
-                {"id":"c","object":"chat.completion","created":1,"model":"m",
-                 "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"{\"findings\":[],\"needsInfo\":[]}"}}],
-                 "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
-                """;
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply, Encoding.UTF8, "application/json") };
-        }
-    }
-
-    private static (AgentEntry Agent, CaptureHandler Handler) OpenAIAgent(ReasoningEffort? configured, StructuredOutputMode? output = null)
-    {
-        var handler = new CaptureHandler();
-        var client = new OpenAIClient(new ApiKeyCredential("k"), new OpenAIClientOptions
-        {
-            Endpoint = new Uri("https://example.invalid/v1/"),
-            Transport = new HttpClientPipelineTransport(new HttpClient(handler)),
-            RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
-        }).GetChatClient("m").AsIChatClient();
-        var options = new AgentOptions { Name = "a", Provider = "openai", Model = "m", MaxAttempts = 1, StructuredOutput = output };
-        return (new AgentEntry(options, client) { Reasoning = configured }, handler);
-    }
-
-    private static async Task<(JsonDocument Body, CallRecord Record)> Send(AgentEntry agent, CaptureHandler handler, ReasoningEffort? overrideEffort = null,
-        FindingFormat? output = null)
-    {
-        using var h = new ModeRunnerHarness();
-        var runner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, h.LogPath);
-        var call = new StepCall("r000000001", "m", 1, "R", agent, "역할", "질문", new CallMeta(null, [])) { ReasoningOverride = overrideEffort, Output = output };
-        var result = await runner.RunStepAsync(call, CancellationToken.None);
-        Assert.True(result.Success, result.Text);
-        return (JsonDocument.Parse(handler.Body!), h.Records().Single());
-    }
-
-    [Fact]
-    public async Task Configured_effort_is_sent_and_recorded()
-    {
-        var (agent, handler) = OpenAIAgent(ReasoningEffort.High);
-        var (body, record) = await Send(agent, handler);
-
-        Assert.Equal("high", body.RootElement.GetProperty("reasoning_effort").GetString());
-        Assert.Equal("high", record.ReasoningEffort);
-    }
-
-    [Fact]
-    public async Task Override_wins_and_survives_schema_mode_options()
-    {
-        var (agent, handler) = OpenAIAgent(ReasoningEffort.Low, StructuredOutputMode.Schema);
-        var (body, record) = await Send(agent, handler, ReasoningEffort.ExtraHigh, FindingFormat.Findings);
-
-        Assert.Equal("xhigh", body.RootElement.GetProperty("reasoning_effort").GetString());
-        Assert.Equal("json_schema", body.RootElement.GetProperty("response_format").GetProperty("type").GetString()); // 응답 형식이 지워지지 않음
-        Assert.Equal("xhigh", record.ReasoningEffort);
-    }
-
-    [Fact]
-    public async Task No_effort_sends_no_field()
-    {
-        var (agent, handler) = OpenAIAgent(null);
-        var (body, record) = await Send(agent, handler);
-
-        Assert.False(body.RootElement.TryGetProperty("reasoning_effort", out _));
-        Assert.Null(record.ReasoningEffort);
     }
 
     // ── 실행마다 덮어쓰기 (run_mode reasoning) ─────────────────────────────
@@ -187,7 +146,7 @@ public sealed class ReasoningEffortTests
         h.Options.Agents[0].ReasoningEffort = "medium";
         Reload(h);
 
-        var result = await h.Runner.RunAsync("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+        var result = await h.Runner.RunText("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
             reasoningOverrides: ["a1=low"]);
 
         Assert.Equal(ReasoningEffort.Low, h.Client.Received.Single().Options?.Reasoning?.Effort);
@@ -218,7 +177,7 @@ public sealed class ReasoningEffortTests
     {
         using var h = new ModeRunnerHarness();
 
-        var result = await h.Runner.RunAsync("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+        var result = await h.Runner.RunText("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
             reasoningOverrides: [raw]);
 
         Assert.StartsWith("[모드 'seq']", result);
@@ -233,7 +192,7 @@ public sealed class ReasoningEffortTests
         h.Options.Agents[0].ReasoningEffort = "high";
         Reload(h);
 
-        Assert.Contains("a1(m, 추론 high)", h.Runner.Describe());
+        Assert.Contains("a1(m, 추론 high)", h.Runner.Listing.Describe());
     }
 
     [Fact]
@@ -241,7 +200,7 @@ public sealed class ReasoningEffortTests
     {
         using var h = new ModeRunnerHarness();
 
-        var result = await h.Runner.RunAsync("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+        var result = await h.Runner.RunText("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
             reasoningOverrides: ["a1=low", "A1=high"]);
 
         Assert.Contains("두 번 왔습니다", result);
@@ -253,11 +212,13 @@ public sealed class ReasoningEffortTests
     [Fact]
     public async Task None_effort_is_sent_as_none()
     {
-        var (agent, handler) = OpenAIAgent(ReasoningEffort.None);
-        var (body, record) = await Send(agent, handler);
+        using var h = new ModeRunnerHarness();
 
-        Assert.Equal("none", body.RootElement.GetProperty("reasoning_effort").GetString());
-        Assert.Equal("none", record.ReasoningEffort);
+        await h.Runner.RunText("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+            reasoningOverrides: ["a1=none"]);
+
+        Assert.Equal(ReasoningEffort.None, h.Client.Received.Single().Options?.Reasoning?.Effort);
+        Assert.Equal("none", h.Records().Single().ReasoningEffort);
     }
 
     private const string FollowUpModes = """
@@ -275,7 +236,7 @@ public sealed class ReasoningEffortTests
     {
         var h = new ModeRunnerHarness(FollowUpModes);
         h.Client.Script = [ScriptedChatClient.Reply(AnswerWithRequest), ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
-        var result = await h.Runner.RunAsync("r", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+        var result = await h.Runner.RunText("r", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
             reasoningOverrides: reasoning);
         return (h, result.Split('\n')[0]["runId: ".Length..].Trim());
     }
@@ -288,7 +249,7 @@ public sealed class ReasoningEffortTests
         h.Options.Agents[0].ReasoningEffort = "medium"; // 첫 실행 뒤 설정에 강도를 넣음
         Reload(h);
 
-        await h.Runner.RunFollowUpAsync("r", new FollowUpRequest(runId, 1, ["1-N1"]), "메모", null, null, "보충", CancellationToken.None);
+        await h.Runner.FollowUp.RunAsync("r", new FollowUpRequest(runId, 1, ["1-N1"]), "메모", null, null, "보충", CancellationToken.None);
 
         Assert.Null(h.Client.Received[1].Options?.Reasoning);
         Assert.Null(h.Records().Last().ReasoningEffort);
@@ -302,7 +263,7 @@ public sealed class ReasoningEffortTests
         h.Options.Agents[0].ReasoningEffort = "low";
         Reload(h);
 
-        await h.Runner.RunFollowUpAsync("r", new FollowUpRequest(runId, 1, ["1-N1"]), "메모", null, null, "보충", CancellationToken.None);
+        await h.Runner.FollowUp.RunAsync("r", new FollowUpRequest(runId, 1, ["1-N1"]), "메모", null, null, "보충", CancellationToken.None);
 
         Assert.Equal(ReasoningEffort.High, h.Client.Received[1].Options?.Reasoning?.Effort);
         Assert.Equal("high", h.Records().Last().ReasoningEffort);

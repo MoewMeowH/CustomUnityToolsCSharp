@@ -39,24 +39,12 @@ public static class ImageLoader
             ct.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(raw)) return (null, "images에 빈 항목이 있습니다.");
 
-            var shown = raw;
-            var relative = raw;
-            var imageRoot = root;
-            (string, string)? usedRoot = null;
-            if (ContextLoader.TrySplitRootPrefix(raw, out var name, out var rest) && context.TryGetExtraRoot(name, out var key, out var rootPath))
-            {
-                if (ContextLoader.ExtraRootProblem(key, rootPath) is { } problem) return (null, $"'{raw}': ExtraRoots '{key}' — {problem}");
-                imageRoot = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(rootPath));
-                relative = rest;
-                shown = $"@{key}/{rest.Replace('\\', '/')}";
-                usedRoot = (key, imageRoot);
-            }
-            else
-            {
-                shown = raw.Replace('\\', '/');
-            }
+            var (at, rootError) = ContextLoader.ResolveRoot(raw, root, context);
+            if (rootError is not null) return (null, rootError);
+            var shown = at.Prefix + at.Relative.Replace('\\', '/');
+            (string, string)? usedRoot = at.ExtraRoot is { } key ? (key, at.Root) : null;
 
-            var (full, pathError) = SafePath.Resolve(relative, imageRoot, context.AllDenyPatterns, SafePath.Access.Read);
+            var (full, pathError) = SafePath.Resolve(at.Relative, at.Root, context.AllDenyPatterns, SafePath.Access.Read);
             if (pathError is not null) return (null, $"'{shown}': {pathError}");
 
             byte[] data;

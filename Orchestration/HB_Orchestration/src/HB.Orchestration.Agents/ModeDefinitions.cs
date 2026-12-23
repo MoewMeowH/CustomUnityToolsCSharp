@@ -53,12 +53,21 @@ public sealed class ModeDefinition
     public int? MaxInputChars { get; set; }
 
     /// <summary>
+    /// run_mode의 kind로 고를 수 있는 종류 → 역할. 고르면 모든 단계의 Role이 그 역할이 된다 (kind가 없으면 Steps에 적은 역할 그대로).
+    /// 비우면 kind를 받지 않는 모드다.
+    /// </summary>
+    public Dictionary<string, string>? Kinds { get; set; }
+
+    /// <summary>
     /// true면 run_mode의 ownReview(지휘자가 결과를 보기 전에 완성한 자체 검토)가 필수다 (review 계열).
     /// 키가 없으면 false = 필수 아님. list_modes에 "[ownReview 필수]"로 보인다.
     /// </summary>
     public bool RequireOwnReview { get; set; }
 
-    /// <summary>true면 context 없이 부를 수 없다 (검토할 파일이 있어야 하는 리뷰 — sub_*). 없으면 codex-cli 단계는 context 없이 빈 폴더에서 돈다.</summary>
+    /// <summary>
+    /// true면 context 없이 부를 수 없고 (검토할 파일이 있어야 하는 리뷰 — sub_main), 응답의 '## 읽은 파일' 목록을 검사한다.
+    /// 없으면 codex-cli 단계는 context 없이 빈 폴더에서 돈다.
+    /// </summary>
     public bool RequireContext { get; set; }
 
     /// <summary>
@@ -66,12 +75,6 @@ public sealed class ModeDefinition
     /// 단계 하나 · 순차 · FallbackAgent 없음 · codex-cli만. HB_Chat 승인 카드를 거친 호출만 돈다.
     /// </summary>
     public bool Work { get; set; }
-
-    /// <summary>
-    /// 이 모드의 프롬프트 캐시 방식. 비우면 제공사 설정(Providers.*.PromptCache).
-    /// 제공사가 ProviderDefault(캐시 정책 없음)면 무시한다. 같은 앞부분을 30분 안에 다시 보내지 않는 모드는 Off.
-    /// </summary>
-    public PromptCacheMode? PromptCache { get; set; }
 
     /// <summary>Debate 전용: 최대 회차 (1회차 = 두 토론자가 한 번씩). 기본 2, 서버 상한 MaxRoundsHardCap.</summary>
     public int? MaxRounds { get; set; }
@@ -84,6 +87,14 @@ public sealed class ModeDefinition
 
     /// <summary>Graph 전용: 단계 수의 서버 측 절대 상한 (자유롭게 이은 모드가 한 번에 많은 모델을 부르지 않게).</summary>
     public const int MaxGraphStepsHardCap = 8;
+
+    /// <summary>단계만 바꾼 사본 (읽어 둔 modes.json은 그대로 둔다).</summary>
+    internal ModeDefinition WithSteps(List<StepDefinition> steps)
+    {
+        var copy = (ModeDefinition)MemberwiseClone();
+        copy.Steps = steps;
+        return copy;
+    }
 }
 
 public sealed class StepDefinition
@@ -97,8 +108,11 @@ public sealed class StepDefinition
     public string Role { get; set; } = "";
     public string Agent { get; set; } = "";
 
+    /// <summary>true면 둘째 검토자 — run_mode의 second=true일 때만 도는 단계. 다른 단계 뒤에 적는다 (뒤 단계의 번호가 밀리지 않게).</summary>
+    public bool Second { get; set; }
+
     /// <summary>
-    /// 이 단계 에이전트가 Quota(구독 한도 · 크레딧 소진)로 실패하거나 최근 Quota 기록으로 쉬는 중이면 같은 입력으로 대신 부를 에이전트.
+    /// 이 단계 에이전트가 Quota(구독 한도 소진)로 실패하거나 최근 Quota 기록으로 쉬는 중이면 같은 입력으로 대신 부를 에이전트.
     /// 비우면 대체 없이 실패한다. run_mode agents로 바꾼 실행에는 쓰지 않는다.
     /// </summary>
     public string? FallbackAgent { get; set; }
@@ -118,6 +132,14 @@ public sealed class StepDefinition
     /// 다른 제공사 에이전트로 바꾼 실행에서는 쓰지 않는다.
     /// </summary>
     public CodexMaterial? CodexMaterial { get; set; }
+
+    /// <summary>역할만 바꾼 사본.</summary>
+    internal StepDefinition WithRole(string role)
+    {
+        var copy = (StepDefinition)MemberwiseClone();
+        copy.Role = role;
+        return copy;
+    }
 }
 
 /// <summary>codex-cli 단계의 자료 방식 (<see cref="StepDefinition.CodexMaterial"/>).</summary>

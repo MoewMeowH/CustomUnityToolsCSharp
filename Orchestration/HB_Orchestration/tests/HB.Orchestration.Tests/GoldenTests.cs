@@ -534,56 +534,8 @@ public sealed class GoldenTests
 
         Assert.Equal(1, code);
         Assert.Contains("[a] 찾음", output);
-        Assert.Contains($"[b] 실행 실패: {ModeRunner.GuidelinesChanged}", err);
+        Assert.Contains($"[b] 실행 실패: [지침이 실행 전 확인과 다름]", err);
         Assert.Equal(1, h.Client.Calls); // b는 호출하지 않음
-    }
-
-    [Theory]
-    [InlineData("\n## 첨부 코드\n코드\n\n## 요청\n봐 줘", "\n## 첨부 코드\n코드\n\n## 요청\n")] // 첨부가 앞인 형식
-    [InlineData("## 요청\n목적\n\n## 첨부 코드\n코드\n```", "## 요청\n목적\n\n## 첨부 코드\n코드\n")] // 요청이 앞인 예전 기록
-    [InlineData("한 줄\n\n", null)]                                                            // 끝 빈 줄은 마지막 줄로 안 셈
-    [InlineData("한 줄", null)]
-    public void Repeat_cache_prefix_is_everything_before_the_last_line(string prompt, string? expected) =>
-        Assert.Equal(expected, ModeRunner.RepeatCachePrefix(prompt));
-
-    [Fact]
-    public async Task Golden_run_puts_cache_point_before_last_line_when_provider_uses_context_cache()
-    {
-        using var h = new ModeRunnerHarness(Modes);
-        h.Options.Providers["fake"].PromptCache = PromptCacheMode.Context;
-        using var d = new GoldenDir();
-        var attachment = "\n## 첨부 코드 (서버가 디스크에서 읽음, 줄 번호 포함)\n\n### a.cs:1-1\n" + new string('x', StepCall.MinContextCacheChars) + "\n";
-        d.Add("a", input: attachment + "\n## 요청\n봐 줘");
-        h.Client.Script = [ScriptedChatClient.Reply(Answer)];
-
-        var (code, _, err) = await Cli(h, "run", "--dir", d.Root, "--yes");
-
-        Assert.True(code == 0, err);
-        var texts = h.Client.Received.Single().Messages.Single(m => m.Role == Microsoft.Extensions.AI.ChatRole.User)
-            .Contents.OfType<Microsoft.Extensions.AI.TextContent>().ToList();
-        Assert.Equal(2, texts.Count);
-        Assert.Equal(attachment + "\n## 요청\n", texts[0].Text);
-        Assert.Equal("봐 줘", texts[1].Text);
-        Assert.Equal(attachment + "\n## 요청\n봐 줘", texts[0].Text + texts[1].Text); // 이어 붙이면 원문 그대로
-    }
-
-    /// <summary>제공사 기본이 Off여도 골든 반복은 저장 지점을 둔다 (run_mode만 끔).</summary>
-    [Fact]
-    public async Task Golden_run_keeps_cache_point_when_provider_cache_is_off()
-    {
-        using var h = new ModeRunnerHarness(Modes);
-        h.Options.Providers["fake"].PromptCache = PromptCacheMode.Off;
-        using var d = new GoldenDir();
-        var attachment = "\n## 첨부 코드 (서버가 디스크에서 읽음, 줄 번호 포함)\n\n### a.cs:1-1\n" + new string('x', StepCall.MinContextCacheChars) + "\n";
-        d.Add("a", input: attachment + "\n## 요청\n봐 줘");
-        h.Client.Script = [ScriptedChatClient.Reply(Answer)];
-
-        var (code, _, err) = await Cli(h, "run", "--dir", d.Root, "--yes");
-
-        Assert.True(code == 0, err);
-        var texts = h.Client.Received.Single().Messages.Single(m => m.Role == Microsoft.Extensions.AI.ChatRole.User)
-            .Contents.OfType<Microsoft.Extensions.AI.TextContent>().ToList();
-        Assert.Equal(2, texts.Count);
     }
 
     [Fact]
@@ -662,6 +614,30 @@ public sealed class GoldenTests
         Assert.Equal(0, h.Client.Calls);
     }
 
+    [Theory]
+    [InlineData("""{ "id": "a", "kind": "seeded", "mode": "perf_main" }""", null, "PerfReviewer", "perf")]                          // 합치기 전 사례
+    [InlineData("""{ "id": "a", "kind": "seeded", "mode": "review_main", "modeKind": "perf" }""", null, "PerfReviewer", "perf")]
+    [InlineData("""{ "id": "a", "kind": "seeded", "mode": "review_main" }""", "--kind perf", "PerfReviewer", "perf")]
+    [InlineData("""{ "id": "a", "kind": "seeded", "mode": "review_main", "modeKind": "perf" }""", "--mode review_main", "Reviewer", null)] // 모드를 바꾸면 사례의 종류는 안 씀
+    public async Task Merged_modes_run_with_the_kind_of_the_case(string caseJson, string? extra, string role, string? kind)
+    {
+        using var h = new ModeRunnerHarness(MergedModeTests.Modes);
+        using var d = new GoldenDir();
+        d.Add("a", caseJson);
+        h.Client.Script = [ScriptedChatClient.Reply(Answer)];
+
+        var (code, _, err) = await Cli(h, ["run", "all", "--dir", d.Root, "--yes", "--label", "t", .. extra?.Split(' ') ?? []]);
+
+        Assert.True(code == 0, err);
+        var record = Assert.Single(h.Records());
+        Assert.Equal(("review_main", role), (record.Mode, record.Role));
+        using var doc = JsonDocument.Parse(Assert.Single(File.ReadAllLines(Path.Combine(d.Root, "results", $"{DateTime.Now:yyyy-MM-dd}_t.jsonl"))));
+        // 옛 이름으로 적힌 사례는 결과에도 적힌 그대로 (종류를 이름이 담고 있다)
+        var old = caseJson.Contains("perf_main");
+        Assert.Equal(old ? "perf_main" : "review_main", doc.RootElement.GetProperty("mode").GetString());
+        Assert.Equal(old ? null : kind, doc.RootElement.TryGetProperty("modeKind", out var k) ? k.GetString() : null);
+    }
+
     [Fact]
     public async Task Unknown_agent_override_is_rejected_before_any_call()
     {
@@ -719,6 +695,55 @@ public sealed class GoldenTests
         Assert.Equal(2, code);
         Assert.Contains("입력이 너무 깁니다", err);
         Assert.Equal(0, h.Client.Calls);
+    }
+
+    /// <summary>첫 호출이 끝난 뒤 출력할 때마다 배포 확인을 부른다 (사례 사이에도 실행이 보이는지).</summary>
+    private sealed class DeployCheckWriter(ModeRunnerHarness h) : StringWriter
+    {
+        public List<int> Codes { get; } = [];
+
+        public override void WriteLine(string? value)
+        {
+            if (h.Client.Calls > 0) Codes.Add(InflightReport.Run([InflightReport.Flag, h.LogPath], Null, Null));
+            base.WriteLine(value);
+        }
+    }
+
+    [Fact]
+    public async Task Golden_run_is_visible_to_deploy_check_between_cases()
+    {
+        using var h = new ModeRunnerHarness(Modes);
+        using var d = new GoldenDir();
+        d.Add("a");
+        d.Add("b");
+        h.Client.Script = [ScriptedChatClient.Reply(Answer)];
+        var o = new DeployCheckWriter(h);
+
+        await GoldenCli.RunAsync(["--golden", "run", "--dir", d.Root, "--yes", "--label", "v"], h.Options, () => h.Runner, h.LogPath, o, TextWriter.Null, CancellationToken.None);
+
+        Assert.Equal(2, h.Client.Calls);
+        Assert.NotEmpty(o.Codes);
+        Assert.All(o.Codes, code => Assert.Equal(3, code));
+        Assert.Equal(0, InflightReport.Run([InflightReport.Flag, h.LogPath], TextWriter.Null, TextWriter.Null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Agent_not_usable_now_is_refused_before_the_first_case(bool yes)
+    {
+        using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true) { FallbackNotNow = "[agy-cli] 꺼져 있음" };
+        using var d = new GoldenDir();
+        d.Add("a");
+        d.Add("b");
+
+        var (code, plan, err) = await Cli(h, ["run", "--dir", d.Root, "--agents", "a1=a2", "--label", "n", .. yes ? ["--yes"] : Array.Empty<string>()]);
+
+        Assert.Equal(2, code);
+        Assert.Contains("사례 2개", plan);
+        Assert.Contains("[agy-cli] 꺼져 있음", err);
+        Assert.Equal((0, 0), (h.Client.Calls, h.FallbackClient.Calls));
+        Assert.Empty(h.Records());
     }
 
     [Fact]

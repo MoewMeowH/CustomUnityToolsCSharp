@@ -3,7 +3,7 @@ using HB.Orchestration.Agents.Providers;
 
 namespace HB.Orchestration.Tests;
 
-public sealed class ClaudeCliProcessTests : IDisposable
+public sealed class CliProcessTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("hb-claude-process-").FullName;
     public void Dispose() => Directory.Delete(_dir, recursive: true);
@@ -23,10 +23,10 @@ public sealed class ClaudeCliProcessTests : IDisposable
             "$p = [Diagnostics.Process]::Start($psi); " +
             "[IO.File]::WriteAllText('" + pidFile.Replace("'", "''") + "', [string]$p.Id); " +
             (ending == "normal" ? "Write-Output 'parent-done'" : "Start-Sleep 40");
-        var inv = new ClaudeCliInvocation(powershell, ["-NoProfile", "-Command", script], _dir, new Dictionary<string, string?>(), "");
+        var inv = new CliInvocation(powershell, ["-NoProfile", "-Command", script], _dir, new Dictionary<string, string?>(), "");
         using var cts = new CancellationTokenSource();
         var sw = Stopwatch.StartNew();
-        var run = ClaudeCliProcess.RunAsync(inv, TimeSpan.FromSeconds(ending == "timeout" ? 5 : 20), cts.Token);
+        var run = CliProcess.RunAsync(inv, TimeSpan.FromSeconds(ending == "timeout" ? 5 : 20), cts.Token);
         Process? child = null;
         try
         {

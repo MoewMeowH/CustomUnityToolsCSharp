@@ -5,7 +5,9 @@ rem    <this>.bat             : menu
 rem    <this>.bat publish     : publish MCP server only
 rem    <this>.bat dashboard   : build + run dashboard only
 rem    <this>.bat all         : publish, then dashboard
-rem    add --yes after publish or all to stop a running MCP server without asking
+rem    <this>.bat modes       : replace the live modes.json with the source one (backup first)
+rem    add --yes to skip the question (publish, all, modes). It still stops when an agent call is running.
+rem    add --force after publish or all to stop the server even then - those calls are lost
 rem  Settings are read from the .config file with the SAME NAME as this batch file
 rem  (HB_Orchestration.bat -> HB_Orchestration.config). Rename both together.
 rem ============================================================================
@@ -25,17 +27,23 @@ if errorlevel 1 (
 call :load_config
 
 set "ASSUME_YES="
+set "FORCE="
 if /i "%~2"=="--yes" set "ASSUME_YES=1"
+if /i "%~2"=="--force" (
+    set "ASSUME_YES=1"
+    set "FORCE=1"
+)
 if not "%~2"=="" if not defined ASSUME_YES (
-    echo [ERROR] Unknown option: %~2   - only --yes is accepted after publish or all
+    echo [ERROR] Unknown option: %~2   - use --yes or --force
     exit /b 2
 )
 
 if /i "%~1"=="publish"   goto :arg_publish
 if /i "%~1"=="dashboard" goto :arg_dashboard
 if /i "%~1"=="all"       goto :arg_all
+if /i "%~1"=="modes"     goto :arg_modes
 if not "%~1"=="" (
-    echo [ERROR] Unknown argument: %~1   - use publish, dashboard or all
+    echo [ERROR] Unknown argument: %~1   - use publish, dashboard, all or modes
     exit /b 2
 )
 
@@ -74,8 +82,7 @@ call :dashboard
 goto :menu
 
 :do_all
-call :publish
-call :dashboard
+call :publish_and_dashboard
 goto :menu
 
 :do_config
@@ -98,9 +105,21 @@ call :dashboard
 exit /b %errorlevel%
 
 :arg_all
-call :publish
-call :dashboard
+call :publish_and_dashboard
 exit /b %errorlevel%
+
+:arg_modes
+call :modes
+exit /b %errorlevel%
+
+:publish_and_dashboard
+rem Answering No to the publish question (exit 4) still opens the dashboard. A failed publish does not:
+rem it would hide the failure behind a dashboard that looks fine.
+call :publish
+if "%errorlevel%"=="0" goto :dashboard
+if "%errorlevel%"=="4" goto :dashboard
+echo [ERROR] The dashboard was not started because the publish failed.
+exit /b 1
 
 
 rem ============================================================================
@@ -130,6 +149,9 @@ set "MCP_DLL=%PUBLISH_DIR%\HB.Orchestration.Mcp.dll"
 set "DASH_DIR=%SOLUTION_DIR%\src\HB.Orchestration.Dashboard"
 set "DASH_PROJ=%DASH_DIR%\HB.Orchestration.Dashboard.csproj"
 set "DASH_URL=http://localhost:%DASHBOARD_PORT%"
+rem Servers started as "dotnet HB.Orchestration.Mcp.dll", and as the exe next to the published dll
+rem (the review evidence server runs that way) - both lock the published files.
+set "FIND_SERVERS=Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'dotnet.exe' -and $_.CommandLine -like '*HB.Orchestration.Mcp.dll*') -or ($_.Name -eq 'HB.Orchestration.Mcp.exe' -and $_.ExecutablePath -eq (Join-Path $env:PUBLISH_DIR 'HB.Orchestration.Mcp.exe')) }"
 exit /b 0
 
 :resolve
@@ -151,7 +173,7 @@ rem (2026-10-22: it printed "Input redirection is not supported" and publish wen
 rem set /p with No as the default: empty input, end of input or anything but Y cancels.
 rem "publish --yes" skips the question (for runs without a console).
 if /i "%ASSUME_YES%"=="1" (
-    echo [Info] --yes given: stopping the MCP server without asking.
+    if defined FORCE (echo [Info] --force given: stopping the MCP server without asking.) else echo [Info] --yes given: stopping the MCP server without asking.
     exit /b 0
 )
 set "ANSWER="
@@ -160,11 +182,30 @@ if /i "%ANSWER%"=="Y" exit /b 0
 if /i "%ANSWER%"=="YES" exit /b 0
 exit /b 1
 
+:check_inflight
+rem Asks the freshly built server which agent runs and calls are going on: 0 none, 3 some, anything else unknown. Stopping the server loses their answers
+rem (already paid for) and leaves work_main without a way to revert, so only --force goes on.
+dotnet "%BUILT_DLL%" --inflight
+set "INFLIGHT=%errorlevel%"
+if "%INFLIGHT%"=="0" exit /b 0
+if defined FORCE (
+    echo [WARN] --force given: going on. Anything still running is lost.
+    exit /b 0
+)
+if "%INFLIGHT%"=="3" (
+    echo [ERROR] Agent runs are going on - see above.
+    echo         Try again when they are done, or use --force to stop them anyway.
+    exit /b 1
+)
+echo [ERROR] Could not tell whether agent runs are going on - see above. Waiting does not fix this.
+echo         Make sure nothing is running, delete the file named above and try again, or use --force.
+exit /b 1
+
 :confirm_baseline
 rem Same default as confirm_stop: anything but Y keeps the baseline, so the list shows again on the next
 rem publish. "publish --yes" has no one reading the list, so it never counts as reviewed.
 if /i "%ASSUME_YES%"=="1" (
-    echo [Info] --yes given: the list above stays unreviewed and shows again on the next publish.
+    echo [Info] Not asked: the list above stays unreviewed and shows again on the next publish.
     exit /b 0
 )
 set "ANSWER="
@@ -193,20 +234,36 @@ if not exist "%MCP_PROJ%" (
     exit /b 1
 )
 
+rem Build before stopping anything: a build error must not leave the sessions without a server.
+set "STOPPED="
+dotnet build "%MCP_PROJ%" -c %CONFIGURATION% --nologo -v q
+if errorlevel 1 (
+    echo [ERROR] Build failed. No server was stopped and nothing was published.
+    exit /b 1
+)
+set "BUILT_DLL="
+for /f "usebackq delims=" %%T in (`dotnet msbuild "%MCP_PROJ%" -nologo "-p:Configuration=%CONFIGURATION%" -getProperty:TargetPath`) do set "BUILT_DLL=%%T"
+if not exist "%BUILT_DLL%" (
+    echo [ERROR] The built server was not found: "%BUILT_DLL%"
+    exit /b 1
+)
+
 rem Claude Code keeps the MCP server running, which locks the dll and makes publish fail half-way.
 rem Only the MCP server processes are stopped - Claude Code and its conversation keep running.
-set "STOPPED="
-powershell -NoProfile -Command "exit @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'dotnet.exe' -and $_.CommandLine -like '*HB.Orchestration.Mcp.dll*' }).Count" >nul 2>nul
+powershell -NoProfile -Command "exit @(%FIND_SERVERS%).Count" >nul 2>nul
 set "MCP_COUNT=%errorlevel%"
 if not "%MCP_COUNT%"=="0" (
     echo [Info] Running MCP server processes: %MCP_COUNT%
     echo        They must be stopped to publish. Claude Code itself keeps running.
+    call :check_inflight || exit /b 1
     call :confirm_stop
     if errorlevel 1 (
         echo [Info] Publish cancelled.
-        exit /b 1
+        exit /b 4
     )
-    powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'dotnet.exe' -and $_.CommandLine -like '*HB.Orchestration.Mcp.dll*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>nul
+    rem Again: a call may have started while the question was open.
+    call :check_inflight || exit /b 1
+    powershell -NoProfile -Command "%FIND_SERVERS% | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>nul
     timeout /t 2 /nobreak >nul
     set "STOPPED=1"
 )
@@ -227,28 +284,9 @@ rem Back up the live config first. The SDK can delete files it published last ti
 rem (incremental publish clean), so the config files are restored from this backup after publish.
 rem Each run gets its own folder and earlier backups are kept (the newest CFG_BACKUP_KEEP runs),
 rem so a wrong restore can still be undone by hand. If the backup fails, nothing is published.
-set "CFG_BACKUP_ROOT=%LOCALAPPDATA%\HB_Orchestration\config-backup"
-set "CFG_BACKUP_KEEP=20"
-set "CFG_STAMP="
-for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "(Get-Date).ToString('yyyyMMdd-HHmmss') + '-' + (Get-Random -Maximum 10000).ToString('0000')"`) do set "CFG_STAMP=%%T"
-set "CFG_BACKUP=%CFG_BACKUP_ROOT%\%CFG_STAMP%"
-if not defined CFG_STAMP goto :backup_failed
-rem A new folder only: reusing one that already exists could restore files left from an earlier run.
-if exist "%CFG_BACKUP%" goto :backup_failed
-mkdir "%CFG_BACKUP%" >nul 2>nul || goto :backup_failed
-if not exist "%CFG_BACKUP%\" goto :backup_failed
-set "BACKUP_FAILED="
-for %%F in (appsettings.json modes.json) do (
-    if exist "%PUBLISH_DIR%\%%F" (
-        copy /y "%PUBLISH_DIR%\%%F" "%CFG_BACKUP%\%%F" >nul || set "BACKUP_FAILED=1"
-    )
-)
-if defined BACKUP_FAILED goto :backup_failed
+call :backup_config || goto :backup_failed
 
-rem Prune old backups: only folders named like this script's stamps, never the one just made.
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Get-ChildItem -LiteralPath $env:CFG_BACKUP_ROOT -Directory | Where-Object { $_.Name -match '^\d{8}-\d{6}-\d{4}$' -and $_.FullName -ne $env:CFG_BACKUP } | Sort-Object Name -Descending | Select-Object -Skip ([int]$env:CFG_BACKUP_KEEP - 1) | Remove-Item -Recurse -Force" >nul 2>nul || echo [WARN] Could not prune old config backups in %CFG_BACKUP_ROOT%
-
-dotnet publish "%MCP_PROJ%" -c %CONFIGURATION% -o "%PUBLISH_DIR%" --nologo
+dotnet publish "%MCP_PROJ%" -c %CONFIGURATION% -o "%PUBLISH_DIR%" --nologo --no-build
 set "PUBLISH_RESULT=%errorlevel%"
 
 rem Restore config: your backup first, the source default only on a fresh publish folder.
@@ -301,10 +339,94 @@ if defined STOPPED (
 )
 exit /b 0
 
+:backup_config
+rem Copies the live config to a new folder (CFG_BACKUP). Returns 1 when it could not.
+set "CFG_BACKUP_ROOT=%LOCALAPPDATA%\HB_Orchestration\config-backup"
+set "CFG_BACKUP_KEEP=20"
+set "CFG_STAMP="
+for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "(Get-Date).ToString('yyyyMMdd-HHmmss') + '-' + (Get-Random -Maximum 10000).ToString('0000')"`) do set "CFG_STAMP=%%T"
+set "CFG_BACKUP=%CFG_BACKUP_ROOT%\%CFG_STAMP%"
+if not defined CFG_STAMP exit /b 1
+rem A new folder only: reusing one that already exists could restore files left from an earlier run.
+if exist "%CFG_BACKUP%" exit /b 1
+mkdir "%CFG_BACKUP%" >nul 2>nul || exit /b 1
+if not exist "%CFG_BACKUP%\" exit /b 1
+set "BACKUP_FAILED="
+for %%F in (appsettings.json modes.json) do (
+    if exist "%PUBLISH_DIR%\%%F" (
+        copy /y "%PUBLISH_DIR%\%%F" "%CFG_BACKUP%\%%F" >nul || set "BACKUP_FAILED=1"
+    )
+)
+if defined BACKUP_FAILED exit /b 1
+
+rem Prune old backups: only folders named like this script's stamps, never the one just made.
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Get-ChildItem -LiteralPath $env:CFG_BACKUP_ROOT -Directory | Where-Object { $_.Name -match '^\d{8}-\d{6}-\d{4}$' -and $_.FullName -ne $env:CFG_BACKUP } | Sort-Object Name -Descending | Select-Object -Skip ([int]$env:CFG_BACKUP_KEEP - 1) | Remove-Item -Recurse -Force" >nul 2>nul || echo [WARN] Could not prune old config backups in %CFG_BACKUP_ROOT%
+exit /b 0
+
 :backup_failed
 echo [ERROR] Could not back up the live config to "%CFG_BACKUP%".
 echo         Publish cancelled - nothing was changed in %PUBLISH_DIR%.
 if defined STOPPED echo         The MCP server was stopped. Run /mcp in Claude Code to reconnect it.
+exit /b 1
+
+
+rem ============================================================================
+rem  Replace the live modes.json
+rem ============================================================================
+:modes
+rem Publish never touches the live modes.json. This is the explicit switch: show the difference, ask, back up, copy.
+rem The server reads modes.json on every call, so nothing has to be restarted.
+set "MODES_SRC=%MCP_SRC%\modes.json"
+set "MODES_LIVE=%PUBLISH_DIR%\modes.json"
+echo.
+echo [Modes] %MODES_SRC%
+echo         to %MODES_LIVE%
+if not exist "%MODES_SRC%" (
+    echo [ERROR] The source modes.json was not found. Check SOLUTION_DIR in %CONFIG_NAME%.
+    exit /b 1
+)
+if not exist "%MODES_LIVE%" (
+    echo [ERROR] There is no live modes.json. Run publish first.
+    exit /b 1
+)
+rem A server built before Kinds and Second ignores them: it would run every reviewer on every call and refuse kind.
+findstr /m /c:get_Kinds "%PUBLISH_DIR%\HB.Orchestration.Agents.dll" >nul 2>nul || (
+    echo [ERROR] The published server is too old for the source modes.json. Run publish first. Nothing was changed.
+    exit /b 1
+)
+fc /b "%MODES_SRC%" "%MODES_LIVE%" >nul 2>nul && (
+    echo [OK] Already the same. Nothing to do.
+    exit /b 0
+)
+echo.
+echo Lines that differ: - live now, + after the change
+rem git diff also shows moved lines - the order of the steps decides which agent runs first.
+git -c core.autocrlf=false --no-pager diff --no-index --no-ext-diff --no-textconv --no-color --ignore-cr-at-eol -U0 -- "%MODES_LIVE%" "%MODES_SRC%"
+set "DIFF_EXIT=%errorlevel%"
+if "%DIFF_EXIT%"=="0" echo Only the line endings differ.
+if not "%DIFF_EXIT%"=="0" if not "%DIFF_EXIT%"=="1" echo [WARN] Could not show the difference. Compare the two files above before you answer.
+echo.
+call :confirm_modes || (
+    echo [Info] Cancelled. The live modes.json was not changed.
+    exit /b 4
+)
+call :backup_config || (
+    echo [ERROR] Could not back up the live config. Nothing was changed.
+    exit /b 1
+)
+copy /y "%MODES_SRC%" "%MODES_LIVE%" >nul || (
+    echo [ERROR] Could not write "%MODES_LIVE%". The backup is in "%CFG_BACKUP%".
+    exit /b 1
+)
+echo [OK] Replaced. The next call uses it. To undo, copy modes.json back from: %CFG_BACKUP%
+exit /b 0
+
+:confirm_modes
+if defined ASSUME_YES exit /b 0
+set "ANSWER="
+set /p "ANSWER=Replace the live modes.json? Edits made only there are lost. [y/N] "
+if /i "%ANSWER%"=="Y" exit /b 0
+if /i "%ANSWER%"=="YES" exit /b 0
 exit /b 1
 
 

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using HB.Orchestration.Shared;
 using Microsoft.Extensions.AI;
 
 namespace HB.Orchestration.Agents.Providers;
@@ -20,17 +21,18 @@ public sealed class AgyCliProvider : IChatClientProvider
 {
     public const string TypeName = "agy-cli";
 
-    /// <summary>HB_Chat이 넘기는 환경 변수: agy --settings 파일 · 작업 폴더 · 카나리로 확인한 실행 파일 · 판.</summary>
-    public const string SettingsVariable = "HB_AGY_SETTINGS", WorkDirVariable = "HB_AGY_WORKDIR", ExeVariable = "HB_AGY_EXE", VersionVariable = "HB_AGY_VERSION";
-
     public string Type => TypeName;
 
     public IChatClient Create(string providerName, ProviderOptions options, AgentOptions agent) =>
         new AgyCliChatClient(new AgyCliSettings(agent.Model,
                 agent.TimeoutSeconds is > 0 || options.TimeoutSeconds is > 0 ? AgentSettings.ResolveTimeout(agent, options) : AgyCliSettings.DefaultTimeout),
-            () => new AgySandbox(Environment.GetEnvironmentVariable(SettingsVariable), Environment.GetEnvironmentVariable(WorkDirVariable),
-                Environment.GetEnvironmentVariable(ExeVariable), Environment.GetEnvironmentVariable(VersionVariable)),
-            ClaudeCliProcess.RunAsync);
+            FromEnvironment, CliProcess.RunAsync);
+
+    public Task<string?> WhyNotNowAsync(CancellationToken ct) => AgyCliChatClient.WhyNotNowAsync(FromEnvironment(), CliProcess.RunAsync, ct);
+
+    private static AgySandbox FromEnvironment() =>
+        new(Environment.GetEnvironmentVariable(ChatContract.AgySettings), Environment.GetEnvironmentVariable(ChatContract.AgyWorkDir),
+            Environment.GetEnvironmentVariable(ChatContract.AgyExe), Environment.GetEnvironmentVariable(ChatContract.AgyVersion));
 }
 
 /// <param name="Timeout">프로세스 전체 시간 상한 (기본 15분 — MCP 도구 호출 900초 안).</param>
@@ -45,7 +47,7 @@ public sealed record AgyCliSettings(string Model, TimeSpan Timeout)
 /// <summary>HB_Chat이 넘긴 샌드박스 값 (환경 변수 그대로 — 검사는 공급자가).</summary>
 public sealed record AgySandbox(string? Settings, string? WorkDir, string? Executable, string? Version);
 
-public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySandbox> sandbox, ClaudeCliRunner run) : IChatClient
+public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySandbox> sandbox, CliRunner run) : IChatClient
 {
     /// <summary>판 읽기 상한.</summary>
     private static readonly TimeSpan VersionTimeout = TimeSpan.FromSeconds(15);
@@ -54,26 +56,18 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
     {
         var list = messages.ToList();
         if (list.Any(m => m.Role == ChatRole.Assistant))
-            throw new ClaudeCliException("[agy-cli] 앞 응답을 assistant 메시지로 받지 않습니다.", ErrorKind.Client, retryable: false);
+            throw new CliException("[agy-cli] 앞 응답을 assistant 메시지로 받지 않습니다.", ErrorKind.Client, retryable: false);
         if (list.SelectMany(m => m.Contents).Any(c => c is DataContent))
-            throw new ClaudeCliException("[agy-cli] 그림은 보내지 않습니다 (에이전트 Vision=false).", ErrorKind.Client, retryable: false);
+            throw new CliException("[agy-cli] 그림은 보내지 않습니다 (에이전트 Vision=false).", ErrorKind.Client, retryable: false);
         var box = sandbox();
-        if (string.IsNullOrWhiteSpace(box.Settings) || string.IsNullOrWhiteSpace(box.WorkDir) || string.IsNullOrWhiteSpace(box.Executable) || string.IsNullOrWhiteSpace(box.Version))
-            throw new ClaudeCliException("[agy-cli] HB_Chat 방에서 agy를 켜고 카나리를 통과했을 때만 씁니다 (설정 → 연결 → agy) — 다른 에이전트를 고르세요.",
-                ErrorKind.Client, retryable: false);
-        if (!File.Exists(box.Settings) || !Directory.Exists(box.WorkDir) || !Path.IsPathFullyQualified(box.Executable) || !File.Exists(box.Executable))
-            throw new ClaudeCliException("[agy-cli] agy 설정 파일 · 작업 폴더 · 실행 파일이 없습니다 — HB_Chat 설정 → 연결 → agy에서 확인하세요.", ErrorKind.Client, retryable: false);
+        // 모드 시작 전에도 같은 검사를 하지만 실행마다 다시 본다 — 앞 단계가 도는 사이 agy가 스스로 올라갈 수 있다
+        if (await WhyNotNowAsync(box, run, cancellationToken) is { } why)
+            throw new CliException(why, ErrorKind.Client, retryable: false);
 
-        // 실행마다 판 확인: 턴 시작 뒤 agy가 스스로 올라갔으면 카나리를 안 거친 판이다
-        var now = await VersionAsync(box.Executable, cancellationToken);
-        if (now != box.Version)
-            throw new ClaudeCliException($"[agy-cli] agy 판 {now ?? "(읽지 못함)"}이 카나리를 통과한 판 {box.Version}과 다릅니다 — HB_Chat 설정 → 연결 → agy에서 카나리를 다시 돌리세요.",
-                ErrorKind.Client, retryable: false);
-
-        RemoveStale(box.WorkDir, settings.Timeout);
+        RemoveStale(box.WorkDir!, settings.Timeout);
         // 요청마다 다른 파일 이름: 여러 방 · 병렬 단계가 같은 작업 폴더를 써도 섞이지 않게 (폴더는 하나로 둔다 — agy가 폴더마다 trustedWorkspaces를 쌓는다).
         var fileName = $"request-{Guid.NewGuid():N}.md";
-        var requestPath = Path.Combine(box.WorkDir, fileName);
+        var requestPath = Path.Combine(box.WorkDir!, fileName);
         try
         {
             await File.WriteAllTextAsync(requestPath, Prompt(options, list) + Footer, new UTF8Encoding(false), cancellationToken);
@@ -83,26 +77,26 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
                 "--output-format", "json",
                 "--disable-slash-commands",
                 "--sandbox",
-                "--settings", box.Settings,
+                "--settings", box.Settings!,
                 "--print-timeout", $"{(int)settings.Timeout.TotalSeconds}s",
                 // 모델은 늘 고정 — agy 기본 모델(사용자가 /model로 바꾼 값, Claude일 수도 있음)을 따르지 않게. 모르는 이름이면 agy가 실패한다 (1.5.21 실측)
                 "--model", settings.Model,
             };
 
-            ClaudeCliProcessResult result;
+            CliProcessResult result;
             try
             {
                 // 프로세스 상한은 agy 자체 제한보다 조금 길게 — agy가 먼저 끝내며 남기는 출력을 받는다.
-                result = await run(new ClaudeCliInvocation(box.Executable, args, box.WorkDir, ChildEnvironment(), ""),
+                result = await run(new CliInvocation(box.Executable!, args, box.WorkDir!, ChildEnvironment(), ""),
                     settings.Timeout + TimeSpan.FromSeconds(30), cancellationToken);
             }
             catch (TimeoutException)
             {
-                throw new ClaudeCliException($"[agy-cli] {settings.Timeout.TotalMinutes:0}분 안에 agy가 끝나지 않았습니다.", ErrorKind.Timeout, retryable: false);
+                throw new CliException($"[agy-cli] {settings.Timeout.TotalMinutes:0}분 안에 agy가 끝나지 않았습니다.", ErrorKind.Timeout, retryable: false);
             }
-            catch (ClaudeCliException ex) when (ex.Kind is null) // 공용 실행기의 "띄우지 못함" — claude 문구가 아니라 agy 문구로
+            catch (CliException ex) when (ex.Kind is null) // 공용 실행기의 "띄우지 못함" — 실행 파일만 말하는 공용 문구 대신 agy 문구로
             {
-                throw new ClaudeCliException($"[agy-cli] '{box.Executable}'를 띄우지 못했습니다.", ErrorKind.Client, retryable: false);
+                throw new CliException($"[agy-cli] '{box.Executable}'를 띄우지 못했습니다.", ErrorKind.Client, retryable: false);
             }
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, Parse(result))) { ModelId = settings.Model };
         }
@@ -112,16 +106,30 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
         }
     }
 
+    /// <summary>agy를 부를 수 없는 이유. 부를 수 있으면 null (이때 <paramref name="box"/>의 값은 모두 차 있다).</summary>
+    internal static async Task<string?> WhyNotNowAsync(AgySandbox box, CliRunner run, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(box.Settings) || string.IsNullOrWhiteSpace(box.WorkDir) || string.IsNullOrWhiteSpace(box.Executable) || string.IsNullOrWhiteSpace(box.Version))
+            return "[agy-cli] HB_Chat 방에서 agy를 켜고 카나리를 통과했을 때만 씁니다 (설정 → 연결 → agy) — 다른 에이전트를 고르세요.";
+        if (!File.Exists(box.Settings) || !Directory.Exists(box.WorkDir) || !Path.IsPathFullyQualified(box.Executable) || !File.Exists(box.Executable))
+            return "[agy-cli] agy 설정 파일 · 작업 폴더 · 실행 파일이 없습니다 — HB_Chat 설정 → 연결 → agy에서 확인하세요.";
+
+        // 턴 시작 뒤 agy가 스스로 올라갔으면 카나리를 안 거친 판이다
+        var now = await VersionAsync(box.Executable, run, ct);
+        return now == box.Version ? null
+            : $"[agy-cli] agy 판 {now ?? "(읽지 못함)"}이 카나리를 통과한 판 {box.Version}과 다릅니다 — HB_Chat 설정 → 연결 → agy에서 카나리를 다시 돌리세요.";
+    }
+
     /// <summary>agy --version → 판 (HB_Chat CliVersions.Clean과 같은 모양). 읽지 못하면 null.</summary>
-    private async Task<string?> VersionAsync(string exe, CancellationToken ct)
+    private static async Task<string?> VersionAsync(string exe, CliRunner run, CancellationToken ct)
     {
         try
         {
-            var result = await run(new ClaudeCliInvocation(exe, ["--version"], Path.GetDirectoryName(exe)!, ChildEnvironment(), ""), VersionTimeout, ct);
+            var result = await run(new CliInvocation(exe, ["--version"], Path.GetDirectoryName(exe)!, ChildEnvironment(), ""), VersionTimeout, ct);
             return VersionShape().Match(result.Stdout) is { Success: true } m ? m.Value : null;
         }
         catch (TimeoutException) { return null; }
-        catch (ClaudeCliException) { return null; } // 띄우지 못함
+        catch (CliException) { return null; } // 띄우지 못함
     }
 
     [GeneratedRegex(@"\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.]+)?")]
@@ -153,7 +161,7 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
     {
         var env = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["GOOGLE_APPLICATION_CREDENTIALS"] = null };
         foreach (var name in currentNames ?? Environment.GetEnvironmentVariables().Keys.Cast<string>())
-            if (RemovedSuffixes.Any(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase)) || name.StartsWith("HB_AGY_", StringComparison.OrdinalIgnoreCase))
+            if (RemovedSuffixes.Any(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase)) || name.StartsWith(ChatContract.AgyPrefix, StringComparison.OrdinalIgnoreCase))
                 env[name] = null;
         return env;
     }
@@ -172,7 +180,7 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
     internal const string Footer = "\n\n---\n셸 · 터미널 명령은 쓰지 않는다 (이 실행에서는 막혀 있고, 쓰면 답 전체가 사라진다). 파일을 만들지 말고, 위 지시가 정한 형식 그대로 마지막 응답에 답한다.\n";
 
     /// <summary>agy --output-format json 결과에서 최종 답만. 실패 · 빈 답은 이유를 붙여 실패로.</summary>
-    internal static string Parse(ClaudeCliProcessResult result)
+    internal static string Parse(CliProcessResult result)
     {
         JsonElement root;
         try
@@ -182,19 +190,19 @@ public sealed partial class AgyCliChatClient(AgyCliSettings settings, Func<AgySa
         }
         catch (JsonException)
         {
-            throw new ClaudeCliException($"[agy-cli] agy 출력을 읽지 못했습니다 (종료 코드 {result.ExitCode}): {Head(result.Stderr + " " + result.Stdout)}",
+            throw new CliException($"[agy-cli] agy 출력을 읽지 못했습니다 (종료 코드 {result.ExitCode}): {Head(result.Stderr + " " + result.Stdout)}",
                 ErrorKind.Client, retryable: false);
         }
         var status = Str(root, "status");
         var response = Str(root, "response") ?? "";
         if (!string.Equals(status, "SUCCESS", StringComparison.OrdinalIgnoreCase))
-            throw new ClaudeCliException($"[agy-cli] agy가 실패했습니다 ({status ?? "상태 없음"}): {Head(result.Stderr)}", ErrorKind.Client, retryable: false);
+            throw new CliException($"[agy-cli] agy가 실패했습니다 ({status ?? "상태 없음"}): {Head(result.Stderr)}", ErrorKind.Client, retryable: false);
         if (string.IsNullOrWhiteSpace(response))
         {
             var denied = root.TryGetProperty("denied_actions", out var d) && d.ValueKind == JsonValueKind.Array
                 ? string.Join(", ", d.EnumerateArray().Select(a => Str(a, "display_name") ?? Str(a, "action")).Where(s => s is not null))
                 : "";
-            throw new ClaudeCliException("[agy-cli] agy 답이 비었습니다" + (denied.Length > 0 ? $" — 거부된 도구: {denied}" : "") + ".", ErrorKind.Client, retryable: false);
+            throw new CliException("[agy-cli] agy 답이 비었습니다" + (denied.Length > 0 ? $" — 거부된 도구: {denied}" : "") + ".", ErrorKind.Client, retryable: false);
         }
         return response;
     }

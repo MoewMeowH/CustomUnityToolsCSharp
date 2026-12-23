@@ -5,7 +5,7 @@ namespace HB.Orchestration.Agents;
 /// <summary>appsettings.json의 "Orchestration" 섹션 — "누가"(제공사·모델)와 안전장치. 서버 시작 시 1회 로드.</summary>
 public sealed class OrchestrationOptions
 {
-    /// <summary>키 = 제공사 이름 (openai, gemini, local ...). 에이전트가 이 이름으로 참조한다.</summary>
+    /// <summary>키 = 제공사 이름 (codex, agy ...). 에이전트가 이 이름으로 참조한다.</summary>
     public Dictionary<string, ProviderOptions> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public List<AgentOptions> Agents { get; set; } = [];
@@ -397,15 +397,13 @@ public sealed class ImageOptions
 
 public sealed class ProviderOptions
 {
-    /// <summary>
-    /// 클라이언트 구현 종류. "openai-compatible"(Chat Completions — OpenAI·Gemini·Fireworks·Ollama·LM Studio) · "codex-cli" · "agy-cli".
-    /// </summary>
-    public string Type { get; set; } = "openai-compatible";
+    /// <summary>클라이언트 구현 종류: "codex-cli" · "agy-cli". 그 밖의 값이면 그 제공사를 쓰는 에이전트만 건너뛴다.</summary>
+    public string Type { get; set; } = "";
 
-    /// <summary>API 기본 주소. 비우면 OpenAI 공식 주소.</summary>
+    /// <summary>예전 API 제공사의 주소. 대시보드가 예전 호출 기록의 청구를 나눌 때만 본다.</summary>
     public string? Endpoint { get; set; }
 
-    /// <summary>API 키를 담은 환경 변수 이름. 로컬 모델처럼 키가 필요 없으면 비운다.</summary>
+    /// <summary>예전 API 제공사의 키 환경 변수 이름 (대시보드 집계용). codex-cli에 두면 설정 오류다.</summary>
     public string? ApiKeyEnv { get; set; }
 
     /// <summary>codex-cli 전용: 실행 파일 절대 경로. 비우면 npm 전역 설치 → PATH.</summary>
@@ -417,34 +415,16 @@ public sealed class ProviderOptions
     /// <summary>자료 도구만 원본 루트에서 읽는다. 셸은 계속 사본에서 실행한다.</summary>
     public bool CodexEvidenceOriginalRoot { get; set; }
 
-    /// <summary>요청 하나의 네트워크 타임아웃(초). 에이전트에 값이 없을 때 쓴다. 비우면 SDK 기본값 100초.</summary>
+    /// <summary>호출 하나의 시간 상한(초). 에이전트에 값이 없을 때 쓴다. 비우면 15분 (두 제공사 공통).</summary>
     public int? TimeoutSeconds { get; set; }
 
     /// <summary>한 단계의 최대 시도 횟수 (첫 시도 포함). 에이전트에 값이 없을 때 쓴다. 비우면 2.</summary>
     public int? MaxAttempts { get; set; }
 
-    /// <summary>
-    /// openai-compatible 전용: 응답을 스트리밍으로 받아 한 응답으로 합친다.
-    /// Gemini는 스트리밍이 아니면 carbon · argon 출력이 32,768 토큰(추론 포함)에서 끊긴다.
-    /// </summary>
-    public bool Stream { get; set; }
-
-    /// <summary>
-    /// 프롬프트 캐시 방식. OpenAI Chat Completions 요청 본문에만 적용한다 (다른 제공사는 모르는 필드에 오류를 낼 수 있음).
-    /// 비우면 ProviderDefault = 손대지 않음.
-    /// </summary>
-    public PromptCacheMode PromptCache { get; set; } = PromptCacheMode.ProviderDefault;
-
-    /// <summary>
-    /// run_mode images의 이미지 부분에 실을 detail 값 (OpenAI: auto · low · high · original). 비우면 보내지 않는다 (= 제공사 기본값).
-    /// 제공사 단위인 이유: Gemini OpenAI 호환 엔드포인트는 이 필드를 문서화하지 않았다.
-    /// </summary>
+    /// <summary>예전 API 제공사에 이미지와 함께 보내던 detail 값. 대시보드가 표시만 한다.</summary>
     public string? ImageDetail { get; set; }
 
-    /// <summary>
-    /// 구조화 출력(역할 Output)을 요청하는 방식. 에이전트에 값이 없을 때 쓴다. 비우면 Prompt.
-    /// Gemini OpenAI 호환 엔드포인트의 json_schema 지원은 문서에 없어(2026-10-19) 실제 호출로 확인한 뒤 Schema로 바꾼다.
-    /// </summary>
+    /// <summary>구조화 출력(역할 Output)을 요청하는 방식. 에이전트에 값이 없을 때 쓴다. 비우면 Prompt.</summary>
     public StructuredOutputMode? StructuredOutput { get; set; }
 
     /// <summary>주기마다 들어오는 크레딧 (USD). 있으면 대시보드가 사용량을 크레딧 대비로 보인다 (호출 기록 기준, 서버 동작에는 쓰지 않는다).</summary>
@@ -457,24 +437,11 @@ public sealed class ProviderOptions
 /// <summary>구조화 출력 요청 방식.</summary>
 public enum StructuredOutputMode
 {
-    /// <summary>시스템 프롬프트에만 JSON 형식을 적는다 (response_format 없음).</summary>
+    /// <summary>시스템 프롬프트에만 JSON 형식을 적는다.</summary>
     Prompt,
 
-    /// <summary>프롬프트 + response_format json_schema(strict)로 강제한다. 미지원이면 400 → 실패 (자동 재전송 없음).</summary>
+    /// <summary>프롬프트 + JSON 스키마로 강제한다 (codex-cli의 --output-schema).</summary>
     Schema,
-}
-
-/// <summary>프롬프트 캐시 방식. 호출 단위로 정해져 HTTP 정책(PromptCachePolicy)이 요청 본문에 반영한다.</summary>
-public enum PromptCacheMode
-{
-    /// <summary>제공사 기본 동작 (OpenAI: 입력 전부를 캐시에 쓰고 1.25배 청구).</summary>
-    ProviderDefault,
-
-    /// <summary>캐시 쓰기 안 함 (explicit 모드, 저장 지점 없음). 읽기 할인도 없다.</summary>
-    Off,
-
-    /// <summary>첨부 자료 끝에만 저장 지점 (explicit 모드). 같은 자료로 30분 안에 다시 물으면 자료 부분을 읽기로 처리.</summary>
-    Context,
 }
 
 public sealed class AgentOptions
@@ -492,7 +459,7 @@ public sealed class AgentOptions
     public int? MaxOutputTokens { get; set; }
 
     /// <summary>
-    /// 요청 하나의 네트워크 타임아웃(초). 비우면 제공사 값 → SDK 기본값 100초 순.
+    /// 호출 하나의 시간 상한(초). 비우면 제공사 값 → 15분 순.
     /// 같은 제공사라도 빠른 모델과 긴 응답을 쓰는 모델의 필요 시간이 달라 에이전트 단위로 둔다.
     /// </summary>
     public int? TimeoutSeconds { get; set; }
@@ -503,7 +470,7 @@ public sealed class AgentOptions
     /// </summary>
     public int? MaxAttempts { get; set; }
 
-    /// <summary>이미지 입력을 받는 모델인지. false인 에이전트가 낀 모드에 images가 오면 실행하지 않는다 (로컬 텍스트 모델 등).</summary>
+    /// <summary>이미지 입력을 받는 모델인지. false인 에이전트가 낀 모드에 images가 오면 실행하지 않는다 (agy 등).</summary>
     public bool Vision { get; set; } = true;
 
     /// <summary>구조화 출력 요청 방식. 비우면 제공사 값 → Prompt 순 (같은 제공사라도 모델마다 지원이 다를 수 있어 에이전트 단위로 둔다).</summary>
@@ -537,7 +504,7 @@ public sealed class BudgetOptions
     /// </summary>
     public int MaxInputChars { get; set; } = 350_000;
 
-    /// <summary>사용량 집계에서 뺄 제공사 (무료인 로컬 등).</summary>
+    /// <summary>사용량 집계에서 뺄 제공사 (구독 제공사 · 예전 로컬 모델 기록).</summary>
     public List<string> FreeProviders { get; set; } = ["local"];
 
     /// <summary>사용량으로 세는 토큰 (입력+출력, FreeProviders 제외). 기간은 호출하는 쪽이 고른다 (대시보드 오늘 사용량).</summary>

@@ -81,7 +81,7 @@ public sealed class GuidelinesLoaderTests : IDisposable
     {
         using var h = new ModeRunnerHarness(guidelines: null!); // Options.GuidelinesPath는 지정됐지만 파일 없음
 
-        var result = await h.Runner.RunAsync("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        var result = await h.Runner.RunText("seq", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.StartsWith("[리뷰 지침 경로 없음]", result);
         Assert.Contains(h.GuidelinesPath, result);

@@ -115,7 +115,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
             return ScriptedChatClient.Reply("## 지적\n- 문제 없음")(default);
         }];
 
-        var result = await h.Runner.RunAsync("cli", "의도", null, null, [new ContextRange("src/a.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null,
+        var result = await h.Runner.RunText("cli", "의도", null, null, [new ContextRange("src/a.cs", 1, 1)], null, ModeRunnerHarness.DefaultReason, null,
             CancellationToken.None, rootDir: root, tool: GoldenCli.Tool);
 
         Assert.Contains("문제 없음", result);
@@ -140,7 +140,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         }];
         try
         {
-            var result = await h.Runner.RunAsync("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            var result = await h.Runner.RunText("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             Assert.Contains("문제 없음", result);
             Assert.StartsWith("### 1.", result.Split('\n')[1]);                          // 첨부 여유 줄 없음 (첨부 본문을 보내지 않음 — sub_self 11b9c52eba C6)
@@ -171,7 +171,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         h.Client.Script = [ScriptedChatClient.Reply("## 지적\n- 문제 없음")];
         try
         {
-            var result = await h.Runner.RunAsync("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+            var result = await h.Runner.RunText("cli", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
                 reasoningOverrides: ["*=max"]);
 
             Assert.Equal(AgentSettings.Max, h.Client.Received.Single().Options?.Reasoning?.Effort);
@@ -202,7 +202,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         h.Client.Script = [ScriptedChatClient.Reply("## 지적\n- 문제 없음")];
         try
         {
-            var result = await h.Runner.RunAsync("mix", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
+            var result = await h.Runner.RunText("mix", "변경 의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None,
                 reasoningOverrides: overrides);
 
             if (error is null)
@@ -225,7 +225,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
     [Fact]
     public void Invocation_does_not_print_environment_values()
     {
-        var invocation = new ClaudeCliInvocation("codex", ["exec"], _dir, new Dictionary<string, string?> { ["EXAMPLE_KEY"] = "example-value-123" }, "프롬프트");
+        var invocation = new CliInvocation("codex", ["exec"], _dir, new Dictionary<string, string?> { ["EXAMPLE_KEY"] = "example-value-123" }, "프롬프트");
 
         Assert.DoesNotContain("example-value-123", invocation.ToString());
         Assert.Contains("EXAMPLE_KEY", invocation.ToString());                        // 이름은 보인다
@@ -237,11 +237,11 @@ public sealed class ReviewWorkFolderTests : IDisposable
         using var h = new ModeRunnerHarness(CliModes, providerType: CodexCliProvider.TypeName);
         var name = $"cli_fail_{Guid.NewGuid():N}.cs";
         File.WriteAllText(Path.Combine(Environment.CurrentDirectory, name), "x\n");
-        h.Client.Script = [ScriptedChatClient.Throw(new ClaudeCliException("[codex-cli] 실패", ErrorKind.Client, false, null,
-            new ClaudeCliSpent(51010, 50000, 1000, 9000, null, """{"total_cost_usd":2.1}""")))];
+        h.Client.Script = [ScriptedChatClient.Throw(new CliException("[codex-cli] 실패", ErrorKind.Client, false, null,
+            new CliSpent(51010, 50000, 1000, 9000, null, """{"total_cost_usd":2.1}""")))];
         try
         {
-            await h.Runner.RunAsync("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            await h.Runner.RunText("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             var r = h.Records().Single();
             Assert.False(r.Success);
@@ -301,20 +301,20 @@ public sealed class ReviewWorkFolderTests : IDisposable
     {
         var log = Path.Combine(_dir, "calls.jsonl");
         var now = DateTimeOffset.Now;
-        var hold = ModeRunner.ClaudeCliQuotaHold;
+        var hold = CliQuota.Hold;
         Assert.Equal(TimeSpan.FromHours(1), hold);
 
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddHours(-3), "cli", true), log);
-        Assert.Null(ModeRunner.RecentQuota(["cli"], log, hold, now));
+        Assert.Null(CliQuota.Recent(["cli"], log, hold, now));
 
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddMinutes(-40), "cli", false, "Quota"), log);
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddMinutes(-20), "cli", false, "Timeout"), log);   // 크레딧 상태를 알려 주지 않음 → 건너뜀
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddMinutes(-10), "other", true), log);           // 다른 제공사
-        Assert.NotNull(ModeRunner.RecentQuota(["cli"], log, hold, now));
-        Assert.Null(ModeRunner.RecentQuota(["cli"], log, hold, now.AddMinutes(30)));                           // 1시간 지나면 다시 시도
+        Assert.NotNull(CliQuota.Recent(["cli"], log, hold, now));
+        Assert.Null(CliQuota.Recent(["cli"], log, hold, now.AddMinutes(30)));                           // 1시간 지나면 다시 시도
 
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddMinutes(-5), "cli", true), log);            // 충전 뒤 성공
-        Assert.Null(ModeRunner.RecentQuota(["cli"], log, hold, now));
+        Assert.Null(CliQuota.Recent(["cli"], log, hold, now));
     }
 
     [Fact]
@@ -326,7 +326,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         File.WriteAllText(Path.Combine(Environment.CurrentDirectory, name), "x\n");
         try
         {
-            var result = await h.Runner.RunAsync("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            var result = await h.Runner.RunText("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             Assert.StartsWith(AgentRunner.QuotaFailurePrefix, result);
             Assert.Contains("다른 에이전트로 대신하라", result);
@@ -340,16 +340,18 @@ public sealed class ReviewWorkFolderTests : IDisposable
     }
 
     [Fact]
-    public void Template_has_all_sub_review_modes_on_the_cli_agent()
+    public void Template_sub_review_has_all_kinds_on_the_cli_agent()
     {
         var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "HB.Orchestration.Mcp", "modes.json"));
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        foreach (var (mode, role) in new[] { ("sub_self", "SubSelf"), ("sub_perf", "SubPerf"), ("sub_security", "SubSecurity"), ("sub_direction", "SubDirection") })
+        var mode = doc.RootElement.GetProperty("Modes").GetProperty("sub_main");
+        var step = Assert.Single(mode.GetProperty("Steps").EnumerateArray());
+        // Codex 구독만 — 한도 소진이면 대체 없이 실패 (API 호출을 쓰지 않는다)
+        Assert.Equal(("SubSelf", "codex_cli_sol"), (step.GetProperty("Role").GetString(), step.GetProperty("Agent").GetString()));
+        Assert.False(step.TryGetProperty("FallbackAgent", out _));
+        foreach (var (kind, role) in new[] { ("self", "SubSelf"), ("perf", "SubPerf"), ("security", "SubSecurity"), ("direction", "SubDirection") })
         {
-            var step = doc.RootElement.GetProperty("Modes").GetProperty(mode).GetProperty("Steps")[0];
-            // Codex 구독만 — 한도 소진이면 대체 없이 실패 (API 호출을 쓰지 않는다)
-            Assert.Equal((role, "codex_cli_sol"), (step.GetProperty("Role").GetString(), step.GetProperty("Agent").GetString()));
-            Assert.False(step.TryGetProperty("FallbackAgent", out _));
+            Assert.Equal(role, mode.GetProperty("Kinds").GetProperty(kind).GetString());
             var prompt = doc.RootElement.GetProperty("Roles").GetProperty(role).GetProperty("Prompt").GetString()!;
             Assert.Contains("작업 폴더", prompt);
             Assert.DoesNotContain("subagent_in", prompt);                                 // 서브에이전트용 폴더 지시가 남지 않게
@@ -369,7 +371,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
         File.WriteAllText(Path.Combine(Environment.CurrentDirectory, name), string.Concat(Enumerable.Repeat("// 긴 줄로 첨부 본문이 상한을 넘게 한다\n", 400)));
         try
         {
-            var result = await h.Runner.RunAsync("cli", "의도", null, null, [new ContextRange(name, 1, 400)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            var result = await h.Runner.RunText("cli", "의도", null, null, [new ContextRange(name, 1, 400)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
             Assert.DoesNotContain("[입력이 너무 깁니다]", result);
             Assert.DoesNotContain("[첨부 코드 오류]", result);

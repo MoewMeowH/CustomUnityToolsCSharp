@@ -25,6 +25,21 @@ public static class ModeNames
         ["crash_review"] = "crash_check",
     };
 
+    /// <summary>
+    /// 한 모드로 합친 모드의 옛 이름 → 지금 부르는 법. modes.json에 옛 이름이 없으면 서버가 이대로 바꿔 실행한다.
+    /// 기록은 옛 이름 그대로 읽는다 (<see cref="Normalize(string?)"/>에 넣지 않는다 — 옛 이름이 종류와 둘째 검토자 유무를 담고 있다).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, MergedMode> Merged = new Dictionary<string, MergedMode>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["review_high"] = new("review_main", null, Second: true),
+        ["perf_main"] = new("review_main", "perf", Second: false),
+        ["perf_high"] = new("review_main", "perf", Second: true),
+        ["sub_self"] = new("sub_main", null, Second: false),
+        ["sub_perf"] = new("sub_main", "perf", Second: false),
+        ["sub_security"] = new("sub_main", "security", Second: false),
+        ["sub_direction"] = new("sub_main", "direction", Second: false),
+    };
+
     /// <summary>예전 이름이면 새 이름, 아니면 그대로 (null은 null).</summary>
     public static string? Normalize(string? mode) =>
         mode is not null && Renamed.TryGetValue(mode, out var renamed) ? renamed : mode;
@@ -40,4 +55,18 @@ public static class ModeNames
     /// <summary>예전 이름이면 run_mode 거절 문구에 붙일 안내, 아니면 null.</summary>
     public static string? RenamedHint(string mode) =>
         Renamed.TryGetValue(mode, out var renamed) ? $"'{mode}'은(는) '{renamed}'(으)로 이름이 바뀌었습니다." : null;
+}
+
+/// <summary>합친 모드를 부르는 법: 모드 이름 · kind · second.</summary>
+public sealed record MergedMode(string Mode, string? Kind, bool Second)
+{
+    /// <summary>사람이 읽는 부르는 법. 예: review_main (kind=perf, second=true)</summary>
+    public string HowToCall
+    {
+        get
+        {
+            var args = string.Join(", ", new[] { Kind is null ? null : $"kind={Kind}", Second ? "second=true" : null }.OfType<string>());
+            return args.Length == 0 ? Mode : $"{Mode} ({args})";
+        }
+    }
 }

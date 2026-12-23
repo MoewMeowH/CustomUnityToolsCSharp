@@ -12,17 +12,18 @@
 역할 프롬프트 · modes.json · 모델을 바꾼 뒤에 씁니다. MCP 서버를 띄우지 않는 일회성 실행입니다.
 
 ```
-dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --golden run [사례|all] [--mode 모드] [--agents from=to,...] [--reasoning 에이전트=강도,...] [--dir 폴더] [--label 이름] [--no-guidelines] [--yes]
+dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --golden run [사례|all] [--mode 모드] [--kind 종류] [--agents from=to,...] [--reasoning 에이전트=강도,...] [--dir 폴더] [--label 이름] [--no-guidelines] [--yes]
 dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --golden score <사례> --from <파일> [--dir 폴더] [--label 이름]
 ```
 
 ### run
 
-- `--yes`가 없으면 계획만 보이고 **외부 호출 없이** 멈춥니다. 계획: 사례 · 에이전트 · 입력 글자 수 · 입력 비용 추정 · 붙는 지침 파일.
-- 하루 비용 상한은 없습니다. 계획의 예상 비용을 보고 `--yes`로 돌립니다.
+- `--yes`가 없으면 계획만 보이고 **외부 호출 없이** 멈춥니다. 계획: 사례 · 에이전트 · 입력 글자 수 · 입력 토큰 추정 · 모델별 호출 수 · 붙는 지침 파일. 지금 쓸 수 없는 에이전트(agy를 켜지 않은 셸 등)가 있으면 여기서 거절합니다.
+- 하루 상한은 없습니다. 계획의 호출 수를 보고 `--yes`로 돌립니다.
 - run_mode와 같은 시스템 프롬프트(역할 + 출력 형식 + 공통 규칙 + 지침) · 에이전트로 보냅니다.
 - reason · ownReview · context 첨부는 쓰지 않습니다. 첨부는 사례의 `input.md`에 이미 들어 있습니다.
-- 단계가 하나이고 구조화 출력(`Output`)이 있는 모드만 채점됩니다.
+- 단계가 하나이고 구조화 출력(`Output`)이 있는 모드만 채점됩니다. 둘째 검토자(`second`)는 돌리지 않습니다.
+- `--kind`는 모드의 종류(`run_mode`의 `kind`)입니다. `--mode`로 모드를 바꾸면 사례에 적힌 `modeKind`는 쓰지 않습니다.
 - 호출 기록에는 `Tool = golden`, `Mode = 원래 모드`로 남습니다 (대시보드에 보임). 세션 상태 파일은 남기지 않습니다.
 
 ### score
@@ -58,6 +59,7 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 
 - 리뷰 사례(rec-* · seed-*)만 돕니다. 저장소 루트 · Publish_Output dll 기준입니다.
 - 지정한 `HB_MODES_PATH` · `REVIEW_GUIDELINES_PATH`가 절대 경로가 아니거나 파일이 없으면 시작 전에 종료 2.
+- 모드를 늘 `--mode`로 넘기므로 사례의 `modeKind`는 쓰지 않습니다. 종류가 있는 사례(성능 등)는 위 `--golden run`으로 `--mode` 없이 돌립니다.
 - 골든 종료 코드에 따라:
   - 2(실행 전 거절) · 3(Quota): 그 사례에서 멈춥니다.
   - 1(사례 실패): 계속하고, 끝에 `[실패 사례 N개]`와 종료 1.
@@ -73,20 +75,19 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 | 0 | 성공 |
 | 1 | 일부 사례 실패 |
 | 2 | 사용법 · 사례 형식 오류 |
-| 3 | 크레딧 · 한도 소진(Quota)으로 남은 사례를 멈춤 |
+| 3 | 한도 소진(Quota)으로 남은 사례를 멈춤 |
 
 ### Quota
 
-429 중 `insufficient_quota` · `credit_balance_exhausted`(메시지나 응답 본문)는 `ErrorKind.Quota`로 분류해 재시도하지 않습니다.
+CLI가 한도 소진 문구(usage limit 등)로 끝나면 `ErrorKind.Quota`로 분류해 재시도하지 않습니다.
 
 ```
-[실패] Quota — 크레딧/한도 소진, 충전 전까지 재실행 금지
+[실패] Quota — 구독 한도 소진, 초기화 전까지 재실행 금지
 ```
 
 - 골든은 Quota가 나오면 남은 사례를 돌리지 않습니다.
-- 풀기: 충전 뒤 **그 제공사로 가는** 작은 호출 1회로 성공 기록을 남깁니다 (그 제공사 에이전트의 리뷰 사례, 또는 `--agents`로 연결).
-- codex-cli의 run_mode · replay 사례는 소진 기록 뒤 1시간 동안 서버가 부르지 않습니다. 충전 확인은 위처럼 리뷰 사례로 하거나 1시간 뒤에 합니다.
-- 판정은 OpenAI 문구 기준입니다. Gemini 한도 소진(RESOURCE_EXHAUSTED)은 지금도 RateLimit으로 재시도됩니다.
+- 풀기: 한도가 초기화된 뒤 **그 제공사로 가는** 리뷰 사례 하나로 성공 기록을 남깁니다 (`--agents`로 연결해도 됩니다).
+- codex-cli의 run_mode · replay 사례는 소진 기록 뒤 1시간 동안 서버가 부르지 않습니다. 확인은 위처럼 리뷰 사례로 하거나 1시간 뒤에 합니다.
 
 ## 사례 폴더
 
@@ -94,7 +95,7 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 
 | 파일 | 내용 |
 |---|---|
-| `case.json` | `id` · `kind` · `mode` · `source` · `description` (아래) |
+| `case.json` | `id` · `kind` · `mode` · `modeKind` · `source` · `description` (아래) |
 | `input.md` | 에이전트에게 보낼 프롬프트 원문 (그대로 보냄) |
 | `expected.json` | 기대 지적 목록 (아래) |
 | `traps.json` | (선택) 과거에 기각된 지적. 같은 형식 + `why`(기각 이유) |
@@ -106,6 +107,7 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 | `id` | 폴더 이름과 같게 |
 | `kind` | `record` 판정 기록 · `seeded` 고친 결함을 되돌린 코드 · `replay` 과거 검토형 리뷰 복원 |
 | `mode` | 기본 review_main. 예전 이름은 새 이름으로 읽습니다 |
+| `modeKind` | (선택) 모드의 종류. 예: 성능 사례는 `mode: review_main` · `modeKind: perf` |
 | `source` · `description` | 출처 · 설명 |
 
 **`expected.json`**
@@ -191,9 +193,9 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 
 ## replay 사례
 
-`kind: replay`, `mode: sub_self` · `sub_perf` · `sub_security` · `sub_direction`.
+`kind: replay`, `mode: sub_main`, `modeKind: self` · `perf` · `security` · `direction`. 합치기 전 사례의 `mode: sub_self` 등도 그대로 읽습니다.
 
-과거 검토형 서브에이전트 리뷰를 당시 코드 · 위임 메시지 그대로 복원해 `sub_*` 모드로 다시 돌립니다.
+과거 검토형 서브에이전트 리뷰를 당시 코드 · 위임 메시지 그대로 복원해 `sub_main`으로 다시 돌립니다.
 
 **언제 돌리나**: **역할 프롬프트(Sub*) · 모델 · effort를 바꾸면 replay 세트를 1회** 돌려 기준점과 비교합니다.
 

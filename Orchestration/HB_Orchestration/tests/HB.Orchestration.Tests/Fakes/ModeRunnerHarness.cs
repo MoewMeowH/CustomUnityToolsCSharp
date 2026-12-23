@@ -43,10 +43,19 @@ public sealed class ModeRunnerHarness : IDisposable
 
     /// <summary>true면 설정 다시 읽기가 실패한다 (이전 설정 유지 경로).</summary>
     public bool FailLoad { get; set; }
+
+    /// <summary>재시도를 기다리는 자리에서 부를 동작 (실제로 기다리지는 않는다).</summary>
+    public Action? OnRetryWait { get; set; }
     public ModeRunner Runner { get; }
+
+    /// <summary>Runner와 같은 설정을 읽는 계획 — 부르지 않고 모드 풀이만 볼 때.</summary>
+    public ModePlanner Planner { get; }
 
     /// <summary>대체 에이전트 a2(제공사 plain, 보통 API 제공사 자리)의 클라이언트. withFallbackAgent일 때만 등록된다.</summary>
     public ScriptedChatClient FallbackClient { get; } = new(ScriptedChatClient.Reply("대체 응답"));
+
+    /// <summary>제공사 plain(에이전트 a2)이 지금 쓸 수 없다고 답할 이유. null이면 쓸 수 있다.</summary>
+    public string? FallbackNotNow { get; set; }
 
     /// <param name="providerType">가짜 제공사의 Type. 제공사 Type을 보는 검사(작업 폴더 = codex-cli)를 시험할 때 바꾼다.</param>
     /// <param name="withFallbackAgent">다른 Type의 제공사 plain · 에이전트 a2를 더한다 (FallbackAgent 시험).</param>
@@ -72,20 +81,21 @@ public sealed class ModeRunnerHarness : IDisposable
         {
             Options.Providers["plain"] = new ProviderOptions { Type = "plain" };
             Options.Agents.Add(new AgentOptions { Name = "a2", Provider = "plain", Model = "m2", MaxAttempts = 1 });
-            providers.Add(new FakeProvider(FallbackClient, "plain"));
+            providers.Add(new FakeProvider(FallbackClient, "plain", () => FallbackNotNow));
         }
         var catalog = new AgentCatalog(
             new OrchestrationSource(() => FailLoad ? throw new InvalidOperationException("설정 깨짐") : Options, SettingsPath),
             providers, NullLogger<AgentCatalog>.Instance);
         Sessions = new SessionTracker(NullLogger<SessionTracker>.Instance, Path.Combine(Root, "sessions"));
-        var agentRunner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, LogPath);
+        var agentRunner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => { OnRetryWait?.Invoke(); return Task.CompletedTask; }, LogPath);
+        Planner = new ModePlanner(new ModeStore(catalog), catalog, agentRunner);
         Runner = new ModeRunner(new ModeStore(catalog), catalog, agentRunner, Sessions, work ?? new Agents.Work.WorkRun(Path.Combine(Root, "work"), () => null));
     }
 
     public const string DefaultReason = "테스트 이유";
 
     public Task<string> Run(string mode, string input = "요청", string? reason = DefaultReason, string? ownReview = null) =>
-        Runner.RunAsync(mode, input, null, null, null, null, reason, ownReview, CancellationToken.None);
+        Runner.RunText(mode, input, null, null, null, null, reason, ownReview, CancellationToken.None);
 
     public List<CallRecord> Records() => CallLog.ReadAll(LogPath).OrderBy(r => r.Timestamp).ThenBy(r => r.Step).ToList();
 
@@ -94,9 +104,10 @@ public sealed class ModeRunnerHarness : IDisposable
         try { Directory.Delete(Root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    private sealed class FakeProvider(IChatClient client, string type) : IChatClientProvider
+    private sealed class FakeProvider(IChatClient client, string type, Func<string?>? notNow = null) : IChatClientProvider
     {
         public string Type => type;
         public IChatClient Create(string providerName, ProviderOptions options, AgentOptions agent) => client;
+        public Task<string?> WhyNotNowAsync(CancellationToken ct) => Task.FromResult(notNow?.Invoke());
     }
 }

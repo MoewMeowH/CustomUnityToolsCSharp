@@ -101,7 +101,7 @@ public sealed class ReplayGoldenTests : IDisposable
             Key = key, AgentId = "x", AgentType = "self-reviewer", Message = Review, Cwd = Cwd, SourcePath = transcript,
             ProjectDir = Path.Combine(_dir, "proj"), ReturnedAt = DateTimeOffset.Now, Description = "Self-review x",
         };
-        return (new ReplayCaseBuilder.Candidate("run0000001", result, "sub_self", null), verdictPath);
+        return (new ReplayCaseBuilder.Candidate("run0000001", result, "self", null), verdictPath);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class ReplayGoldenTests : IDisposable
         var (c, error) = GoldenCaseLoader.Load(folder!);
         Assert.Null(error);
         Assert.True(c!.Info.IsReplay);
-        Assert.Equal("sub_self", c.Info.Mode);
+        Assert.Equal(("sub_main", "self"), (c.Info.Mode, c.Info.ModeKind));
         Assert.Equal([new ContextRange("src/a.cs", 1, 3)], c.Context);
         Assert.Equal(["C1", "K1"], c.Expected.Select(e => e.Id));
         var c1 = c.Expected[0];
@@ -185,6 +185,8 @@ public sealed class ReplayGoldenTests : IDisposable
 
     [Theory]
     [InlineData("replay-build --agents a=b", "replay-build는")]
+    [InlineData("replay-build --kind perf", "replay-build는")]
+    [InlineData("score --kind perf", "score는")]
     [InlineData("run --exclude MoJak", "--exclude는 replay-build에서만")]
     public void Replay_build_arguments_are_checked(string args, string expected)
     {

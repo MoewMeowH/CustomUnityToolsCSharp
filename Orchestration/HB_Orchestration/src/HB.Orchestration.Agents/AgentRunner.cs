@@ -47,8 +47,6 @@ public sealed record StepCall(
 
     /// <summary>
     /// 앞 대화 (followUp: 원래 프롬프트 + 원래 응답). 있으면 [History…, User(Prompt)]로 보낸다.
-    /// 자동 접두 캐시 제공사(OpenAI·Gemini 호환)는 앞부분이 원래 호출과 같으면 저장 지점 없이도 캐시에 걸릴 수 있다.
-    /// 저장 지점을 직접 다는 Context 방식은 쓰지 않는다 (ContextPrefix가 없어 Off) — 원래 호출이 두 블록으로 나갔으면 접두도 바이트 단위로 같지 않다.
     /// 이미지와는 함께 쓰지 않는다.
     /// </summary>
     public IReadOnlyList<ChatMessage>? History { get; init; }
@@ -61,9 +59,6 @@ public sealed record StepCall(
     /// <summary>Prompt의 앞부분 중 첨부 자료 (Prompt가 이 문자열로 시작한다). 첨부가 없거나 이 단계에 입력을 안 보내면 null.</summary>
     public string? ContextPrefix { get; init; }
 
-    /// <summary>모드 설정(ModeDefinition.PromptCache). 있으면 제공사 설정보다 우선한다.</summary>
-    public PromptCacheMode? ModePromptCache { get; init; }
-
     /// <summary>이 단계에 보낼 이미지 (run_mode images). 입력을 받는 단계에만 붙는다. 없으면 null.</summary>
     public IReadOnlyList<AttachedImage>? Images { get; init; }
 
@@ -72,6 +67,9 @@ public sealed record StepCall(
 
     /// <summary>역할의 자유 텍스트 출력 형식 절 개수 (modes.json OutputSections). 있으면 응답 검사기가 절 빠짐을 본다.</summary>
     public int? OutputSections { get; init; }
+
+    /// <summary>응답의 '## 읽은 파일' 목록이 경로로 적혔는지 검사할지 (modes.json RequireContext — 검토할 파일을 받는 리뷰).</summary>
+    public bool ChecksReadFiles { get; init; }
 
     /// <summary>구조화 출력 요청 방식 (에이전트 → 제공사 → Prompt). Output이 없으면 의미 없다.</summary>
     public StructuredOutputMode OutputMode => AgentSettings.ResolveStructuredOutput(Agent.Options, Agent.ProviderOptions);
@@ -84,27 +82,6 @@ public sealed record StepCall(
 
     /// <summary>실제로 보낼 추론 강도: 생략 → 덮어쓰기 → 에이전트 설정. null이면 보내지 않는다 (제공사 기본값).</summary>
     public ReasoningEffort? Reasoning => OmitReasoning ? null : ReasoningOverride ?? Agent.Reasoning;
-
-    /// <summary>
-    /// 이 호출의 프롬프트 캐시 방식. 제공사가 ProviderDefault(정책 없음)면 그대로 두고, 아니면 모드 설정 → 제공사 설정.
-    /// Context인데 첨부가 짧으면 Off (저장 지점은 최소 길이 1,024토큰에 못 미치면 쓰이지 않으므로 블록을 나눌 이유가 없다).
-    /// </summary>
-    public PromptCacheMode CacheMode
-    {
-        get
-        {
-            var provider = Agent.ProviderOptions?.PromptCache ?? PromptCacheMode.ProviderDefault;
-            if (provider == PromptCacheMode.ProviderDefault) return provider;
-            var mode = ModePromptCache is { } m && m != PromptCacheMode.ProviderDefault ? m : provider;
-            if (mode != PromptCacheMode.Context) return mode;
-            // 블록을 Prompt[ContextPrefix.Length..]로 자르므로 앞부분이 실제로 일치할 때만 나눈다.
-            var usable = ContextPrefix is { Length: >= MinContextCacheChars } prefix && Prompt.StartsWith(prefix, StringComparison.Ordinal);
-            return usable ? PromptCacheMode.Context : PromptCacheMode.Off;
-        }
-    }
-
-    /// <summary>저장 지점을 둘 최소 첨부 길이(문자). 1,024토큰을 코드·한국어 혼합 기준으로 넉넉히 어림한 값.</summary>
-    public const int MinContextCacheChars = 3_000;
 }
 
 /// <summary>한 단계의 결과. Text(응답 또는 '['로 시작하는 실패 문구)만 다음 단계에 넘어간다.</summary>
@@ -132,6 +109,9 @@ public sealed record StepResult(int Step, string Role, string Agent, bool Succes
     /// <summary>마지막 시도의 실패 종류 (호출 기록 ErrorKind — Timeout 등). 성공이면 null. work_main이 상태(timeout · failed)를 가른다.</summary>
     public string? ErrorKind { get; init; }
 
+    /// <summary>구독 한도 소진으로 실패했는지.</summary>
+    public bool IsQuota => !Success && ErrorKind == nameof(Agents.ErrorKind.Quota);
+
     /// <summary>결과에 붙일 안내 줄: 재시도 알림 + 경고.</summary>
     public IEnumerable<string> Notices => RetryNote is null ? Warnings : Warnings.Prepend(RetryNote);
 
@@ -144,7 +124,7 @@ public sealed record StepResult(int Step, string Role, string Agent, bool Succes
 
 /// <summary>
 /// 에이전트 한 단계 실행 + 호출 기록. 실행은 전부 여기를 거친다.
-/// SDK 자동 재시도는 꺼 두고 여기서 직접 재시도한다: 오류 종류로 재시도 여부를 정하고, 시도마다 기록을 한 줄씩 남긴다.
+/// 재시도도 여기서 한다: 오류 종류로 재시도 여부를 정하고, 시도마다 기록을 한 줄씩 남긴다.
 /// </summary>
 public sealed class AgentRunner
 {
@@ -161,6 +141,14 @@ public sealed class AgentRunner
         _logger = logger;
         _delay = delay;
         _logPath = logPath;
+    }
+
+    /// <summary>실행 하나가 도는 동안의 표시. 배포가 호출과 호출 사이에 서버를 끄지 않게 실행 전체를 덮는다.</summary>
+    internal IDisposable MarkRun(string mode, string? tool)
+    {
+        var mark = InflightLog.BeginRun(mode, tool ?? ChatContract.RunMode, LogPath, out var error);
+        if (error is not null) _logger.LogWarning("[{Mode}] 도는 실행 표시 쓰기 실패 (실행은 계속): {Error}", mode, error);
+        return mark;
     }
 
     /// <summary>호출 기록 파일 경로. 원문 저장 폴더의 기본값도 여기서 정해진다.</summary>
@@ -244,21 +232,12 @@ public sealed class AgentRunner
         try
         {
             // 역할 프롬프트는 단계마다 다르므로 실행 시점에 MAF 에이전트를 만든다 (가벼운 객체).
-            AIAgent agent = call.Output is { } schemaFormat && call.OutputMode == StructuredOutputMode.Schema
-                ? new ChatClientAgent(call.Agent.Client, new ChatClientAgentOptions
-                {
-                    Name = call.Agent.Name,
-                    ChatOptions = StructuredRequest.Options(call.Instructions, schemaFormat),
-                })
-                : new ChatClientAgent(call.Agent.Client, instructions: call.Instructions, name: call.Agent.Name);
+            var agent = new ChatClientAgent(call.Agent.Client, instructions: call.Instructions, name: call.Agent.Name);
 
             // 호출마다 새 스레드: 이전 대화가 섞이지 않는다 (= 쓸데없는 히스토리 토큰 없음).
-            // Context면 첨부 자료와 나머지를 text 블록 둘로 나눠 보낸다. 정책이 첫 블록 끝에 저장 지점을 단다.
-            var cacheMode = call.CacheMode;
-            using var cacheScope = PromptCacheScope.Enter(cacheMode);
-            // 추론 강도는 실행 옵션으로 얹는다 (에이전트 ChatOptions — Schema 모드의 응답 형식 — 위에 합쳐진다).
+            // 추론 강도는 실행 옵션으로 얹는다.
             var chatOptions = call.Reasoning is { } effort ? new ChatOptions { Reasoning = new ReasoningOptions { Effort = effort } } : null;
-            // codex-cli는 작업 폴더가 있어야 돈다 (ModeRunner가 만든 폴더를 실행 옵션으로 넘긴다). API 제공사에는 싣지 않는다 — 로컬 경로가 요청에 섞이지 않게.
+            // codex-cli는 작업 폴더가 있어야 돈다 (ModeRunner가 만든 폴더를 실행 옵션으로 넘긴다). 다른 제공사에는 싣지 않는다 — 로컬 경로가 요청에 섞이지 않게.
             var isCodex = string.Equals(call.Agent.ProviderOptions?.Type, Providers.CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase);
             if (call.Meta.WorkFolder is { } workFolder && isCodex)
                 ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.WorkFolderKey] = workFolder;
@@ -268,9 +247,8 @@ public sealed class AgentRunner
                 ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.EmptyWorkFolderKey] = true;
             if (call.Meta.Work is { } workSpec && isCodex)
                 ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.WorkSpecKey] = workSpec;
-            // codex-cli: 구조화 출력 스키마는 OpenAI 요청 옵션(StructuredRequest)으로는 닿지 않는다 → 원문 스키마를 넘겨 --output-schema로.
-            if (call.Output is { } cliFormat && call.OutputMode == StructuredOutputMode.Schema
-                && string.Equals(call.Agent.ProviderOptions?.Type, Providers.CodexCliProvider.TypeName, StringComparison.OrdinalIgnoreCase))
+            // codex-cli는 구조화 출력 스키마를 --output-schema로 받는다.
+            if (call.Output is { } cliFormat && call.OutputMode == StructuredOutputMode.Schema && isCodex)
                 ((chatOptions ??= new ChatOptions()).AdditionalProperties ??= [])[Providers.CodexCliChatClient.OutputSchemaKey] = cliFormat.Schema().GetRawText();
             var runOptions = chatOptions is null ? null : new ChatClientAgentRunOptions(chatOptions);
             marker = InflightLog.Begin(NewRecord(), LogPath, out var markerError);
@@ -280,24 +258,13 @@ public sealed class AgentRunner
                 ? await agent.RunAsync([.. history, new ChatMessage(ChatRole.User, call.Prompt)], options: runOptions, cancellationToken: ct)
                 : call.Images is { Count: > 0 }
                 ? await agent.RunAsync(WithImages(call), options: runOptions, cancellationToken: ct)
-                : cacheMode == PromptCacheMode.Context
-                ? await agent.RunAsync(new ChatMessage(ChatRole.User,
-                    [new TextContent(call.ContextPrefix), new TextContent(call.Prompt[call.ContextPrefix!.Length..])]), options: runOptions, cancellationToken: ct)
                 : await agent.RunAsync(call.Prompt, options: runOptions, cancellationToken: ct);
             var text = response.Text;
             var inTokens = response.Usage?.InputTokenCount;
             var outTokens = response.Usage?.OutputTokenCount;
             var usageRaw = UsageExtractor.RawUsageJson(response);
-            var cachedTokens = response.Usage?.CachedInputTokenCount ?? UsageExtractor.CachedTokens(usageRaw);
-            var cacheWriteTokens = UsageExtractor.CacheWriteTokens(usageRaw);
+            var cachedTokens = response.Usage?.CachedInputTokenCount;
             var reasoningTokens = response.Usage?.ReasoningTokenCount;
-            // Gemini 호환 응답은 추론 토큰을 total에만 넣는다 → 추론으로 기록하고 출력에도 더한다 (다른 제공사처럼 출력 = 답 + 추론, 비용이 출력 단가로 잡히게).
-            if (reasoningTokens is null && UsageExtractor.IsGeminiEndpoint(call.Agent.ProviderOptions?.Endpoint)
-                && UsageExtractor.HiddenReasoningTokens(usageRaw) is { } hiddenReasoning)
-            {
-                reasoningTokens = hiddenReasoning;
-                outTokens = (outTokens ?? 0) + hiddenReasoning;
-            }
 
             // 빈 응답은 실패다 (다시 보내도 같으므로 재시도하지 않는다).
             if (ResponseChecker.EmptyFailure(text, response.FinishReason, outTokens, call.Agent.Options) is { } emptyFailure)
@@ -309,7 +276,6 @@ public sealed class AgentRunner
                 {
                     InputTokens = inTokens,
                     CachedInputTokens = cachedTokens,
-                    CacheWriteTokens = cacheWriteTokens,
                     OutputTokens = outTokens,
                     ReasoningTokens = reasoningTokens,
                     UsageRaw = usageRaw,
@@ -326,7 +292,7 @@ public sealed class AgentRunner
             if (call.Output is { } format)
             {
                 structured = FindingParser.Parse(format, call.Step, text, response.FinishReason,
-                    call.OutputMode == StructuredOutputMode.Schema ? "schema" : "prompt");
+                    call.OutputMode == StructuredOutputMode.Schema && isCodex ? "schema" : "prompt");
                 if (structured.Parsed) text = FindingRenderer.Render(structured);
                 else structuredWarning = $"[경고] 구조화 출력 해석 실패 ({structured.Error}) — 원문을 그대로 전달";
                 if (structured is { Parsed: true, Repaired: { } fix })
@@ -335,7 +301,7 @@ public sealed class AgentRunner
 
             var warnings = CheckWarnings(call, text, response.FinishReason, outTokens);
             if (structuredWarning is not null) warnings = [.. warnings, structuredWarning];
-            if (call.Mode.StartsWith("sub_", StringComparison.OrdinalIgnoreCase) && ResponseChecker.ReadFilesWarning(text) is { } readFiles)
+            if (call.ChecksReadFiles && ResponseChecker.ReadFilesWarning(text) is { } readFiles)
                 warnings = [.. warnings, readFiles];
 
             _logger.LogInformation("[{Mode}#{Step}] {Role}@{Agent} 완료 (시도 {Attempt}) {Elapsed}ms, 입력 {In} / 출력 {Out}, 경고 {Warnings}",
@@ -346,7 +312,6 @@ public sealed class AgentRunner
                 Structured = structured,
                 InputTokens = inTokens,
                 CachedInputTokens = cachedTokens,
-                CacheWriteTokens = cacheWriteTokens,
                 OutputTokens = outTokens,
                 ReasoningTokens = reasoningTokens,
                 UsageRaw = usageRaw,
@@ -375,8 +340,7 @@ public sealed class AgentRunner
         }
         catch (Exception ex)
         {
-            // SDK 재시도를 끈 뒤로 네트워크 타임아웃은 TaskCanceledException으로 올라온다.
-            // 사용자 취소가 아니면 여기서 잡아 Timeout으로 분류한다 (예외가 run_mode 밖으로 새지 않도록).
+            // 사용자 취소가 아닌 취소는 여기서 잡아 Timeout으로 분류한다 (예외가 run_mode 밖으로 새지 않도록).
             var failure = RetryClassifier.Classify(ex, ct);
             var kind = failure.Kind?.ToString();
             var error = $"[실패] {Describe(failure)}{ex.GetType().Name}: {ex.Message}";
@@ -384,25 +348,15 @@ public sealed class AgentRunner
             _logger.LogError(ex, "[{Mode}#{Step}] {Role}@{Agent} 시도 {Attempt}/{Max} 실패 ({Kind})",
                 call.Mode, call.Step, call.Role, call.Agent.Name, attempt, maxAttempts, kind ?? "분류 안 됨");
             // CLI 제공사: 실패해도 이미 쓴 토큰은 기록한다 (비용 집계에서 빠지지 않게).
-            var spent = Providers.ClaudeCliException.Find(ex)?.Spent;
-            // 스트리밍: 중간에 끊겨도 그때까지 받은 usage는 기록한다 (성공 경로와 같은 Gemini 추론 보정).
-            var cut = Providers.StreamedUsage.Find(ex);
-            var cutOutput = cut?.Details.OutputTokenCount;
-            var cutReasoning = cut?.Details.ReasoningTokenCount;
-            if (cut is not null && cutReasoning is null && UsageExtractor.IsGeminiEndpoint(call.Agent.ProviderOptions?.Endpoint)
-                && UsageExtractor.HiddenReasoningTokens(cut.Json) is { } cutHidden)
-            {
-                cutReasoning = cutHidden;
-                cutOutput = (cutOutput ?? 0) + cutHidden;
-            }
+            var spent = Providers.CliException.Find(ex)?.Spent;
             return new AttemptOutcome(NewRecord() with
             {
-                InputTokens = spent?.InputTokens ?? cut?.Details.InputTokenCount,
-                CachedInputTokens = spent?.CachedInputTokens ?? cut?.Details.CachedInputTokenCount,
+                InputTokens = spent?.InputTokens,
+                CachedInputTokens = spent?.CachedInputTokens,
                 CacheWriteTokens = spent?.CacheWriteTokens,
-                OutputTokens = spent?.OutputTokens ?? cutOutput,
-                ReasoningTokens = spent?.ReasoningTokens ?? cutReasoning,
-                UsageRaw = spent?.RawJson ?? cut?.Json,
+                OutputTokens = spent?.OutputTokens,
+                ReasoningTokens = spent?.ReasoningTokens,
+                UsageRaw = spent?.RawJson,
                 ElapsedMs = sw.ElapsedMilliseconds,
                 Success = false,
                 Error = error,
@@ -448,13 +402,11 @@ public sealed class AgentRunner
 
     /// <summary>
     /// 이미지가 있는 user 메시지: [첨부 자료] → [이미지마다 이름표 + 이미지] → [나머지(요청…)].
-    /// 첨부 자료가 첫 text 블록으로 남아 Context 캐시 저장 지점은 지금처럼 그 끝에 붙는다 (이미지는 저장 지점 뒤라 캐시되지 않음).
     /// 첨부가 없거나 Prompt가 첨부로 시작하지 않으면 이미지를 맨 앞에 둔다.
     /// </summary>
     internal static ChatMessage WithImages(StepCall call)
     {
         var split = call.ContextPrefix is { Length: > 0 } prefix && call.Prompt.StartsWith(prefix, StringComparison.Ordinal) ? prefix.Length : 0;
-        var detail = call.Agent.ProviderOptions?.ImageDetail;
         var contents = new List<AIContent>(call.Images!.Count * 2 + 2);
 
         if (split > 0) contents.Add(new TextContent(call.Prompt[..split]));
@@ -462,9 +414,7 @@ public sealed class AgentRunner
         {
             var image = call.Images[i];
             contents.Add(new TextContent($"[이미지 {i + 1}] {image.Path}"));
-            var data = new DataContent(image.Data, image.MediaType);
-            if (!string.IsNullOrWhiteSpace(detail)) data.AdditionalProperties = new() { ["detail"] = detail };
-            contents.Add(data);
+            contents.Add(new DataContent(image.Data, image.MediaType));
         }
         contents.Add(new TextContent(call.Prompt[split..]));
         return new ChatMessage(ChatRole.User, contents);
@@ -490,7 +440,7 @@ public sealed class AgentRunner
         }
     }
 
-    /// <summary>크레딧·한도 소진 실패 문구의 머리. 골든 일괄 실행이 이 머리로 남은 사례를 멈춘다.</summary>
+    /// <summary>구독 한도 소진 실패 문구의 머리 (지휘자용). 코드는 <see cref="StepResult.IsQuota"/>로 가린다.</summary>
     public const string QuotaFailurePrefix = "[실패] Quota";
 
     /// <summary>"Timeout · " / "Client 402 · " 처럼 실패 문구 앞에 붙는 분류.</summary>
@@ -507,7 +457,7 @@ public sealed class AgentRunner
         {
             // last.Text는 "[실패] Quota 429 · 예외: 메시지" — 머리를 다시 붙이지 않도록 예외 부분만
             var detail = last.Text.IndexOf(" · ", StringComparison.Ordinal) is var at and >= 0 ? last.Text[(at + 3)..] : last.Text;
-            return $"{QuotaFailurePrefix} — 크레딧/한도 소진, 충전 전까지 재실행 금지 ({call.Agent.Provider}). 마지막 오류: {detail}";
+            return $"{QuotaFailurePrefix} — 구독 한도 소진, 초기화 전까지 재실행 금지 ({call.Agent.Provider}). 마지막 오류: {detail}";
         }
         if (last.Failure is not { Retryable: true } failure) return last.Text;
 

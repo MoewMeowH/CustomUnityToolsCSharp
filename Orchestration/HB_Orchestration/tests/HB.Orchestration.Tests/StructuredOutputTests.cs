@@ -1,14 +1,9 @@
-using System.ClientModel;
-using System.ClientModel.Primitives;
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Shared;
 using HB.Orchestration.Tests.Fakes;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 
 namespace HB.Orchestration.Tests;
 
@@ -274,50 +269,6 @@ public sealed class StructuredOutputTests
         Assert.StartsWith("겹침 후보 외 2그룹", lines[^1]);
     }
 
-    // ── 요청: Schema면 strict json_schema가 실제 HTTP 본문에 실린다 ───────────
-
-    private sealed class CaptureHandler : HttpMessageHandler
-    {
-        public string? Body { get; private set; }
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            const string reply = """
-                {"id":"c","object":"chat.completion","created":1,"model":"m",
-                 "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"{\"findings\":[],\"needsInfo\":[]}"}}],
-                 "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
-                """;
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply, Encoding.UTF8, "application/json") };
-        }
-    }
-
-    [Fact]
-    public async Task Schema_request_sends_strict_json_schema_and_instructions()
-    {
-        var handler = new CaptureHandler();
-        var options = new OpenAIClientOptions
-        {
-            Endpoint = new Uri("https://example.invalid/v1/"),
-            Transport = new HttpClientPipelineTransport(new HttpClient(handler)),
-            RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
-        };
-        var client = new OpenAIClient(new ApiKeyCredential("k"), options).GetChatClient("m").AsIChatClient();
-        var agent = new ChatClientAgent(client, new ChatClientAgentOptions
-        {
-            Name = "a", ChatOptions = StructuredRequest.Options("역할 지시", FindingFormat.Findings),
-        });
-
-        await agent.RunAsync("요청");
-
-        using var body = JsonDocument.Parse(handler.Body!);
-        var format = body.RootElement.GetProperty("response_format");
-        Assert.Equal("json_schema", format.GetProperty("type").GetString());
-        Assert.True(format.GetProperty("json_schema").GetProperty("strict").GetBoolean());
-        Assert.Equal("findings", format.GetProperty("json_schema").GetProperty("name").GetString());
-        Assert.Contains("역할 지시", handler.Body);
-    }
-
     [Fact]
     public void Schema_follows_strict_rules()
     {
@@ -371,7 +322,6 @@ public sealed class StructuredOutputTests
         Assert.Equal("prompt", rec.Structured.RequestedBy);
         Assert.Equal("1-F1", rec.Structured.Findings[0].Id);
         Assert.Contains("## 출력 형식 (JSON)", ScriptedChatClient.SystemText(h.Client.Received[0]));
-        Assert.Null(h.Client.Received[0].Options?.RawRepresentationFactory);
     }
 
     [Fact]
@@ -400,17 +350,20 @@ public sealed class StructuredOutputTests
         Assert.Contains("겹침 후보: src/A.cs:10 — 1-F1, 2-F1", result);
     }
 
-    [Fact]
-    public async Task Schema_agent_sets_raw_representation()
+    // 스키마는 codex-cli에만 넘긴다 — 다른 제공사는 설정이 Schema여도 프롬프트로만 부탁한다.
+    [Theory]
+    [InlineData(Agents.Providers.CodexCliProvider.TypeName, "schema")]
+    [InlineData("plain-cli", "prompt")]
+    public async Task Schema_is_recorded_only_when_it_was_sent(string providerType, string requestedBy)
     {
-        using var h = new ModeRunnerHarness(Modes);
+        using var h = new ModeRunnerHarness(Modes, providerType: providerType);
+        h.Options.Providers["fake"].CodexEvidenceTools = true;
         h.Options.Agents[0].StructuredOutput = StructuredOutputMode.Schema;
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
 
         await h.Run("r");
 
-        Assert.NotNull(h.Client.Received[0].Options?.RawRepresentationFactory);
-        Assert.Equal("schema", h.Records()[0].Structured!.RequestedBy);
+        Assert.Equal(requestedBy, h.Records()[0].Structured!.RequestedBy);
     }
 
     [Fact]
