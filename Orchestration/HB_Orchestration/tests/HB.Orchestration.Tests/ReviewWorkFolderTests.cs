@@ -301,20 +301,20 @@ public sealed class ReviewWorkFolderTests : IDisposable
     {
         var log = Path.Combine(_dir, "calls.jsonl");
         var now = DateTimeOffset.Now;
-        var hold = ModeRunner.CliQuotaHold;
+        var hold = CliQuota.Hold;
         Assert.Equal(TimeSpan.FromHours(1), hold);
 
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddHours(-3), "cli", true), log);
-        Assert.Null(ModeRunner.RecentQuota(["cli"], log, hold, now));
+        Assert.Null(CliQuota.Recent(["cli"], log, hold, now));
 
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddMinutes(-40), "cli", false, "Quota"), log);
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddMinutes(-20), "cli", false, "Timeout"), log);   // 크레딧 상태를 알려 주지 않음 → 건너뜀
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddMinutes(-10), "other", true), log);           // 다른 제공사
-        Assert.NotNull(ModeRunner.RecentQuota(["cli"], log, hold, now));
-        Assert.Null(ModeRunner.RecentQuota(["cli"], log, hold, now.AddMinutes(30)));                           // 1시간 지나면 다시 시도
+        Assert.NotNull(CliQuota.Recent(["cli"], log, hold, now));
+        Assert.Null(CliQuota.Recent(["cli"], log, hold, now.AddMinutes(30)));                           // 1시간 지나면 다시 시도
 
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddMinutes(-5), "cli", true), log);            // 충전 뒤 성공
-        Assert.Null(ModeRunner.RecentQuota(["cli"], log, hold, now));
+        Assert.Null(CliQuota.Recent(["cli"], log, hold, now));
     }
 
     [Fact]

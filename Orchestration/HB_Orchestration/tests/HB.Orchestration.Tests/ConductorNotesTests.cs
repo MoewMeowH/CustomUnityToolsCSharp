@@ -107,7 +107,7 @@ public sealed class ConductorNotesTests : IDisposable
     [Fact]
     public void ListModes_MarksRequiredOwnReview()
     {
-        var lines = _h.Runner.Describe().Split('\n');
+        var lines = _h.Runner.Listing.Describe().Split('\n');
         Assert.EndsWith("[ownReview 필수]", lines.Single(l => l.StartsWith("- rev:")).TrimEnd());
         Assert.DoesNotContain("ownReview", lines.Single(l => l.StartsWith("- seq:")));
     }

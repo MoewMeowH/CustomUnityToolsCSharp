@@ -136,16 +136,16 @@ public sealed class PromptAppendTests : IDisposable
     public void List_shows_role_at_agent_pairs_and_list_modes_line()
     {
         Assert.Empty(PromptAppendLoader.List(PromptAppendLoader.RootFor(_h.ModesPath)));
-        Assert.Contains("모델별 덧붙임: 없음 — 설정 Orchestration:PromptsPath가 비어 있고", _h.Runner.Describe()); // 원본을 못 읽고 있음을 보인다
+        Assert.Contains("모델별 덧붙임: 없음 — 설정 Orchestration:PromptsPath가 비어 있고", _h.Runner.Listing.Describe()); // 원본을 못 읽고 있음을 보인다
         Directory.CreateDirectory(Path.Combine(_h.Root, "prompts", "R"));
-        Assert.DoesNotContain("모델별 덧붙임", _h.Runner.Describe()); // 폴더는 있고 본문 있는 파일이 없으면 출력이 이전과 같다
+        Assert.DoesNotContain("모델별 덧붙임", _h.Runner.Listing.Describe()); // 폴더는 있고 본문 있는 파일이 없으면 출력이 이전과 같다
 
         WriteAppend("x", "R", "a1");
         WriteAppend("y", "NoG", "deepseek_main_flash");
         File.WriteAllText(Path.Combine(_h.Root, "prompts", "R", "notes.txt"), "md 아님");
 
         Assert.Equal(["NoG@deepseek_main_flash", "R@a1"], PromptAppendLoader.List(PromptAppendLoader.RootFor(_h.ModesPath)));
-        Assert.Contains("모델별 덧붙임(modes.json 옆): NoG@deepseek_main_flash, R@a1", _h.Runner.Describe());
+        Assert.Contains("모델별 덧붙임(modes.json 옆): NoG@deepseek_main_flash, R@a1", _h.Runner.Listing.Describe());
     }
 
     [Fact]
@@ -153,23 +153,23 @@ public sealed class PromptAppendTests : IDisposable
     {
         // 골든 리뷰 사례는 구조화 출력 역할이어야 한다 (내장 Reviewer)
         using var g = new ModeRunnerHarness("""{ "Modes": { "rv": { "Steps": [ { "Role": "Reviewer", "Agent": "a1" } ] } } }""");
-        var (step, error) = g.Runner.PreviewFixedPrompt("rv", null, 10);
+        var (step, error) = g.Runner.Fixed.PreviewPrompt("rv", null, 10);
         Assert.Null(error);
         Assert.Null(step!.Value.AppendSha256);
 
         var path = Path.Combine(g.Root, "prompts", "Reviewer", "a1.md");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, "실행 전 확인 뒤에 생김");
-        var (_, _, runError) = await g.Runner.RunFixedPromptAsync("rv", "입력", null, "golden", "r", CancellationToken.None,
+        var (_, _, runError) = await g.Runner.Fixed.RunAsync("rv", "입력", null, "golden", "r", CancellationToken.None,
             expectedGuidelines: step.Value.Guidelines, expectedAppendSha256: step.Value.AppendSha256);
         Assert.Equal(ModeFailure.GuidelinesChanged, runError?.Failure);
         Assert.StartsWith("[지침이 실행 전 확인과 다름] 모델별 덧붙임", runError!.Text);
         Assert.Empty(g.Client.Received);
 
         // 실행 전 확인에 덧붙임이 있었으면 같은 해시로 호출까지 간다 — --no-guidelines여도 덧붙임은 붙는다
-        var (again, _) = g.Runner.PreviewFixedPrompt("rv", null, 10, withoutGuidelines: true);
+        var (again, _) = g.Runner.Fixed.PreviewPrompt("rv", null, 10, withoutGuidelines: true);
         Assert.NotNull(again!.Value.AppendSha256);
-        var (_, _, okError) = await g.Runner.RunFixedPromptAsync("rv", "입력", null, "golden", "r", CancellationToken.None,
+        var (_, _, okError) = await g.Runner.Fixed.RunAsync("rv", "입력", null, "golden", "r", CancellationToken.None,
             withoutGuidelines: true, expectedGuidelines: again.Value.Guidelines, expectedAppendSha256: again.Value.AppendSha256);
         Assert.Null(okError);
         var sent = ScriptedChatClient.SystemText(Assert.Single(g.Client.Received));
@@ -228,7 +228,7 @@ public sealed class PromptAppendTests : IDisposable
         var sent = ScriptedChatClient.SystemText(_h.Client.Received[0]);
         Assert.Contains("설정 폴더", sent);
         Assert.DoesNotContain("modes 옆", sent);
-        Assert.Contains("모델별 덧붙임(설정 PromptsPath): R@a1", _h.Runner.Describe());
+        Assert.Contains("모델별 덧붙임(설정 PromptsPath): R@a1", _h.Runner.Listing.Describe());
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class PromptAppendTests : IDisposable
 
         Assert.StartsWith("[모델별 덧붙임 폴더 오류]", await _h.Run("seq"));
         Assert.Empty(_h.Client.Received);
-        Assert.Contains("모델별 덧붙임: 폴더 오류", _h.Runner.Describe());
+        Assert.Contains("모델별 덧붙임: 폴더 오류", _h.Runner.Listing.Describe());
     }
 
     [Fact]

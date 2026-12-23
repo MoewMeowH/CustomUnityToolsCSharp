@@ -153,7 +153,7 @@ public sealed class ModeGraphTests
 
         Assert.StartsWith("[모드 'g'] Flow 값 '7'", result);
         Assert.Equal(0, h.Client.Calls);
-        Assert.Contains("(설정 오류: Flow 값 '7'", h.Runner.Describe());
+        Assert.Contains("(설정 오류: Flow 값 '7'", h.Runner.Listing.Describe());
         Assert.Contains(ModesConfigService.Validate(json, [new AgentInfo("a1", "p", "m", null, true)]).Errors,
             e => e.StartsWith("[g] Flow 값 '7'", StringComparison.Ordinal));
     }
@@ -301,7 +301,7 @@ public sealed class ModeGraphTests
         var run = await h.Run("gfu");
         var runId = run.Split('\n')[0]["runId: ".Length..].Trim();
 
-        var result = await h.Runner.RunFollowUpAsync("gfu", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
+        var result = await h.Runner.FollowUp.RunAsync("gfu", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
 
         Assert.StartsWith($"runId: {runId}", result);
         Assert.Contains("(보충 재질문: 1단계 → 3단계 · 보충한 요청 1-N1)", result);
@@ -320,7 +320,7 @@ public sealed class ModeGraphTests
         var run = await h.Run("gfu3");
         var runId = run.Split('\n')[0]["runId: ".Length..].Trim();
 
-        var result = await h.Runner.RunFollowUpAsync("gfu3", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
+        var result = await h.Runner.FollowUp.RunAsync("gfu3", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
 
         Assert.Contains("(보충 재질문: 1단계 → 4단계 · 보충한 요청 1-N1)", result); // 실행되지 않은 3단계 번호를 쓰지 않는다
     }
@@ -345,9 +345,9 @@ public sealed class ModeGraphTests
     {
         using var h = new ModeRunnerHarness(Modes);
 
-        Assert.Null(h.Runner.PreviewFixedPrompt("gone", null, 10).Error);
-        Assert.Contains("1단계의 From 'x'은(는) 이 모드에 없는 Id", h.Runner.PreviewFixedPrompt("gbad", null, 10).Error);
-        Assert.Contains("골든 replay 실행은 Sequential 모드만 됩니다", h.Runner.PreviewFixedMode("merge", null, 10).Error);
+        Assert.Null(h.Runner.Fixed.PreviewPrompt("gone", null, 10).Error);
+        Assert.Contains("1단계의 From 'x'은(는) 이 모드에 없는 Id", h.Runner.Fixed.PreviewPrompt("gbad", null, 10).Error);
+        Assert.Contains("골든 replay 실행은 Sequential 모드만 됩니다", h.Runner.Fixed.PreviewReplay("merge", null, 10).Error);
     }
 
     // ── 표기 ────────────────────────────────────────────────────────────────
@@ -357,7 +357,7 @@ public sealed class ModeGraphTests
     {
         using var h = new ModeRunnerHarness(Modes);
 
-        var lines = h.Runner.Describe().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        var lines = h.Runner.Listing.Describe().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
 
         Assert.Contains("- merge:  [R@a1, R@a1, R@a1←요청·1·2]", lines);
         Assert.Contains("- blind:  [R@a1, R@a1←1]", lines);

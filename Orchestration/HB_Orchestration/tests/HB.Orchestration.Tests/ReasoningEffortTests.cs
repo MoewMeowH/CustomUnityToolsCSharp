@@ -192,7 +192,7 @@ public sealed class ReasoningEffortTests
         h.Options.Agents[0].ReasoningEffort = "high";
         Reload(h);
 
-        Assert.Contains("a1(m, 추론 high)", h.Runner.Describe());
+        Assert.Contains("a1(m, 추론 high)", h.Runner.Listing.Describe());
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class ReasoningEffortTests
         h.Options.Agents[0].ReasoningEffort = "medium"; // 첫 실행 뒤 설정에 강도를 넣음
         Reload(h);
 
-        await h.Runner.RunFollowUpAsync("r", new FollowUpRequest(runId, 1, ["1-N1"]), "메모", null, null, "보충", CancellationToken.None);
+        await h.Runner.FollowUp.RunAsync("r", new FollowUpRequest(runId, 1, ["1-N1"]), "메모", null, null, "보충", CancellationToken.None);
 
         Assert.Null(h.Client.Received[1].Options?.Reasoning);
         Assert.Null(h.Records().Last().ReasoningEffort);
@@ -263,7 +263,7 @@ public sealed class ReasoningEffortTests
         h.Options.Agents[0].ReasoningEffort = "low";
         Reload(h);
 
-        await h.Runner.RunFollowUpAsync("r", new FollowUpRequest(runId, 1, ["1-N1"]), "메모", null, null, "보충", CancellationToken.None);
+        await h.Runner.FollowUp.RunAsync("r", new FollowUpRequest(runId, 1, ["1-N1"]), "메모", null, null, "보충", CancellationToken.None);
 
         Assert.Equal(ReasoningEffort.High, h.Client.Received[1].Options?.Reasoning?.Effort);
         Assert.Equal("high", h.Records().Last().ReasoningEffort);

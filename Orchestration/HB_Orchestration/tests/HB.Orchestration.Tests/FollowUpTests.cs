@@ -59,7 +59,7 @@ public sealed class FollowUpTests
 
     private static Task<string> FollowUp(ModeRunnerHarness h, string runId, string[] ids, IReadOnlyList<ContextRange>? context = null,
         string input = "1-N2는 사내 설정이라 보내지 않음", string mode = "r", int step = 1, string? reason = "자료 보충") =>
-        h.Runner.RunFollowUpAsync(mode, new FollowUpRequest(runId, step, ids), input, null, context, reason, CancellationToken.None);
+        h.Runner.FollowUp.RunAsync(mode, new FollowUpRequest(runId, step, ids), input, null, context, reason, CancellationToken.None);
 
     [Fact]
     public async Task FollowUp_sends_previous_turn_and_supplement_as_new_step_without_using_run_limit()
@@ -165,7 +165,7 @@ public sealed class FollowUpTests
         var debId = deb.Split('\n')[0]["runId: ".Length..].Trim();
         Assert.Contains("Debate", await FollowUp(h, debId, ["1-N1"], mode: "deb"));
 
-        var (goldenId, _, _) = await h.Runner.RunFixedPromptAsync("r", "## 요청\nx", null, GoldenCli.Tool, "golden t", CancellationToken.None);
+        var (goldenId, _, _) = await h.Runner.Fixed.RunAsync("r", "## 요청\nx", null, GoldenCli.Tool, "golden t", CancellationToken.None);
         Assert.Contains("골든", await FollowUp(h, goldenId!, ["1-N1"]));
     }
 

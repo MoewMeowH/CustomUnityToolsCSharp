@@ -71,7 +71,7 @@ public sealed class WorkRunTests
         using (var bare = new ModeRunnerHarness(WorkModes, providerType: CodexCliProvider_TypeName, withWorkAgent: true))
             Assert.StartsWith("[work_main] HB_Chat 방", await Run(bare, "work"));
 
-        var followUp = await h.Runner.RunFollowUpAsync("work", new FollowUpRequest("0123456789", 1, ["1-N1"]), "보충", null, null, "이유", CancellationToken.None);
+        var followUp = await h.Runner.FollowUp.RunAsync("work", new FollowUpRequest("0123456789", 1, ["1-N1"]), "보충", null, null, "이유", CancellationToken.None);
         Assert.StartsWith("[followUp 불가] work_main 결과에는", followUp);
         Assert.Equal(1, AgentSettings.ResolveMaxAttempts(new AgentOptions { Work = true, MaxAttempts = 3 }, new ProviderOptions { MaxAttempts = 4 }));
     }

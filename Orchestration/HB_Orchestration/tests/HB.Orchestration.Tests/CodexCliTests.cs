@@ -1040,7 +1040,7 @@ public sealed class CodexCliTests : IDisposable
 
         var result = await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
-        var followUp = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충", null, null, "자료 보충", CancellationToken.None);
+        var followUp = await h.Runner.FollowUp.RunAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충", null, null, "자료 보충", CancellationToken.None);
 
         Assert.Contains("자료 요청 1-N1", result);
         Assert.Contains("(followUp 불가:", result);
@@ -1327,7 +1327,7 @@ public sealed class CodexCliTests : IDisposable
 
         var result = await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
-        var followUp = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충 메모", null, [new ContextRange(more.Name, 1, 1)], "자료 보충", CancellationToken.None);
+        var followUp = await h.Runner.FollowUp.RunAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충 메모", null, [new ContextRange(more.Name, 1, 1)], "자료 보충", CancellationToken.None);
 
         Assert.DoesNotContain("(followUp 불가", result);
         Assert.DoesNotContain("[followUp 불가]", followUp);
@@ -1354,13 +1354,13 @@ public sealed class CodexCliTests : IDisposable
         var result = await h.Runner.RunText("cxrev", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
 
-        var refused = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "메모만", null, null, "자료 보충", CancellationToken.None);
+        var refused = await h.Runner.FollowUp.RunAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "메모만", null, null, "자료 보충", CancellationToken.None);
         Assert.StartsWith("[followUp 불가]", refused);
         Assert.Contains("CodexEvidenceTools", refused);
         Assert.Equal(1, h.Client.Calls);
 
         h.Options.Providers["fake"].CodexEvidenceTools = true;
-        var ran = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "메모만", null, null, "자료 보충", CancellationToken.None);
+        var ran = await h.Runner.FollowUp.RunAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "메모만", null, null, "자료 보충", CancellationToken.None);
         Assert.DoesNotContain("[followUp 불가]", ran);
         Assert.True(Has(h.Client.Received[^1].Options, CodexCliChatClient.EmptyWorkFolderKey));
     }
@@ -1380,7 +1380,7 @@ public sealed class CodexCliTests : IDisposable
             Model = "m", Prompt = "p", Success = false, ErrorKind = "Quota",
         }, h.LogPath);
 
-        var followUp = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충", null, [new ContextRange(diff.Name, 1, 1)], "자료 보충", CancellationToken.None);
+        var followUp = await h.Runner.FollowUp.RunAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충", null, [new ContextRange(diff.Name, 1, 1)], "자료 보충", CancellationToken.None);
 
         Assert.StartsWith(AgentRunner.QuotaFailurePrefix, followUp);
         Assert.Equal(1, h.Client.Calls);
@@ -1515,7 +1515,7 @@ public sealed class CodexCliTests : IDisposable
         var result = await h.Run("cxpr", "설계안");
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
 
-        await h.Runner.RunFollowUpAsync("cxpr", new FollowUpRequest(runId, 1, ["1-N1"]), "", null, [new ContextRange(more.Name, 1, 1)], "자료 보충", CancellationToken.None);
+        await h.Runner.FollowUp.RunAsync("cxpr", new FollowUpRequest(runId, 1, ["1-N1"]), "", null, [new ContextRange(more.Name, 1, 1)], "자료 보충", CancellationToken.None);
 
         var sent = h.Client.Received[^1];
         Assert.True(Has(sent.Options, CodexCliChatClient.EmptyWorkFolderKey));
@@ -1536,7 +1536,7 @@ public sealed class CodexCliTests : IDisposable
               "Modes": { "cxrev": { "Flow": "Graph", "Steps": [ { "Role": "Reviewer", "Agent": "a1", "From": ["없는단계"] } ] } } }
             """);
 
-        var followUp = await h.Runner.RunFollowUpAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충", null, [new ContextRange(diff.Name, 1, 1)], "자료 보충", CancellationToken.None);
+        var followUp = await h.Runner.FollowUp.RunAsync("cxrev", new FollowUpRequest(runId, 1, ["1-N1"]), "보충", null, [new ContextRange(diff.Name, 1, 1)], "자료 보충", CancellationToken.None);
 
         Assert.StartsWith("[모드 'cxrev']", followUp);
         Assert.Equal(1, h.Client.Calls);
@@ -1571,7 +1571,7 @@ public sealed class CodexCliTests : IDisposable
         var result = await h.Runner.RunText("cxsm2", "의도", null, null, [new ContextRange(diff.Name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
         var runId = result.Split('\n')[0]["runId: ".Length..].Trim();
 
-        var followUp = await h.Runner.RunFollowUpAsync("cxsm2", new FollowUpRequest(runId, 1, ["1-N1"]), new string('메', 4000), null, [new ContextRange(diff.Name, 1, 1)], "자료 보충", CancellationToken.None);
+        var followUp = await h.Runner.FollowUp.RunAsync("cxsm2", new FollowUpRequest(runId, 1, ["1-N1"]), new string('메', 4000), null, [new ContextRange(diff.Name, 1, 1)], "자료 보충", CancellationToken.None);
 
         Assert.StartsWith("[입력이 너무 깁니다] 앞 프롬프트 + 응답 + 메모만", followUp);
         Assert.Equal(1, h.Client.Calls);
@@ -1582,11 +1582,11 @@ public sealed class CodexCliTests : IDisposable
     {
         using var h = new ModeRunnerHarness(Modes, providerType: CodexCliProvider.TypeName);
 
-        var (_, refused) = h.Runner.PreviewFixedPrompt("cxrev", null, 10);
+        var (_, refused) = h.Runner.Fixed.PreviewPrompt("cxrev", null, 10);
         Assert.Contains("CodexEvidenceTools", refused);
 
         h.Options.Providers["fake"].CodexEvidenceTools = true;
-        var (step, error) = h.Runner.PreviewFixedPrompt("cxrev", null, 10);
+        var (step, error) = h.Runner.Fixed.PreviewPrompt("cxrev", null, 10);
         Assert.Null(error);
         Assert.NotNull(step);
     }

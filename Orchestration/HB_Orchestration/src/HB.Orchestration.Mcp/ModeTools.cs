@@ -20,7 +20,7 @@ public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
 {
     [McpServerTool(Name = ChatContract.ListModes)]
     [Description("사용 가능한 모드 목록과 구성(역할@에이전트)을 본다. run_mode 전에 모드 이름을 모를 때만 호출.")]
-    public string ListModes() => modes.Describe();
+    public string ListModes() => modes.Listing.Describe();
 
     [McpServerTool(Name = ChatContract.RunMode)]
     [Description("외부 에이전트(GPT/Gemini)로 모드를 실행한다. 입력은 필요한 최소한만. Claude 자신의 결론은 넣지 말 것(독립 검증 유지).")]
@@ -45,7 +45,7 @@ public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
             : followUp is not null && (agents is { Length: > 0 } || reasoning is { Length: > 0 } || images is { Length: > 0 } || !string.IsNullOrWhiteSpace(ownReview))
             ? "[followUp 불가] followUp에는 agents · reasoning · images · ownReview를 함께 쓸 수 없습니다 (원래 단계의 에이전트·추론 강도로 보내고, 이미지는 보충하지 않습니다)."
             : followUp is not null
-            ? await modes.RunFollowUpAsync(mode, followUp, input, files, context, reason, cancellationToken)
+            ? await modes.FollowUp.RunAsync(mode, followUp, input, files, context, reason, cancellationToken)
             : (await modes.RunAsync(mode, input, files, agents, context, images, reason, ownReview, cancellationToken, reasoning, work: work)).Text;
         modes.DumpToolResult(ChatContract.RunMode, mode, result); // Debug.DumpToolResults가 켜졌을 때만 (반환 직전 문자열 그대로)
         return result;
@@ -89,5 +89,5 @@ public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
 
     [McpServerTool(Name = ChatContract.ServerInfo)]
     [Description("이 MCP 서버의 빌드 시각·PID·설정 로드 시각을 본다. 사용자가 서버 상태나 publish 반영 여부를 물을 때만 호출.")]
-    public string ServerInfo() => modes.ServerInfo();
+    public string ServerInfo() => modes.Listing.ServerInfo();
 }
