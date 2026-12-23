@@ -1,4 +1,3 @@
-using System.ClientModel;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Dashboard;
 using HB.Orchestration.Tests.Fakes;
@@ -229,7 +228,7 @@ public sealed class ModeGraphTests
     public async Task Failed_branch_skips_only_the_steps_that_wait_for_it()
     {
         using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
-        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeResponse.Error(500))]; // 2단계(a2)만 실패
+        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeError.Status(500))]; // 2단계(a2)만 실패
 
         var result = await h.Run("diamond");
 
@@ -246,7 +245,7 @@ public sealed class ModeGraphTests
     public async Task Skip_note_lists_failures_and_skipped_steps_separately()
     {
         using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
-        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeResponse.Error(500))]; // 2 · 3단계(a2) 실패, 4단계는 2단계만 기다린다
+        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeError.Status(500))]; // 2 · 3단계(a2) 실패, 4단계는 2단계만 기다린다
 
         var result = await h.Run("twofail");
 
@@ -317,7 +316,7 @@ public sealed class ModeGraphTests
             """;
         using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
         h.Client.Script = [ScriptedChatClient.Reply(first), ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
-        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeResponse.Error(500))]; // 2단계 실패 → 3단계는 실행되지 않는다
+        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeError.Status(500))]; // 2단계 실패 → 3단계는 실행되지 않는다
         var run = await h.Run("gfu3");
         var runId = run.Split('\n')[0]["runId: ".Length..].Trim();
 
@@ -330,7 +329,7 @@ public sealed class ModeGraphTests
     public async Task Quota_failure_reruns_the_graph_mode_on_the_fallback_agent()
     {
         using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
-        h.Client.Script = [ScriptedChatClient.Throw(new ClientResultException("HTTP 429 (insufficient_quota: credit_balance_exhausted)", new FakeResponse(429)))];
+        h.Client.Script = [ScriptedChatClient.Throw(FakeError.Quota())];
 
         var result = await h.Run("gfb");
 

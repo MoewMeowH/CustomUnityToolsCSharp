@@ -15,7 +15,7 @@ dotnet test tests/HB.Orchestration.Tests
 
 | 프로젝트 | 패키지 |
 |---|---|
-| Agents | `Microsoft.Agents.AI` 1.25.0 · `Microsoft.Extensions.AI` 10.11.0 · `Microsoft.Extensions.AI.OpenAI` 10.11.0 · `Microsoft.Extensions.Logging.Abstractions` 10.0.13 |
+| Agents | `Microsoft.Agents.AI` 1.25.0 · `Microsoft.Extensions.AI` 10.11.0 · `Microsoft.Extensions.Logging.Abstractions` 10.0.13 |
 | Mcp | `ModelContextProtocol` 2.2.0 · `Microsoft.Extensions.Hosting` 10.0.13 |
 | Dashboard | `Markdig` 1.4.0 |
 

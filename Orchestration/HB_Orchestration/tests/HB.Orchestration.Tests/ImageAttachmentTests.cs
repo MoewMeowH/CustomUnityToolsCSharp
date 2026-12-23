@@ -1,19 +1,14 @@
-using System.ClientModel;
-using System.ClientModel.Primitives;
-using System.Net;
 using System.Text;
-using System.Text.Json.Nodes;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Agents.Providers;
 using HB.Orchestration.Tests.Fakes;
 using Microsoft.Extensions.AI;
-using OpenAI;
 
 namespace HB.Orchestration.Tests;
 
 /// <summary>
 /// run_mode images: 파일 머리 검사(png·jpeg), 경로·장수·크기·긴 변 상한과 중복 거절, 입력을 받는 단계에만 붙음,
-/// 첨부 자료 → 이름표+이미지 → 요청 순서, Vision=false 거절, 기록에는 요약만 (base64 없음), detail 전달.
+/// 첨부 자료 → 이름표+이미지 → 요청 순서, Vision=false 거절, 기록에는 요약만 (base64 없음).
 /// </summary>
 public sealed class ImageAttachmentTests : IDisposable
 {
@@ -289,68 +284,5 @@ public sealed class ImageAttachmentTests : IDisposable
 
         Assert.StartsWith("[첨부 이미지 오류] 'none.png'", result);
         Assert.Empty(_h.Client.Received);
-    }
-
-    [Fact]
-    public async Task Run_ProviderDetail_SetOnImageParts()
-    {
-        var root = ShotsRoot();
-        _h.Options.Providers["fake"].ImageDetail = "low";
-
-        await Run("seq", [root + "a.png"]);
-
-        var data = _h.Client.Received.Single().Messages.SelectMany(m => m.Contents).OfType<DataContent>().Single();
-        Assert.Equal("low", data.AdditionalProperties?["detail"]);
-    }
-
-    // ── 실제 HTTP 전송 본문 (OpenAI SDK + MEAI 경로) ─────────────────────────
-
-    private sealed class CaptureHandler : HttpMessageHandler
-    {
-        public string? Body { get; private set; }
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            const string reply = """
-                {"id":"c","object":"chat.completion","created":1,"model":"m",
-                 "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}],
-                 "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
-                """;
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply, Encoding.UTF8, "application/json") };
-        }
-    }
-
-    [Theory]
-    [InlineData("low")]
-    [InlineData(null)]
-    public async Task Http_ImagePart_IsDataUrlWithDetail(string? detail)
-    {
-        var handler = new CaptureHandler();
-        var options = new OpenAIClientOptions
-        {
-            Endpoint = new Uri("https://example.invalid/v1/"),
-            Transport = new HttpClientPipelineTransport(new HttpClient(handler)),
-            RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
-        };
-        options.AddPolicy(new PromptCachePolicy(), PipelinePosition.PerCall);
-        var client = new OpenAIClient(new ApiKeyCredential("k"), options).GetChatClient("m").AsIChatClient();
-        var agent = new AgentEntry(new AgentOptions { Name = "a", Provider = "p", Model = "m" }, client)
-        {
-            ProviderOptions = new ProviderOptions { ImageDetail = detail },
-        };
-        var prefix = new string('x', StepCall.MinContextCacheChars);
-        var image = new AttachedImage("a.png", "image/png", Png(10, 10), 10, 10, new string('0', 64));
-        var call = new StepCall("r", "m", 1, "R", agent, "i", prefix + "## 요청", new CallMeta(null, [])) { ContextPrefix = prefix, Images = [image] };
-
-        using (PromptCacheScope.Enter(PromptCacheMode.Context))
-            await client.GetResponseAsync([AgentRunner.WithImages(call)]);
-
-        var content = JsonNode.Parse(handler.Body!)!["messages"]!.AsArray().Last()!["content"]!.AsArray();
-        Assert.Equal(4, content.Count);
-        Assert.NotNull(content[0]!["prompt_cache_breakpoint"]); // 저장 지점은 첨부 자료 블록에 그대로
-        var part = content[2]!["image_url"]!;
-        Assert.StartsWith("data:image/png;base64,", part["url"]!.GetValue<string>());
-        Assert.Equal(detail, part["detail"]?.GetValue<string>());
     }
 }

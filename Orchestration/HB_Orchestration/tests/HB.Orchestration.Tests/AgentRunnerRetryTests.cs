@@ -65,7 +65,7 @@ public sealed class AgentRunnerRetryTests : IDisposable
     [Fact]
     public async Task DefaultMaxAttempts_IsTwo()
     {
-        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeResponse.Error(500)));
+        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeError.Status(500)));
 
         var result = await Runner().RunStepAsync(Call(client), CancellationToken.None);
 
@@ -79,7 +79,7 @@ public sealed class AgentRunnerRetryTests : IDisposable
     [InlineData(401)]
     public async Task ClientError_IsNotRetried(int status)
     {
-        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeResponse.Error(status)));
+        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeError.Status(status)));
 
         var result = await Runner().RunStepAsync(Call(client, maxAttempts: 5), CancellationToken.None);
 
@@ -107,7 +107,7 @@ public sealed class AgentRunnerRetryTests : IDisposable
     [Fact]
     public async Task RetryAfterTooLong_FailsWithoutWaiting()
     {
-        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeResponse.Error(429, new() { ["Retry-After"] = "600" })));
+        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeError.Status(429, TimeSpan.FromSeconds(600))));
 
         var result = await Runner().RunStepAsync(Call(client, maxAttempts: 3), CancellationToken.None);
 

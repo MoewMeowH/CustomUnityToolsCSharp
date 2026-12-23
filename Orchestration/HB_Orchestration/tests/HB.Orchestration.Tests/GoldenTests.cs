@@ -538,54 +538,6 @@ public sealed class GoldenTests
         Assert.Equal(1, h.Client.Calls); // b는 호출하지 않음
     }
 
-    [Theory]
-    [InlineData("\n## 첨부 코드\n코드\n\n## 요청\n봐 줘", "\n## 첨부 코드\n코드\n\n## 요청\n")] // 첨부가 앞인 형식
-    [InlineData("## 요청\n목적\n\n## 첨부 코드\n코드\n```", "## 요청\n목적\n\n## 첨부 코드\n코드\n")] // 요청이 앞인 예전 기록
-    [InlineData("한 줄\n\n", null)]                                                            // 끝 빈 줄은 마지막 줄로 안 셈
-    [InlineData("한 줄", null)]
-    public void Repeat_cache_prefix_is_everything_before_the_last_line(string prompt, string? expected) =>
-        Assert.Equal(expected, ModeRunner.RepeatCachePrefix(prompt));
-
-    [Fact]
-    public async Task Golden_run_puts_cache_point_before_last_line_when_provider_uses_context_cache()
-    {
-        using var h = new ModeRunnerHarness(Modes);
-        h.Options.Providers["fake"].PromptCache = PromptCacheMode.Context;
-        using var d = new GoldenDir();
-        var attachment = "\n## 첨부 코드 (서버가 디스크에서 읽음, 줄 번호 포함)\n\n### a.cs:1-1\n" + new string('x', StepCall.MinContextCacheChars) + "\n";
-        d.Add("a", input: attachment + "\n## 요청\n봐 줘");
-        h.Client.Script = [ScriptedChatClient.Reply(Answer)];
-
-        var (code, _, err) = await Cli(h, "run", "--dir", d.Root, "--yes");
-
-        Assert.True(code == 0, err);
-        var texts = h.Client.Received.Single().Messages.Single(m => m.Role == Microsoft.Extensions.AI.ChatRole.User)
-            .Contents.OfType<Microsoft.Extensions.AI.TextContent>().ToList();
-        Assert.Equal(2, texts.Count);
-        Assert.Equal(attachment + "\n## 요청\n", texts[0].Text);
-        Assert.Equal("봐 줘", texts[1].Text);
-        Assert.Equal(attachment + "\n## 요청\n봐 줘", texts[0].Text + texts[1].Text); // 이어 붙이면 원문 그대로
-    }
-
-    /// <summary>제공사 기본이 Off여도 골든 반복은 저장 지점을 둔다 (run_mode만 끔).</summary>
-    [Fact]
-    public async Task Golden_run_keeps_cache_point_when_provider_cache_is_off()
-    {
-        using var h = new ModeRunnerHarness(Modes);
-        h.Options.Providers["fake"].PromptCache = PromptCacheMode.Off;
-        using var d = new GoldenDir();
-        var attachment = "\n## 첨부 코드 (서버가 디스크에서 읽음, 줄 번호 포함)\n\n### a.cs:1-1\n" + new string('x', StepCall.MinContextCacheChars) + "\n";
-        d.Add("a", input: attachment + "\n## 요청\n봐 줘");
-        h.Client.Script = [ScriptedChatClient.Reply(Answer)];
-
-        var (code, _, err) = await Cli(h, "run", "--dir", d.Root, "--yes");
-
-        Assert.True(code == 0, err);
-        var texts = h.Client.Received.Single().Messages.Single(m => m.Role == Microsoft.Extensions.AI.ChatRole.User)
-            .Contents.OfType<Microsoft.Extensions.AI.TextContent>().ToList();
-        Assert.Equal(2, texts.Count);
-    }
-
     [Fact]
     public async Task Score_rejects_no_guidelines_flag()
     {

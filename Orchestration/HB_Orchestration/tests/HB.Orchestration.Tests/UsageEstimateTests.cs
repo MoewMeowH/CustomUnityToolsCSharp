@@ -145,7 +145,7 @@ public sealed class UsageEstimateTests : IDisposable
     [Fact]
     public async Task Marker_is_removed_after_failure_and_cancellation()
     {
-        await Runner().RunStepAsync(Call(new ScriptedChatClient(ScriptedChatClient.Throw(FakeResponse.Error(400)))), CancellationToken.None);
+        await Runner().RunStepAsync(Call(new ScriptedChatClient(ScriptedChatClient.Throw(FakeError.Status(400)))), CancellationToken.None);
 
         using var cts = new CancellationTokenSource();
         var canceling = new ScriptedChatClient(_ => { cts.Cancel(); throw new OperationCanceledException(cts.Token); });

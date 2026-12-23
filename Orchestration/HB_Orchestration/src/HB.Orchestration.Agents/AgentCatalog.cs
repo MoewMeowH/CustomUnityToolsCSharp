@@ -29,8 +29,7 @@ public sealed record OrchestrationSource(Func<OrchestrationOptions> Load, string
 /// <summary>
 /// 설정과 에이전트 목록.
 /// appsettings.json이 바뀌면 다음 호출 때 자동으로 다시 만든다 → 모델·에이전트 변경에 서버 재시작이 필요 없다.
-/// (API 키 환경 변수만은 프로세스 시작 때 정해지므로 바뀌어도 반영되지 않는다.)
-/// 한 에이전트 설정이 잘못돼도(키 누락 등) 그 에이전트만 건너뛴다.
+/// 한 에이전트 설정이 잘못돼도(없는 제공사 등) 그 에이전트만 건너뛴다.
 /// </summary>
 public sealed partial class AgentCatalog
 {
@@ -195,7 +194,7 @@ public sealed partial class AgentCatalog
         }
 
         if (agents.Count == 0)
-            _logger.LogWarning("사용 가능한 에이전트가 없습니다. appsettings.json과 API 키 환경 변수를 확인하세요.");
+            _logger.LogWarning("사용 가능한 에이전트가 없습니다. appsettings.json을 확인하세요.");
 
         // 단가 변경 구간 오류는 경고만 한다 (읽지 못한 변경은 적용하지 않음).
         foreach (var (model, price) in options.Pricing.Models)

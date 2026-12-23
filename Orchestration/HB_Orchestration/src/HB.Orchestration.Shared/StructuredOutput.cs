@@ -34,7 +34,7 @@ public sealed record StructuredOutputRecord
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Error { get; init; }
 
-    /// <summary>요청 방식: "schema"(response_format 강제) 또는 "prompt"(프롬프트로만 요청).</summary>
+    /// <summary>요청 방식: "schema"(JSON 스키마로 강제) 또는 "prompt"(프롬프트로만 요청).</summary>
     public required string RequestedBy { get; init; }
 
     /// <summary>원문을 고쳐서 읽었으면 그 내용 (예: "여는 { 누락"). 고치지 않았으면 null.</summary>

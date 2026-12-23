@@ -189,8 +189,6 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 
 `.mcp.json` 안에서는 경로를 `/`로 씁니다. `\`는 JSON에서 특수 문자입니다.
 
-API 키는 시스템 환경 변수로만 둡니다. 각 제공사 대시보드에서도 월 한도를 설정합니다.
-
 ## Unity CLI 연동 (지휘자가 직접 테스트)
 
 이 서버와는 독립적입니다. Claude Code가 터미널에서 `unity` CLI를 직접 쓰는 구조라 서버 코드 변경이 없습니다.

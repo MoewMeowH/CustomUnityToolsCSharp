@@ -30,7 +30,7 @@ Claude Code ──MCP──▶ HB.Orchestration.Mcp
 
 ## 빠른 시작
 
-**필요한 것**: Windows · .NET 10 SDK · Claude Code · 로그인한 Codex CLI(ChatGPT 구독). Gemini 단계가 있는 모드는 Antigravity CLI(Google 구독)가 더 필요하고, agy를 켠 HB_Chat 방에서만 돕니다. API 키는 키로 부르는 제공사를 직접 더할 때만 필요합니다.
+**필요한 것**: Windows · .NET 10 SDK · Claude Code · 로그인한 Codex CLI(ChatGPT 구독). Gemini 단계가 있는 모드는 Antigravity CLI(Google 구독)가 더 필요하고, agy를 켠 HB_Chat 방에서만 돕니다. API 키는 쓰지 않습니다.
 
 1. **빌드 · 시험**
    ```powershell
@@ -41,8 +41,6 @@ Claude Code ──MCP──▶ HB.Orchestration.Mcp
 3. **프로젝트에 연결** — 쓸 프로젝트 루트에 `project-files/.mcp.example.json`을 `.mcp.json`으로 복사하고 publish 폴더 경로를 넣습니다. 규칙 · 명령 · 훅은 `tools/Sync-ProjectFiles.ps1`로 복사합니다 → [프로젝트에 연결하기](manual/project-setup.md)
 4. **확인** — Claude Code에서 `/mcp`로 `hb-orchestration`이 연결됐는지 보고 "server_info 실행해줘".
 5. **대시보드** — 배치 메뉴 `2` (기본 http://localhost:5280).
-
-API 키 환경 변수를 새로 넣었으면 PC를 다시 시작하는 게 확실합니다 (프로그램은 켜질 때의 환경 변수만 봅니다).
 
 ## 폴더 구조
 

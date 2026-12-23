@@ -77,7 +77,7 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 
 ### Quota
 
-429 중 `insufficient_quota` · `credit_balance_exhausted`(메시지나 응답 본문)는 `ErrorKind.Quota`로 분류해 재시도하지 않습니다.
+CLI가 한도 소진 문구(usage limit 등)로 끝나면 `ErrorKind.Quota`로 분류해 재시도하지 않습니다.
 
 ```
 [실패] Quota — 크레딧/한도 소진, 충전 전까지 재실행 금지
@@ -86,7 +86,6 @@ tools/golden/run_golden.sh <라벨> <모드> [건너뛸 사례 ...]
 - 골든은 Quota가 나오면 남은 사례를 돌리지 않습니다.
 - 풀기: 한도가 초기화된 뒤 **그 제공사로 가는** 리뷰 사례 하나로 성공 기록을 남깁니다 (`--agents`로 연결해도 됩니다).
 - codex-cli의 run_mode · replay 사례는 소진 기록 뒤 1시간 동안 서버가 부르지 않습니다. 확인은 위처럼 리뷰 사례로 하거나 1시간 뒤에 합니다.
-- 판정은 OpenAI 문구 기준입니다. Gemini 한도 소진(RESOURCE_EXHAUSTED)은 지금도 RateLimit으로 재시도됩니다.
 
 ## 사례 폴더
 

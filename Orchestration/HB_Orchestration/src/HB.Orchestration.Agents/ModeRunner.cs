@@ -102,7 +102,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         // 빈 폴더 Codex는 자료 도구를 붙여 셸을 끈 실행만 — 자료 도구가 꺼져 있으면 셸이 켜진 채 돈다.
         if (plan.Where((_, i) => kinds[i] == StepKind.CodexEmpty).FirstOrDefault(p => p.Agent.ProviderOptions?.CodexEvidenceTools != true) is { } noTools)
             return ModeRunResult.Refused($"[모드 '{modeName}'] {noTools.Def.Role}@{noTools.Agent.Name}: context 없는 · 첨부 본문 방식 codex-cli 단계는 제공사 CodexEvidenceTools=true가 필요합니다 (셸을 끈 실행만 허용).");
-        // 첨부 본문을 프롬프트로 받는 단계(API · 빈 폴더 Codex)가 있을 때만 그 길이로 상한을 잰다 — 작업 폴더 단계만이면 복사 총량은 ReviewWorkFolder가 막는다 (/self-review C9 · sub_self C8).
+        // 첨부 본문을 프롬프트로 받는 단계(agy · 빈 폴더 Codex)가 있을 때만 그 길이로 상한을 잰다 — 작업 폴더 단계만이면 복사 총량은 ReviewWorkFolder가 막는다 (/self-review C9 · sub_self C8).
         var bodySteps = kinds.Where((k, i) => seesInput[i] && k is StepKind.Api or StepKind.CodexEmpty).Any();
 
         var (attached, contextError) = ContextLoader.Load(context, Options.Context, root, bodySteps ? maxChars : 0, ct);
@@ -126,10 +126,10 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
 
         // 작업 폴더 단계: context 파일을 통째로 작업 폴더에 복사하고, 프롬프트의 첨부 본문 대신 "주목할 범위"만 넣는다
         // (저장소 추적 파일 사본 + diff 본문).
-        // 빈 폴더 Codex 단계는 API 단계처럼 첨부 본문을 프롬프트로 받고, 따로 만든 빈 폴더에서 돈다.
+        // 빈 폴더 Codex 단계는 agy 단계처럼 첨부 본문을 프롬프트로 받고, 따로 만든 빈 폴더에서 돈다.
         if (cliPlan.Count > 0)
         {
-            // 크레딧 · 한도 소진 대체 규칙: 직전 판정 가능한 기록이 가까운 Quota면 부르지 않는다 (작업 폴더 제공사만 — API 제공사는 매 호출의 결과로 본다).
+            // 크레딧 · 한도 소진 대체 규칙: 직전 판정 가능한 기록이 가까운 Quota면 부르지 않는다 (작업 폴더 제공사만).
             // 단계에 대체 에이전트가 있으면 그 에이전트로 실행하고, 없으면 지휘자가 대신한다 (self-review.md).
             if (RecentQuota(cliPlan.Select(p => p.Agent.Provider).Distinct(), runner.LogPath, ClaudeCliQuotaHold, DateTimeOffset.Now) is { } quotaAt)
             {
@@ -361,7 +361,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     /// <summary>단계가 자료를 받는 길.</summary>
     private enum StepKind
     {
-        /// <summary>API 제공사: 첨부 본문을 프롬프트로, 작업 폴더 없음.</summary>
+        /// <summary>작업 폴더를 쓰지 않는 제공사(agy): 첨부 본문을 프롬프트로, 작업 폴더 없음.</summary>
         Api,
         /// <summary>codex-cli 저장소 방식: 저장소 사본 작업 폴더 + 주목 범위 · diff.</summary>
         CodexRepo,
@@ -510,12 +510,12 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
                 return (null, $"[모델별 덧붙임 읽기 실패] {step.Role}@{agent.Name}: {ex.GetType().Name}: {ex.Message} 파일을 닫거나 확인한 뒤 다시 호출하세요.");
             }
 
-            // 시스템 프롬프트 = 역할 + 출력 형식(구조화 출력) + 공통 규칙 (+ 지침). 매번 같은 앞부분이라 제공사 프롬프트 캐시에 걸린다.
+            // 시스템 프롬프트 = 역할 + 출력 형식(구조화 출력) + 공통 규칙 (+ 지침). 매번 같은 앞부분이 온다.
             // 모델별 덧붙임은 여기 넣지 않고 NewCall이 맨 마지막에 붙인다 (Debate 토론 규칙보다도 뒤 — /self-review f3ecfed5ff C3).
             var attach = role.UseGuidelines && !withoutGuidelines;
             plan.Add(new PlannedStep(step, agent,
                 role.Prompt + (role.Output?.PromptText ?? "") + Prompts.CommonRules + (attach ? guidelines.Text : ""),
-                ProvenanceBuilder.ForStep(guidelines, role.UseGuidelines, skipped: withoutGuidelines), mode.PromptCache, role.Output)
+                ProvenanceBuilder.ForStep(guidelines, role.UseGuidelines, skipped: withoutGuidelines), role.Output)
                 { Append = append, OutputSections = ModeStore.OutputSections(loaded, step.Role) });
         }
 
@@ -568,10 +568,8 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
 
         var runId = Guid.NewGuid().ToString("N")[..10];
         var meta = new CallMeta(null, []) { Reason = reason, Provenance = RunProvenance(plan!) };
-        // 골든은 같은 입력을 몇 분 간격으로 되풀이하므로 저장 지점을 둔다 — 모드 · 제공사 설정이 Off여도 Context로 (run_mode는 다시 읽히는 일이 드물어
-        // 제공사 기본을 Off로 둔다: 2026-11-04 집계 run_mode 읽기/쓰기 2% · 골든 82%). 정책이 없는 제공사(ProviderDefault)거나 첨부가 짧으면 AgentRunner가 그대로 · Off.
-        var step = plan!.Steps[0] with { PromptCache = PromptCacheMode.Context };
-        var call = NewCall(runId, modeName, 1, step, step.Instructions, new BuiltPrompt(prompt, RepeatCachePrefix(prompt)), meta) with { Tool = tool };
+        var step = plan!.Steps[0];
+        var call = NewCall(runId, modeName, 1, step, step.Instructions, new BuiltPrompt(prompt, null), meta) with { Tool = tool };
         return (runId, await runner.RunStepAsync(call, ct), null);
 
         static (string?, StepResult?, ModeRunResult?) Changed(string what) =>
@@ -609,18 +607,6 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         if (error is not null) return (null, error);
         if (FixedCodexWithoutEvidence(modeName, plan!) is { } codexError) return (null, codexError);
         return (plan, null);
-    }
-
-    /// <summary>
-    /// 같은 프롬프트를 통째로 되풀이할 때의 저장 지점: 마지막 줄 앞까지 (줄이 하나뿐이면 null).
-    /// 골든 input.md는 형식이 둘이다 (첨부가 앞 · 요청이 앞인 예전 기록). 회차마다 전체가 같으므로 어디서 나눠도 캐시에 걸리고,
-    /// 끝 가까이에서 나눠야 캐시되는 부분이 가장 크다. 두 블록을 이어 붙이면 원문 그대로다 (AgentRunner가 Prompt[prefix.Length..]로 자름).
-    /// </summary>
-    internal static string? RepeatCachePrefix(string prompt)
-    {
-        var body = prompt.TrimEnd();
-        var lastBreak = body.LastIndexOf('\n');
-        return lastBreak <= 0 ? null : prompt[..(lastBreak + 1)];
     }
 
     /// <summary>
@@ -686,7 +672,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             if (followUp.Step < 1 || followUp.Step > mode.Steps.Count || !string.Equals(mode.Steps[followUp.Step - 1].Role, original.Role, StringComparison.OrdinalIgnoreCase))
                 return Fail + $"modes.json의 {followUp.Step}단계가 원래 실행의 역할('{original.Role}')과 다릅니다.";
             // 그 단계 하나만, 원래 실행의 에이전트로 계획한다 (다른 단계·기본 에이전트가 지금 쓸 수 없어도 막히지 않게).
-            var single = new ModeDefinition { Flow = ModeFlow.Sequential, PromptCache = mode.PromptCache, Steps = [mode.Steps[followUp.Step - 1]] };
+            var single = new ModeDefinition { Flow = ModeFlow.Sequential, Steps = [mode.Steps[followUp.Step - 1]] };
             // 추론 강도도 원래 호출 값을 그대로 쓴다 (그 사이 설정이 바뀌어도 같은 조건으로 보충한다).
             // 원래 보내지 않았으면(이 기능 이전 기록 포함) 이번에도 보내지 않는다 — 아래 OmitReasoning.
             var (plan, planError) = BuildPlan(loaded, modeName, single, original.Agent is { } a ? [$"*={a}"] : null,
@@ -879,7 +865,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             : null;
 
     /// <summary>실행 계획의 한 단계. Guidelines는 이 단계 역할에 지침을 붙였는지 (기록용).</summary>
-    private sealed record PlannedStep(StepDefinition Def, AgentEntry Agent, string Instructions, GuidelinesProvenance Guidelines, PromptCacheMode? PromptCache, FindingFormat? Output)
+    private sealed record PlannedStep(StepDefinition Def, AgentEntry Agent, string Instructions, GuidelinesProvenance Guidelines, FindingFormat? Output)
     {
         /// <summary>이번 실행의 추론 강도 덮어쓰기. null이면 에이전트 설정.</summary>
         public ReasoningEffort? Reasoning { get; init; }
@@ -904,7 +890,6 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         {
             Checks = Options.ResponseChecks,
             ContextPrefix = prompt.ContextPrefix,
-            ModePromptCache = p.PromptCache,
             Images = prompt.Images,
             Output = p.Output,
             OutputSections = p.OutputSections,
@@ -914,7 +899,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     /// <summary>사용자 input과 서버가 읽은 첨부 자료·이미지. 프롬프트에서는 첨부가 먼저 온다.</summary>
     private sealed record PromptInput(string Request, string Context, IReadOnlyList<AttachedImage> Images);
 
-    /// <summary>한 단계가 받는 입력과 호출 정보 (섞인 모드에서 단계마다 다르다 — API 단계에는 작업 폴더를 싣지 않는다).</summary>
+    /// <summary>한 단계가 받는 입력과 호출 정보 (섞인 모드에서 단계마다 다르다 — agy 단계에는 작업 폴더를 싣지 않는다).</summary>
     private sealed record StepMaterial(PromptInput Input, CallMeta Meta);
 
     /// <summary>보낼 프롬프트. ContextPrefix는 Text의 앞부분(첨부 자료)이고 없으면 null. Images는 입력을 받는 단계에만 (없으면 null).</summary>
@@ -1109,7 +1094,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             if (!map.TryAdd(parts[0], effort!.Value))
                 return (map, $"추론 강도 '{parts[0]}'이(가) 두 번 왔습니다. 하나만 남기세요.");
         }
-        // 실제로 적용될 값으로 검사한다 (이름이 '*'보다 앞섬 — 적용 규칙과 같음): '*=max'에 API 에이전트만 따로 낮춘 조합은 통과.
+        // 실제로 적용될 값으로 검사한다 (이름이 '*'보다 앞섬 — 적용 규칙과 같음): '*=max'에 agy 에이전트만 따로 낮춘 조합은 통과.
         foreach (var step in plan)
             if ((map.TryGetValue(step.Agent.Name, out var applied) || map.TryGetValue("*", out applied))
                 && AgentSettings.EffortProviderError(step.Agent.ProviderOptions?.Type, applied) is { } providerError)

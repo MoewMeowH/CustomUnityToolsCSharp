@@ -13,7 +13,6 @@
 
 | 이름 | 제공사 | 모델 | 쓰는 곳 |
 |---|---|---|---|
-| `local` | local (Ollama) | `ollama list`의 모델 | 꺼 둠 (`Enabled: false`) |
 | `codex_cli_sol` | codex | gpt-6.1-sol | 기본 모드의 sol 자리 전부 — 리뷰 · sub_* · 반박 · 판정 · 성능 · preflight A · 탐색 · 실효성 · 지시서 검토 (ChatGPT 구독, [codex-cli 제공사](#codex-cli-제공사-sol-자리)) |
 | `codex_cli_sol62` | codex | gpt-6.2-sol | 교체용 (기본 모드에는 없음) |
 | `codex_cli_astra62` | codex | gpt-6.2-astra | 교체용 (기본 모드에는 없음) |
@@ -25,11 +24,10 @@
 
 agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서만 돕니다 (밖이면 바로 실패, agy가 스스로 올라가면 카나리를 다시 돌릴 때까지 실패). 강도는 모델 이름 끝에 붙습니다 (`agy models`).
 
-제공사는 셋입니다. 2026-12-19부터 API 호출 제공사(OpenAI · Gemini · Fireworks API)는 원본 설정에 두지 않습니다 — `openai-compatible` 코드는 `local`이 쓰므로 아래 필드 설명과 함께 남아 있습니다. `claude-cli`(Claude API 키)와 `openai-responses`(웹검색 단계) 제공사는 2026-12-22에 코드까지 지웠습니다. 예전 호출 기록은 대시보드에서 그대로 보입니다.
+제공사는 둘입니다. 모두 구독 CLI입니다. API로 부르던 제공사(`openai-compatible` · `claude-cli` · `openai-responses`)는 코드까지 지웠습니다 — 설정에 남아 있으면 그 에이전트만 `(사용불가)`가 되고 나머지는 그대로 돕니다. 예전 호출 기록은 대시보드에서 그대로 보입니다.
 
 | 제공사 | Type |
 |---|---|
-| `local` | `openai-compatible` |
 | `codex` | `codex-cli` |
 | `agy` | `agy-cli` |
 
@@ -38,7 +36,7 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 알아 둘 것:
 
 - **`MaxOutputTokens`는 넉넉하게** (1만 이상 권장). 응답 상한인데, **추론 모델은 생각 토큰도 포함**됩니다. 낮게 잡으면 답변 없이 끝나고, 서버가 `[빈 응답]` 실패로 기록합니다. 폭주 방지용으로만 씁니다.
-- 키가 없거나 설정이 틀린 에이전트는 그것만 건너뜁니다. 서버는 정상 시작하고, `list_modes`에 `(사용불가)`로 표시됩니다.
+- 설정이 틀린 에이전트는 그것만 건너뜁니다. 서버는 정상 시작하고, `list_modes`에 `(사용불가)`로 표시됩니다.
 - **저장하면 바로 반영됩니다.** 서버가 호출 때마다 파일 수정 시각을 보고, 바뀌었으면 설정 · 에이전트를 다시 읽습니다. 재시작은 필요 없습니다.
   - JSON이 깨졌으면 이전 설정으로 계속 동작하고, `list_modes` · `server_info`에 경고가 뜹니다.
 - 대시보드 **모드** 화면에서 추가 · 수정 · 삭제할 수 있습니다 ([대시보드](dashboard.md)). **이름을 바꾸면 그 이름을 쓰는 modes.json 단계도 같이 바뀝니다.**
@@ -61,36 +59,14 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 
 | 키 | 생략하면 | 의미 |
 |---|---|---|
-| `Type` | — | 아래 Type 표 |
+| `Type` | — | `codex-cli` ([codex-cli 제공사](#codex-cli-제공사-sol-자리)) · `agy-cli` |
 | `ExecutablePath` | npm 전역 설치 → PATH | `codex-cli` 전용. 실행 파일 절대 경로 |
-| `Endpoint` | (OpenAI는 비움) | API 주소. 아래 주소 표 |
-| `ApiKeyEnv` | (로컬처럼 키가 필요 없으면 생략) | API 키를 담은 **환경 변수 이름** (`OPENAI_API_KEY` · `GEMINI_API_KEY` · `FIREWORKS_API_KEY`). 키 값은 서버 프로세스가 시작될 때 물려받은 값만 보입니다 |
-| `TimeoutSeconds` | SDK 기본 100초 | 요청 하나의 네트워크 타임아웃(초). 에이전트에 값이 없을 때 적용 |
+| `TimeoutSeconds` | 100초 | 호출 하나의 시간 상한(초). 에이전트에 값이 없을 때 적용 |
 | `MaxAttempts` | 2 | 한 단계의 최대 시도 횟수 (첫 시도 포함). 에이전트에 값이 없을 때 적용 |
-| `PromptCache` | `ProviderDefault` | 프롬프트 캐시 방식. 아래 [프롬프트 캐시](#프롬프트-캐시-promptcache) |
-| `ImageDetail` | 보내지 않음 (= 제공사 기본값) | 이미지 부분에 실을 `detail` 값 (OpenAI: `auto` · `low` · `high` · `original`) |
-| `Stream` | `false` | `openai-compatible` 전용. 응답을 스트리밍으로 받아 한 응답으로 합칩니다. 원본 설정은 `gemini`에만 켭니다 — 스트리밍이 아니면 carbon · argon 출력이 32,768 토큰(추론 포함)에서 끊깁니다 |
 | `StructuredOutput` | `Prompt` | 구조화 출력 요청 방식. 아래 [구조화 출력](#구조화-출력-structuredoutput) |
 | `MonthlyCreditUsd` · `CreditResetDay` | 없음 · 1일 | 대시보드 첫 화면 플랫폼 표에 지난 갱신일(매달 1~28)부터의 사용량을 크레딧 대비로 보입니다. 호출 기록으로 센 값이고 서버 동작에는 쓰지 않습니다 |
 
-`ImageDetail`이 제공사 단위인 까닭: Gemini OpenAI 호환 엔드포인트가 이 필드를 문서화하지 않습니다.
-
-**Type**
-
-| 값 | 뜻 |
-|---|---|
-| `openai-compatible` | Chat Completions — OpenAI · Gemini · Fireworks · Ollama · LM Studio |
-| `codex-cli` | 아래 [codex-cli 제공사](#codex-cli-제공사-sol-자리) |
-
-**Endpoint**
-
-| 제공사 | 주소 |
-|---|---|
-| OpenAI | (비움) |
-| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` |
-| Fireworks | `https://api.fireworks.ai/inference/v1` |
-| Ollama | `http://localhost:11434/v1` |
-| LM Studio | `http://localhost:1234/v1` |
+`Endpoint` · `ApiKeyEnv` · `ImageDetail`은 예전 설정을 대시보드가 읽을 때 쓰는 칸입니다. 서버는 `codex-cli` 제공사에 `ApiKeyEnv`가 있으면 그 에이전트를 막을 때만 봅니다.
 
 ### 에이전트 (`Agents[].*`)
 
@@ -100,28 +76,13 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 | `Provider` | — | 위 `Providers`의 이름 |
 | `Model` | — | 제공사의 모델 ID |
 | `MaxOutputTokens` | 제한 없음 | 응답 상한 |
-| `TimeoutSeconds` | 제공사 값 → SDK 기본 100초 | 요청 하나의 네트워크 타임아웃(초). 긴 응답을 쓰는 모델(sol 등)만 길게 잡을 때 씁니다. 대시보드 에이전트 표의 "타임아웃(초)" 칸 |
+| `TimeoutSeconds` | 제공사 값 → 100초 | 호출 하나의 시간 상한(초). 긴 응답을 쓰는 모델(sol 등)만 길게 잡을 때 씁니다. 대시보드 에이전트 표의 "타임아웃(초)" 칸 |
 | `MaxAttempts` | 제공사 값 → 2 (= 최대 1회 재시도) | 한 단계의 최대 시도 횟수 (첫 시도 포함, 1~5). 아래 [재시도](#재시도) |
 | `Enabled` | 켬 | `false`면 끕니다 |
 | `Vision` | `true` | 이미지 입력을 받는 모델인지. `false`인 에이전트가 낀 모드에 `images`가 오면 실행 전에 거절합니다 |
 | `StructuredOutput` | 제공사 값 → `Prompt` | 아래 [구조화 출력](#구조화-출력-structuredoutput) |
 | `ReasoningEffort` | 보내지 않음 | 추론 강도. 아래 [추론 강도](#추론-강도-reasoningeffort) |
 | `Work` | 끔 | `true`면 작업 모드(`Work` 모드, `work_main`) 전용 에이전트 — codex 제공사만, 시도는 1회로 고정. Work 에이전트는 작업 모드에서만, 작업 모드는 Work 에이전트만 씁니다 (교체 `agents`도 같은 규칙). 아래 [작업 모드](#작업-모드-work) |
-
-### 프롬프트 캐시 (`PromptCache`)
-
-OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니다 (모르는 필드 오류가 날 수 있습니다).
-
-| 값 | 동작 |
-|---|---|
-| `ProviderDefault` (생략) | 손대지 않습니다. OpenAI는 입력 전부를 캐시에 쓰고, 쓰기분을 입력의 1.25배로 청구합니다 |
-| `Off` | 쓰지 않습니다. 읽기 할인도 없습니다 |
-| `Context` | 첨부 자료가 약 3,000자 이상이면 그 끝에만 저장 지점을 둡니다. 짧으면 `Off`와 같습니다 |
-
-캐시는 30분 보관됩니다.
-
-- 같은 첨부로 30분 안에 다시 물으면 첨부 부분이 0.05배(sol)로 읽힙니다.
-- 30분이 지나 다시 쓰면 그 1회는 1.25배입니다.
 
 ### 구조화 출력 (`StructuredOutput`)
 
@@ -130,10 +91,10 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 | 값 | 동작 |
 |---|---|
 | `Prompt` | 시스템 프롬프트에만 JSON 형식을 적습니다 |
-| `Schema` | 거기에 `response_format: json_schema`(strict)까지 보내 강제합니다 |
+| `Schema` | 거기에 JSON 스키마까지 넘겨 강제합니다 (codex-cli의 `--output-schema`) |
 
-- 모델이 `Schema`를 지원하지 않으면 400 → 그 단계가 실패합니다. 자동으로 `Prompt`로 다시 보내지 않으니, 이 값을 `Prompt`로 바꿉니다.
-- 기본 설정: 에이전트 단위로 `codex_cli_*`가 `Schema`(codex-cli는 `--output-schema`로), `agy_cli_*`는 `Prompt`입니다 ([modes.md](modes.md) "구조화 출력").
+- `Schema`가 거절되면 그 단계가 실패합니다. 자동으로 `Prompt`로 다시 보내지 않습니다.
+- 기본 설정: 에이전트 단위로 `codex_cli_*`가 `Schema`, `agy_cli_*`는 `Prompt`입니다 ([modes.md](modes.md) "구조화 출력").
 
 ### 추론 강도 (`ReasoningEffort`)
 
@@ -142,8 +103,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 - **에이전트 전용**입니다. 같은 제공사라도 모델마다 받는 값이 달라 제공사 기본값은 없습니다.
 - 비우면 보내지 않는다 = 제공사 · 모델 기본값.
 - 목록에 없는 값이면 그 에이전트를 건너뜁니다.
-- `max`는 codex-cli 에이전트만 받습니다. 그 밖의 제공사에 주면 설정은 그 에이전트를 건너뛰고, `run_mode` 덮어쓰기 · 대시보드 저장은 오류로 돌려줍니다 (MEAI에 max 값이 없어 API로는 보내지 않음).
-- 나가는 필드: Chat Completions의 `reasoning_effort`.
+- `max`는 codex-cli 에이전트만 받습니다. 그 밖의 제공사에 주면 설정은 그 에이전트를 건너뛰고, `run_mode` 덮어쓰기 · 대시보드 저장은 오류로 돌려줍니다.
 
 덮어쓰기:
 
@@ -151,7 +111,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 - 골든은 `--reasoning`으로 덮어씁니다.
 - followUp은 원래 호출 값을 그대로 씁니다.
 
-**주의**: 추론 토큰도 `MaxOutputTokens` 안에 들어갑니다. 강도를 올리면 상한에 닿아 본문 없이 끝날 수 있습니다. 원본 설정의 sol · argon · deepseek는 64,000입니다.
+**주의**: 추론 토큰도 `MaxOutputTokens` 안에 들어갑니다. 강도를 올리면 상한에 닿아 본문 없이 끝날 수 있습니다.
 
 어디서 보나:
 
@@ -159,35 +119,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 - `list_modes` 에이전트 줄에 설정 값이 보입니다.
 - 대시보드 에이전트 편집에서도 고칩니다.
 
-제공사별 받는 값:
-
-| 제공사 | 받는 값 |
-|---|---|
-| OpenAI gpt-6.1-sol | low~xhigh (none · minimal은 400, 기본 medium) |
-| Gemini OpenAI 호환 | low~high (xhigh 매핑 없음, 3.x · 4는 끌 수 없음) |
-| Fireworks | low~xhigh · none (모델별 기본값 문서 없음) |
-| codex-cli gpt-6.3-astra | low~max (none은 서버가 먼저 막음, 기본 medium) |
-
-**Gemini OpenAI 호환의 특이점**
-
-- **강도를 비우면 모델 기본값으로 돕니다** (공식 문서: carbon · argon · 3.8-flash는 medium, hydrogen은 high). 골든 리뷰 사례로 잰 추론 토큰 (2026-11-15):
-
-  | 모델 | 비움 | medium |
-  |---|---|---|
-  | gemini-3.8-flash (9건) | 142,482 | 117,618 |
-  | gemini-4-hydrogen (9건) | 132,388 | 65,937 |
-  | gemini-4-carbon (8건) | 139,408 | 136,441 |
-  | gemini-4-argon (1건) | 0 | 0 |
-
-  - argon은 비움 · medium 모두 추론 토큰이 잡히지 않았고, high를 명시한 호출에서만 잡혔습니다 (2026-10-25, 2,440 · 6,265).
-- 추론 토큰을 usage의 `total_tokens`에만 넣습니다. 그래서 서버는 Gemini 제공사(엔드포인트 generativelanguage.googleapis.com)에서만, 추론 칸이 없고 total > prompt + completion이면:
-  - 그 차이를 `ReasoningTokens`로 기록하고
-  - `OutputTokens`에 더합니다 (비용이 출력 단가로 잡힙니다).
-- **crash_main 분류 · preflight B · preflight_check는 2026-11-15 ~ 12-18에 `gemini_high_carbon`이었습니다 (그 전에는 `gemini_high_argon`, 2026-12-19부터 `agy_cli_neon`).** ReasoningEffort가 비어 있어 모델 기본값(medium)으로 추론합니다.
-  - carbon은 추론이 길어질 수 있습니다: 골든 리뷰 사례 하나에서 추론 30,726 토큰 · 373초 (제공사 `TimeoutSeconds` 600초가 호출 전체 상한).
-  - `gemini_high_argon`은 교체용으로 남겼습니다. ReasoningEffort가 비어 있어 추론 토큰이 잡히지 않습니다 (위 표). high를 명시하면 비용 약 6배 · 시간 약 10배입니다.
-  - 에이전트 이름은 호출 기록(provenance)과 이어져 있어 그대로 둡니다.
-  - appsettings 에이전트의 `Note` 칸에도 같은 설명이 있습니다. `Note`는 서버가 읽지 않는 메모 칸이고, 주석과 달리 대시보드 저장 때 지워지지 않습니다.
+모델이 받는 값: codex-cli gpt-6.3-astra는 low~max (none은 서버가 먼저 막음, 기본 medium). agy는 강도가 모델 이름에 들어 있습니다.
 
 ### 예산 · 첨부 · 이미지
 
@@ -205,6 +137,7 @@ OpenAI Chat Completions 전용입니다. 다른 제공사에는 넣지 않습니
 | `Images.MaxDimension` | 1024 | 긴 변 px 상한 |
 
 - `Budget.FreeProviders`: 설정 값은 기본값 뒤에 **덧붙습니다**. 그래서 `local`은 항상 빠집니다 (`[]`로 써도 마찬가지).
+  - 지금 설정에 `local` 제공사는 없습니다. 예전 호출 기록을 집계에서 빼려고 기본값에 남겨 두었습니다.
   - 예전 키 `DailyTokenLimit` · `DailyCostLimitUsd`(하루 토큰 · 비용 상한)는 없어졌습니다. 남아 있어도 무시합니다.
 - `Budget.MaxInputChars`: Debate는 토론자가 매 턴 요청 전체를 받으므로 비용이 턴 수만큼 곱해집니다.
 - `Context.DenyPatterns`의 내장 목록은 항상 적용됩니다:
@@ -442,7 +375,7 @@ codex-cli 단계가 자료를 받는 길입니다.
 | 값 | 작업 폴더 | 프롬프트 | 쓰는 곳 |
 |---|---|---|---|
 | `Repository` (비우면 이것) | 저장소 추적 파일 사본 (+ 원본 자료 모드) | 요청 + 주목 범위 · diff 본문 | 코드 리뷰 — review_* · perf_* · sub_* · preflight_p1 |
-| `Prompt` | 빈 폴더 | 요청 + 첨부 본문 (API 단계와 같음) | 문서를 다 읽어야 하는 판정 · 설계 — design_* · research · crash_check · parallel · work_order · preflight_p2 · p3 · perf |
+| `Prompt` | 빈 폴더 | 요청 + 첨부 본문 | 문서를 다 읽어야 하는 판정 · 설계 — design_* · research · crash_check · parallel · work_order · preflight_p2 · p3 · perf |
 
 - 입력을 보지 않는 단계(`Sees: "Previous"` 등)와 context 없는 실행도 빈 폴더입니다.
 - 빈 폴더에도 자료 도구(`hb_evidence`)를 붙여 셸을 끄고 사후 검사를 겁니다 — 작업 폴더 없이 부르면 셸이 켜진 채 임시 폴더에서 돌기 때문입니다. 그래서 제공사 `CodexEvidenceTools`가 꺼져 있으면 빈 폴더 단계는 실행 전에 거절합니다. 원본 자료 정책은 넘기지 않습니다.
@@ -472,15 +405,16 @@ codex-cli 단계가 자료를 받는 길입니다.
 
 ## 재시도
 
-SDK 자동 재시도(기본 3회, 기록에 안 남음)는 끄고 서버가 직접 재시도합니다.
+서버가 직접 재시도합니다. 종류는 CLI 출력의 문구로 가릅니다.
 
 | 오류 | 재시도 | 기록의 `ErrorKind` |
 |---|---|---|
-| 네트워크 타임아웃, 408 | O | `Timeout` |
-| 429 요청 과다 | O (`Retry-After` · `retry-after-ms`를 따름, **30초를 넘으면 기다리지 않고 실패**) | `RateLimit` |
+| 시간 초과 | O | `Timeout` |
+| 429 요청 과다 | O (제공사가 대기 시간을 알려 주면 따르고, **30초를 넘으면 기다리지 않고 실패**) | `RateLimit` |
 | 5xx | O | `Server` |
-| 연결 실패 (응답 없음) | O | `Network` |
-| 그 외 4xx (400 · 401 · 402 크레딧 부족 · 404 …) | X — 다시 보내도 같습니다 | `Client` |
+| 연결 · 파이프가 끊김 | O | `Network` |
+| 한도 소진 | X — 풀릴 때까지 같습니다 | `Quota` |
+| 그 외 거절 (모델 · 인자 · 로그인 오류 …) | X — 다시 보내도 같습니다 | `Client` |
 | 사용자 취소 | X — 시도 기록을 남기고 중단 | `Canceled` |
 | 프로세스 강제 종료 (작업 중지 · 세션 종료) | X | `Lost` (다음 정리 때, 아래 [끊긴 호출 비용 추정](#끊긴-호출-비용-추정)) |
 | 빈 응답 | X — 원인이 출력 상한이라 같습니다 | — |
@@ -619,7 +553,7 @@ SDK 자동 재시도(기본 3회, 기록에 안 남음)는 끄고 서버가 직�
 
 해시 범위:
 
-- 서버가 에이전트(MAF)에 넘긴 문자열까지입니다. HTTP 요청 본문(JSON 이스케이프)은 해시하지 않습니다.
+- 서버가 에이전트(MAF)에 넘긴 문자열까지입니다. CLI에 넘기는 인자 · 표준 입력의 모양은 해시하지 않습니다.
 - `settings`의 해시는 실행 시점에 파일을 다시 읽은 값이 아니라 **지금 적용 중인 설정의 바이트**입니다.
   - 다시 읽기에 실패해 이전 설정이 적용 중이면, 이전 바이트의 해시와 `reloadError`가 남습니다.
   - 환경 변수(`Orchestration__…`)로 덮어쓴 값은 잡히지 않습니다.
@@ -674,4 +608,3 @@ dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --compact-log [calls.jsonl 경�
 | modes.json (모드 · 역할 · 에이전트 배치) | 없음 — 다음 호출부터 반영 |
 | appsettings.json (에이전트 · 모델 · 제공사 · 단가) | 없음 — 다음 호출부터 반영 |
 | 서버 코드 (publish) | 배치가 MCP 서버만 종료 → Claude Code에서 `/mcp`로 재연결 ([setup.md](setup.md#publish와-실행-중인-claude-code)). Claude Code · 대화는 그대로 |
-| **API 키 환경 변수** | **PC 재시작** (직접). 환경 변수는 프로그램이 시작될 때 물려받는 값이라, Unity Hub · Toolbox 같은 트레이 프로그램까지 새로 떠야 확실합니다 |

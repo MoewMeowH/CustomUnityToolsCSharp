@@ -124,7 +124,7 @@ public sealed class FollowUpTests
     {
         var (h, runId) = await FirstRun();
         using var _ = h;
-        h.Client.Script = [ScriptedChatClient.Reply(FirstAnswer), ScriptedChatClient.Throw(new HttpRequestException("끊김")), ScriptedChatClient.Reply(SecondAnswer)];
+        h.Client.Script = [ScriptedChatClient.Reply(FirstAnswer), ScriptedChatClient.Throw(new IOException("끊김")), ScriptedChatClient.Reply(SecondAnswer)];
         var failed = await FollowUp(h, runId, ["1-N1"]);
         Assert.Contains("[실패]", failed);
 

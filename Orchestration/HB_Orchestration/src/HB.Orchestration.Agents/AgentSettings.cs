@@ -5,10 +5,10 @@ namespace HB.Orchestration.Agents;
 /// <summary>에이전트 값 → 제공사 값 → 기본값 순으로 실제 적용 값을 정한다. 우선순위를 한곳에 모아 둔다.</summary>
 public static class AgentSettings
 {
-    /// <summary>OpenAI SDK(System.ClientModel)의 기본 네트워크 타임아웃. 설정이 없을 때 실제로 적용되는 값.</summary>
+    /// <summary>설정이 없을 때 적용되는 호출 하나의 시간 상한.</summary>
     public static readonly TimeSpan SdkDefaultTimeout = TimeSpan.FromSeconds(100);
 
-    /// <summary>요청 하나의 네트워크 타임아웃. 0 이하 값은 설정하지 않은 것으로 본다.</summary>
+    /// <summary>호출 하나의 시간 상한. 0 이하 값은 설정하지 않은 것으로 본다.</summary>
     public static TimeSpan ResolveTimeout(AgentOptions agent, ProviderOptions? provider)
     {
         var seconds = Positive(agent.TimeoutSeconds) ?? Positive(provider?.TimeoutSeconds);
@@ -38,7 +38,7 @@ public static class AgentSettings
 
     /// <summary>
     /// 추론 강도 max. MEAI ReasoningEffort에는 값이 없어(11.1.0까지) 범위 밖 값으로 나타낸다.
-    /// API 어댑터로 가면 안 되므로 codex-cli만 받는다 (<see cref="EffortProviderError"/>).
+    /// codex-cli만 받는다 (<see cref="EffortProviderError"/>).
     /// </summary>
     public const ReasoningEffort Max = (ReasoningEffort)100;
 

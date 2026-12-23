@@ -133,7 +133,7 @@
 | 지시서 | `work_order_main` | sol \| helium | `/work-order` |
 | 실행 전 점검 | `preflight_p1` · `p2` · `p3` · `preflight_check` · `preflight_perf` | 단계 모드 (B · check는 neon) | `/preflight` |
 
-neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google 구독)입니다. HB_Chat에서 agy를 켠 방에서만 돌고, Vision이 없어 `images`를 붙이면 실행 전에 거절됩니다. 2026-12-19부터 API 호출 에이전트(OpenAI · Gemini API · DeepSeek)는 기본 설정에 없습니다.
+neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google 구독)입니다. HB_Chat에서 agy를 켠 방에서만 돌고, Vision이 없어 `images`를 붙이면 실행 전에 거절됩니다. API로 부르는 에이전트는 없습니다.
 
 **예전 이름**
 
@@ -153,18 +153,11 @@ neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google �
 | `Steps` | 배열 | 단계 목록 (아래 표) |
 | `Return` | `Last`(기본) / `All` | Claude에게 돌려줄 범위. `Last`는 끝 단계(다른 단계가 기다리지 않는 단계)와 실패한 단계 — Sequential은 마지막 하나, Concurrent는 전부 |
 | `MaxInputChars` | 숫자 | 이 모드의 입력 길이 상한. 없으면 `Budget.MaxInputChars` |
-| `PromptCache` | `Off` / `Context` / 없음 | 이 모드의 프롬프트 캐시 방식 (아래) |
 | `RequireOwnReview` | `true` / 없음 | `true`면 `run_mode`의 `ownReview`가 필수 (review 계열). `list_modes`에 `[ownReview 필수]` 표시 |
 | `RequireContext` | `true` / 없음 | `true`면 context 없이 부를 수 없습니다 (기본 모드: `sub_*` 넷). 없으면 codex-cli 단계는 context 없이 빈 폴더에서 돕니다 |
 | `MaxRounds` (Debate) | 1~5 | 최대 회차. 1회차 = 두 토론자가 한 번씩. 기본 2, 서버 절대 상한 5 |
 | `HistoryWindow` (Debate) | 숫자 | 각 턴이 볼 직전 발언 수 (기본 2). 판정자는 항상 전체 |
 | `Work` | `true` / 없음 | 작업 모드 — 단계 하나 · Sequential · `FallbackAgent` 없음 · codex 제공사의 `Work` 에이전트만. 어기면 실행 전 설정 오류 (아래 [작업 모드](#작업-모드-work_main--work_revert)) |
-
-`PromptCache`:
-
-- 없으면 제공사 설정(`Providers.<이름>.PromptCache`)을 따릅니다. 제공사가 정책 없음(`ProviderDefault`)이면 무시합니다.
-- 같은 첨부를 30분 안에 다시 보내지 않는 모드는 `Off`로 둡니다 (쓰기 1.25배만 내지 않게).
-- 기본 modes.json에서 `Off`인 모드: preflight 단계 5개 · `parallel_main` · `work_order_main` · `work_main`.
 
 `RequireOwnReview`가 `true`인 기본 모드: `review_main` · `review_high` · `perf_main` · `perf_high` · `crash_main` · `crash_check` · `work_order_main` · `preflight_p1` · `preflight_check` · `preflight_perf`.
 
@@ -180,7 +173,7 @@ neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google �
 | `FallbackAgent` | 에이전트 이름 | 한도 소진(Quota)이면 같은 입력으로 대신 부를 에이전트 (기본 모드에는 없음) |
 | `CodexMaterial` | `Repository`(없으면) / `Prompt` | codex-cli 단계의 자료 방식 — 저장소 사본 + 주목 범위 / 첨부 본문 + 빈 폴더. [agents.md 자료 방식](agents.md#자료-방식-stepdefinitioncodexmaterial) |
 
-codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니다 (단계마다 입력을 따로 만든다).
+codex-cli 단계는 agy 단계와 한 모드에 섞을 수 있습니다 (단계마다 입력을 따로 만든다).
 
 | `Sees` 값 | 보는 것 |
 |---|---|
@@ -425,7 +418,7 @@ review 계열(`Reviewer` · `PerfReviewer`)의 응답을 JSON으로 받아 지�
 
 ### 자료 보충 재질문 (`run_mode`의 `followUp`)
 
-API 에이전트에게는 직접 코드를 읽는 도구를 두지 않습니다. 경로 검사를 통과해도 외부 전송 허가는 아니기 때문입니다. 대신 지휘자가 요청을 보고 로컬에서 찾아 **승인한 범위만** 보냅니다. (codex-cli는 작업 폴더 · 자료 도구로 읽습니다 — [agents.md](agents.md#codex-cli-제공사-sol-자리).)
+agy 에이전트와 빈 폴더에서 도는 codex-cli 단계는 받은 본문만 봅니다. 모자란 코드는 지휘자가 요청을 보고 로컬에서 찾아 **승인한 범위만** 보냅니다. (저장소 방식인 codex-cli 단계는 작업 폴더 · 자료 도구로 읽습니다 — [agents.md](agents.md#codex-cli-제공사-sol-자리).)
 
 ```
 run_mode(mode, input, context, reason, followUp: { runId, step, requests: ["1-N1", …] })
@@ -437,7 +430,6 @@ run_mode(mode, input, context, reason, followUp: { runId, step, requests: ["1-N1
   - 보충 자료 (`context`)
   - 지휘자 메모 (`input`)
   - 보충 지시
-- 앞부분이 원래 호출과 같아 제공사 프롬프트 캐시에 걸립니다.
 - **codex-cli**는 assistant 메시지를 받지 않아 `## 앞 호출 프롬프트` · `## 앞 응답` · 보충을 **한 user 글**로 합쳐 새로 부릅니다 (캐시는 기대하지 않음). 보충 자료는 원래 단계의 자료 방식대로 — 저장소 방식이고 보충 context가 있으면 새 저장소 사본 + 주목 범위, 아니면 빈 폴더 + 본문 (빈 폴더는 제공사 `CodexEvidenceTools=true` 필요). 최근 한도 소진 기록이 있으면 부르지 않습니다.
 - 계획은 그 단계 하나만, 원래 실행의 에이전트로 다시 조립합니다.
 - 시스템 프롬프트 해시가 원래 호출과 다르면 결과에 `(주의: 시스템 프롬프트가 원래 실행 때와 다르다)`.

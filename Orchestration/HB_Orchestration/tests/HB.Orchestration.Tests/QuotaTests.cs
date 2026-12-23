@@ -1,4 +1,3 @@
-using System.ClientModel;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Agents.Providers;
 using HB.Orchestration.Shared;
@@ -10,40 +9,11 @@ namespace HB.Orchestration.Tests;
 /// <summary>크레딧·한도 소진(Quota) 재시도·연속 실행 방지.</summary>
 public sealed class QuotaTests
 {
-    /// <summary>2026-10-19 실제 오류 문구 그대로.</summary>
-    private static ClientResultException QuotaError() =>
-        new("HTTP 429 (insufficient_quota: credit_balance_exhausted)", new FakeResponse(429));
-
-    // ── 분류 ──────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void Insufficient_quota_429_is_quota_and_not_retried()
-    {
-        var f = RetryClassifier.Classify(QuotaError(), CancellationToken.None);
-        Assert.Equal((ErrorKind.Quota, false, 429), (f.Kind!.Value, f.Retryable, f.Status));
-    }
-
-    [Fact]
-    public void Quota_code_only_in_response_body_is_also_quota()
-    {
-        var body = """{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}""";
-        var f = RetryClassifier.Classify(new ClientResultException("HTTP 429", new FakeResponse(429, body: body)), CancellationToken.None);
-        Assert.Equal(ErrorKind.Quota, f.Kind);
-    }
-
-    [Fact]
-    public void Plain_429_stays_rate_limit_and_retried()
-    {
-        var body = """{"error":{"message":"Rate limit reached","code":"rate_limit_exceeded"}}""";
-        var f = RetryClassifier.Classify(new ClientResultException("HTTP 429", new FakeResponse(429, body: body)), CancellationToken.None);
-        Assert.Equal((ErrorKind.RateLimit, true), (f.Kind!.Value, f.Retryable));
-    }
-
     [Fact]
     public async Task Quota_failure_calls_once_and_says_do_not_rerun()
     {
         using var h = new ModeRunnerHarness();
-        var client = new ScriptedChatClient(ScriptedChatClient.Throw(QuotaError()));
+        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeError.Quota()));
         var agent = new AgentEntry(new AgentOptions { Name = "a", Provider = "openai", Model = "m", MaxAttempts = 3 }, client);
         var runner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, h.LogPath);
 
@@ -59,7 +29,7 @@ public sealed class QuotaTests
     public async Task Rate_limit_then_quota_stops_retrying_with_quota_text()
     {
         using var h = new ModeRunnerHarness();
-        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeResponse.Error(429)), ScriptedChatClient.Throw(QuotaError()));
+        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeError.Status(429)), ScriptedChatClient.Throw(FakeError.Quota()));
         var agent = new AgentEntry(new AgentOptions { Name = "a", Provider = "openai", Model = "m", MaxAttempts = 5 }, client);
         var runner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, h.LogPath);
 
@@ -74,7 +44,7 @@ public sealed class QuotaTests
     public async Task Plain_429_is_retried_up_to_max_attempts()
     {
         using var h = new ModeRunnerHarness();
-        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeResponse.Error(429)));
+        var client = new ScriptedChatClient(ScriptedChatClient.Throw(FakeError.Status(429)));
         var agent = new AgentEntry(new AgentOptions { Name = "a", Provider = "openai", Model = "m", MaxAttempts = 3 }, client);
         var runner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, h.LogPath);
 
@@ -107,7 +77,7 @@ public sealed class QuotaTests
         using var h = new ModeRunnerHarness(Modes);
         h.Client.Script = [
             ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}"""),
-            ScriptedChatClient.Throw(QuotaError()),
+            ScriptedChatClient.Throw(FakeError.Quota()),
             ScriptedChatClient.Throw(new InvalidOperationException("다른 오류")),
         ];
 
@@ -163,7 +133,7 @@ public sealed class QuotaTests
         using var h = new ModeRunnerHarness(Modes);
         using var d = new Dir();
         d.Add("a"); d.Add("b"); d.Add("c");
-        h.Client.Script = [ScriptedChatClient.Throw(QuotaError()), ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
+        h.Client.Script = [ScriptedChatClient.Throw(FakeError.Quota()), ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
 
         var (code, _, err) = await Cli(h, "run", "all", "--dir", d.Root, "--yes");
 
