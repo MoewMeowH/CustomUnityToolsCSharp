@@ -36,8 +36,5 @@ public sealed class SubagentsModel(CallLogCache log, SubagentResultsService serv
         if (!string.IsNullOrEmpty(Id)) Selected = Snapshot.Views.FirstOrDefault(v => v.Result.Key == Id);
     }
 
-    public static string ProjectName(string? dir) =>
-        string.IsNullOrEmpty(dir) ? "-" : Path.GetFileName(dir.TrimEnd('/', '\\'));
-
     public static string Percent(double rate) => $"{rate * 100:0}%";
 }

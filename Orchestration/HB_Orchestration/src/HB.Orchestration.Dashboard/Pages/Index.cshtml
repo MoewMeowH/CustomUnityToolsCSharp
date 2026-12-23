@@ -1,7 +1,7 @@
 @page
 @model IndexModel
 @{
-    ViewData["Title"] = "HB Orchestration · 호출 기록";
+    ViewData["Title"] = "HB Orchestration · 실행 기록";
     var maxDaily = Model.Daily.Count == 0 ? 1 : Math.Max(1, Model.Daily.Max(d => d.Tokens));
 }
 @section Head {
@@ -132,7 +132,7 @@
                         }
                     </td>
                     <td><span class="badge">@IndexModel.ProviderOf(c)</span> <span class="mono">@c.Model</span>@if (c.ReasoningEffort is { } effort) {<span class="muted" title="보낸 추론 강도"> · @effort</span>}</td>
-                    <td>@IndexModel.ProjectName(c.ProjectDir)</td>
+                    <td>@FolderName.Of(c.ProjectDir)</td>
                     <td>
                         @if (c.Warnings.Count > 0)
                         {

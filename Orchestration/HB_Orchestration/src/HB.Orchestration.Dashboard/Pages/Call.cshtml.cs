@@ -41,10 +41,10 @@ public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessions
 
     public List<ProvenanceRow> ProvenanceRows { get; private set; } = [];
 
-    /// <summary>이 호출이 속한 Claude Code 세션 (세션 기록 화면의 연결 결과). 없으면 null.</summary>
+    /// <summary>이 호출이 속한 Claude Code 세션 (세션 화면의 연결 결과). 없으면 null.</summary>
     public (string SessionId, RunLinkKind Kind)? Session { get; private set; }
 
-    /// <summary>이 실행이 이어진 채팅방 (ChatRoomService.RunRooms — 판정 화면 · /Room/Run과 같은 규칙). 없으면 null.</summary>
+    /// <summary>이 실행이 이어진 세션 (ChatRoomService.RunRooms — 판정 화면 · /Room/Run과 같은 규칙). 없으면 null.</summary>
     public RunRoom? Room { get; private set; }
 
     public IActionResult OnGet(string id)
@@ -113,7 +113,7 @@ public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessions
     }
 
     /// <summary>
-    /// run_mode 연결(세션 기록 화면과 같은 것)과 채팅방. 채팅방은 run_mode 연결이 없어도 record_verdicts runId로 이어질 수 있다 (/self-review 기록 등).
+    /// run_mode 연결(세션 화면과 같은 것)과 이어진 세션. 이어진 세션은 run_mode 연결이 없어도 record_verdicts runId로 이어질 수 있다 (/self-review 기록 등).
     /// </summary>
     private ((string, RunLinkKind)?, RunRoom?) FindSessionAndRoom(string runId, IReadOnlyList<CallRecord> all)
     {

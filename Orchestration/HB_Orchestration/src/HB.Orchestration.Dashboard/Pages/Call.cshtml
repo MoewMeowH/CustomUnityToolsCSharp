@@ -57,20 +57,20 @@
     {
         <div><div class="label">시도</div><div class="value"><span class="badge warn">@(c.Attempt ?? 1) / @Model.StepAttempts</span></div></div>
     }
-    <div><div class="label">프로젝트</div><div class="value mono" title="@c.ProjectDir">@IndexModel.ProjectName(c.ProjectDir)</div></div>
+    <div><div class="label">프로젝트</div><div class="value mono" title="@c.ProjectDir">@FolderName.Of(c.ProjectDir)</div></div>
     <div>
         <div class="label">Claude 세션</div>
         <div class="value">
             @if (Model.Session is { } ses)
             {
-                <a class="mono" href="/ClaudeSession?id=@ses.SessionId">@ClaudeSessionsModel.Short(ses.SessionId)</a>
+                <a class="mono" href="/Room/@ses.SessionId#run-@c.RunId">@ses.SessionId[..8]</a>
                 <span class="badge @(ses.Kind == HB.Orchestration.Shared.RunLinkKind.Estimated ? "warn" : null)">@(ses.Kind == HB.Orchestration.Shared.RunLinkKind.Confirmed ? "확정" : "추정")</span>
-                @if (Model.Room is { } room) { <a href="/Room/@room.SessionId#run-@c.RunId">채팅방에서 보기</a> }
+                @if (Model.Room is { } room && room.SessionId != ses.SessionId) { <a href="/Room/@room.SessionId#run-@c.RunId">판정을 남긴 세션</a> }
             }
             else if (Model.Room is { } verdictRoom)
             {
                 <span class="muted">record_verdicts로 이어짐</span>
-                <a href="/Room/@verdictRoom.SessionId#run-@c.RunId">채팅방에서 보기</a>
+                <a href="/Room/@verdictRoom.SessionId#run-@c.RunId">세션 보기</a>
             }
             else
             {

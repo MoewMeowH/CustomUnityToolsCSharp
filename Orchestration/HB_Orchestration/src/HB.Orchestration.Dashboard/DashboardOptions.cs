@@ -46,17 +46,14 @@ public sealed class DashboardOptions
 
     /// <summary>
     /// Claude Code 세션 기록 폴더 (projects). 비우면 CLAUDE_CONFIG_DIR/projects → %USERPROFILE%/.claude/projects.
-    /// 'Claude 세션' 화면이 읽기만 한다.
+    /// 세션 화면이 읽기만 한다.
     /// </summary>
     public string? ClaudeProjectsDir { get; set; }
 
-    /// <summary>'Claude 세션' 화면에서 읽을 최근 세션 기록 수 (수정 시각 순). 기본 50.</summary>
+    /// <summary>세션 화면 한 쪽에 보일 세션 수. 기본 50.</summary>
     public int ClaudeSessionLimit { get; set; } = 50;
 
-    /// <summary>채팅방 · 방 목록 실시간 갱신 간격(초). 0이면 끔. 기본 3.</summary>
-    public int RoomPollSeconds { get; set; } = 3;
-
-    /// <summary>'채팅방' 화면의 스티커 (폴더 · 태그 → 파일 · 자동 스티커). 폴더 경로는 appsettings.local.json에 둔다.</summary>
+    /// <summary>세션 화면의 스티커 (폴더 · 태그 → 파일 · 자동 스티커). 폴더 경로는 appsettings.local.json에 둔다.</summary>
     public StickerOptions Stickers { get; set; } = new();
 
     /// <summary>
@@ -65,7 +62,7 @@ public sealed class DashboardOptions
     /// </summary>
     public string? ChatAppRoomsPath { get; set; }
 
-    /// <summary>채팅 앱 주소 (방 목록 · 채팅방의 "앱에서 열기" 링크). 비우면 링크 없이 표시만.</summary>
+    /// <summary>채팅 앱 주소 ("앱에서 열기" 링크). 비우면 링크 없이 앱 방의 대화도 여기서 보인다.</summary>
     public string? ChatAppUrl { get; set; } = "http://localhost:5290";
 
     public string ResolvedLogPath => string.IsNullOrWhiteSpace(LogPath) ? CallLog.DefaultPath : LogPath;

@@ -1,35 +1,51 @@
 using System.Diagnostics;
 using HB.Orchestration.Shared;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Dashboard.Pages;
 
-/// <summary>살아 있는 MCP 서버(= Claude Code 세션)별 모드 실행 횟수. 한도는 없다 (2026-10-20 세션 한도 제거).</summary>
-public sealed class SessionsModel(IOptions<DashboardOptions> options, ModesConfigService modes) : PageModel
+/// <summary>세션 목록 (폴더로 거르고 쪽을 나눈다)과 지금 떠 있는 MCP 서버.</summary>
+public sealed class SessionsModel(IOptions<DashboardOptions> options, ModesConfigService modes, ChatRoomService rooms, ChatAppRooms appRooms) : PageModel
 {
     public sealed record ModeUsage(string Mode, int Used);
 
-    public sealed record SessionView(SessionState State, bool OldBuild, List<ModeUsage> Usage);
+    public sealed record ServerView(SessionState State, bool OldBuild, List<ModeUsage> Usage);
 
-    public List<SessionView> Sessions { get; private set; } = [];
-    public string Folder => SessionFiles.FolderFor(options.Value.ResolvedLogPath);
-    public DateTimeOffset? CurrentBuild { get; private set; }
-    public int Cleaned { get; private set; }
+    /// <summary>이 폴더에서 연 세션만 (전체 경로). 비우면 모두.</summary>
+    [BindProperty(SupportsGet = true)] public string? Folder { get; set; }
 
-    public void OnGet() => Build();
+    /// <summary>쪽 (1부터).</summary>
+    [BindProperty(SupportsGet = true)] public int P { get; set; } = 1;
 
-    private void Build()
+    public ChatRoomService.SessionPage List { get; private set; } = null!;
+    public List<ServerView> Servers { get; private set; } = [];
+
+    /// <summary>그 세션이 채팅 앱(HB_Chat)의 방이면 그 방.</summary>
+    public ChatAppRoom? AppRoom(ChatRoomService.SessionRow r) => appRooms.For(r.Session.FileSessionId);
+
+    /// <summary>거르기를 유지한 채 쪽만 바꾼 주소.</summary>
+    public string PageUrl(int page) =>
+        string.IsNullOrEmpty(Folder) ? $"?P={page}" : $"?Folder={Uri.EscapeDataString(Folder)}&P={page}";
+
+    public void OnGet()
     {
-        CurrentBuild = modes.CurrentServerBuild;
+        List = rooms.List(Folder, P);
+        ReadServers();
+    }
 
-        foreach (var state in SessionFiles.ReadAll(Folder).OrderByDescending(s => s.StartedAt))
+    private void ReadServers()
+    {
+        var folder = SessionFiles.FolderFor(options.Value.ResolvedLogPath);
+        var current = modes.CurrentServerBuild;
+
+        foreach (var state in SessionFiles.ReadAll(folder).OrderByDescending(s => s.StartedAt))
         {
             // 강제 종료된 서버가 남긴 파일은 정리한다.
             if (!IsAlive(state))
             {
-                SessionFiles.Delete(Folder, state.Pid);
-                Cleaned++;
+                SessionFiles.Delete(folder, state.Pid);
                 continue;
             }
 
@@ -41,10 +57,10 @@ public sealed class SessionsModel(IOptions<DashboardOptions> options, ModesConfi
                 .OrderBy(u => u.Mode, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            var oldBuild = CurrentBuild is { } current && state.ServerBuild is { } build
-                           && (current - build).Duration() > TimeSpan.FromSeconds(2);
+            var oldBuild = current is { } newest && state.ServerBuild is { } build
+                           && (newest - build).Duration() > TimeSpan.FromSeconds(2);
 
-            Sessions.Add(new SessionView(state, oldBuild, usage));
+            Servers.Add(new ServerView(state, oldBuild, usage));
         }
     }
 
@@ -62,7 +78,4 @@ public sealed class SessionsModel(IOptions<DashboardOptions> options, ModesConfi
             return false;
         }
     }
-
-    public static string ProjectName(string? dir) =>
-        string.IsNullOrEmpty(dir) ? "-" : Path.GetFileName(dir.TrimEnd('/', '\\'));
 }

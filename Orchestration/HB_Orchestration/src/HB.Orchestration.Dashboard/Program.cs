@@ -21,7 +21,7 @@ builder.Services.AddSingleton<CallLogCache>();
 builder.Services.AddSingleton<VerdictLogCache>();
 builder.Services.AddSingleton<RiderProjects>();
 builder.Services.AddSingleton<ClaudeSessionsService>();
-builder.Services.AddHostedService<ClaudeSessionsWarmup>(); // 첫 Claude 세션 화면이 기록 전체를 읽느라 멈추지 않게
+builder.Services.AddHostedService<ClaudeSessionsWarmup>(); // 첫 세션 화면이 기록 전체를 읽느라 멈추지 않게
 builder.Services.AddSingleton<SubagentResultsService>();
 builder.Services.AddSingleton(sp => new StickerCatalog(() => sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<DashboardOptions>>().CurrentValue.Stickers));
 builder.Services.AddSingleton<ChatRoomService>();
@@ -29,6 +29,7 @@ builder.Services.AddSingleton<ChatAppRooms>();
 
 var app = builder.Build();
 app.MapRazorPages();
+app.MapOldSessionPages();
 app.MapStickerImages();
 app.MapLibFiles();
 app.Run();

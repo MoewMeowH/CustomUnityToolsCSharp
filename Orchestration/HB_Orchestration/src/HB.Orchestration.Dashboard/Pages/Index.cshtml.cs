@@ -147,9 +147,6 @@ public sealed class IndexModel(IOptions<DashboardOptions> options, CallLogCache 
     /// <summary>예전(GptAgents 시절) 기록은 Provider가 없으므로 openai로 본다.</summary>
     public static string ProviderOf(CallRecord c) => c.Provider ?? "openai";
 
-    public static string ProjectName(string? dir) =>
-        string.IsNullOrEmpty(dir) ? "-" : Path.GetFileName(dir.TrimEnd('/', '\\'));
-
     public static string Preview(string? text, int max = 90)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";

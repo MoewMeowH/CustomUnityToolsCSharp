@@ -12,7 +12,7 @@ public sealed class VerdictsModel(CallLogCache log, VerdictLogCache verdicts, Ch
 
     public VerdictSummary Summary { get; private set; } = null!;
 
-    /// <summary>runId → 이어진 채팅방. 이어지지 않은 실행(골든 등)에는 방 링크를 두지 않는다.</summary>
+    /// <summary>runId → 이어진 세션. 이어지지 않은 실행(골든 등)에는 세션 링크를 두지 않는다.</summary>
     public IReadOnlyDictionary<string, RunRoom> Rooms { get; private set; } = new Dictionary<string, RunRoom>();
 
     public void OnGet()
@@ -26,7 +26,7 @@ public sealed class VerdictsModel(CallLogCache log, VerdictLogCache verdicts, Ch
         catch (Exception ex)
         {
             // 세션 기록은 부가 정보다. 읽지 못해도 판정은 보여 준다 (링크만 빠진다).
-            logger.LogWarning(ex, "판정 화면: 채팅방 연결을 읽지 못함");
+            logger.LogWarning(ex, "판정 화면: 세션 연결을 읽지 못함");
         }
     }
 
