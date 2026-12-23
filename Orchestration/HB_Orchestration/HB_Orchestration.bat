@@ -173,7 +173,7 @@ rem (2026-10-22: it printed "Input redirection is not supported" and publish wen
 rem set /p with No as the default: empty input, end of input or anything but Y cancels.
 rem "publish --yes" skips the question (for runs without a console).
 if /i "%ASSUME_YES%"=="1" (
-    echo [Info] --yes given: stopping the MCP server without asking.
+    if defined FORCE (echo [Info] --force given: stopping the MCP server without asking.) else echo [Info] --yes given: stopping the MCP server without asking.
     exit /b 0
 )
 set "ANSWER="
@@ -183,23 +183,29 @@ if /i "%ANSWER%"=="YES" exit /b 0
 exit /b 1
 
 :check_inflight
-rem Asks the freshly built server which agent calls are running. Stopping the server loses their answers
+rem Asks the freshly built server which agent runs and calls are going on: 0 none, 3 some, anything else unknown. Stopping the server loses their answers
 rem (already paid for) and leaves work_main without a way to revert, so only --force goes on.
 dotnet "%BUILT_DLL%" --inflight
-if "%errorlevel%"=="0" exit /b 0
+set "INFLIGHT=%errorlevel%"
+if "%INFLIGHT%"=="0" exit /b 0
 if defined FORCE (
-    echo [WARN] --force given: going on. The calls above are lost.
+    echo [WARN] --force given: going on. Anything still running is lost.
     exit /b 0
 )
-echo [ERROR] Agent calls are running, or their state could not be read - see above.
-echo         Try again when they are done, or use --force to stop them anyway.
+if "%INFLIGHT%"=="3" (
+    echo [ERROR] Agent runs are going on - see above.
+    echo         Try again when they are done, or use --force to stop them anyway.
+    exit /b 1
+)
+echo [ERROR] Could not tell whether agent runs are going on - see above. Waiting does not fix this.
+echo         Make sure nothing is running, delete the file named above and try again, or use --force.
 exit /b 1
 
 :confirm_baseline
 rem Same default as confirm_stop: anything but Y keeps the baseline, so the list shows again on the next
 rem publish. "publish --yes" has no one reading the list, so it never counts as reviewed.
 if /i "%ASSUME_YES%"=="1" (
-    echo [Info] --yes given: the list above stays unreviewed and shows again on the next publish.
+    echo [Info] Not asked: the list above stays unreviewed and shows again on the next publish.
     exit /b 0
 )
 set "ANSWER="
@@ -394,7 +400,11 @@ fc /b "%MODES_SRC%" "%MODES_LIVE%" >nul 2>nul && (
 )
 echo.
 echo Lines that differ: - live now, + after the change
-powershell -NoProfile -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Compare-Object (Get-Content -LiteralPath $env:MODES_LIVE -Encoding UTF8) (Get-Content -LiteralPath $env:MODES_SRC -Encoding UTF8) | Sort-Object { $_.InputObject.ReadCount } | ForEach-Object { $(if ($_.SideIndicator -eq '<=') { '- ' } else { '+ ' }) + $_.InputObject }"
+rem git diff also shows moved lines - the order of the steps decides which agent runs first.
+git -c core.autocrlf=false --no-pager diff --no-index --no-ext-diff --no-textconv --no-color --ignore-cr-at-eol -U0 -- "%MODES_LIVE%" "%MODES_SRC%"
+set "DIFF_EXIT=%errorlevel%"
+if "%DIFF_EXIT%"=="0" echo Only the line endings differ.
+if not "%DIFF_EXIT%"=="0" if not "%DIFF_EXIT%"=="1" echo [WARN] Could not show the difference. Compare the two files above before you answer.
 echo.
 call :confirm_modes || (
     echo [Info] Cancelled. The live modes.json was not changed.
