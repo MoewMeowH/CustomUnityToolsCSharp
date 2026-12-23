@@ -381,8 +381,8 @@ public static class ReviewWorkFolder
         // 목록 = 추적 파일 + .gitignore 밖 새 파일 — 새로 만든 파일은 보이고 무시 파일(개인 설정 · 산출물 · 사내 자료)은 빠진다 (/cross-review 9d03bc8d2b, 사용자 결정).
         foreach (var a in new[] { "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "ls-files", "-z", "--cached", "--others", "--exclude-standard" }) psi.ArgumentList.Add(a);
         // XDG_CONFIG_HOME은 남긴다 — 목록 범위가 무시 규칙으로 정해지므로 전역 무시 파일($XDG_CONFIG_HOME/git/ignore)이 빠지면 안 된다.
-        // 자료 서버에는 Codex가 MCP 서버 env로 이 값을 넘긴다 (CodexCliChatClient.Arguments).
-        foreach (var (k, v) in Providers.CodexCliChatClient.ChildEnvironment(npmMarker: false))
+        // 자료 서버에는 Codex가 MCP 서버 env로 이 값을 넘긴다 (CodexArguments.Review).
+        foreach (var (k, v) in Providers.CodexArguments.ChildEnvironment(npmMarker: false))
             if (v is null && !k.Equals(XdgConfigHome, StringComparison.OrdinalIgnoreCase)) psi.Environment.Remove(k);
         return psi;
     }

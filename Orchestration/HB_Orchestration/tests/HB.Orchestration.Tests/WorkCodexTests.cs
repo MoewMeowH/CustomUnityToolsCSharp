@@ -22,7 +22,7 @@ public sealed class WorkCodexTests
     public void Work_arguments_open_shell_in_sandbox_and_attach_servers_without_values()
     {
         var spec = Spec(Server("probe", new() { ["API_TOKEN"] = "secret-value" }, 30), Server("plain"));
-        var args = CodexCliChatClient.WorkArguments(Settings, ReasoningEffort.High, "역할 프롬프트", spec);
+        var args = CodexArguments.Work(Settings, ReasoningEffort.High, "역할 프롬프트", spec);
         var line = string.Join(" ", args);
         Assert.Equal("workspace-write", args[args.IndexOf("-s") + 1]);
         Assert.Equal(@"C:\room\sub", args[args.IndexOf("-C") + 1]);
@@ -48,7 +48,7 @@ public sealed class WorkCodexTests
         Assert.Contains("--skip-git-repo-check", args);
         Assert.Equal("-", args[^1]);
 
-        var none = CodexCliChatClient.WorkArguments(Settings, null, "", Spec());
+        var none = CodexArguments.Work(Settings, null, "", Spec());
         Assert.DoesNotContain(none, a => a.StartsWith("mcp_servers.", StringComparison.Ordinal) || a.StartsWith("shell_environment_policy", StringComparison.Ordinal));
     }
 
@@ -56,7 +56,7 @@ public sealed class WorkCodexTests
     public void Work_environment_is_allow_list_plus_server_values()
     {
         var spec = Spec(Server("probe", new() { ["API_TOKEN"] = "v1" }), Server("other", new() { ["OTHER_KEY"] = "v2" }));
-        var env = CodexCliChatClient.WorkEnvironment(spec, ["PATH", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY", "TEMP"]);
+        var env = CodexArguments.WorkEnvironment(spec, ["PATH", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY", "TEMP"]);
         Assert.Null(env["AWS_SECRET_ACCESS_KEY"]);
         Assert.Null(env["OPENAI_API_KEY"]);
         Assert.False(env.ContainsKey("PATH"));          // 지우지 않음 = 그대로

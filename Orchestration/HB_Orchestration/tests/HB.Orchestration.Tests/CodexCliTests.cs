@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Agents.Providers;
+using HB.Orchestration.Shared;
 using HB.Orchestration.Tests.Fakes;
 using Microsoft.Extensions.AI;
 
@@ -48,7 +49,7 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Arguments_are_read_only_isolated_and_json()
     {
-        var args = CodexCliChatClient.Arguments(Settings, ReasoningEffort.Medium, "역할\n\"따옴표\"", "C:\\ws", "C:\\t\\schema.json");
+        var args = CodexArguments.Review(Settings, ReasoningEffort.Medium, "역할\n\"따옴표\"", "C:\\ws", "C:\\t\\schema.json");
 
         Assert.Equal(["exec", "--json", "--ephemeral", "--ignore-user-config"], args[..4]);
         Assert.Contains("windows.sandbox=\"unelevated\"", args);
@@ -58,9 +59,9 @@ public sealed class CodexCliTests : IDisposable
         Assert.Equal("read-only", args[args.IndexOf("-s") + 1]);
         Assert.Equal("C:\\ws", args[args.IndexOf("-C") + 1]);
         Assert.Equal("gpt-6.1-sol", args[args.IndexOf("-m") + 1]);
-        foreach (var feature in CodexCliChatClient.DisabledFeatures)
+        foreach (var feature in CodexArguments.DisabledFeatures)
             Assert.Equal("--disable", args[args.IndexOf(feature) - 1]);
-        Assert.Equal(9, CodexCliChatClient.DisabledFeatures.Count);
+        Assert.Equal(9, CodexArguments.DisabledFeatures.Count);
         Assert.Contains("model_reasoning_effort=\"medium\"", args);
         Assert.Contains("developer_instructions=\"역할\\n\\\"따옴표\\\"\"", args);
         Assert.Equal("C:\\t\\schema.json", args[args.IndexOf("--output-schema") + 1]);
@@ -71,7 +72,7 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Max_effort_is_passed_to_codex()
     {
-        var args = CodexCliChatClient.Arguments(Settings, AgentSettings.Max, "역할", "C:\\ws", null);
+        var args = CodexArguments.Review(Settings, AgentSettings.Max, "역할", "C:\\ws", null);
 
         Assert.Equal("-c", args[args.IndexOf("model_reasoning_effort=\"max\"") - 1]);
     }
@@ -79,7 +80,7 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Arguments_omit_effort_instructions_and_schema_when_absent()
     {
-        var args = CodexCliChatClient.Arguments(Settings, null, "", "C:\\ws", null);
+        var args = CodexArguments.Review(Settings, null, "", "C:\\ws", null);
 
         Assert.DoesNotContain(args, a => a.StartsWith("model_reasoning_effort", StringComparison.Ordinal));
         Assert.DoesNotContain(args, a => a.StartsWith("developer_instructions", StringComparison.Ordinal));
@@ -91,21 +92,21 @@ public sealed class CodexCliTests : IDisposable
     {
         var workspace = Path.Combine(_dir, "snapshot");
         var host = Path.Combine(_dir, "HB.Orchestration.Mcp.dll");
-        var args = CodexCliChatClient.Arguments(Settings, null, "", workspace, null, host);
+        var args = CodexArguments.Review(Settings, null, "", workspace, null, host);
         Assert.Contains("mcp_servers.hb_evidence.required=true", args);
         Assert.Contains("features.shell_tool=false", args);
-        Assert.DoesNotContain("features.shell_tool=false", CodexCliChatClient.Arguments(Settings, null, "", workspace, null));
-        Assert.Contains("mcp_servers.hb_evidence.args=[" + CodexCliChatClient.TomlString(host) + ",\"--review-evidence\"," + CodexCliChatClient.TomlString(workspace) + "]", args);
-        Assert.DoesNotContain(CodexCliChatClient.Arguments(Settings, null, "", workspace, null), a => a.StartsWith("mcp_servers."));
+        Assert.DoesNotContain("features.shell_tool=false", CodexArguments.Review(Settings, null, "", workspace, null));
+        Assert.Contains("mcp_servers.hb_evidence.args=[" + CodexArguments.TomlString(host) + ",\"--review-evidence\"," + CodexArguments.TomlString(workspace) + "]", args);
+        Assert.DoesNotContain(CodexArguments.Review(Settings, null, "", workspace, null), a => a.StartsWith("mcp_servers."));
     }
 
     [Fact]
     public void Evidence_apphost_does_not_require_dotnet_from_child_path()
     {
         var host = Path.Combine(_dir, "HB.Orchestration.Mcp.exe");
-        var args = CodexCliChatClient.Arguments(Settings, null, "", _dir, null, host);
-        Assert.Contains("mcp_servers.hb_evidence.command=" + CodexCliChatClient.TomlString(host), args);
-        Assert.Contains("mcp_servers.hb_evidence.args=[\"--review-evidence\"," + CodexCliChatClient.TomlString(_dir) + "]", args);
+        var args = CodexArguments.Review(Settings, null, "", _dir, null, host);
+        Assert.Contains("mcp_servers.hb_evidence.command=" + CodexArguments.TomlString(host), args);
+        Assert.Contains("mcp_servers.hb_evidence.args=[\"--review-evidence\"," + CodexArguments.TomlString(_dir) + "]", args);
     }
 
     [Fact]
@@ -113,9 +114,9 @@ public sealed class CodexCliTests : IDisposable
     {
         var host = Path.Combine(_dir, "HB.Orchestration.Mcp.exe");
         var source = new ReviewEvidenceSource(Path.Combine(_dir, "original"), ["company/**", "*.keystore"]);
-        var args = CodexCliChatClient.Arguments(Settings, null, "", _dir, null, host, source);
+        var args = CodexArguments.Review(Settings, null, "", _dir, null, host, source);
         var policy = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(source.DenyPatterns)));
-        Assert.Contains("mcp_servers.hb_evidence.args=[\"--review-evidence-original\"," + CodexCliChatClient.TomlString(source.Root) + "," + CodexCliChatClient.TomlString(policy) + "]", args);
+        Assert.Contains("mcp_servers.hb_evidence.args=[\"--review-evidence-original\"," + CodexArguments.TomlString(source.Root) + "," + CodexArguments.TomlString(policy) + "]", args);
         Assert.Equal(_dir, args[args.IndexOf("-C") + 1]);
     }
 
@@ -124,8 +125,8 @@ public sealed class CodexCliTests : IDisposable
     {
         var runtime = Path.Combine(_dir, "dotnet.exe");
         File.WriteAllText(runtime, "placeholder");
-        Assert.Equal(runtime, CodexCliChatClient.ResolveEvidenceRuntime(runtime, ""));
-        Assert.False(Assert.Throws<CliException>(() => CodexCliChatClient.ResolveEvidenceRuntime(null, "")).Retryable);
+        Assert.Equal(runtime, CodexEvidence.ResolveRuntime(runtime, ""));
+        Assert.False(Assert.Throws<CliException>(() => CodexEvidence.ResolveRuntime(null, "")).Retryable);
     }
 
     [Theory]   // 드라이브 루트는 이미 구분자로 끝난다 — 접두사에 하나 더 붙이면 모든 경로가 밖으로 보인다 (3e02602ff0 F2)
@@ -140,16 +141,16 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Original_evidence_server_gets_xdg_config_home_without_widening_codex_env()   // 자료 서버 git 목록도 사본과 같은 전역 무시 규칙 (3e02602ff0 F1 · 556a41088d C2 · C3)
     {
-        Assert.DoesNotContain("XDG_CONFIG_HOME", CodexCliChatClient.KeptEnvironment);   // Codex 본 실행 · 셸 환경은 그대로
+        Assert.DoesNotContain("XDG_CONFIG_HOME", CodexEnvironment.Kept);   // Codex 본 실행 · 셸 환경은 그대로
         var old = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
         var xdg = Path.Combine(_dir, "xdg \"cfg\"");
         Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", xdg);
         try
         {
             var host = Path.Combine(_dir, "HB.Orchestration.Mcp.exe");
-            var original = CodexCliChatClient.Arguments(Settings, null, "", _dir, null, host, new ReviewEvidenceSource(Path.Combine(_dir, "original"), []));
-            Assert.Contains("mcp_servers.hb_evidence.env={ XDG_CONFIG_HOME = " + CodexCliChatClient.TomlString(xdg) + " }", original);
-            var snapshot = CodexCliChatClient.Arguments(Settings, null, "", _dir, null, host);
+            var original = CodexArguments.Review(Settings, null, "", _dir, null, host, new ReviewEvidenceSource(Path.Combine(_dir, "original"), []));
+            Assert.Contains("mcp_servers.hb_evidence.env={ XDG_CONFIG_HOME = " + CodexArguments.TomlString(xdg) + " }", original);
+            var snapshot = CodexArguments.Review(Settings, null, "", _dir, null, host);
             Assert.DoesNotContain(snapshot, a => a.StartsWith("mcp_servers.hb_evidence.env=", StringComparison.Ordinal));
         }
         finally { Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", old); }
@@ -165,8 +166,8 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Shell_command_in_evidence_run_discards_the_answer()   // 셸을 끈 실행인데 명령이 나오면 판이 바뀐 것 — fail-closed (/cross-review 9d03bc8d2b)
     {
-        Assert.NotNull(CodexCliChatClient.Parse(Ok(Events()), Settings.Model, "test"));
-        var error = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(Events()), Settings.Model, "test", shellDisabled: true));
+        Assert.NotNull(CodexResult.Parse(Ok(Events()), Settings.Model, "test"));
+        var error = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(Events()), Settings.Model, "test", shellDisabled: true));
         Assert.Contains("셸 명령 1건", error.Message);
         Assert.False(error.Retryable);
     }
@@ -178,8 +179,8 @@ public sealed class CodexCliTests : IDisposable
     {
         var started = Ev(new { type = "item.started", item = new { id = "item_9", type, server } });
         var events = string.Join("\n", Events().Split('\n').Where(l => !l.Contains("command_execution")).Append(started)) + "\n";
-        Assert.NotNull(CodexCliChatClient.Parse(Ok(events), Settings.Model, "test"));   // 셸을 끄지 않은 실행에서는 그대로 받는다
-        Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(events), Settings.Model, "test", shellDisabled: true));
+        Assert.NotNull(CodexResult.Parse(Ok(events), Settings.Model, "test"));   // 셸을 끄지 않은 실행에서는 그대로 받는다
+        Assert.Throws<CliException>(() => CodexResult.Parse(Ok(events), Settings.Model, "test", shellDisabled: true));
     }
 
     [Fact]
@@ -192,8 +193,8 @@ public sealed class CodexCliTests : IDisposable
         File.WriteAllText(Path.Combine(inside, name), "planted");
         File.WriteAllText(Path.Combine(outside, name), "placeholder");
 
-        Assert.Equal(Path.Combine(outside, name), CodexCliChatClient.ResolveEvidenceRuntime(null, inside + Path.PathSeparator + outside, root));
-        Assert.Throws<CliException>(() => CodexCliChatClient.ResolveEvidenceRuntime(Path.Combine(inside, name), inside, root));
+        Assert.Equal(Path.Combine(outside, name), CodexEvidence.ResolveRuntime(null, inside + Path.PathSeparator + outside, root));
+        Assert.Throws<CliException>(() => CodexEvidence.ResolveRuntime(Path.Combine(inside, name), inside, root));
     }
 
     [Fact]
@@ -201,9 +202,9 @@ public sealed class CodexCliTests : IDisposable
     {
         var host = Path.Combine(_dir, "HB.Orchestration.Mcp.exe");
         var source = new ReviewEvidenceSource(Path.Combine(_dir, "original"), ["*.keystore"], ["docs/plans/p.md"]);
-        var args = CodexCliChatClient.Arguments(Settings, null, "", _dir, null, host, source);
-        static string B64(string[] v) => CodexCliChatClient.TomlString(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(v))));
-        Assert.Contains("mcp_servers.hb_evidence.args=[\"--review-evidence-original\"," + CodexCliChatClient.TomlString(source.Root) + "," + B64(source.DenyPatterns) + "," + B64(source.ContextPaths!) + "]", args);
+        var args = CodexArguments.Review(Settings, null, "", _dir, null, host, source);
+        static string B64(string[] v) => CodexArguments.TomlString(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(v))));
+        Assert.Contains("mcp_servers.hb_evidence.args=[\"--review-evidence-original\"," + CodexArguments.TomlString(source.Root) + "," + B64(source.DenyPatterns) + "," + B64(source.ContextPaths!) + "]", args);
     }
 
     [Fact]
@@ -211,7 +212,7 @@ public sealed class CodexCliTests : IDisposable
     {
         var events = Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "hb_evidence", tool = "evidence_read", status = "completed", arguments = new { path = "PRIVATE_PATH" }, result = "PRIVATE_BODY" } })
             + "\n" + Ev(new { type = "turn.failed", error = new { message = "Selected model is at capacity" } });
-        var error = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(events), Settings.Model, "test"));
+        var error = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(events), Settings.Model, "test"));
         Assert.False(error.Retryable);
     }
 
@@ -219,7 +220,7 @@ public sealed class CodexCliTests : IDisposable
     public void Mcp_call_metadata_does_not_include_arguments_or_source()
     {
         var mcp = Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "hb_evidence", tool = "evidence_read", status = "completed", arguments = "PRIVATE_PATH", result = "PRIVATE_BODY" } });
-        var response = CodexCliChatClient.Parse(Ok(Events(extra: mcp)), Settings.Model);
+        var response = CodexResult.Parse(Ok(Events(extra: mcp)), Settings.Model);
         var raw = Assert.IsType<CliRawResponse>(response.RawRepresentation).Json;
         Assert.Contains("evidence_read", raw);
         Assert.DoesNotContain("PRIVATE_PATH", raw);
@@ -238,7 +239,7 @@ public sealed class CodexCliTests : IDisposable
                 { data = new { path = "Code.cs", offset, text, sha256 = sha, startLine = 1, nextOffset = next, totalChars = 24 }, source = "original" }) } } }
         } });
         var events = Page(0, "DO_NOT_LOG_BODY", 15) + "\n" + Page(15, "remaining", null);
-        var response = CodexCliChatClient.Parse(Ok(Events(extra: events)), Settings.Model);
+        var response = CodexResult.Parse(Ok(Events(extra: events)), Settings.Model);
         var raw = Assert.IsType<CliRawResponse>(response.RawRepresentation).Json;
         Assert.DoesNotContain("DO_NOT_LOG_BODY", raw);
         Assert.DoesNotContain("DO_NOT_LOG_ARGUMENT", raw);
@@ -258,7 +259,7 @@ public sealed class CodexCliTests : IDisposable
     {
         var events = Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "hb_evidence", tool = "evidence_read", status = "completed",
             arguments = new { path = "C:/PRIVATE_ROOT/secret.key", offset = 0 }, result = new { content = new[] { new { type = "text", text = "{\"error\":\"hidden\"}" } } } } });
-        var response = CodexCliChatClient.Parse(Ok(Events(extra: events)), Settings.Model);
+        var response = CodexResult.Parse(Ok(Events(extra: events)), Settings.Model);
         var raw = Assert.IsType<CliRawResponse>(response.RawRepresentation).Json;
         Assert.DoesNotContain("PRIVATE_ROOT", raw);
         using var json = System.Text.Json.JsonDocument.Parse(raw);
@@ -277,7 +278,7 @@ public sealed class CodexCliTests : IDisposable
         } });
         var events = Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "hb_evidence", tool = "evidence_search", status = "completed",
             arguments = new { query = "PRIVATE_QUERY", pathPrefix = "Source", extension = ".cs" }, result = new { content = new[] { new { type = "text", text = payload } } } } });
-        var response = CodexCliChatClient.Parse(Ok(Events(extra: events)), Settings.Model);
+        var response = CodexResult.Parse(Ok(Events(extra: events)), Settings.Model);
         var raw = Assert.IsType<CliRawResponse>(response.RawRepresentation).Json;
         Assert.DoesNotContain("PRIVATE_QUERY", raw);
         Assert.DoesNotContain("PRIVATE_SNIPPET", raw);
@@ -297,7 +298,7 @@ public sealed class CodexCliTests : IDisposable
             message = "PRIVATE_MESSAGE" } });
         var events = Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "hb_evidence", tool = "evidence_git_read", status = "completed",
             arguments = new { path = "Code.cs", commit }, result = new { content = new[] { new { type = "text", text = payload } } } } });
-        var raw = Assert.IsType<CliRawResponse>(CodexCliChatClient.Parse(Ok(Events(extra: events)), Settings.Model).RawRepresentation).Json;
+        var raw = Assert.IsType<CliRawResponse>(CodexResult.Parse(Ok(Events(extra: events)), Settings.Model).RawRepresentation).Json;
         Assert.DoesNotContain("PRIVATE_BODY", raw); Assert.DoesNotContain("PRIVATE_MESSAGE", raw);
         using var json = JsonDocument.Parse(raw);
         var call = json.RootElement.GetProperty("mcp_calls")[0];
@@ -313,7 +314,7 @@ public sealed class CodexCliTests : IDisposable
         var payload = JsonSerializer.Serialize(new { data = new { observation = new { tool = "claude", status, version = "2.1.312", path = "PRIVATE_PATH" }, scope = "version_only", secret = "PRIVATE_BODY" } });
         var events = Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "hb_evidence", tool = "evidence_environment", status = "completed",
             arguments = new { tool = "claude", extra = "PRIVATE_ARG" }, result = new { content = new[] { new { type = "text", text = payload } } } } });
-        var raw = Assert.IsType<CliRawResponse>(CodexCliChatClient.Parse(Ok(Events(extra: events)), Settings.Model).RawRepresentation).Json;
+        var raw = Assert.IsType<CliRawResponse>(CodexResult.Parse(Ok(Events(extra: events)), Settings.Model).RawRepresentation).Json;
         Assert.DoesNotContain("PRIVATE_", raw);
         using var doc = JsonDocument.Parse(raw);
         Assert.Equal("claude", doc.RootElement.GetProperty("mcp_calls")[0].GetProperty("observedTool").GetString());
@@ -326,7 +327,7 @@ public sealed class CodexCliTests : IDisposable
     {
         var events = Ev(new { type = "item.started", item = new { type = "mcp_tool_call" } }) + "\n"
             + Ev(new { type = "turn.failed", error = new { message = "Selected model is at capacity" } });
-        Assert.False(Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(events), Settings.Model)).Retryable);
+        Assert.False(Assert.Throws<CliException>(() => CodexResult.Parse(Ok(events), Settings.Model)).Retryable);
     }
 
     [Theory]
@@ -334,12 +335,12 @@ public sealed class CodexCliTests : IDisposable
     [InlineData("tab\there", "\"tab\\there\"")]
     [InlineData("del\u007f", "\"del\\u007F\"")]
     [InlineData("한글", "\"한글\"")]
-    public void Toml_string_escapes(string value, string expected) => Assert.Equal(expected, CodexCliChatClient.TomlString(value));
+    public void Toml_string_escapes(string value, string expected) => Assert.Equal(expected, CodexArguments.TomlString(value));
 
     [Fact]
     public void Child_environment_keeps_only_the_allow_list()   // 90978dee2f C6 · e37c6e41c9 C2
     {
-        var env = CodexCliChatClient.ChildEnvironment(["OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "DB_PASSWORD", "DATABASE_URL", "OPENAI_BASE_URL",
+        var env = CodexArguments.ChildEnvironment(["OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "DB_PASSWORD", "DATABASE_URL", "OPENAI_BASE_URL",
             "GIT_DIR", "Path", "SystemRoot", "CODEX_HOME", "HTTPS_PROXY"]);
 
         foreach (var name in new[] { "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "DB_PASSWORD", "DATABASE_URL", "OPENAI_BASE_URL", "GIT_DIR" })
@@ -347,14 +348,14 @@ public sealed class CodexCliTests : IDisposable
         foreach (var name in new[] { "Path", "SystemRoot", "CODEX_HOME", "HTTPS_PROXY" })
             Assert.False(env.ContainsKey(name), name);                               // 인증(ChatGPT 로그인)은 CODEX_HOME에서 읽는다
         Assert.Equal("1", env["CODEX_MANAGED_BY_NPM"]);
-        Assert.False(CodexCliChatClient.ChildEnvironment([], npmMarker: false).ContainsKey("CODEX_MANAGED_BY_NPM"));
+        Assert.False(CodexArguments.ChildEnvironment([], npmMarker: false).ContainsKey("CODEX_MANAGED_BY_NPM"));
     }
 
     [Fact]
     public void Command_line_length_counts_windows_escaping()   // b476ab3099 1-F2
     {
-        var toml = CodexCliChatClient.TomlString(new string('"', 10));
-        Assert.Equal(toml.Length + 20 + 2 + 2, CodexCliChatClient.CommandLineLength(toml));   // \" 열 개 = 역슬래시 10 + 따옴표 10, 바깥 따옴표 2
+        var toml = CodexArguments.TomlString(new string('"', 10));
+        Assert.Equal(toml.Length + 20 + 2 + 2, CodexArguments.CommandLineLength(toml));   // \" 열 개 = 역슬래시 10 + 따옴표 10, 바깥 따옴표 2
     }
 
     // ── 이벤트 → 응답 ─────────────────────────────────────────────────────
@@ -362,7 +363,7 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Success_takes_last_message_tokens_and_slim_raw_record()
     {
-        var response = CodexCliChatClient.Parse(Ok(Events("""{"findings":[{"id":"F1"}]}""")), "gpt-6.1-sol", "codex-cli 0.165.0");
+        var response = CodexResult.Parse(Ok(Events("""{"findings":[{"id":"F1"}]}""")), "gpt-6.1-sol", "codex-cli 0.165.0");
 
         Assert.Equal("""{"findings":[{"id":"F1"}]}""", response.Text);           // 앞의 "읽겠습니다"가 아니라 마지막 답
         Assert.Equal((33842L, 22144L, 243L, 40L),
@@ -375,6 +376,62 @@ public sealed class CodexCliTests : IDisposable
         Assert.Equal("codex-cli 0.165.0", doc.RootElement.GetProperty("codex_version").GetString());
         Assert.Equal("t-1", doc.RootElement.GetProperty("thread_id").GetString());
         Assert.DoesNotContain("SECRET_BODY", raw);                                   // 명령 출력 전문은 남기지 않는다
+    }
+
+    [Fact]
+    public void Review_record_keeps_its_exact_shape()   // 기록 원문의 칸 · 순서 · 값 — 대시보드와 지난 기록 비교가 읽는다
+    {
+        var extra = new[]
+        {
+            "not json",
+            Ev(new { type = "item.started", item = new { type = "mcp_tool_call", server = "hb_evidence" } }),
+            Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "hb_evidence", tool = "evidence_list", status = "completed",
+                arguments = new { offset = 0 }, result = new { structured_content = new { data = new { files = new[] { "a.cs", "b.cs" }, nextOffset = 2 }, source = "snapshot" } } } }),
+            Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "other", tool = "write", status = "failed" } }),
+            Ev(new { type = "item.completed", item = new { type = "command_execution", command = new string('x', 301) } }),
+            Ev(new { type = "item.completed", item = new { type = "file_change", changes = new[] { new { path = "a.cs", kind = "update" } } } }),
+        };
+        var raw = Assert.IsType<CliRawResponse>(CodexResult.Parse(Ok(Events(extra: extra), exit: 3), "m", "v1").RawRepresentation).Json;
+
+        Assert.Equal("{\"usage\":{\"input_tokens\":33842,\"cached_input_tokens\":22144,\"cache_write_input_tokens\":0,\"output_tokens\":243,\"reasoning_output_tokens\":40}," +
+            "\"thread_id\":\"t-1\",\"command_count\":2,\"mcp_call_count\":2,\"mcp_calls\":[" +
+            "{\"server\":\"hb_evidence\",\"tool\":\"evidence_list\",\"status\":\"completed\",\"requestedPath\":null,\"requested_offset\":0,\"requested_maxChars\":null,\"requested_fileIndex\":null," +
+            "\"metadataAvailable\":true,\"outcome\":\"data\",\"source\":\"snapshot\",\"offset\":null,\"startLine\":null,\"nextOffset\":2,\"nextFileIndex\":null,\"totalChars\":null,\"listedCount\":2}," +
+            "{\"server\":\"other\",\"tool\":\"write\",\"status\":\"failed\"}],\"mcp_calls_truncated\":false," +
+            "\"commands\":[{\"command\":\"rg -n Add\",\"exit_code\":0},{\"command\":\"" + new string('x', 300) + "\\u2026\",\"exit_code\":null}],\"exit_code\":3,\"codex_version\":\"v1\"}", raw);
+    }
+
+    [Fact]
+    public void Review_keeps_the_whole_answer_and_caps_recorded_calls()
+    {
+        var answer = new string('a', 250_000);
+        var extra = Enumerable.Range(0, 70).SelectMany(i => new[]
+        {
+            Ev(new { type = "item.completed", item = new { type = "command_execution", command = $"c{i}", exit_code = 1 } }),
+            Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "hb_evidence", tool = "evidence_read", status = "completed" } }),
+        }).ToArray();
+        var response = CodexResult.Parse(Ok(Events(answer, extra: extra)), "m");
+
+        Assert.Equal(answer, response.Text);   // 작업 실행 기록의 답 상한은 리뷰 답에 걸지 않는다
+        using var doc = JsonDocument.Parse(Assert.IsType<CliRawResponse>(response.RawRepresentation).Json);
+        var root = doc.RootElement;
+        Assert.Equal((71, 60, 70, 60, true), (root.GetProperty("command_count").GetInt32(), root.GetProperty("commands").GetArrayLength(),
+            root.GetProperty("mcp_call_count").GetInt32(), root.GetProperty("mcp_calls").GetArrayLength(), root.GetProperty("mcp_calls_truncated").GetBoolean()));
+    }
+
+    [Fact]
+    public void Evidence_run_failure_counts_shell_and_foreign_tools()
+    {
+        var extra = new[]
+        {
+            Ev(new { type = "item.started", item = new { type = "command_execution" } }),
+            Ev(new { type = "item.started", item = new { type = "command_execution" } }),
+            Ev(new { type = "item.completed", item = new { type = "mcp_tool_call", server = "other", tool = "write" } }),
+        };
+        var ex = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(Events(extra: extra)), "m", shellDisabled: true));
+
+        Assert.Contains("셸 명령 2건 · 다른 MCP 도구 1건", ex.Message);
+        Assert.Equal((ErrorKind.Client, false, 33842L), (ex.Kind, ex.Retryable, ex.Spent!.InputTokens));
     }
 
     [Theory]
@@ -395,7 +452,7 @@ public sealed class CodexCliTests : IDisposable
             Ev(new { type = "error", message }),
             Ev(new { type = "turn.failed", error = new { message } }));
 
-        var ex = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(stdout, exit: 1), "m"));
+        var ex = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(stdout, exit: 1), "m"));
 
         Assert.Equal(kind, ex.Kind);
         Assert.Equal(retryable, ex.Retryable);
@@ -413,7 +470,7 @@ public sealed class CodexCliTests : IDisposable
             Ev(new { type = "item.completed", item = new { type = "command_execution", command = "rg -n Add", exit_code = 0 } }),
             Ev(new { type = "turn.failed", error = new { message } }));
 
-        var ex = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(stdout, exit: 1), "m"));
+        var ex = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(stdout, exit: 1), "m"));
 
         Assert.False(ex.Retryable);                                                  // 다시 보내면 리뷰가 처음부터 돈다
     }
@@ -421,18 +478,18 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Capacity_failure_waits_longer_before_retrying()
     {
-        var failure = RetryClassifier.Classify(CodexCliChatClient.Failure("Selected model is at capacity.", null), CancellationToken.None);
+        var failure = RetryClassifier.Classify(CodexResult.Failure("Selected model is at capacity.", null), CancellationToken.None);
 
-        Assert.Equal((ErrorKind.Server, true, CodexCliChatClient.CapacityRetryDelay), (failure.Kind, failure.Retryable, failure.RetryAfter));
-        Assert.True(CodexCliChatClient.CapacityRetryDelay <= RetryClassifier.MaxRetryAfter);   // 상한을 넘으면 기다리지 않고 실패한다
-        Assert.Equal(CodexCliChatClient.CapacityRetryDelay, RetryClassifier.DelayBeforeNext(failure, 1));
+        Assert.Equal((ErrorKind.Server, true, CodexResult.CapacityRetryDelay), (failure.Kind, failure.Retryable, failure.RetryAfter));
+        Assert.True(CodexResult.CapacityRetryDelay <= RetryClassifier.MaxRetryAfter);   // 상한을 넘으면 기다리지 않고 실패한다
+        Assert.Equal(CodexResult.CapacityRetryDelay, RetryClassifier.DelayBeforeNext(failure, 1));
     }
 
     [Fact]
     public void Failed_turn_after_answer_is_still_a_failure_and_keeps_spent_tokens()
     {
         var failed = Ev(new { type = "turn.failed", error = new { message = "boom" } });
-        var ex = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(Events(extra: failed)), "m"));
+        var ex = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(Events(extra: failed)), "m"));
 
         Assert.Equal(33842, ex.Spent!.InputTokens);                                  // 실패여도 쓴 토큰은 기록으로
         Assert.Contains("boom", ex.Message);
@@ -443,7 +500,7 @@ public sealed class CodexCliTests : IDisposable
     [InlineData("not json at all")]
     public void No_answer_fails_with_stderr_reason(string stdout)
     {
-        var ex = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(stdout, exit: 2, stderr: "warn\nerror: unexpected argument '--nope'\n"), "m"));
+        var ex = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(stdout, exit: 2, stderr: "warn\nerror: unexpected argument '--nope'\n"), "m"));
 
         Assert.Contains("unexpected argument", ex.Message);
         Assert.Equal(ErrorKind.Client, ex.Kind);
@@ -452,7 +509,7 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Answer_without_usage_fails_loudly()
     {
-        var ex = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(Events(usage: false)), "m"));
+        var ex = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(Events(usage: false)), "m"));
         Assert.Contains("usage", ex.Message);
     }
 
@@ -460,7 +517,7 @@ public sealed class CodexCliTests : IDisposable
     public void Item_warning_does_not_override_the_stderr_reason()   // 지휘자 K4
     {
         var stdout = Ev(new { type = "item.completed", item = new { type = "error", message = "You are close to your usage limit." } });
-        var ex = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(stdout, exit: 1, stderr: "error: unexpected argument '--x'\n"), "m"));
+        var ex = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(stdout, exit: 1, stderr: "error: unexpected argument '--x'\n"), "m"));
 
         Assert.Equal(ErrorKind.Client, ex.Kind);                                     // 경고 글의 "usage limit"이 Quota로 바꾸지 않는다
     }
@@ -469,7 +526,7 @@ public sealed class CodexCliTests : IDisposable
     public void Development_warning_alone_is_not_the_failure_reason()
     {
         var stdout = Ev(new { type = "item.completed", item = new { type = "error", message = "Under-development features enabled: x" } });
-        var ex = Assert.Throws<CliException>(() => CodexCliChatClient.Parse(Ok(stdout, exit: 1), "m"));
+        var ex = Assert.Throws<CliException>(() => CodexResult.Parse(Ok(stdout, exit: 1), "m"));
         Assert.DoesNotContain("Under-development", ex.Message);
     }
 
@@ -503,7 +560,7 @@ public sealed class CodexCliTests : IDisposable
         Assert.Contains("developer_instructions=\"역할 프롬프트\"", seen.Arguments);
         Assert.Contains("model_reasoning_effort=\"high\"", seen.Arguments);
         Assert.Equal("""{"type":"object"}""", schemaDuringRun);
-        Assert.DoesNotContain(seen.Environment, kv => kv.Value is null && CodexCliChatClient.KeptEnvironment.Contains(kv.Key));
+        Assert.DoesNotContain(seen.Environment, kv => kv.Value is null && CodexEnvironment.Kept.Contains(kv.Key));
     }
 
     /// <summary>셸 명령 없는 성공 이벤트 (자료 도구 실행의 사후 검사를 통과하는 모양).</summary>
@@ -576,7 +633,7 @@ public sealed class CodexCliTests : IDisposable
         var args = seen!.Arguments.ToList();
         Assert.Contains("features.shell_tool=false", args);
         Assert.Contains("mcp_servers.hb_evidence.required=true", args);
-        Assert.Contains(args, a => a.Contains("\"--review-evidence\"," + CodexCliChatClient.TomlString(folder), StringComparison.Ordinal));
+        Assert.Contains(args, a => a.Contains("\"--review-evidence\"," + CodexArguments.TomlString(folder), StringComparison.Ordinal));
         Assert.DoesNotContain(args, a => a.Contains("--review-evidence-original", StringComparison.Ordinal));   // 빈 폴더에는 원본 자료 정책을 넘기지 않는다
         Assert.Contains("작업 폴더는 비어 있다", seen.Stdin);
         Assert.DoesNotContain("rg -n", seen.Stdin);                                    // 셸 읽기 안내가 아니다
@@ -600,7 +657,7 @@ public sealed class CodexCliTests : IDisposable
         await Assert.ThrowsAsync<CliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "a")],
             new ChatOptions { AdditionalProperties = new() { [CodexCliChatClient.WorkFolderKey] = Path.Combine(_dir, "없음") } }));
         var ex = await Assert.ThrowsAsync<CliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "a")],
-            new ChatOptions { Instructions = new string('가', CodexCliChatClient.MaxInstructionsChars + 1) }));
+            new ChatOptions { Instructions = new string('가', CodexArguments.MaxInstructionsChars + 1) }));
 
         Assert.Contains("시스템 프롬프트", ex.Message);
         Assert.False(ran);
@@ -1332,14 +1389,14 @@ public sealed class CodexCliTests : IDisposable
     [Fact]
     public void Arguments_repeat_dash_i_for_each_image_before_the_model()
     {
-        var args = CodexCliChatClient.Arguments(Settings, null, "", "C:\\ws", null, imageFiles: ["C:\\t\\image_01.png", "C:\\t\\image_02.jpg"]);
+        var args = CodexArguments.Review(Settings, null, "", "C:\\ws", null, imageFiles: ["C:\\t\\image_01.png", "C:\\t\\image_02.jpg"]);
 
         var first = args.IndexOf("C:\\t\\image_01.png");
         Assert.Equal("-i", args[first - 1]);
         Assert.Equal(["-i", "C:\\t\\image_02.jpg"], args[(first + 1)..(first + 3)]);
         Assert.True(args.IndexOf("-C") < first && first < args.IndexOf("-m"));
         Assert.Equal("-", args[^1]);
-        Assert.DoesNotContain("-i", CodexCliChatClient.Arguments(Settings, null, "", "C:\\ws", null));
+        Assert.DoesNotContain("-i", CodexArguments.Review(Settings, null, "", "C:\\ws", null));
     }
 
     [Fact]

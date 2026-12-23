@@ -1,14 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using HB.Orchestration.Agents.Providers;
 
 namespace HB.Orchestration.Agents.Work;
 
 /// <summary>
-/// 작업 실행의 Codex JSONL 이벤트를 한 줄씩 받아 답 · usage · 실패 · 호출 기록을 모은다 (stdout 전체를 모으지 않는다).
-/// 기록은 상한까지만 남기고 개수는 끝까지 센다. 스레드 안전 — stdout 리더가 쓰고, 예외(시간 초과 · 취소) 뒤에도 WorkRun이 부분 기록을 읽는다.
+/// Codex JSONL 이벤트를 한 줄씩 받아 답 · usage · 실패 · 호출 기록을 모은다 — 리뷰와 작업 실행이 같이 쓴다 (응답으로 바꾸는 것은 <see cref="CodexResult"/>).
+/// 기록은 상한까지만 남기고 개수는 끝까지 센다. 명령 출력 전문은 남기지 않는다 — 디스크 어디든 읽을 수 있어 비밀이 섞일 수 있다.
+/// 스레드 안전 — 작업 실행은 stdout 리더가 쓰고, 예외(시간 초과 · 취소) 뒤에도 WorkRun이 부분 기록을 읽는다.
 /// </summary>
-public sealed partial class CodexEventCollector
+/// <param name="review">읽기 전용 리뷰 — 답을 자르지 않고, 자료 도구 호출의 읽은 범위를 <see cref="EvidenceCalls"/>에 남긴다.</param>
+public sealed partial class CodexEventCollector(bool review = false)
 {
     /// <summary>한 줄 상한. 넘는 줄은 앞 64K만 <see cref="OnOversizedLine"/>로 보고 나머지는 버리며 읽는다.</summary>
     public const int MaxLineChars = 4 * 1024 * 1024;
@@ -16,18 +19,27 @@ public sealed partial class CodexEventCollector
     public const int MaxRecordedCommands = 60, MaxRecordedMcpCalls = 60, MaxRecordedFileChanges = 200, MaxAnswerChars = 200_000;
     public const int MaxCommandChars = 300;
 
-    /// <summary>앞에 붙는 개발 중 기능 경고 — error 항목으로 오지만 실패가 아니다 (CodexCliChatClient.Parse와 같음).</summary>
+    /// <summary>앞에 붙는 개발 중 기능 경고 — error 항목으로 오지만 실패가 아니다.</summary>
     private const string UnstableWarning = "Under-development features enabled";
 
     private readonly Lock _gate = new();
+    // _lastError = 최상위 error 이벤트, _itemWarning = item 안의 경고성 오류 (예: 모델 정보 없음).
+    // 경고 글은 실패 분류 근거로 앞세우지 않는다 — "usage limit" 같은 안내가 다른 실패를 Quota로 바꾸지 않게.
     private string? _thread, _answer, _failed, _lastError, _itemWarning;
     private bool _answerTruncated, _workStarted;
     private JsonObject? _usage;
-    private int _commandCount, _commandFailures, _startedCommands, _mcpCount, _fileChangeCount, _oversized, _unparsed;
+    private int _commandCount, _commandFailures, _startedCommands, _mcpCount, _foreignMcp, _foreignMcpStarted, _fileChangeCount, _oversized, _unparsed;
     private readonly List<WorkCommand> _commands = [];
     private readonly List<WorkMcpCall> _mcpCalls = [];
     private readonly List<WorkFileChange> _fileChanges = [];
+    private readonly List<JsonObject> _evidenceCalls = [];
     private bool? _treeEnded;
+
+    /// <summary>자료 서버(hb_evidence) 밖 MCP 도구 실행 수 — 완료 항목 없이 시작만 된 것도 실행으로 본다. 자료 도구 실행에는 다른 서버를 붙이지 않는다.</summary>
+    internal int ForeignMcpRuns { get { lock (_gate) return Math.Max(_foreignMcp, _foreignMcpStarted); } }
+
+    /// <summary>리뷰 실행의 MCP 호출 기록 (<see cref="CodexEvidence.CallRecord"/>, 상한 <see cref="MaxRecordedMcpCalls"/>). 작업 실행이면 비어 있다.</summary>
+    internal IReadOnlyList<JsonObject> EvidenceCalls { get { lock (_gate) return [.. _evidenceCalls]; } }
 
     /// <summary>Codex 프로세스 · Job 종료 확인 (null = 아직, true = Job 안 프로세스 0 확인, false = 확인 못 함 · Job 없음).</summary>
     public bool? ProcessTreeEnded
@@ -97,6 +109,7 @@ public sealed partial class CodexEventCollector
                     var startedType = Str(ev["item"]?["type"]);
                     if (startedType is "command_execution" or "mcp_tool_call" or "file_change") _workStarted = true;
                     if (startedType == "command_execution") _startedCommands++;
+                    if (startedType == "mcp_tool_call" && Str(ev["item"]?["server"]) != CodexEvidence.ServerName) _foreignMcpStarted++;
                     break;
                 case "item.completed":
                     OnItem(ev["item"]);
@@ -121,7 +134,7 @@ public sealed partial class CodexEventCollector
             case "agent_message":
                 if (Str(item?["text"]) is { } text)
                 {
-                    _answerTruncated = text.Length > MaxAnswerChars;
+                    _answerTruncated = !review && text.Length > MaxAnswerChars;
                     _answer = _answerTruncated ? text[..MaxAnswerChars] : text;
                 }
                 break;
@@ -136,8 +149,12 @@ public sealed partial class CodexEventCollector
             case "mcp_tool_call":
                 _workStarted = true;
                 _mcpCount++;
+                if (Str(item?["server"]) != CodexEvidence.ServerName) _foreignMcp++;
                 if (_mcpCalls.Count < MaxRecordedMcpCalls)
+                {
                     _mcpCalls.Add(new WorkMcpCall(Head(Str(item?["server"]) ?? "", 80), Head(Str(item?["tool"]) ?? "", 80), Head(Str(item?["status"]) ?? "", 40)));
+                    if (review) _evidenceCalls.Add(CodexEvidence.CallRecord(item));
+                }
                 break;
             case "file_change":
                 _workStarted = true;
@@ -184,7 +201,7 @@ public sealed partial class CodexEventCollector
         }
     }
 
-    private static string? Str(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+    internal static string? Str(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
-    private static string Head(string text, int max) => text.Length <= max ? text : text[..max] + "…";
+    internal static string Head(string text, int max) => text.Length <= max ? text : text[..max] + "…";
 }
