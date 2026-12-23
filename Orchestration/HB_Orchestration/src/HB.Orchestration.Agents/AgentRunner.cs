@@ -337,7 +337,7 @@ public sealed class AgentRunner
             _logger.LogError(ex, "[{Mode}#{Step}] {Role}@{Agent} 시도 {Attempt}/{Max} 실패 ({Kind})",
                 call.Mode, call.Step, call.Role, call.Agent.Name, attempt, maxAttempts, kind ?? "분류 안 됨");
             // CLI 제공사: 실패해도 이미 쓴 토큰은 기록한다 (비용 집계에서 빠지지 않게).
-            var spent = Providers.ClaudeCliException.Find(ex)?.Spent;
+            var spent = Providers.CliException.Find(ex)?.Spent;
             return new AttemptOutcome(NewRecord() with
             {
                 InputTokens = spent?.InputTokens,

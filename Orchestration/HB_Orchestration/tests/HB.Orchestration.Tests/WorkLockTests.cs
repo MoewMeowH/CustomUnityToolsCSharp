@@ -100,7 +100,7 @@ public sealed class WorkLockTests : IDisposable
     private void WriteApproval(string room, WorkApprovalFile file)
     {
         Directory.CreateDirectory(_data);
-        File.WriteAllText(WorkApproval.PathFor(_data, room), System.Text.Json.JsonSerializer.Serialize(file, WorkApprovalFile.Json));
+        File.WriteAllText(ChatContract.WorkApprovalPath(_data, room), System.Text.Json.JsonSerializer.Serialize(file, WorkApprovalFile.Json));
     }
 
     private static WorkApprovalFile Run(string room = "room1", string[]? servers = null, string? workdir = null, DateTimeOffset? at = null) =>
@@ -116,7 +116,7 @@ public sealed class WorkLockTests : IDisposable
         var (ok, error) = WorkApproval.ConsumeRun(_data, "room1", "work_main", ["probe"], ".", now);
         Assert.Null(error);
         Assert.NotNull(ok!.Servers);
-        Assert.False(File.Exists(WorkApproval.PathFor(_data, "room1")));     // 읽으면 지워짐
+        Assert.False(File.Exists(ChatContract.WorkApprovalPath(_data, "room1")));     // 읽으면 지워짐
         Assert.Contains("없습니다", WorkApproval.ConsumeRun(_data, "room1", "work_main", ["probe"], ".", now).Error);
 
         WriteApproval("room1", Run(room: "room2"));
@@ -127,9 +127,9 @@ public sealed class WorkLockTests : IDisposable
         Assert.Contains("workdir", WorkApproval.ConsumeRun(_data, "room1", "work_main", ["probe"], null, now).Error);
         WriteApproval("room1", Run(at: now - TimeSpan.FromMinutes(3)));
         Assert.Contains("2분", WorkApproval.ConsumeRun(_data, "room1", "work_main", ["probe"], null, now).Error);
-        File.WriteAllText(WorkApproval.PathFor(_data, "room1"), "{ broken");
+        File.WriteAllText(ChatContract.WorkApprovalPath(_data, "room1"), "{ broken");
         Assert.Contains("형식", WorkApproval.ConsumeRun(_data, "room1", "work_main", ["probe"], null, now).Error);
-        Assert.False(File.Exists(WorkApproval.PathFor(_data, "room1")));
+        Assert.False(File.Exists(ChatContract.WorkApprovalPath(_data, "room1")));
 
         WriteApproval("room1", Run());
         Assert.Contains("종류", WorkApproval.ConsumeRevert(_data, "room1", "abcdefabcd", now).Error);

@@ -22,7 +22,7 @@ public sealed class UsageRecordingTests : IDisposable
 
     [Fact]
     public void RawUsageJson_ReturnsCliText() =>
-        Assert.Equal(CliJson, UsageExtractor.RawUsageJson(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")) { RawRepresentation = new ClaudeCliRawResponse(CliJson) }));
+        Assert.Equal(CliJson, UsageExtractor.RawUsageJson(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")) { RawRepresentation = new CliRawResponse(CliJson) }));
 
     [Fact]
     public void RawUsageJson_UnknownOrMissingRaw_IsNull()
@@ -39,7 +39,7 @@ public sealed class UsageRecordingTests : IDisposable
         {
             Usage = new UsageDetails { InputTokenCount = 2000, OutputTokenCount = 300, CachedInputTokenCount = 0, ReasoningTokenCount = 250 },
             FinishReason = ChatFinishReason.Stop,
-            RawRepresentation = new ClaudeCliRawResponse(CliJson),
+            RawRepresentation = new CliRawResponse(CliJson),
         });
 
         var result = await Runner().RunStepAsync(Call(client), CancellationToken.None);

@@ -16,7 +16,7 @@ public static class UsageExtractor
             {
                 case AgentResponse agent: raw = agent.RawRepresentation; break;
                 case ChatResponse chat: raw = chat.RawRepresentation; break;
-                case Providers.ClaudeCliRawResponse cli: return cli.Json;
+                case Providers.CliRawResponse cli: return cli.Json;
                 default: return null;
             }
         }

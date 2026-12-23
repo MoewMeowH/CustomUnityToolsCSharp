@@ -131,13 +131,13 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
         {
             // 크레딧 · 한도 소진 대체 규칙: 직전 판정 가능한 기록이 가까운 Quota면 부르지 않는다 (작업 폴더 제공사만).
             // 단계에 대체 에이전트가 있으면 그 에이전트로 실행하고, 없으면 지휘자가 대신한다 (self-review.md).
-            if (RecentQuota(cliPlan.Select(p => p.Agent.Provider).Distinct(), runner.LogPath, ClaudeCliQuotaHold, DateTimeOffset.Now) is { } quotaAt)
+            if (RecentQuota(cliPlan.Select(p => p.Agent.Provider).Distinct(), runner.LogPath, CliQuotaHold, DateTimeOffset.Now) is { } quotaAt)
             {
                 if (fallbackNote is null && FallbackOverrides(plan, agentOverrides) is { } fallback)
                     return await RunFallbackAsync(fallback, reasoningOverrides,
-                        $"({CodexCliProvider.TypeName} 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm} — {ClaudeCliQuotaHold.TotalHours:0}시간 동안은 부르지 않고 대체 에이전트로 실행)");
+                        $"({CodexCliProvider.TypeName} 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm} — {CliQuotaHold.TotalHours:0}시간 동안은 부르지 않고 대체 에이전트로 실행)");
                 return new ModeRunResult($"{AgentRunner.QuotaFailurePrefix} (최근) — {CodexCliProvider.TypeName} 크레딧 · 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm}. " +
-                       $"{ClaudeCliQuotaHold.TotalHours:0}시간 동안은 호출하지 않는다 — 다른 에이전트로 대신하라 (그 뒤 한 번 다시 시도).", ModeFailure.Quota, null);
+                       $"{CliQuotaHold.TotalHours:0}시간 동안은 호출하지 않는다 — 다른 에이전트로 대신하라 (그 뒤 한 번 다시 시도).", ModeFailure.Quota, null);
             }
         }
 
@@ -345,7 +345,7 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
     /// 이 시간이 지나면 한 번 시도한다 (크레딧이 없으면 실패 호출 비용은 0). 충전한 뒤 풀릴 때까지의 최대 대기라 짧게 둔다
     /// (12시간 → 1시간, 2차 리뷰 9ea51e562a 뒤 결정).
     /// </summary>
-    public static readonly TimeSpan ClaudeCliQuotaHold = TimeSpan.FromHours(1);
+    public static readonly TimeSpan CliQuotaHold = TimeSpan.FromHours(1);
 
     /// <summary>agy-cli는 한 번 묻고 받기만 한다 (앞 응답을 assistant 메시지로 받지 않음).</summary>
     private const string AgyFollowUpHint = "agy_cli_* 에이전트(agy -p)는 앞 응답을 이어 받지 못합니다. 코드 자료가 더 필요하면 context를 넓혀 새로 run_mode를 부르세요.";
@@ -692,9 +692,9 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
                 if (graphError is not null) return $"[모드 '{modeName}'] {graphError}";
                 kind = KindOf(step, followNodes![followUp.Step - 1].SeesInput, context is { Count: > 0 });
                 // 일반 실행과 같은 한도 소진 대기 (대체 에이전트는 쓰지 않는다 — 같은 에이전트에게 다시 묻는 호출).
-                if (RecentQuota([step.Agent.Provider], runner.LogPath, ClaudeCliQuotaHold, DateTimeOffset.Now) is { } quotaAt)
+                if (RecentQuota([step.Agent.Provider], runner.LogPath, CliQuotaHold, DateTimeOffset.Now) is { } quotaAt)
                     return $"{AgentRunner.QuotaFailurePrefix} (최근) — {type} 크레딧 · 한도 소진 기록 {quotaAt.ToLocalTime():MM-dd HH:mm}. " +
-                           $"{ClaudeCliQuotaHold.TotalHours:0}시간 동안은 호출하지 않는다 — 다른 에이전트로 대신하라 (그 뒤 한 번 다시 시도).";
+                           $"{CliQuotaHold.TotalHours:0}시간 동안은 호출하지 않는다 — 다른 에이전트로 대신하라 (그 뒤 한 번 다시 시도).";
                 if (kind == StepKind.CodexEmpty && step.Agent.ProviderOptions?.CodexEvidenceTools != true)
                     return Fail + "빈 작업 폴더 codex-cli 호출은 제공사 CodexEvidenceTools=true가 필요합니다 (셸을 끈 실행만 허용).";
             }

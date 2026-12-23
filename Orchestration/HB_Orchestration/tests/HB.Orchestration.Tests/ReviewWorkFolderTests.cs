@@ -225,7 +225,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
     [Fact]
     public void Invocation_does_not_print_environment_values()
     {
-        var invocation = new ClaudeCliInvocation("codex", ["exec"], _dir, new Dictionary<string, string?> { ["EXAMPLE_KEY"] = "example-value-123" }, "프롬프트");
+        var invocation = new CliInvocation("codex", ["exec"], _dir, new Dictionary<string, string?> { ["EXAMPLE_KEY"] = "example-value-123" }, "프롬프트");
 
         Assert.DoesNotContain("example-value-123", invocation.ToString());
         Assert.Contains("EXAMPLE_KEY", invocation.ToString());                        // 이름은 보인다
@@ -237,8 +237,8 @@ public sealed class ReviewWorkFolderTests : IDisposable
         using var h = new ModeRunnerHarness(CliModes, providerType: CodexCliProvider.TypeName);
         var name = $"cli_fail_{Guid.NewGuid():N}.cs";
         File.WriteAllText(Path.Combine(Environment.CurrentDirectory, name), "x\n");
-        h.Client.Script = [ScriptedChatClient.Throw(new ClaudeCliException("[codex-cli] 실패", ErrorKind.Client, false, null,
-            new ClaudeCliSpent(51010, 50000, 1000, 9000, null, """{"total_cost_usd":2.1}""")))];
+        h.Client.Script = [ScriptedChatClient.Throw(new CliException("[codex-cli] 실패", ErrorKind.Client, false, null,
+            new CliSpent(51010, 50000, 1000, 9000, null, """{"total_cost_usd":2.1}""")))];
         try
         {
             await h.Runner.RunText("cli", "의도", null, null, [new ContextRange(name, 1, 1)], null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
@@ -301,7 +301,7 @@ public sealed class ReviewWorkFolderTests : IDisposable
     {
         var log = Path.Combine(_dir, "calls.jsonl");
         var now = DateTimeOffset.Now;
-        var hold = ModeRunner.ClaudeCliQuotaHold;
+        var hold = ModeRunner.CliQuotaHold;
         Assert.Equal(TimeSpan.FromHours(1), hold);
 
         await HB.Orchestration.Shared.CallLog.AppendAsync(Rec(now.AddHours(-3), "cli", true), log);

@@ -69,19 +69,19 @@ public sealed class WorkCodexTests
     {
         var started = false;
         var client = new CodexCliChatClient(Settings, (_, _, _) => throw new InvalidOperationException(), null,
-            (_, _, _, _) => { started = true; return Task.FromResult(new ClaudeCliProcessResult(0, "", "")); });
+            (_, _, _, _) => { started = true; return Task.FromResult(new CliProcessResult(0, "", "")); });
         var spec = new WorkExecSpec(Path.GetTempPath(), [], new CodexEventCollector());
         var options = new ChatOptions { Instructions = new string('가', 31_000), AdditionalProperties = new() { [CodexCliChatClient.WorkSpecKey] = spec } };
-        var tooLong = await Assert.ThrowsAsync<ClaudeCliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "x")], options));
+        var tooLong = await Assert.ThrowsAsync<CliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "x")], options));
         Assert.Contains("명령줄", tooLong.Message);
         Assert.False(started);
 
-        var noSpec = await Assert.ThrowsAsync<ClaudeCliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "x")],
+        var noSpec = await Assert.ThrowsAsync<CliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "x")],
             new ChatOptions { AdditionalProperties = new() { [CodexCliChatClient.WorkFolderKey] = Path.GetTempPath() } }));
         Assert.Contains("작업 에이전트(Work)", noSpec.Message);
 
         var plain = new CodexCliChatClient(Settings with { Work = false }, (_, _, _) => throw new InvalidOperationException());
-        var specOnPlain = await Assert.ThrowsAsync<ClaudeCliException>(() => plain.GetResponseAsync([new ChatMessage(ChatRole.User, "x")],
+        var specOnPlain = await Assert.ThrowsAsync<CliException>(() => plain.GetResponseAsync([new ChatMessage(ChatRole.User, "x")],
             new ChatOptions { AdditionalProperties = new() { [CodexCliChatClient.WorkSpecKey] = spec } }));
         Assert.Contains("Work=true", specOnPlain.Message);
     }
@@ -95,7 +95,7 @@ public sealed class WorkCodexTests
             events.OnLine("""{"type":"item.completed","item":{"type":"agent_message","text":"## 한 일\n고침"}}""");
             events.OnLine("""{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":2,"output_tokens":3}}""");
             events.ProcessTreeEnded = true;
-            return Task.FromResult(new ClaudeCliProcessResult(0, "", ""));
+            return Task.FromResult(new CliProcessResult(0, "", ""));
         });
         var spec = new WorkExecSpec(Path.GetTempPath(), [], new CodexEventCollector());
         var response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "프롬프트")],
@@ -138,7 +138,7 @@ public sealed class WorkCodexTests
     }
 
     /// <summary>가짜 codex: powershell이 이벤트를 찍고 손자를 띄운 뒤 (멈추거나 끝난다).</summary>
-    private static ClaudeCliInvocation FakeCodex(string tail) => new("powershell.exe",
+    private static CliInvocation FakeCodex(string tail) => new("powershell.exe",
         ["-NoProfile", "-Command",
          "Write-Output '{\"type\":\"thread.started\",\"thread_id\":\"fake\"}'; " +
          "Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -WindowStyle Hidden; " +
@@ -150,7 +150,7 @@ public sealed class WorkCodexTests
     {
         var events = new CodexEventCollector();
         var watch = Stopwatch.StartNew();
-        var ex = await Assert.ThrowsAsync<ClaudeCliException>(() => CodexCliProcess.RunWorkAsync(FakeCodex("Start-Sleep 120"), events, TimeSpan.FromSeconds(6), CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<CliException>(() => CodexCliProcess.RunWorkAsync(FakeCodex("Start-Sleep 120"), events, TimeSpan.FromSeconds(6), CancellationToken.None));
         Assert.Equal(ErrorKind.Timeout, ex.Kind);
         Assert.True(events.ProcessTreeEnded);
         Assert.Equal("fake", events.Snapshot().ThreadId);

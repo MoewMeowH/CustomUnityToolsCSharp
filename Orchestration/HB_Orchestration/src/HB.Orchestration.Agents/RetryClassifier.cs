@@ -50,7 +50,7 @@ public static class RetryClassifier
                 return new FailureInfo(ErrorKind.Network, true, null, null);
 
             // CLI 제공사: 출력에서 이미 종류를 정했다.
-            case Providers.ClaudeCliException cli:
+            case Providers.CliException cli:
                 return new FailureInfo(cli.Kind, cli.Retryable, cli.Status, cli.RetryAfter);
 
             default:

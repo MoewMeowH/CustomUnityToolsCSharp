@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Agents.Work;
+using HB.Orchestration.Shared;
 using ModelContextProtocol.Server;
 
 namespace HB.Orchestration.Mcp;
@@ -17,11 +18,11 @@ namespace HB.Orchestration.Mcp;
 [McpServerToolType]
 public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
 {
-    [McpServerTool(Name = "list_modes")]
+    [McpServerTool(Name = ChatContract.ListModes)]
     [Description("사용 가능한 모드 목록과 구성(역할@에이전트)을 본다. run_mode 전에 모드 이름을 모를 때만 호출.")]
     public string ListModes() => modes.Describe();
 
-    [McpServerTool(Name = "run_mode")]
+    [McpServerTool(Name = ChatContract.RunMode)]
     [Description("외부 에이전트(GPT/Gemini)로 모드를 실행한다. 입력은 필요한 최소한만. Claude 자신의 결론은 넣지 말 것(독립 검증 유지).")]
     public async Task<string> RunMode(
         [Description("모드 이름 (list_modes 참고)")] string mode,
@@ -46,11 +47,11 @@ public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
             : followUp is not null
             ? await modes.RunFollowUpAsync(mode, followUp, input, files, context, reason, cancellationToken)
             : (await modes.RunAsync(mode, input, files, agents, context, images, reason, ownReview, cancellationToken, reasoning, work: work)).Text;
-        modes.DumpToolResult("run_mode", mode, result); // Debug.DumpToolResults가 켜졌을 때만 (반환 직전 문자열 그대로)
+        modes.DumpToolResult(ChatContract.RunMode, mode, result); // Debug.DumpToolResults가 켜졌을 때만 (반환 직전 문자열 그대로)
         return result;
     }
 
-    [McpServerTool(Name = "save_result")]
+    [McpServerTool(Name = ChatContract.SaveResult)]
     [Description("run_mode 결과의 한 단계 응답 원문을 파일로 저장한다. 응답을 직접 다시 쓰지 말고 이걸 쓸 것.")]
     public string SaveResult(
         [Description("run_mode 결과 첫 줄의 runId")] string runId,
@@ -60,7 +61,7 @@ public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
         [Description("이미 있으면 덮어쓰기 (기본 false)")] bool overwrite = false)
         => modes.SaveResult(runId, step, path, codeBlock, overwrite);
 
-    [McpServerTool(Name = "record_verdicts")]
+    [McpServerTool(Name = ChatContract.RecordVerdicts)]
     [Description("결과 종합 뒤 지적마다 판정(채택·부분 채택·기각·보류·중복)과 근거를 기록한다. Claude만 지적한 것은 steps 없이.")]
     public async Task<string> RecordVerdicts(
         // 셋 다 스키마에서 선택으로 둔다 (기본값이 있어야 선택): 누락은 도구 오류 대신 "[판정 기록 불가] …" 안내로 돌려준다.
@@ -75,18 +76,18 @@ public sealed class ModeTools(ModeRunner modes, WorkReverter reverter)
             : modes.RecordVerdicts(runId ?? "", items);
     }
 
-    [McpServerTool(Name = "work_revert")]
+    [McpServerTool(Name = ChatContract.WorkRevert)]
     [Description("work_main 실행이 바꾼 파일을 실행 전으로 되돌린다 (그 뒤 고친 파일은 건너뜀). HB_Chat 승인 카드를 거친다.")]
     public async Task<string> WorkRevert(
         [Description("work_main 결과 첫 줄의 runId")] string runId,
         CancellationToken cancellationToken = default)
     {
         var result = await reverter.RevertAsync(runId, cancellationToken);
-        modes.DumpToolResult("work_revert", runId, result);
+        modes.DumpToolResult(ChatContract.WorkRevert, runId, result);
         return result;
     }
 
-    [McpServerTool(Name = "server_info")]
+    [McpServerTool(Name = ChatContract.ServerInfo)]
     [Description("이 MCP 서버의 빌드 시각·PID·설정 로드 시각을 본다. 사용자가 서버 상태나 publish 반영 여부를 물을 때만 호출.")]
     public string ServerInfo() => modes.ServerInfo();
 }

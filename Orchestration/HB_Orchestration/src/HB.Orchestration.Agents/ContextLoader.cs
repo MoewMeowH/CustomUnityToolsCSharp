@@ -44,24 +44,19 @@ public static class ContextLoader
             if (range.StartLine < 1 || range.EndLine < range.StartLine)
                 return (null, $"'{range}': 줄 범위가 잘못됐습니다 (1 ≤ startLine ≤ endLine).");
 
-            // "@이름/…"이고 등록된 이름이면 그 추가 루트, 아니면 메인 루트 (ExtraRoots가 비어 있으면 항상 기존 동작).
-            // 등록 값 검사는 여기서, 이번 호출이 참조한 루트만 한다 (안 쓰는 항목이 깨져 있어도 다른 호출을 막지 않음).
+            var (at, rootError) = ResolveRoot(range.Path, root, options);
+            if (rootError is not null) return (null, rootError);
+            // 에이전트에게는 이름만 보낸다 (로컬 절대 경로는 외부로 보내지 않음).
             var shown = range;
-            var relative = range.Path;
-            var rangeRoot = root;
-            if (TrySplitRootPrefix(range.Path, out var name, out var rest) && options.TryGetExtraRoot(name, out var key, out var rootPath))
+            if (at.ExtraRoot is { } key)
             {
-                if (ExtraRootProblem(key, rootPath) is { } problem) return (null, $"'{range.Path}': ExtraRoots '{key}' — {problem}");
-                rangeRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
-                relative = rest;
-                // 에이전트에게는 이름만 보낸다 (로컬 절대 경로는 외부로 보내지 않음).
-                shown = range with { Path = $"@{key}/{rest.Replace('\\', '/')}" };
-                (usedRoots ??= new(StringComparer.OrdinalIgnoreCase))[key] = rangeRoot;
+                shown = range with { Path = at.Prefix + at.Relative.Replace('\\', '/') };
+                (usedRoots ??= new(StringComparer.OrdinalIgnoreCase))[key] = at.Root;
             }
 
             // 편집·빌드 중 잠김, 권한, 삭제 같은 파일 시스템 오류도 예외가 아니라 첨부 오류로 돌려준다.
             string? error;
-            try { error = AppendRange(sb, shown, relative, rangeRoot, options, maxChars, ct); }
+            try { error = AppendRange(sb, shown, at.Relative, at.Root, options, maxChars, ct); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { error = $"'{shown.Path}': 읽기 실패 ({ex.GetType().Name}: {ex.Message})"; }
 
@@ -70,6 +65,27 @@ public static class ContextLoader
         }
 
         return (new Result(sb.ToString(), sources, usedRoots), null);
+    }
+
+    /// <summary>첨부 경로가 가리키는 루트와 그 안의 상대 경로. ExtraRoot는 추가 루트의 등록 이름 (메인 루트면 null).</summary>
+    public readonly record struct RootedPath(string Root, string Relative, string? ExtraRoot)
+    {
+        /// <summary>표시 · 사본 자리의 앞부분 ("@이름/"). 메인 루트면 빈 글 — '@'로 시작하는 메인 루트 경로(예: "@lib/x.cs")를 다시 해석하지 않게 여기서만 정한다.</summary>
+        public string Prefix => ExtraRoot is null ? "" : $"@{ExtraRoot}/";
+    }
+
+    /// <summary>
+    /// "@이름/…"이고 등록된 이름이면 그 추가 루트, 아니면 메인 루트로 푼다 (context · 이미지 · 리뷰 작업 폴더가 같이 쓴다).
+    /// 등록 값 검사는 이번 호출이 참조한 루트만 한다 — 안 쓰는 항목이 깨져 있어도 다른 호출을 막지 않는다.
+    /// </summary>
+    /// <param name="mainRoot">끝 구분자를 뗀 메인 루트 절대 경로.</param>
+    public static (RootedPath At, string? Error) ResolveRoot(string path, string mainRoot, ContextOptions options)
+    {
+        if (!TrySplitRootPrefix(path, out var name, out var rest) || !options.TryGetExtraRoot(name, out var key, out var rootPath))
+            return (new RootedPath(mainRoot, path, null), null);
+        return ExtraRootProblem(key, rootPath) is { } problem
+            ? (default, $"'{path}': ExtraRoots '{key}' — {problem}")
+            : (new RootedPath(Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath)), rest, key), null);
     }
 
     /// <summary>"@이름/나머지"를 나눈다. '@' 뒤에 이름과 구분자('/' 또는 '\')가 있어야 한다.</summary>
