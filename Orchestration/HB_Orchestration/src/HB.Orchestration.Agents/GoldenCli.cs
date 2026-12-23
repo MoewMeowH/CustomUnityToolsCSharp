@@ -258,6 +258,8 @@ public static class GoldenCli
             return 0;
         }
 
+        using var running = runner.MarkRun(string.Join("+", plans.Select(p => p.Mode.ToString()).Distinct()), Tool);
+
         // 사례마다 결과 파일에 바로 붙인다 (중간에 실패·취소돼도 이미 비용을 쓴 사례의 점수는 남게).
         var label = a.Label ?? string.Join("+", plans.SelectMany(p => p.Steps).Select(s => s.Agent).Distinct());
         string? path = null;

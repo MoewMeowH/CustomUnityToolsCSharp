@@ -39,6 +39,7 @@ public sealed class FollowUpRunner(ModeStore store, AgentCatalog catalog, ModePl
         const string Fail = "[followUp 불가] ";
         // 작업 모드는 실제 폴더에 쓴 실행이라 보충 재질문으로 다시 돌리지 않는다 (요청한 모드 · 원래 실행의 에이전트 둘 다 본다 — 아래).
         if (IsWorkMode(modeName)) return Fail + WorkNoFollowUp;
+        using var running = runner.MarkRun(modeName, null);
         var records = Options.Records;
         if (string.IsNullOrWhiteSpace(reason))
             return "[reason 필요] 보충 재질문을 부른 이유를 reason에 한 줄로 넣어 다시 호출하세요.";

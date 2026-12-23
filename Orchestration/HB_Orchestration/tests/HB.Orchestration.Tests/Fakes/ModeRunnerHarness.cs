@@ -43,6 +43,9 @@ public sealed class ModeRunnerHarness : IDisposable
 
     /// <summary>true면 설정 다시 읽기가 실패한다 (이전 설정 유지 경로).</summary>
     public bool FailLoad { get; set; }
+
+    /// <summary>재시도를 기다리는 자리에서 부를 동작 (실제로 기다리지는 않는다).</summary>
+    public Action? OnRetryWait { get; set; }
     public ModeRunner Runner { get; }
 
     /// <summary>Runner와 같은 설정을 읽는 계획 — 부르지 않고 모드 풀이만 볼 때.</summary>
@@ -84,7 +87,7 @@ public sealed class ModeRunnerHarness : IDisposable
             new OrchestrationSource(() => FailLoad ? throw new InvalidOperationException("설정 깨짐") : Options, SettingsPath),
             providers, NullLogger<AgentCatalog>.Instance);
         Sessions = new SessionTracker(NullLogger<SessionTracker>.Instance, Path.Combine(Root, "sessions"));
-        var agentRunner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, LogPath);
+        var agentRunner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => { OnRetryWait?.Invoke(); return Task.CompletedTask; }, LogPath);
         Planner = new ModePlanner(new ModeStore(catalog), catalog, agentRunner);
         Runner = new ModeRunner(new ModeStore(catalog), catalog, agentRunner, Sessions, work ?? new Agents.Work.WorkRun(Path.Combine(Root, "work"), () => null));
     }

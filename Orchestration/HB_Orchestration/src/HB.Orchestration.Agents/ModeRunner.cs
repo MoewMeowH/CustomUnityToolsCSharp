@@ -44,6 +44,9 @@ public sealed class ModeRunner
     /// <summary>호출 기록 파일 (골든 결과에 provenance를 붙일 때 같은 파일을 읽도록).</summary>
     public string LogPath => _runner.LogPath;
 
+    /// <inheritdoc cref="AgentRunner.MarkRun"/>
+    internal IDisposable MarkRun(string mode, string tool) => _runner.MarkRun(mode, tool);
+
     // 설정은 appsettings.json이 바뀌면 자동으로 다시 읽힌다 (AgentCatalog). 항상 최신 값을 쓰도록 매번 가져온다.
     private OrchestrationOptions Options => _catalog.Options;
 
@@ -74,6 +77,7 @@ public sealed class ModeRunner
         if (findError is not null) return ModeRunResult.Refused(findError);
         var (loaded, mode) = (found!.Loaded, found.Mode);
         modeName = found.Name;
+        using var running = _runner.MarkRun(modeName, tool);
 
         // 작업 모드: 승인 파일을 다른 검사보다 먼저 소비한다 (뒤 검사에서 걸려도 파일이 남아 다음 요청을 막지 않게).
         WorkRun.Admission? admitted = null;

@@ -697,6 +697,36 @@ public sealed class GoldenTests
         Assert.Equal(0, h.Client.Calls);
     }
 
+    /// <summary>첫 호출이 끝난 뒤 출력할 때마다 배포 확인을 부른다 (사례 사이에도 실행이 보이는지).</summary>
+    private sealed class DeployCheckWriter(ModeRunnerHarness h) : StringWriter
+    {
+        public List<int> Codes { get; } = [];
+
+        public override void WriteLine(string? value)
+        {
+            if (h.Client.Calls > 0) Codes.Add(InflightReport.Run([InflightReport.Flag, h.LogPath], Null, Null));
+            base.WriteLine(value);
+        }
+    }
+
+    [Fact]
+    public async Task Golden_run_is_visible_to_deploy_check_between_cases()
+    {
+        using var h = new ModeRunnerHarness(Modes);
+        using var d = new GoldenDir();
+        d.Add("a");
+        d.Add("b");
+        h.Client.Script = [ScriptedChatClient.Reply(Answer)];
+        var o = new DeployCheckWriter(h);
+
+        await GoldenCli.RunAsync(["--golden", "run", "--dir", d.Root, "--yes", "--label", "v"], h.Options, () => h.Runner, h.LogPath, o, TextWriter.Null, CancellationToken.None);
+
+        Assert.Equal(2, h.Client.Calls);
+        Assert.NotEmpty(o.Codes);
+        Assert.All(o.Codes, code => Assert.Equal(3, code));
+        Assert.Equal(0, InflightReport.Run([InflightReport.Flag, h.LogPath], TextWriter.Null, TextWriter.Null));
+    }
+
     [Fact]
     public async Task Cancel_keeps_results_of_finished_cases()
     {

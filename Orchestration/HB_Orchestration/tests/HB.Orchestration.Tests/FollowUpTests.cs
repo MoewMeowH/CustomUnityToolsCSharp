@@ -57,6 +57,23 @@ public sealed class FollowUpTests
         Assert.Contains(big, sent[0].Text);
     }
 
+    [Fact]
+    public async Task FollowUp_is_visible_to_deploy_check_while_waiting_to_retry()
+    {
+        var (h, runId) = await FirstRun();
+        using var _ = h;
+        h.Options.Agents[0].MaxAttempts = 2;
+        h.Client.Script = [ScriptedChatClient.Reply(FirstAnswer), ScriptedChatClient.Throw(FakeError.Status(503)), ScriptedChatClient.Reply(SecondAnswer)];
+        int Report() => InflightReport.Run([InflightReport.Flag, h.LogPath], TextWriter.Null, TextWriter.Null);
+        int? waiting = null;
+        h.OnRetryWait = () => waiting = Report();
+
+        await FollowUp(h, runId, ["1-N1"]);
+
+        Assert.Equal(3, waiting);
+        Assert.Equal(0, Report());
+    }
+
     private static Task<string> FollowUp(ModeRunnerHarness h, string runId, string[] ids, IReadOnlyList<ContextRange>? context = null,
         string input = "1-N2는 사내 설정이라 보내지 않음", string mode = "r", int step = 1, string? reason = "자료 보충") =>
         h.Runner.FollowUp.RunAsync(mode, new FollowUpRequest(runId, step, ids), input, null, context, reason, CancellationToken.None);

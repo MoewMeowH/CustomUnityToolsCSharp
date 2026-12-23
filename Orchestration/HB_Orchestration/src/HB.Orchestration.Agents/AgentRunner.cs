@@ -143,6 +143,14 @@ public sealed class AgentRunner
         _logPath = logPath;
     }
 
+    /// <summary>실행 하나가 도는 동안의 표시. 배포가 호출과 호출 사이에 서버를 끄지 않게 실행 전체를 덮는다.</summary>
+    internal IDisposable MarkRun(string mode, string? tool)
+    {
+        var mark = InflightLog.BeginRun(mode, tool ?? ChatContract.RunMode, LogPath, out var error);
+        if (error is not null) _logger.LogWarning("[{Mode}] 도는 실행 표시 쓰기 실패 (실행은 계속): {Error}", mode, error);
+        return mark;
+    }
+
     /// <summary>호출 기록 파일 경로. 원문 저장 폴더의 기본값도 여기서 정해진다.</summary>
     public string LogPath => _logPath ?? CallLog.DefaultPath;
 
