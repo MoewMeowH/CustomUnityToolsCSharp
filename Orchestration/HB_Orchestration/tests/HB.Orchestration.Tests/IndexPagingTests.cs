@@ -28,7 +28,7 @@ public sealed class IndexPagingTests : IDisposable
         // 서브에이전트 결과 Sync가 실제 ~/.claude/projects를 읽지 않게 빈 폴더를 준다.
         var options = Options.Create(new DashboardOptions { LogPath = log, McpConfigDir = _dir, ClaudeProjectsDir = Path.Combine(_dir, "projects") });
         var modes = new ModesConfigService(options, _ => null);
-        var model = new IndexModel(options, new PricingService(options, modes), new CallLogCache(options, Microsoft.Extensions.Logging.Abstractions.NullLogger<CallLogCache>.Instance), new VerdictLogCache(options),
+        var model = new IndexModel(options, new CallLogCache(options, Microsoft.Extensions.Logging.Abstractions.NullLogger<CallLogCache>.Instance), new VerdictLogCache(options),
             new SubagentResultsService(options, new ClaudeSessionsService(options, Microsoft.Extensions.Logging.Abstractions.NullLogger<ClaudeSessionsService>.Instance),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<SubagentResultsService>.Instance), modes)
         {
@@ -49,6 +49,22 @@ public sealed class IndexPagingTests : IDisposable
         Assert.Equal((IndexModel.PageSize * 2 + 50) * 10L, m.TotalIn); // 합계는 전체 기준
         Assert.Equal(m.Calls[IndexModel.PageSize * 2].Id, m.PageCalls[0].Id);
         Assert.True(m.IsRunHead(m.PageCalls[0])); // 앞 쪽에서 이어진 실행도 이 쪽 첫 줄이 머리
+    }
+
+    [Fact]
+    public async Task Totals_with_a_cut_call_say_they_are_estimates()
+    {
+        Assert.Null(EstimateLabel.OfSum((await Model(3, page: 1)).Calls));
+
+        await CallLog.AppendAsync(new CallRecord
+        {
+            Id = "cut", Timestamp = DateTimeOffset.Now, Tool = "review", Model = "m", Prompt = "보낸 글", Success = false,
+            Error = "[실패] Timeout · x", ErrorKind = "Timeout", RunId = "cutrun", Step = 1,
+        }, Path.Combine(_dir, "calls.jsonl"));
+        var m = await Model(0, page: 1);
+
+        Assert.Equal("끊긴 호출 1건은 추정 (출력 미상 1건은 0으로 셈)", EstimateLabel.OfSum(m.Calls));
+        Assert.Equal(EstimateLabel.OfSum(m.Calls), m.TodayEstimate);
     }
 
     [Fact]

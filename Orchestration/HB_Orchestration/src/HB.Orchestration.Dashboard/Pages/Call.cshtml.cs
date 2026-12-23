@@ -6,10 +6,8 @@ using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Dashboard.Pages;
 
-public sealed class CallModel(IOptions<DashboardOptions> options, PricingService pricing, ClaudeSessionsService sessions, CallLogCache log, ModesConfigService config, RiderProjects rider, VerdictLogCache verdicts) : PageModel
+public sealed class CallModel(IOptions<DashboardOptions> options, ClaudeSessionsService sessions, CallLogCache log, ModesConfigService config, RiderProjects rider, VerdictLogCache verdicts) : PageModel
 {
-    public PricingService Pricing => pricing;
-
     public DashboardOptions Opt => options.Value;
     public CallRecord Call { get; private set; } = null!;
 
@@ -25,7 +23,6 @@ public sealed class CallModel(IOptions<DashboardOptions> options, PricingService
 
     /// <summary>보낸 이미지 (기록 순서). Match는 지금 파일이 기록의 sha와 같은지.</summary>
     public List<(int Index, string Path, string Detail, ImageMatch Match)> Images { get; private set; } = [];
-    public decimal? Cost { get; private set; }
 
     /// <summary>같은 모드 실행(RunId)에 속한 단계들. 단계 순서대로.</summary>
     public List<CallRecord> RunSteps { get; private set; } = [];
@@ -44,10 +41,10 @@ public sealed class CallModel(IOptions<DashboardOptions> options, PricingService
 
     public List<ProvenanceRow> ProvenanceRows { get; private set; } = [];
 
-    /// <summary>이 호출이 속한 Claude Code 세션 (세션 기록 화면의 연결 결과). 없으면 null.</summary>
+    /// <summary>이 호출이 속한 Claude Code 세션 (세션 화면의 연결 결과). 없으면 null.</summary>
     public (string SessionId, RunLinkKind Kind)? Session { get; private set; }
 
-    /// <summary>이 실행이 이어진 채팅방 (ChatRoomService.RunRooms — 판정 화면 · /Room/Run과 같은 규칙). 없으면 null.</summary>
+    /// <summary>이 실행이 이어진 세션 (ChatRoomService.RunRooms — 판정 화면 · /Room/Run과 같은 규칙). 없으면 null.</summary>
     public RunRoom? Room { get; private set; }
 
     public IActionResult OnGet(string id)
@@ -64,7 +61,6 @@ public sealed class CallModel(IOptions<DashboardOptions> options, PricingService
         var projects = rider.All;
         Links = call.Files.Select(f => FileLinks.Build(f, call.ProjectDir, Opt.FileLinkTemplate, projects: projects)).ToList();
         ContextLinks = call.Context.Select(f => FileLinks.Build(f, call.ProjectDir, Opt.FileLinkTemplate, call.ContextRoots, projects)).ToList();
-        Cost = pricing.CostOf(call);
         if (call.Images is { Count: > 0 } images)
         {
             var mcp = config.McpOptionsOrDefault();
@@ -117,7 +113,7 @@ public sealed class CallModel(IOptions<DashboardOptions> options, PricingService
     }
 
     /// <summary>
-    /// run_mode 연결(세션 기록 화면과 같은 것)과 채팅방. 채팅방은 run_mode 연결이 없어도 record_verdicts runId로 이어질 수 있다 (/self-review 기록 등).
+    /// run_mode 연결(세션 화면과 같은 것)과 이어진 세션. 이어진 세션은 run_mode 연결이 없어도 record_verdicts runId로 이어질 수 있다 (/self-review 기록 등).
     /// </summary>
     private ((string, RunLinkKind)?, RunRoom?) FindSessionAndRoom(string runId, IReadOnlyList<CallRecord> all)
     {

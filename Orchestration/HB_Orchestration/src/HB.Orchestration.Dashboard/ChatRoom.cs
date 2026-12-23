@@ -6,7 +6,7 @@ using HB.Orchestration.Shared;
 
 namespace HB.Orchestration.Dashboard;
 
-/// <summary>채팅방 말풍선의 화자 종류.</summary>
+/// <summary>대화 말풍선의 화자 종류.</summary>
 public enum RoomRole
 {
     User,
@@ -29,8 +29,6 @@ public enum RoomRole
 /// </summary>
 public sealed record RoomMessage
 {
-    /// <summary>방 안에서 말풍선을 가리키는 안정된 키 (실시간 갱신이 펼침 상태 · 새 말을 가린다). 같은 입력이면 같다.</summary>
-    public required string Key { get; init; }
     public required DateTimeOffset? At { get; init; }
     public required RoomRole Role { get; init; }
     public required string Name { get; init; }
@@ -86,16 +84,11 @@ public static class ChatRoomBuilder
         // 서브에이전트 결과(SubagentHandback — 검토형)로 아래에서 따로 그리는 agentId: 기록의 같은 답은 두 번 두지 않는다
         var handedBack = roomSubagents.Select(v => v.Result.AgentId).ToHashSet(StringComparer.Ordinal);
 
-        // 한 줄(assistant 메시지 하나)에 text 블록이 여럿일 수 있어 줄 번호 + 줄 안 순번.
-        var (prevLine, inLine) = (-1, 0);
         foreach (var e in transcript.Entries)
         {
             if (e.Speaker == ChatSpeaker.Subagent && e.AgentId is { } shownId && handedBack.Contains(shownId)) continue;
-            inLine = e.Line == prevLine ? inLine + 1 : 0;
-            prevLine = e.Line;
             messages.Add(new RoomMessage
             {
-                Key = $"s{e.Line}.{inLine}",
                 At = e.Timestamp,
                 Role = e.Speaker switch
                 {
@@ -133,7 +126,6 @@ public static class ChatRoomBuilder
             var linkedRun = v.Link.RunId is { } r && runSet.Contains(r) ? r : null;
             messages.Add(new RoomMessage
             {
-                Key = $"a{v.Result.Key}",
                 At = v.Result.ReturnedAt,
                 Role = RoomRole.Subagent,
                 Name = v.Result.AgentType,
@@ -151,8 +143,7 @@ public static class ChatRoomBuilder
         foreach (var batch in verdicts.Where(v => runSet.Contains(v.RunId))
                      .GroupBy(v => (v.RunId, At: new DateTimeOffset(v.Timestamp.UtcTicks - v.Timestamp.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero))))
         {
-            messages.Add(FromVerdicts(batch.Key.RunId, batch.ToList(), firstCallOfRun.GetValueOrDefault(batch.Key.RunId), auto)
-                with { Key = $"v{batch.Key.RunId}.{batch.Key.At.UtcTicks}" });
+            messages.Add(FromVerdicts(batch.Key.RunId, batch.ToList(), firstCallOfRun.GetValueOrDefault(batch.Key.RunId), auto));
         }
 
         // 시각이 없는 말(형식 변경)은 맨 앞으로 몰리지 않게 바로 앞 말의 시각을 이어 쓴다 (안정 정렬).
@@ -165,13 +156,16 @@ public static class ChatRoomBuilder
         }
         var sorted = keyed.OrderBy(x => x.At).ThenBy(x => x.Index).Select(x => x.Message).ToList();
 
-        var firstUser = transcript.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User)?.Text;
-        var title = transcript.Title ?? (firstUser is null ? transcript.FileSessionId : Shorten(firstUser, 60));
         var orderedRuns = runCalls.GroupBy(c => c.RunId!).OrderBy(g => g.Min(c => c.Timestamp)).Select(g => g.Key).ToList();
-        return new ChatRoom { Transcript = transcript, Title = title, Messages = sorted, RunIds = orderedRuns };
+        return new ChatRoom { Transcript = transcript, Title = TitleOf(transcript), Messages = sorted, RunIds = orderedRuns };
     }
 
-    /// <summary>Shared 실행 말풍선 → 채팅방 말풍선 (시작 줄은 안내, 스티커는 상황 → 태그, 링크는 호출 상세).</summary>
+    /// <summary>세션 제목: 붙인 이름 → 첫 사용자 말 → 세션 ID. 목록과 세션 화면이 같이 쓴다.</summary>
+    public static string TitleOf(ChatTranscript transcript) =>
+        transcript.Title
+        ?? (transcript.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User)?.Text is { } firstUser ? Shorten(firstUser, 60) : transcript.FileSessionId);
+
+    /// <summary>Shared 실행 말풍선 → 대화 말풍선 (시작 줄은 안내, 스티커는 상황 → 태그, 링크는 호출 상세).</summary>
     /// <summary>기록의 서브에이전트 답 머리 옆 글: 설명 · 중간 보고 (없으면 null).</summary>
     private static string? SubagentDetail(ChatEntry e)
     {
@@ -181,7 +175,6 @@ public static class ChatRoomBuilder
 
     private static RoomMessage FromBubble(RunBubble b, Func<string, string?> auto) => new()
     {
-        Key = b.Key,
         At = b.At,
         Role = b.Kind switch
         {
@@ -221,7 +214,6 @@ public static class ChatRoomBuilder
 
         return new RoomMessage
         {
-            Key = "", // 부르는 쪽이 묶음 키로 채운다
             At = batch.Max(v => v.Timestamp),
             Role = RoomRole.Verdict,
             Name = "지휘자 판정",
@@ -245,8 +237,8 @@ public static class ChatRoomBuilder
 public sealed record RunRoom(string SessionId, bool IsEstimated);
 
 /// <summary>
-/// 채팅방 목록 · 방 하나 · 실행 → 방 찾기. 실행 → 방은 세션 요약(run_mode 연결 · record_verdicts runId)만 보고 본문은 읽지 않는다.
-/// 본문은 방을 그릴 때만 읽고, 최근 쓴 것부터 Dashboard:ClaudeSessionLimit + 20개만 들고 있는다.
+/// 세션 목록 · 세션 하나 · 실행 → 세션 찾기. 실행 → 세션은 세션 요약(run_mode 연결 · record_verdicts runId)만 보고 본문은 읽지 않는다.
+/// 본문은 대화를 그릴 때와 목록에 보일 제목 · 말 수를 처음 셀 때만 읽고, 최근 쓴 것부터 한 쪽(Dashboard:ClaudeSessionLimit) + 20개만 들고 있는다.
 /// </summary>
 public sealed class ChatRoomService(
     CallLogCache log,
@@ -256,116 +248,103 @@ public sealed class ChatRoomService(
     StickerCatalog stickers,
     Microsoft.Extensions.Options.IOptions<DashboardOptions> options)
 {
-    /// <summary>방 목록(최근 세션)을 매번 다 읽어도 캐시가 갈리지 않게 목록보다 이만큼 크게.</summary>
+    /// <summary>목록 한 쪽을 매번 다 읽어도 캐시가 갈리지 않게 한 쪽보다 이만큼 크게.</summary>
     public const int CacheSpare = 20;
 
-    private readonly ChatTranscriptCache _cache = new(() => Math.Max(1, options.Value.ClaudeSessionLimit) + CacheSpare);
+    private readonly ChatTranscriptCache _cache = new(() => PageSize(options.Value) + CacheSpare);
 
-    public sealed record RoomSummary(TranscriptSummary Session, ChatTranscript Chat, int RunCount, string Title);
+    /// <summary>세션 파일 → 목록에 보일 제목 · 말 수. 본문과 달리 작아서 모두 들고 있는다 — 쪽을 오갈 때 본문을 다시 읽지 않게.</summary>
+    private readonly ConcurrentDictionary<string, (long Bytes, DateTime WriteUtc, SessionLabel Label)> _labels = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed record SessionLabel(string Title, int Entries);
+
+    private static int PageSize(DashboardOptions o) => Math.Max(1, o.ClaudeSessionLimit);
+
+    /// <param name="Entries">대화의 말 수.</param>
+    public sealed record SessionRow(TranscriptSummary Session, int Entries, int RunCount, string Title, IReadOnlyList<RunLink> Links);
+
+    /// <summary>세션을 연 폴더와 그 폴더의 세션 수 (거르기 목록).</summary>
+    public sealed record FolderCount(string Dir, int Count);
+
+    /// <param name="Total">거른 뒤 세션 수.</param>
+    /// <param name="AllTotal">거르기 전 세션 수.</param>
+    public sealed record SessionPage(
+        string Root, string? RootError, IReadOnlyList<SessionRow> Rows, IReadOnlyList<FolderCount> Folders, int Total, int AllTotal, int Page, int PageCount);
+
+    /// <summary>세션 하나: 연결된 실행과 (withChat이면) 엮은 대화.</summary>
+    /// <param name="VerdictRunIds">run_mode 연결은 없고 record_verdicts로만 이어진 실행.</param>
+    /// <param name="RunCount">이어진 실행 수 (확정 · 추정 · 판정의 서로 다른 runId) — 목록의 "실행"과 같은 값.</param>
+    /// <param name="FirstCallOfRun">RunId → 그 실행의 첫 기록 Id (호출 상세 링크).</param>
+    public sealed record SessionDetail(
+        TranscriptSummary Session, IReadOnlyList<RunLink> Links, IReadOnlyList<string> VerdictRunIds, int RunCount, IReadOnlyDictionary<string, string> FirstCallOfRun, ChatRoom? Chat);
 
     public StickerCatalog Stickers => stickers;
 
-    /// <summary>최근 세션 (Dashboard:ClaudeSessionLimit개)의 방 목록.</summary>
-    public IReadOnlyList<RoomSummary> List()
+    /// <summary>세션 목록 한 쪽 (최근 수정 순). folder가 있으면 그 폴더에서 연 세션만. 범위를 벗어난 쪽 번호는 가까운 쪽으로 맞춘다.</summary>
+    public SessionPage List(string? folder, int page)
     {
-        var calls = log.All;
-        var snap = sessions.Load(calls);
-        return snap.Sessions.Select(s =>
+        var snap = sessions.Load(log.All);
+        var folders = snap.AllSessions.Where(s => !string.IsNullOrEmpty(s.Cwd))
+            .GroupBy(s => s.Cwd!, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new FolderCount(g.Key, g.Count()))
+            .OrderByDescending(f => f.Count).ThenBy(f => f.Dir, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var matched = string.IsNullOrEmpty(folder)
+            ? snap.AllSessions
+            : snap.AllSessions.Where(s => string.Equals(s.Cwd, folder, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        var size = PageSize(options.Value);
+        var pageCount = Math.Max(1, (matched.Count + size - 1) / size);
+        page = Math.Clamp(page, 1, pageCount);
+        var rows = matched.Skip((page - 1) * size).Take(size).Select(s =>
         {
-            var chat = _cache.Get(s);
-            return new RoomSummary(s, chat, RunIdsFor(s, snap.Links).Count, TitleOf(chat));
+            var label = LabelOf(s);
+            return new SessionRow(s, label.Entries, RunIdsFor(s, snap.Links).Count, label.Title, LinksOf(s, snap));
         }).ToList();
+        return new SessionPage(snap.Root, snap.RootError, rows, folders, matched.Count, snap.AllSessions.Count, page, pageCount);
     }
 
-    /// <summary>세션 ID로 방 하나. 없으면 null.</summary>
-    public ChatRoom? Room(string sessionId)
+    /// <summary>세션 ID로 세션 하나. 없으면 null. withChat이 false면 대화 본문을 읽지 않는다.</summary>
+    public SessionDetail? Detail(string sessionId, bool withChat)
     {
         var calls = log.All;
         var snap = sessions.Load(calls);
         var session = snap.AllSessions.FirstOrDefault(s => string.Equals(s.FileSessionId, sessionId, StringComparison.OrdinalIgnoreCase));
         if (session is null) return null;
 
+        var links = LinksOf(session, snap);
         var runIds = RunIdsFor(session, snap.Links);
-        return ChatRoomBuilder.Build(_cache.Get(session), runIds, calls, subagents.Load(calls).Views, verdicts.Latest, stickers.ForSituation)
-            with { EstimatedRunIds = EstimatedRunIds(session, snap.Links) };
+        var linked = links.Where(l => l.Kind is RunLinkKind.Confirmed or RunLinkKind.Estimated).Select(l => l.RunId).ToHashSet();
+        var firstCalls = calls.Where(c => c.RunId is not null)
+            .GroupBy(c => c.RunId!)
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.Timestamp).ThenBy(c => c.Step).First().Id);
+        var chat = withChat
+            ? ChatRoomBuilder.Build(_cache.Get(session), runIds, calls, subagents.Load(calls).Views, verdicts.Latest, stickers.ForSituation)
+                with { EstimatedRunIds = EstimatedRunIds(session, snap.Links) }
+            : null;
+        return new SessionDetail(session, links, session.VerdictRunIds.Where(r => !linked.Contains(r)).ToList(), runIds.Count, firstCalls, chat);
     }
 
-    /// <summary>
-    /// 방 하나의 바뀜 표시 (실시간 갱신): 세션 파일 + 호출 · 판정 기록 + 서브에이전트 보관 폴더의
-    /// (크기 · 수정 시각)만. 파일을 읽지 않는다. 세션이 없으면 null.
-    /// </summary>
-    public string? RoomStamp(string sessionId)
+    /// <summary>세션 제목 (목록과 같은 값).</summary>
+    public string TitleOf(TranscriptSummary session) => LabelOf(session).Title;
+
+    /// <summary>파일이 그대로면 본문을 읽지 않는다. 읽기에 실패한 값은 기억하지 않는다.</summary>
+    private SessionLabel LabelOf(TranscriptSummary session)
     {
-        if (SessionPath(sessionId) is not { } path) return null;
-        return FileStamp(path) + "|" + LogsStamp();
+        if (_labels.TryGetValue(session.FilePath, out var had) && had.Bytes == session.FileBytes && had.WriteUtc == session.LastWriteUtc) return had.Label;
+        var chat = _cache.Get(session);
+        var label = new SessionLabel(ChatRoomBuilder.TitleOf(chat), chat.Entries.Count);
+        if (chat.FormatError is null) _labels[session.FilePath] = (session.FileBytes, session.LastWriteUtc, label);
+        return label;
     }
 
-    /// <summary>방 목록의 바뀜 표시: 모든 세션 파일 + 기록들의 (크기 · 수정 시각).</summary>
-    public string ListStamp()
-    {
-        var sb = new StringBuilder();
-        foreach (var file in SessionFiles().OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-            sb.Append(FileStamp(file)).Append(';');
-        return sb.Append('|').Append(LogsStamp()).ToString();
-    }
-
-    private readonly ConcurrentDictionary<string, string> _paths = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>세션 ID → 파일 경로. 찾은 경로는 기억해 두고, 파일이 없어졌으면 다시 찾는다.</summary>
-    private string? SessionPath(string sessionId)
-    {
-        if (!Guid.TryParse(sessionId, out _)) return null;
-        if (_paths.TryGetValue(sessionId, out var known) && File.Exists(known)) return known;
-        var found = SessionFiles().FirstOrDefault(f => string.Equals(Path.GetFileNameWithoutExtension(f), sessionId, StringComparison.OrdinalIgnoreCase));
-        if (found is not null) _paths[sessionId] = found;
-        return found;
-    }
-
-    private IEnumerable<string> SessionFiles()
-    {
-        var root = sessions.Root;
-        try
-        {
-            return Directory.Exists(root)
-                ? Directory.EnumerateDirectories(root)
-                    .SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl", SearchOption.TopDirectoryOnly))
-                    .Where(f => ClaudeTranscriptReader.IsSessionFileName(Path.GetFileName(f)))
-                    .ToList()
-                : [];
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return [];
-        }
-    }
-
-    private string LogsStamp()
-    {
-        var log = options.Value.ResolvedLogPath;
-        return FileStamp(log) + ";" + FileStamp(VerdictLog.PathFor(log)) + ";" + DirStamp(subagents.Folder);
-    }
-
-    private static string FileStamp(string path)
-    {
-        try
-        {
-            var info = new FileInfo(path);
-            return info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : "-";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "?"; }
-    }
-
-    /// <summary>폴더 수정 시각 (파일을 더하거나 빼면 바뀐다).</summary>
-    private static string DirStamp(string path)
-    {
-        try { return Directory.Exists(path) ? Directory.GetLastWriteTimeUtc(path).Ticks.ToString() : "-"; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "?"; }
-    }
+    private static List<RunLink> LinksOf(TranscriptSummary session, ClaudeSessionsService.Snapshot snap) =>
+        snap.Links.TryGetValue(session, out var links) ? links : [];
 
     /// <summary>실행이 이어진 세션 ID. 어느 세션에도 없으면 null.</summary>
     public string? SessionOfRun(string runId) => RunRooms().GetValueOrDefault(runId)?.SessionId;
 
-    /// <summary>runId → 이어진 방 (판정 화면 · 호출 상세의 방 링크). 세션 요약만 읽는다.</summary>
+    /// <summary>runId → 이어진 세션 (판정 화면 · 호출 상세의 세션 링크). 세션 요약만 읽는다.</summary>
     public IReadOnlyDictionary<string, RunRoom> RunRooms() => RunRooms(sessions.Load(log.All));
 
     public static IReadOnlyDictionary<string, RunRoom> RunRooms(ClaudeSessionsService.Snapshot snap) => RunRooms(snap.AllSessions, snap.Links);
@@ -414,9 +393,6 @@ public sealed class ChatRoomService(
                     ids.Add(id);
         return ids.ToList();
     }
-
-    private static string TitleOf(ChatTranscript chat) =>
-        chat.Title ?? chat.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User)?.Text.Split('\n')[0] ?? chat.FileSessionId;
 }
 
 /// <summary>

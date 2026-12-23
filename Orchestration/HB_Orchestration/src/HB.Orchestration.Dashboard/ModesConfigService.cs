@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -55,9 +54,6 @@ public sealed class ModesSnapshot
     /// <summary>Orchestration:Images (run_mode images 상한). 표시 전용.</summary>
     public ImageOptions Images { get; init; } = new();
 
-    /// <summary>Orchestration:Pricing (모델 단가 USD + 원화 환율).</summary>
-    public required PricingOptions Pricing { get; init; }
-
     /// <summary>modes.json이 참조하지만 appsettings에 없는 에이전트 이름.</summary>
     public IEnumerable<string> MissingAgents =>
         Typed.Modes.Values.SelectMany(m => m.Steps).Select(s => s.Agent)
@@ -68,9 +64,6 @@ public sealed class ModesSnapshot
 /// <summary>에이전트 표의 한 줄. OriginalName이 비어 있으면 새 에이전트.</summary>
 public sealed record AgentEdit(string? OriginalName, string Name, string Provider, string Model, string MaxOutputTokens, bool Enabled, bool Delete, string TimeoutSeconds = "",
     string ReasoningEffort = "");
-
-/// <summary>모델 단가 표의 한 줄 (USD / 1M 토큰). 셋 다 비우면 그 모델의 단가를 지운다.</summary>
-public sealed record PriceEdit(string Model, string InputPrice, string CachedInputPrice, string OutputPrice);
 
 public sealed record SaveResult(List<string> Errors, List<string> Warnings)
 {
@@ -93,11 +86,6 @@ public sealed class ModesConfigException(string message) : Exception(message);
 public sealed partial class ModesConfigService(IOptions<DashboardOptions> options, Func<string, string?>? getEnvironment = null)
 {
     private readonly Func<string, string?> environment = getEnvironment ?? Environment.GetEnvironmentVariable;
-    private int _writes;
-
-    /// <summary>이 서비스가 설정 파일(modes.json · appsettings.json)을 바꾼 횟수. PricingService가 저장 직후 바로 다시 읽는 데 쓴다.</summary>
-    public int WriteCount => Volatile.Read(ref _writes);
-
     private const int BackupKeep = 10;
 
     private static readonly JsonDocumentOptions DocOptions = new()
@@ -259,7 +247,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
         var imageDetails = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var providerTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var images = new ImageOptions();
-        var pricing = new PricingOptions();
         JsonObject? settingsRoot = null;
         var settingsStamp = "";
         var settingsHasComments = false;
@@ -293,7 +280,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
                     providerTypes[name] = p.Type;
                 }
                 images = mcp.Images;
-                pricing = mcp.Pricing;
             }
         }
 
@@ -317,7 +303,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             ProviderImageDetails = imageDetails,
             ProviderTypes = providerTypes,
             Images = images,
-            Pricing = pricing,
         };
     }
 
@@ -342,27 +327,23 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
 
     // ── 모드 저장 (모드 · 역할 하나씩 저장하는 편집기 쪽은 ModesConfigService.Editor.cs) ──
 
-    /// <summary>modes.json에서 from 에이전트를 쓰는 모든 단계를 to로 바꾼다.</summary>
-    public SaveResult ReplaceAgent(string expectedStamp, string from, string to) =>
-        WithSaveLock(() => ReplaceAgentCore(expectedStamp, from, to));
-
-    private SaveResult ReplaceAgentCore(string expectedStamp, string from, string to)
+    /// <summary>modes.json에서 from 에이전트를 쓰는 모든 단계를 to로 바꾼다. 모드 저장처럼 git 원본에도 적용한다.</summary>
+    public SaveResult ReplaceAgent(string expectedStamp, string from, string to)
     {
-        var snap = Load();
-        if (snap.Stamp != expectedStamp) return SaveResult.Fail(ChangedElsewhere);
         if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to)) return SaveResult.Fail("바꿀 이름을 고르세요.");
-        if (!snap.Agents.Any(a => string.Equals(a.Name, to, StringComparison.OrdinalIgnoreCase)))
+        if (!Load().Agents.Any(a => string.Equals(a.Name, to, StringComparison.OrdinalIgnoreCase)))
             return SaveResult.Fail($"'{to}'은(는) appsettings.json에 없는 에이전트입니다.");
 
-        var count = RenameInModes(snap.Root, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [from] = to });
-        if (count == 0) return SaveResult.Fail($"'{from}'을(를) 쓰는 단계가 없습니다.");
-
-        var json = Serialize(snap.Root);
-        var result = Validate(json, snap.Agents);
-        if (!result.Ok) return result;
-
-        WriteSafely(snap.ModesPath, json, "modes-backup");
-        return result with { Notes = [$"'{from}' → '{to}' : {count}개 단계를 바꿨습니다."] };
+        var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [from] = to };
+        var count = 0;
+        var result = ApplyEdit(expectedStamp, (root, strict) =>
+        {
+            var changed = RenameInModes(root, renames);
+            if (!strict) return null; // 원본에는 그 에이전트를 쓰는 단계가 없을 수 있다
+            count = changed;
+            return count == 0 ? $"'{from}'을(를) 쓰는 단계가 없습니다." : null;
+        });
+        return result.Ok ? result with { Notes = [$"'{from}' → '{to}' : {count}개 단계를 바꿨습니다.", .. result.Notes] } : result;
     }
 
     // ── 에이전트 저장 (appsettings.json) ────────────────────────────────────────
@@ -485,127 +466,37 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
         var settingsJson = Serialize(snap.SettingsRoot);
 
         // appsettings를 먼저 쓴다. 이름 변경이 있으면 modes.json도 바로 이어서 쓴다.
-        WriteSafely(snap.McpSettingsPath, settingsJson, "settings-backup");
-        if (renamedSteps > 0) WriteSafely(snap.ModesPath, modesJson, "modes-backup");
+        var oldSettings = File.ReadAllBytes(snap.McpSettingsPath);
+        var backup = WriteSafely(snap.McpSettingsPath, settingsJson, "settings-backup");
+        if (renamedSteps > 0)
+        {
+            try
+            {
+                WriteSafely(snap.ModesPath, modesJson, "modes-backup");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 새 이름이 한 파일에만 남으면 그 에이전트를 쓰는 모드가 모두 거절된다
+                try
+                {
+                    WriteSafely(snap.McpSettingsPath, oldSettings, "settings-backup");
+                }
+                catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
+                {
+                    return SaveResult.Fail($"modes.json에 새 이름을 쓰지 못했고 ({ex.GetType().Name}: {ex.Message}), appsettings.json을 되돌리지도 못했습니다 ({undo.GetType().Name}: {undo.Message}). "
+                        + $"지금 appsettings.json에는 새 이름, modes.json에는 옛 이름이 있어 그 에이전트를 쓰는 모드가 거절됩니다. 저장 전 appsettings.json: {backup}");
+                }
+                return SaveResult.Fail($"modes.json에 새 이름을 쓰지 못해 appsettings.json도 원래대로 되돌렸습니다 ({ex.GetType().Name}: {ex.Message}).");
+            }
+        }
 
         var notes = new List<string>();
         foreach (var (from, to) in renames)
             notes.Add($"이름 변경 '{from}' → '{to}'");
         if (renamedSteps > 0) notes.Add($"modes.json의 {renamedSteps}개 단계에도 새 이름을 반영했습니다.");
+        if (WritesSource(snap)) notes.Add("에이전트 표는 사용 중 설정만 고칩니다. git 원본에는 반영하지 않습니다.");
         return result with { Notes = notes };
     }
-
-    // ── 단가 ────────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 모델 단가 표와 환율을 appsettings.json의 Orchestration:Pricing에 저장한다.
-    /// 표에 있는 모델만 바꾸고, 표에 없는 모델의 단가는 그대로 둔다. 에이전트와 상관없이 모델 단위로 관리한다.
-    /// </summary>
-    public SaveResult SavePrices(string expectedSettingsStamp, IReadOnlyList<PriceEdit> rows, string krwPerUsd) =>
-        WithSaveLock(() => SavePricesCore(expectedSettingsStamp, rows, krwPerUsd));
-
-    private SaveResult SavePricesCore(string expectedSettingsStamp, IReadOnlyList<PriceEdit> rows, string krwPerUsd)
-    {
-        var snap = Load();
-        if (snap.McpSettingsPath is null || snap.SettingsRoot is null)
-            return SaveResult.Fail("MCP appsettings.json을 찾지 못했습니다. Dashboard:McpConfigDir를 확인하세요.");
-        if (snap.SettingsStamp != expectedSettingsStamp) return SaveResult.Fail(ChangedElsewhere);
-        if (Child(snap.SettingsRoot, "Orchestration") is not JsonObject orch)
-            return SaveResult.Fail("appsettings.json에 Orchestration 섹션이 없습니다.");
-
-        var errors = new List<string>();
-        var prices = new Dictionary<string, ModelPrice?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in rows)
-        {
-            var model = row.Model.Trim();
-            if (model.Length == 0) continue;
-            var (price, error) = ParsePrice(row);
-            if (error is not null) errors.Add($"[{model}] {error}");
-            else prices[model] = price;
-        }
-
-        decimal? rate = null;
-        if (!string.IsNullOrWhiteSpace(krwPerUsd))
-        {
-            if (TryParseMoney(krwPerUsd, out var r) && r > 0) rate = r;
-            else errors.Add($"환율 '{krwPerUsd}'은(는) 0보다 큰 숫자이거나 비워야 합니다.");
-        }
-
-        if (errors.Count > 0) return new SaveResult(errors, []);
-
-        ApplyPricing(orch, prices, rate);
-        WriteSafely(snap.McpSettingsPath, Serialize(snap.SettingsRoot), "settings-backup");
-        return new SaveResult([], []);
-    }
-
-    private static void ApplyPricing(JsonObject orch, Dictionary<string, ModelPrice?> prices, decimal? rate)
-    {
-        // 이미 있는 노드는 그 자리에서 고치고, 새로 만든 노드만 부모에 붙인다
-        if (Child(orch, "Pricing") is not JsonObject pricing)
-        {
-            pricing = new JsonObject();
-            orch[KeyOf(orch, "Pricing")] = pricing;
-        }
-
-        if (rate is { } r) pricing[KeyOf(pricing, "KrwPerUsd")] = JsonValue.Create(r);
-        else pricing.Remove(KeyOf(pricing, "KrwPerUsd"));
-
-        if (Child(pricing, "Models") is not JsonObject models)
-        {
-            models = new JsonObject();
-            pricing[KeyOf(pricing, "Models")] = models;
-        }
-
-        foreach (var (model, price) in prices)
-        {
-            var key = KeyOf(models, model);
-            if (price is null) { models.Remove(key); continue; }
-
-            if (models[key] is not JsonObject entry)
-            {
-                entry = new JsonObject();
-                models[key] = entry;
-            }
-            entry[KeyOf(entry, "InputPerMillion")] = JsonValue.Create(price.InputPerMillion);
-            if (price.CachedInputPerMillion is { } cached) entry[KeyOf(entry, "CachedInputPerMillion")] = JsonValue.Create(cached);
-            else entry.Remove(KeyOf(entry, "CachedInputPerMillion"));
-            entry[KeyOf(entry, "OutputPerMillion")] = JsonValue.Create(price.OutputPerMillion);
-        }
-    }
-
-    private static (ModelPrice? Price, string? Error) ParsePrice(PriceEdit row)
-    {
-        var input = row.InputPrice?.Trim() ?? "";
-        var cached = row.CachedInputPrice?.Trim() ?? "";
-        var output = row.OutputPrice?.Trim() ?? "";
-        if (input.Length == 0 && cached.Length == 0 && output.Length == 0) return (null, null);
-
-        if (input.Length == 0 || output.Length == 0)
-            return (null, "단가는 입력과 출력을 둘 다 적어야 합니다 (캐시는 비우면 입력 단가와 같음).");
-        if (!TryParseMoney(input, out var i) || i < 0) return (null, $"입력 단가 '{input}'이(가) 0 이상의 숫자가 아닙니다.");
-        if (!TryParseMoney(output, out var o) || o < 0) return (null, $"출력 단가 '{output}'이(가) 0 이상의 숫자가 아닙니다.");
-
-        decimal? c = null;
-        if (cached.Length > 0)
-        {
-            if (!TryParseMoney(cached, out var cv) || cv < 0) return (null, $"캐시 입력 단가 '{cached}'이(가) 0 이상의 숫자가 아닙니다.");
-            c = cv;
-        }
-        return (new ModelPrice { InputPerMillion = i, CachedInputPerMillion = c, OutputPerMillion = o }, null);
-    }
-
-    // 소수점은 '.'만 받는다. ','는 올바른 천 단위 구분("1,380", "12,345.5")일 때만 허용 ("1,5"처럼 애매한 값은 거부).
-    // 저장은 JSON 숫자로 한다.
-    private static bool TryParseMoney(string text, out decimal value)
-    {
-        value = 0;
-        var t = text.Trim();
-        if (!MoneyRegex().IsMatch(t)) return false;
-        return decimal.TryParse(t.Replace(",", ""), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
-    }
-
-    [GeneratedRegex(@"^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$")]
-    private static partial Regex MoneyRegex();
 
     /// <summary>모든 모드의 단계에서 에이전트 이름을 바꾼다. 바꾼 단계 수를 돌려준다.</summary>
     private static int RenameInModes(JsonObject root, IReadOnlyDictionary<string, string> renames)
@@ -715,14 +606,20 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
 
     /// <summary>백업을 남기고, 임시 파일에 쓴 뒤 한 번에 교체한다 (MCP 서버가 읽는 도중이어도 반쯤 쓴 파일을 보지 않게).</summary>
     /// <param name="backupFolderName">백업 폴더 이름. null이면 백업하지 않는다 (git 원본 — 이력은 git이 가진다).</param>
-    private void WriteSafely(string path, string json, string? backupFolderName)
+    /// <returns>쓰기 전 내용을 담은 백업 파일. backupFolderName이 null이면 null.</returns>
+    private static string? WriteSafely(string path, string json, string? backupFolderName) =>
+        WriteSafely(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json), backupFolderName);
+
+    private static string? WriteSafely(string path, byte[] content, string? backupFolderName)
     {
         var dir = Path.GetDirectoryName(path)!;
+        string? backup = null;
         if (backupFolderName is not null)
         {
             var backupDir = Path.Combine(dir, backupFolderName);
             Directory.CreateDirectory(backupDir);
-            File.Copy(path, Path.Combine(backupDir, $"{Path.GetFileNameWithoutExtension(path)}-{DateTime.Now:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.json"), overwrite: false);
+            backup = Path.Combine(backupDir, $"{Path.GetFileNameWithoutExtension(path)}-{DateTime.Now:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.json");
+            File.Copy(path, backup, overwrite: false);
 
             foreach (var old in new DirectoryInfo(backupDir).GetFiles("*.json")
                          .OrderByDescending(f => f.LastWriteTimeUtc).Skip(BackupKeep))
@@ -734,15 +631,14 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
         var tmp = Path.Combine(dir, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(tmp, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.WriteAllBytes(tmp, content);
             // MCP 서버가 마침 읽고 있으면 교체가 잠깐 실패할 수 있어 짧게 재시도한다.
             for (var attempt = 0; ; attempt++)
             {
                 try
                 {
                     File.Replace(tmp, path, destinationBackupFileName: null);
-                    Interlocked.Increment(ref _writes);
-                    return;
+                    return backup;
                 }
                 catch (IOException) when (attempt < 5)
                 {

@@ -317,6 +317,135 @@ public sealed class ModeEditorSaveTests : IDisposable
         Assert.True(normal.WritesSource(normal.Load()));
     }
 
+    // ── 에이전트 일괄 교체 · 에이전트 표 ──────────────────────────────────────
+
+    private string SettingsPath => Path.Combine(_dir, "live", "appsettings.json");
+
+    private static List<string> AgentsIn(string path, string mode) =>
+        [.. ((JsonArray)Read(path)["Modes"]![mode]!["Steps"]!).Select(s => s!["Agent"]!.ToString())];
+
+    [Fact]
+    public void Replacing_an_agent_changes_the_source_too()
+    {
+        var service = Service();
+
+        var result = service.ReplaceAgent(Stamp(service), "a1", "a2");
+
+        Assert.True(result.Ok, string.Join(" / ", result.Errors));
+        Assert.Equal(["a2", "a2"], AgentsIn(LivePath, "second"));
+        Assert.Equal(["a2"], AgentsIn(SourcePath, "second"));
+        Assert.Equal(["zzz"], AgentsIn(SourcePath, "only_src"));
+        Assert.Equal("원본의 둘째", Read(SourcePath)["Modes"]!["second"]!["Description"]!.ToString()); // 통째로 덮지 않는다
+        Assert.Contains("3개 단계를 바꿨습니다", result.Notes[0]);
+        Assert.Contains("git 원본에도 반영했습니다", result.Notes[1]);
+    }
+
+    [Fact]
+    public void Replacing_an_agent_is_rejected_without_writing()
+    {
+        var service = Service();
+        var stamp = Stamp(service);
+
+        Assert.Contains("없는 에이전트", Assert.Single(service.ReplaceAgent(stamp, "a1", "nobody").Errors));
+        Assert.Contains("쓰는 단계가 없습니다", Assert.Single(service.ReplaceAgent(stamp, "nobody", "a1").Errors));
+        Assert.Contains("다른 곳에서 바뀌었습니다", Assert.Single(service.ReplaceAgent("stale", "a1", "a2").Errors));
+        Assert.Contains("고르세요", Assert.Single(service.ReplaceAgent(stamp, "a1", " ").Errors));
+        Assert.Equal(Live, File.ReadAllText(LivePath));
+        Assert.Equal(Source, File.ReadAllText(SourcePath));
+    }
+
+    private static AgentEdit Row(string original, string name, string model = "m", string provider = "p") =>
+        new(original, name, provider, model, "", true, false);
+
+    [Fact]
+    public void Renaming_an_agent_says_the_source_is_not_changed()
+    {
+        var service = Service();
+        var snap = service.Load();
+
+        var renamed = service.SaveAgents(snap.SettingsStamp, snap.Stamp, [Row("a1", "a9"), Row("a2", "a2"), Row("s1", "s1", provider: "w")]);
+
+        Assert.True(renamed.Ok, string.Join(" / ", renamed.Errors));
+        Assert.Contains(renamed.Notes, n => n.Contains("git 원본에는 반영하지 않습니다"));
+        Assert.Equal(Source, File.ReadAllText(SourcePath));
+    }
+
+    [Fact]
+    public void Failing_the_second_file_puts_the_first_one_back()
+    {
+        var service = Service();
+        var snap = service.Load();
+        var settings = File.ReadAllBytes(SettingsPath);
+        File.WriteAllText(Path.Combine(_dir, "live", "modes-backup"), ""); // 백업 폴더 자리에 파일 → modes.json 저장이 실패한다
+
+        var result = service.SaveAgents(snap.SettingsStamp, snap.Stamp, [Row("a1", "a9"), Row("a2", "a2"), Row("s1", "s1", provider: "w")]);
+
+        Assert.Contains("되돌렸습니다", Assert.Single(result.Errors));
+        Assert.Equal(settings, File.ReadAllBytes(SettingsPath)); // 바이트까지 같아 화면의 스탬프로 다시 저장할 수 있다
+        Assert.Equal(Live, File.ReadAllText(LivePath));
+        // 되돌리며 덮은 내용도 백업에 남는다 (그 사이 밖에서 고친 것이 있을 수 있다)
+        Assert.Contains(Directory.GetFiles(Path.Combine(_dir, "live", "settings-backup")), f => File.ReadAllText(f).Contains("\"a9\""));
+    }
+
+    [Fact]
+    public async Task Failing_to_put_the_first_file_back_says_the_files_differ()
+    {
+        var service = Service();
+        var snap = service.Load();
+        var settings = File.ReadAllBytes(SettingsPath);
+        Task<SaveResult> saving;
+        // 읽기만 함께 쓰게 잡으면 교체가 실패한다. modes.json 저장이 재시도하는 사이 appsettings.json도 잡는다.
+        using (new FileStream(LivePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            saving = Task.Run(() => service.SaveAgents(snap.SettingsStamp, snap.Stamp, [Row("a1", "a9"), Row("a2", "a2"), Row("s1", "s1", provider: "w")]));
+            // modes-backup은 appsettings.json을 다 쓴 뒤에 생긴다
+            while (!saving.IsCompleted && !Directory.Exists(Path.Combine(_dir, "live", "modes-backup"))) await Task.Delay(5);
+            using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Read)) await Task.WhenAny(saving);
+        }
+
+        var error = Assert.Single((await saving).Errors);
+        Assert.Contains("되돌리지도 못했습니다", error);
+        var backup = Directory.GetFiles(Path.Combine(_dir, "live", "settings-backup")).Single(f => File.ReadAllBytes(f).AsSpan().SequenceEqual(settings));
+        Assert.Contains(backup, error);
+        Assert.Contains("\"a9\"", File.ReadAllText(SettingsPath));
+        Assert.Equal(Live, File.ReadAllText(LivePath));
+    }
+
+    [Fact]
+    public void A_rejected_agent_save_keeps_what_was_typed()
+    {
+        var options = Options.Create(new DashboardOptions { McpConfigDir = Path.Combine(_dir, "live"), LogPath = Path.Combine(_dir, "calls.jsonl") });
+        var service = new ModesConfigService(options, _ => null);
+        var snap = service.Load();
+        ModesModel Model(Dictionary<string, Microsoft.Extensions.Primitives.StringValues> form)
+        {
+            var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            http.Request.Form = new Microsoft.AspNetCore.Http.FormCollection(form);
+            return new ModesModel(service, new CallLogCache(options, NullLogger<CallLogCache>.Instance))
+            {
+                PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext { HttpContext = http },
+            };
+        }
+        var model = Model(new()
+        {
+            ["ag.orig.0"] = "a1", ["ag.name.0"] = "a1", ["ag.provider.0"] = "p", ["ag.model.0"] = "새-모델", ["ag.max.0"] = "-5", ["ag.enabled.0"] = "true",
+            ["ag.orig.1"] = "", ["ag.name.1"] = "added", ["ag.provider.1"] = "w", ["ag.model.1"] = "x", ["ag.effort.1"] = "high",
+        });
+
+        model.OnPostAgents(snap.SettingsStamp, "stale", 2);
+
+        Assert.NotEmpty(model.Errors);
+        Assert.Equal(("stale", snap.SettingsStamp), (model.AgentsStamp, model.AgentsSettingsStamp)); // 다시 눌러도 그 사이 변경을 덮지 않는다
+        Assert.Equal([("a1", "새-모델", "-5", true), ("added", "x", "", false)],
+            model.AgentRows.Select(r => (r.Name, r.Model, r.MaxOutputTokens, r.Enabled)));
+        Assert.Equal("high", model.AgentRows[1].ReasoningEffort);
+
+        var opened = Model([]);
+        opened.OnGet();
+        Assert.Equal(["a1", "a2", "s1", ""], opened.AgentRows.Select(r => r.Name)); // 평소: 설정 파일의 줄 + 새 에이전트 줄
+        Assert.Equal((snap.Stamp, snap.SettingsStamp), (opened.AgentsStamp, opened.AgentsSettingsStamp));
+    }
+
     // ── 원본 반영 실패 ───────────────────────────────────────────────────────
 
     [Fact]

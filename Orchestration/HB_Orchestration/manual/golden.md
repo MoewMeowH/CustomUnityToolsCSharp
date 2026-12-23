@@ -23,7 +23,7 @@ dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --golden score <사례> --from 
 - run_mode와 같은 시스템 프롬프트(역할 + 출력 형식 + 공통 규칙 + 지침) · 에이전트로 보냅니다.
 - reason · ownReview · context 첨부는 쓰지 않습니다. 첨부는 사례의 `input.md`에 이미 들어 있습니다.
 - 단계가 하나이고 구조화 출력(`Output`)이 있는 모드만 채점됩니다.
-- 호출 기록에는 `Tool = golden`, `Mode = 원래 모드`로 남습니다 (대시보드 · 비용 집계에 보임). 세션 상태 파일은 남기지 않습니다.
+- 호출 기록에는 `Tool = golden`, `Mode = 원래 모드`로 남습니다 (대시보드에 보임). 세션 상태 파일은 남기지 않습니다.
 
 ### score
 

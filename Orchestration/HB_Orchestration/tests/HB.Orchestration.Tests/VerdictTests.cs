@@ -110,15 +110,13 @@ public sealed class VerdictTests : IDisposable
             V("claude", Verdicts.Adopted, []),
         ];
 
-        var s = VerdictStats.Build(verdicts, calls, c => c.InputTokens / 1_000_000m);
+        var s = VerdictStats.Build(verdicts, calls);
 
         var sol = s.ByAgent.Single(r => r.Key == "sol");
         Assert.Equal((1, 1, 0), (sol.Adopted, sol.Partial, sol.Rejected));
         Assert.Equal(0.75, sol.Rate);                // (채택 1 + 부분 1 × 0.5) / (1 + 1 + 0)
         Assert.Equal(1, sol.AgentOnlyAdopted);       // common만 (sol-only는 ownReview에도 있었음)
         Assert.Equal(1, sol.Missed);                 // claude 지적
-        Assert.Equal(2m, sol.Cost);                  // r1 단계 1의 시도 2줄, r2는 판정 없는 실행이라 제외
-        Assert.Equal(2m / 1.5m, sol.CostPerAdopted);
 
         var luna = s.ByAgent.Single(r => r.Key == "luna");
         Assert.Equal((1, 0, 1), (luna.Adopted, luna.Partial, luna.Rejected));
@@ -157,22 +155,6 @@ public sealed class VerdictTests : IDisposable
     }
 
     [Fact]
-    public void Agent_without_findings_still_shows_cost()
-    {
-        // 동시 실행: argon은 실패만 했고 지적이 없다. 판정이 있는 실행이므로 비용은 보인다.
-        CallRecord[] calls = [Call("r1", 1, "sol"), Call("r1", 2, "argon", success: false)];
-        VerdictRecord[] verdicts =
-        [
-            new() { Id = "v", Timestamp = DateTimeOffset.Now, RunId = "r1", FindingKey = "a", Summary = "s", Verdict = Verdicts.Adopted, Steps = [1] },
-        ];
-
-        var argon = VerdictStats.Build(verdicts, calls, c => c.InputTokens / 1_000_000m).ByAgent.Single(r => r.Key == "argon");
-        Assert.Equal(0, argon.Findings);
-        Assert.Equal(1m, argon.Cost);
-        Assert.Null(argon.CostPerAdopted);
-    }
-
-    [Fact]
     public void Missed_counts_only_finding_steps_not_judge()
     {
         // 단계 1 리뷰어(sol, 지적 있음) · 단계 2 판정자(astra, 지적 없음). Claude만 지적이 채택되면 sol만 놓침.
@@ -184,7 +166,7 @@ public sealed class VerdictTests : IDisposable
             new() { Id = "c", Timestamp = now, RunId = "r1", FindingKey = "c", Summary = "s", Verdict = Verdicts.Adopted, ClaudeAlsoFound = true },
         ];
 
-        var s = VerdictStats.Build(verdicts, calls, _ => null);
+        var s = VerdictStats.Build(verdicts, calls);
         Assert.Equal(1, s.ByAgent.Single(r => r.Key == "sol").Missed);
         Assert.DoesNotContain(s.ByAgent, r => r.Key == "astra");
     }
@@ -199,7 +181,7 @@ public sealed class VerdictTests : IDisposable
             new() { Id = "c", Timestamp = DateTimeOffset.Now, RunId = "r1", FindingKey = "c", Summary = "s", Verdict = Verdicts.Adopted, ClaudeAlsoFound = true },
         ];
 
-        Assert.Equal(1, VerdictStats.Build(verdicts, calls, _ => null).ByAgent.Single(r => r.Key == "sol").Missed);
+        Assert.Equal(1, VerdictStats.Build(verdicts, calls).ByAgent.Single(r => r.Key == "sol").Missed);
     }
 
     [Fact]
@@ -236,7 +218,7 @@ public sealed class VerdictTests : IDisposable
 
         var verdicts = VerdictLog.Latest(VerdictLog.ReadAll(VerdictPath));
         Assert.Equal(2, verdicts.Count);
-        var row = VerdictStats.Build(verdicts, CallLog.ReadAll(Log), _ => null).ByAgent.Single(r => r.Key == VerdictRecorder.SelfReviewAgent);
+        var row = VerdictStats.Build(verdicts, CallLog.ReadAll(Log)).ByAgent.Single(r => r.Key == VerdictRecorder.SelfReviewAgent);
         Assert.Equal((1, 1), (row.Adopted, row.Missed)); // 지휘자만 찾은 것 = self-reviewer가 놓친 것
     }
 
@@ -248,7 +230,7 @@ public sealed class VerdictTests : IDisposable
         await VerdictRecorder.RecordSelfReviewAsync(Info(SelfReviewText + "\n## 비고\n- 둘째\n"), [new VerdictItem("C1", "x", "adopted", Steps: [1])], 500, Log);
 
         Assert.Equal(["security-reviewer", VerdictRecorder.SelfReviewAgent], CallLog.ReadAll(Log).Select(c => c.Agent!).Order(StringComparer.Ordinal));
-        var stats = VerdictStats.Build(VerdictLog.Latest(VerdictLog.ReadAll(VerdictPath)), CallLog.ReadAll(Log), _ => null).ByAgent;
+        var stats = VerdictStats.Build(VerdictLog.Latest(VerdictLog.ReadAll(VerdictPath)), CallLog.ReadAll(Log)).ByAgent;
         Assert.Equal(1, stats.Single(r => r.Key == "security-reviewer").Rejected);
         Assert.Equal(1, stats.Single(r => r.Key == VerdictRecorder.SelfReviewAgent).Adopted);
 
@@ -297,7 +279,7 @@ public sealed class VerdictTests : IDisposable
         await VerdictRecorder.RecordSelfReviewAsync(Info("## 지적\n- 없음\n\n## 읽은 파일\n- subagent_in/x/a.cs\n"),
             [new VerdictItem("K1", "지휘자만", "adopted")], 500, Log);
 
-        var row = VerdictStats.Build(VerdictLog.Latest(VerdictLog.ReadAll(VerdictPath)), CallLog.ReadAll(Log), _ => null)
+        var row = VerdictStats.Build(VerdictLog.Latest(VerdictLog.ReadAll(VerdictPath)), CallLog.ReadAll(Log))
             .ByAgent.Single(r => r.Key == VerdictRecorder.SelfReviewAgent);
         Assert.Equal((0, 1), (row.Findings, row.Missed));
     }

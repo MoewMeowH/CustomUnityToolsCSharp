@@ -13,15 +13,12 @@ public sealed class ClaudeSessionsService(IOptions<DashboardOptions> options, IL
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, TranscriptSummary Summary)> _cache =
         new(StringComparer.OrdinalIgnoreCase);
 
-    /// <param name="Sessions">목록에 보여 줄 최근 세션 (ClaudeSessionLimit개).</param>
-    /// <param name="AllSessions">연결 계산과 상세 화면 조회에 쓰는 전체 세션. 제한 밖 세션이 확정한 runId도 추정 후보에서 빠진다.</param>
+    /// <param name="AllSessions">전체 세션, 최근 수정 순. 연결은 늘 전체로 계산한다 (다른 쪽에 보이는 세션이 확정한 runId도 추정 후보에서 빠진다).</param>
     public sealed record Snapshot(
         string Root,
         string? RootError,
-        IReadOnlyList<TranscriptSummary> Sessions,
         IReadOnlyList<TranscriptSummary> AllSessions,
-        IReadOnlyDictionary<TranscriptSummary, List<RunLink>> Links,
-        int TotalFiles);
+        IReadOnlyDictionary<TranscriptSummary, List<RunLink>> Links);
 
     /// <summary>설정 → CLAUDE_CONFIG_DIR/projects → %USERPROFILE%/.claude/projects 순.</summary>
     public string Root =>
@@ -39,7 +36,7 @@ public sealed class ClaudeSessionsService(IOptions<DashboardOptions> options, IL
     /// <summary>지금 읽는 중인 파일 (경로|크기|시각) — 미리 읽기와 화면 요청이 겹쳐도 같은 판을 두 번 읽지 않게.</summary>
     private readonly ConcurrentDictionary<string, Lazy<TranscriptSummary>> _reading = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>최근 수정된 세션 기록 N개(Dashboard:ClaudeSessionLimit)를 읽고 호출 기록과 연결한다.</summary>
+    /// <summary>세션 기록을 모두 읽고 호출 기록과 연결한다.</summary>
     public Snapshot Load(IReadOnlyList<CallRecord> calls)
     {
         var root = Root;
@@ -50,14 +47,12 @@ public sealed class ClaudeSessionsService(IOptions<DashboardOptions> options, IL
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return new Snapshot(root, $"{ex.GetType().Name}: {ex.Message}", [], [], new Dictionary<TranscriptSummary, List<RunLink>>(), 0);
+            return new Snapshot(root, $"{ex.GetType().Name}: {ex.Message}", [], new Dictionary<TranscriptSummary, List<RunLink>>());
         }
 
-        // 연결은 전체 세션으로 계산하고(한 번 읽은 파일은 캐시), 목록만 최근 N개로 자른다.
         var all = ReadAll(files.OrderByDescending(SafeWrite).ToList(), CancellationToken.None);
         var links = RunLinker.LinkAll(all, calls);
-        var limit = Math.Max(1, options.Value.ClaudeSessionLimit);
-        return new Snapshot(root, Directory.Exists(root) ? null : "폴더가 없습니다", all.Take(limit).ToList(), all, links, files.Count);
+        return new Snapshot(root, Directory.Exists(root) ? null : "폴더가 없습니다", all, links);
     }
 
     /// <summary>

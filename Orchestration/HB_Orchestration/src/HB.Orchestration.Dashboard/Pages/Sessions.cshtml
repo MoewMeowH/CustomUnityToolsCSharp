@@ -2,73 +2,119 @@
 @model SessionsModel
 @{
     ViewData["Title"] = "HB Orchestration · 세션";
+    var list = Model.List;
 }
 
 <style>
     .notice { padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--panel); }
-    .notice.ok { border-color: var(--ok); }
     .notice.err { border-color: var(--err); }
-    .notice.warn { border-color: #d9a400; }
-    .btn { font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line);
-           background: var(--panel); color: var(--text); text-decoration: none; cursor: pointer; }
-    .session { padding: 14px 16px; margin-bottom: 12px; }
-    .session-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin-bottom: 10px; }
-    .session-head .name { font-weight: 650; font-size: 15px; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+    .toolbar select { font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+                      max-width: 520px; }
+    .servers { margin-bottom: 16px; }
+    .servers h2 { font-size: 15px; margin: 0; padding: 12px 14px 4px; }
+    .session-title { font-weight: 600; }
+    td .badge { white-space: nowrap; }
 </style>
 
-<div class="toolbar">
-    <span class="muted">Claude Code 세션마다 MCP 서버가 하나씩 뜹니다. 모드별 실행 횟수를 세션마다 따로 셉니다 (한도 없음).</span>
-    <a class="btn" href="/Sessions" style="margin-left:auto">새로고침</a>
-</div>
-
-@if (Model.Cleaned > 0)
-{
-    <div class="notice muted">종료된 세션 기록 @(Model.Cleaned)개를 정리했습니다.</div>
-}
-
-@if (Model.Sessions.Count == 0)
-{
-    <section class="panel" style="padding:40px;text-align:center">
-        <span class="muted">실행 중인 MCP 서버가 없습니다. Claude Code를 Unity 프로젝트에서 실행하면 여기에 나타납니다.</span>
-    </section>
-}
-
-@foreach (var s in Model.Sessions)
-{
-    var st = s.State;
-    <section class="panel session">
-        <div class="session-head">
-            <span class="name">@SessionsModel.ProjectName(st.ProjectDir)</span>
-            <span class="muted mono">PID @st.Pid</span>
-            <span class="muted">시작 @st.StartedAt.LocalDateTime.ToString("MM-dd HH:mm:ss")</span>
-            <span class="muted">마지막 활동 @st.UpdatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
-            <span class="muted">서버 빌드 @(st.ServerBuild?.LocalDateTime.ToString("MM-dd HH:mm:ss") ?? "-")</span>
-            @if (s.OldBuild)
+<section class="panel table-scroll servers">
+    <h2>떠 있는 MCP 서버 @Model.Servers.Count</h2>
+    @if (Model.Servers.Count == 0)
+    {
+        <p class="muted" style="padding:0 14px 6px">지금 열려 있는 Claude Code 세션이 없습니다.</p>
+    }
+    else
+    {
+        <table>
+            <thead><tr><th>폴더</th><th>시작</th><th>마지막 활동</th><th>모드별 실행</th><th>서버 빌드</th></tr></thead>
+            <tbody>
+            @foreach (var s in Model.Servers)
             {
-                <span class="badge err" title="publish 폴더의 서버가 더 최신입니다. Claude Code에서 /mcp로 재연결하면 새 서버가 뜹니다.">이전 빌드</span>
+                var st = s.State;
+                <tr>
+                    <td title="@st.ProjectDir">@FolderName.Of(st.ProjectDir) <span class="muted mono">PID @st.Pid</span></td>
+                    <td class="mono">@st.StartedAt.LocalDateTime.ToString("MM-dd HH:mm")</td>
+                    <td class="mono">@st.UpdatedAt.LocalDateTime.ToString("MM-dd HH:mm")</td>
+                    <td class="mono">@(s.Usage.Count == 0 ? "-" : string.Join(" · ", s.Usage.Select(u => $"{u.Mode} {u.Used}")))</td>
+                    <td class="mono">
+                        @(st.ServerBuild?.LocalDateTime.ToString("MM-dd HH:mm:ss") ?? "-")
+                        @if (s.OldBuild)
+                        {
+                            <span class="badge warn" title="publish 폴더의 서버가 더 최신입니다. Claude Code에서 /mcp로 다시 연결하면 새 서버가 뜹니다.">이전 빌드</span>
+                        }
+                    </td>
+                </tr>
             }
-        </div>
+            </tbody>
+        </table>
+    }
+</section>
 
-        @if (s.Usage.Count == 0)
-        {
-            <span class="muted">아직 실행한 모드가 없습니다.</span>
-        }
-        else
-        {
-            <div class="table-scroll">
-                <table class="usage">
-                    <thead><tr><th>모드</th><th class="num">실행</th></tr></thead>
-                    <tbody>
-                    @foreach (var u in s.Usage)
-                    {
-                        <tr><td class="mono">@u.Mode</td><td class="num">@u.Used</td></tr>
-                    }
-                    </tbody>
-                </table>
-            </div>
-        }
-    </section>
+@if (list.RootError is not null)
+{
+    <div class="notice err">세션 기록 폴더를 읽지 못했습니다: @list.RootError</div>
 }
 
-<p class="muted mono" style="font-size:12px">@Model.Folder</p>
+<form method="get" class="toolbar">
+    <select name="Folder" aria-label="폴더" onchange="this.form.submit()">
+        <option value="">모든 폴더 (@list.AllTotal)</option>
+        @if (!string.IsNullOrEmpty(Model.Folder) && !list.Folders.Any(f => string.Equals(f.Dir, Model.Folder, StringComparison.OrdinalIgnoreCase)))
+        {
+            <option value="@Model.Folder" selected>@FolderName.Of(Model.Folder) (0) — @Model.Folder</option>
+        }
+        @foreach (var f in list.Folders)
+        {
+            <option value="@f.Dir" selected="@string.Equals(f.Dir, Model.Folder, StringComparison.OrdinalIgnoreCase)">@FolderName.Of(f.Dir) (@f.Count) — @f.Dir</option>
+        }
+    </select>
+    <span class="muted">Claude Code 세션 기록입니다. 읽기만 합니다.</span>
+    <a href="/Subagents" style="margin-left:auto">서브에이전트 결과</a>
+</form>
+
+<section class="panel table-scroll">
+    <table>
+        <thead>
+        <tr><th>최근 수정</th><th>제목</th><th>폴더</th><th class="num">말</th><th class="num">실행</th><th>상태</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var r in list.Rows)
+        {
+            var app = Model.AppRoom(r);
+            var estimated = r.Links.Count(l => l.Kind == RunLinkKind.Estimated);
+            var contested = r.Links.Count(l => l.Kind == RunLinkKind.Contested);
+            <tr>
+                <td class="mono" style="white-space:nowrap">@r.Session.LastWriteUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                <td><a class="session-title" href="/Room/@r.Session.FileSessionId">@(app?.Title ?? r.Title)</a></td>
+                <td class="muted" title="@r.Session.Cwd">@FolderName.Of(r.Session.Cwd)</td>
+                <td class="num">@r.Entries</td>
+                <td class="num">@r.RunCount</td>
+                <td>
+                    @if (app is not null)
+                    {
+                        @if (app.Link is { } link) { <a class="badge" href="@link" target="_blank" rel="noopener" title="채팅 앱의 방 — 대화는 앱에서 봅니다">앱에서 열기</a> }
+                        else { <span class="badge" title="채팅 앱(HB_Chat)이 만든 세션">채팅 앱</span> }
+                    }
+                    @if (r.Session.FormatError is not null) { <span class="badge warn" title="@r.Session.FormatError">알 수 없는 형식</span> }
+                    @if (estimated > 0) { <span class="badge warn" title="시각 · 모드로 추정해 이은 실행">추정 @estimated</span> }
+                    @if (contested > 0) { <span class="badge warn" title="같은 실행을 여러 호출이 추정해 연결하지 않음">겹침 @contested</span> }
+                    @if (r.Session.UnknownLines > 0) { <span class="badge warn" title="JSON이 아니거나 필드 모양이 다른 줄">알 수 없는 줄 @r.Session.UnknownLines</span> }
+                </td>
+            </tr>
+        }
+        @if (list.Rows.Count == 0)
+        {
+            <tr><td colspan="6" class="muted">세션 기록이 없습니다.</td></tr>
+        }
+        </tbody>
+    </table>
+    @if (list.PageCount > 1)
+    {
+        <nav class="toolbar muted" style="justify-content:center;margin-top:12px">
+            @if (list.Page > 1) { <a href="@Model.PageUrl(list.Page - 1)">← 이전</a> }
+            <span>@list.Page / @list.PageCount 쪽 · 세션 @list.Total.ToString("N0")개</span>
+            @if (list.Page < list.PageCount) { <a href="@Model.PageUrl(list.Page + 1)">다음 →</a> }
+        </nav>
+    }
+</section>
+
+<p class="muted mono" style="font-size:12px">@list.Root</p>

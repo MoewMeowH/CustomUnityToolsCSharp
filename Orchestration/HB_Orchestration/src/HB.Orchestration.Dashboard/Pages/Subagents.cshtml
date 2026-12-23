@@ -37,13 +37,13 @@
 {
     var r = sel.Result;
     <section class="panel detail">
-        <h3>@r.AgentType · @SubagentsModel.ProjectName(r.ProjectDir) · @(r.ReturnedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "-")
+        <h3>@r.AgentType · @FolderName.Of(r.ProjectDir) · @(r.ReturnedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "-")
             <a class="muted" style="font-size:12px;font-weight:normal" href="?Days=@Model.Days&Agent=@Model.Agent&Unrecorded=@Model.Unrecorded">닫기</a></h3>
         <p class="muted" style="margin:0 0 8px">
             @r.Description · 세션 <span class="mono">@r.SessionId</span> · agent <span class="mono">@r.AgentId</span> · @r.Message.Length.ToString("N0")자
             @if (r.SessionId is { Length: > 0 } roomId)
             {
-                <text> · </text><a href="/Room/@roomId">채팅방에서 보기</a>
+                <text> · </text><a href="/Room/@roomId">세션 보기</a>
             }
             <br />
             <span class="mono" style="font-size:12px">@r.Cwd</span>
@@ -64,7 +64,7 @@
             var l = v.Link;
             <tr class="@(Model.Selected?.Result.Key == r.Key ? "selected" : "")">
                 <td class="mono">@(r.ReturnedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "-")</td>
-                <td title="@r.ProjectDir">@SubagentsModel.ProjectName(r.ProjectDir)</td>
+                <td title="@r.ProjectDir">@FolderName.Of(r.ProjectDir)</td>
                 <td>@r.AgentType</td>
                 <td class="desc" title="@r.Description">@r.Description</td>
                 <td class="num muted">@r.Message.Length.ToString("N0")</td>

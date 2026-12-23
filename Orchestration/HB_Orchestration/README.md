@@ -2,7 +2,7 @@
 
 Claude Code를 **지휘자**로 두고, 다른 회사 모델(GPT · Gemini)을 구독 CLI(Codex · Antigravity)로, **모드** 단위로 불러 쓰는 MCP 서버와 대시보드입니다.
 
-지휘자(Claude Code)가 `run_mode("review_main", …)`처럼 부르면, 서버가 정해 둔 에이전트들에게 코드 · 설계를 보내고 결과를 모아 돌려줍니다. 모든 호출은 기록되고 대시보드에서 비용 · 판정과 함께 볼 수 있습니다.
+지휘자(Claude Code)가 `run_mode("review_main", …)`처럼 부르면, 서버가 정해 둔 에이전트들에게 코드 · 설계를 보내고 결과를 모아 돌려줍니다. 모든 호출은 기록되고 대시보드에서 토큰 · 판정과 함께 볼 수 있습니다.
 
 ```
 Claude Code ──MCP──▶ HB.Orchestration.Mcp
@@ -71,5 +71,5 @@ HB_Orchestration/
 | [에이전트 설정](manual/agents.md) | `appsettings.json` 필드, 제공사(codex-cli · agy-cli 포함), 재시도, 비용 추정, 응답 검사기, 데이터 폴더, 재시작이 필요한 경우 |
 | [모드와 run_mode](manual/modes.md) | `modes.json` 구조(역할 · 모드 · 단계), 토론, run_mode 인자 · 결과 형식, 구조화 출력, save_result · record_verdicts, 토큰 절약 |
 | [프로젝트에 연결하기](manual/project-setup.md) | 처음 설치, 동기화 스크립트, 명령 · 훅 목록, Unity CLI 연동 |
-| [대시보드](manual/dashboard.md) | 화면별 설명 (호출 · 모드 · 판정 · 세션 · 채팅방 등) |
+| [대시보드](manual/dashboard.md) | 화면별 설명 (실행 기록 · 판정 · 세션 · 모드) |
 | [골든 세트](manual/golden.md) | 프롬프트 · 모드 · 모델을 바꿀 때 하는 회귀 평가 |

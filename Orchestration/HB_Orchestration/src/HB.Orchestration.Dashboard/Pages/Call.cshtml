@@ -48,8 +48,7 @@
     <div><div class="label">시간</div><div class="value">@c.Timestamp.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")</div></div>
     <div><div class="label">응답 시간</div><div class="value">@((c.ElapsedMs / 1000.0).ToString("0.0"))s</div></div>
     <div><div class="label">입력 / 출력 토큰</div><div class="value">@(c.InputTokens?.ToString("N0") ?? "-") / @(c.OutputTokens?.ToString("N0") ?? "-")@(c.InputTokens is null || c.Estimate is not null ? "" : c.CachedInputTokens is { } cached ? $" (캐시 {cached:N0})" : " (캐시 정보 없음)")</div></div>
-    <div><div class="label">예상 비용</div><div class="value">@(c.Estimate is null ? "" : "≈")@Model.Pricing.Format(Model.Cost)</div></div>
-    @if (PricingService.EstimateLabel(c) is { } estimateLabel)
+    @if (EstimateLabel.Of(c) is { } estimateLabel)
     {
         <div><div class="label">추정 사용량</div><div class="value" style="color: var(--warn)">@estimateLabel</div></div>
     }
@@ -58,20 +57,20 @@
     {
         <div><div class="label">시도</div><div class="value"><span class="badge warn">@(c.Attempt ?? 1) / @Model.StepAttempts</span></div></div>
     }
-    <div><div class="label">프로젝트</div><div class="value mono" title="@c.ProjectDir">@IndexModel.ProjectName(c.ProjectDir)</div></div>
+    <div><div class="label">프로젝트</div><div class="value mono" title="@c.ProjectDir">@FolderName.Of(c.ProjectDir)</div></div>
     <div>
         <div class="label">Claude 세션</div>
         <div class="value">
             @if (Model.Session is { } ses)
             {
-                <a class="mono" href="/ClaudeSession?id=@ses.SessionId">@ClaudeSessionsModel.Short(ses.SessionId)</a>
+                <a class="mono" href="/Room/@ses.SessionId#run-@c.RunId">@ses.SessionId[..8]</a>
                 <span class="badge @(ses.Kind == HB.Orchestration.Shared.RunLinkKind.Estimated ? "warn" : null)">@(ses.Kind == HB.Orchestration.Shared.RunLinkKind.Confirmed ? "확정" : "추정")</span>
-                @if (Model.Room is { } room) { <a href="/Room/@room.SessionId#run-@c.RunId">채팅방에서 보기</a> }
+                @if (Model.Room is { } room && room.SessionId != ses.SessionId) { <a href="/Room/@room.SessionId#run-@c.RunId">판정을 남긴 세션</a> }
             }
             else if (Model.Room is { } verdictRoom)
             {
                 <span class="muted">record_verdicts로 이어짐</span>
-                <a href="/Room/@verdictRoom.SessionId#run-@c.RunId">채팅방에서 보기</a>
+                <a href="/Room/@verdictRoom.SessionId#run-@c.RunId">세션 보기</a>
             }
             else
             {
@@ -173,10 +172,10 @@
 {
     var runIn = Model.RunSteps.Sum(r => r.InputTokens ?? 0);
     var runOut = Model.RunSteps.Sum(r => r.OutputTokens ?? 0);
-    var runCost = Model.Pricing.TotalOf(Model.RunSteps);
+    var runEstimate = EstimateLabel.OfSum(Model.RunSteps);
     <section class="panel files">
-        <span class="muted" style="font-size:12.5px">
-            이 실행의 단계 — 합계 입력 @runIn.ToString("N0") / 출력 @runOut.ToString("N0") 토큰@(runCost is not null ? " · " + Model.Pricing.Format(runCost) : "")@Model.Pricing.EstimateNote(Model.RunSteps)
+        <span class="muted" style="font-size:12.5px" title="@runEstimate">
+            이 실행의 단계 — 합계 입력 @(runEstimate is null ? "" : "≈")@runIn.ToString("N0") / 출력 @(runEstimate is null ? "" : "≈")@runOut.ToString("N0") 토큰
         </span>
         <ol class="steps">
             @foreach (var s in Model.RunSteps)
@@ -185,7 +184,7 @@
                     @{ var label = $"{s.Role} · {s.Agent}" + (s.Attempt is > 1 ? $" (시도 {s.Attempt})" : ""); }
                     @if (s.Id == c.Id) { <strong>@label</strong> }
                     else { <a href="/Call/@s.Id">@label</a> }
-                    <span class="muted" title="@PricingService.EstimateLabel(s)"> — @(s.Estimate is null ? "" : "≈")@(s.InputTokens?.ToString("N0") ?? "-") / @(s.OutputTokens?.ToString("N0") ?? "-") 토큰, @((s.ElapsedMs / 1000.0).ToString("0.0"))s</span>
+                    <span class="muted" title="@EstimateLabel.Of(s)"> — @(s.Estimate is null ? "" : "≈")@(s.InputTokens?.ToString("N0") ?? "-") / @(s.OutputTokens?.ToString("N0") ?? "-") 토큰, @((s.ElapsedMs / 1000.0).ToString("0.0"))s</span>
                     @if (!s.Success) { <span class="err"> 실패@(s.ErrorKind is { } sk ? $" {sk}" : "")</span> }
                     @if (s.Warnings.Count > 0) { <span class="badge warn" title="@string.Join("\n", s.Warnings)">경고 @s.Warnings.Count</span> }
                     @if (s.Provenance?.InstructionsSha256 is { } ish) { <span class="sha muted" title="시스템 프롬프트 SHA-256 @ish"> · 지침 @ish[..8]</span> }

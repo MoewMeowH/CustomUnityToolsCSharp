@@ -256,7 +256,7 @@ public sealed class FollowUpTests
             new VerdictItem("1-N1", null, "supplied", FindingIds: ["1-N1"]),
             new VerdictItem("1-F1", null, "adopted", FindingIds: ["1-F1"])], 500, h.LogPath);
 
-        var s = VerdictStats.Build(VerdictLog.Latest(VerdictLog.ReadAll(VerdictLog.PathFor(h.LogPath))), h.Records(), _ => null);
+        var s = VerdictStats.Build(VerdictLog.Latest(VerdictLog.ReadAll(VerdictLog.PathFor(h.LogPath))), h.Records());
 
         var row = s.ByAgent.Single(r => r.Key == "a1");
         Assert.Equal((1, 1.0), (row.Findings, row.Rate)); // 요청 판정(supplied)은 지적 수·채택률에 안 들어감
@@ -293,7 +293,7 @@ public sealed class FollowUpTests
             Call("r6", monday, "perf_main", 1, Out(2)),                         // review_* 아님
         ];
 
-        var weeks = VerdictStats.Build([], calls, _ => null).Requests!.Weeks;
+        var weeks = VerdictStats.Build([], calls).Requests!.Weeks;
 
         Assert.Equal(
             [(new DateOnly(2026, 10, 26), 2, 1, 2), (new DateOnly(2026, 10, 19), 1, 1, 2)],
@@ -302,17 +302,16 @@ public sealed class FollowUpTests
     }
 
     [Fact]
-    public async Task Request_only_verdicts_do_not_make_a_run_judged_or_add_cost()
+    public async Task Request_only_verdicts_do_not_make_a_run_judged()
     {
         var (h, runId) = await FirstRun();
         using var _ = h;
         VerdictRecorder.Record(runId, [new VerdictItem("1-N1", null, "deferred", Reason: "나중에", FindingIds: ["1-N1"])], 500, h.LogPath);
 
-        var s = VerdictStats.Build(VerdictLog.Latest(VerdictLog.ReadAll(VerdictLog.PathFor(h.LogPath))), h.Records(), _ => 1m);
+        var s = VerdictStats.Build(VerdictLog.Latest(VerdictLog.ReadAll(VerdictLog.PathFor(h.LogPath))), h.Records());
 
         Assert.Equal(0, s.JudgedRuns);
         Assert.Contains(s.Unjudged, u => u.RunId == runId);
-        Assert.DoesNotContain(s.ByAgent, r => r.Cost is not null);
         Assert.Equal(1, s.Requests!.Deferred);
     }
 
@@ -324,7 +323,7 @@ public sealed class FollowUpTests
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[{"what":"또 필요","path":null,"symbol":null,"why":"x"}]}""")];
         await FollowUp(h, runId, ["1-N1"]);
 
-        var s = VerdictStats.Build([], h.Records(), _ => null);
+        var s = VerdictStats.Build([], h.Records());
 
         Assert.Equal((3, 1, 1), (s.Requests!.Total, s.Requests.Supplied, s.Requests.FromFollowUps)); // 1-N1 자동 보충 · 2-N1은 보충 단계 요청
         Assert.Equal(["1-N2"], s.Requests.Open.Select(o => o.Id));

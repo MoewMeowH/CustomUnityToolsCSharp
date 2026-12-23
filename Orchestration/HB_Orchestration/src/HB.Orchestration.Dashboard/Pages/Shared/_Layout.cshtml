@@ -3,22 +3,17 @@
     var current = (ViewContext.RouteData.Values["page"] as string) switch
     {
         "/Index" or "/Call" or "/Attachment" => "/Index",
-        "/ClaudeSession" => "/ClaudeSessions",
-        "/Room" or "/RoomRun" => "/Rooms",
+        "/Room" or "/RoomRun" or "/Subagents" => "/Sessions",
         var page => page,
     };
 }
 @functions {
     private static readonly (string Href, string Label, string Tab)[] Tabs =
     [
-        ("/", "호출 기록", "/Index"),
-        ("/Modes", "모드", "/Modes"),
+        ("/", "실행 기록", "/Index"),
         ("/Verdicts", "판정", "/Verdicts"),
         ("/Sessions", "세션", "/Sessions"),
-        ("/ClaudeSessions", "Claude 세션", "/ClaudeSessions"),
-        ("/Subagents", "서브에이전트 결과", "/Subagents"),
-        ("/Rooms", "채팅방", "/Rooms"),
-        ("/Billing", "청구 대조", "/Billing"),
+        ("/Modes", "모드", "/Modes"),
     ];
 }
 <!doctype html>
