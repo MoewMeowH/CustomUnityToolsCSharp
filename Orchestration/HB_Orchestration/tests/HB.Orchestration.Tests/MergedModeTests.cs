@@ -112,6 +112,36 @@ public sealed class MergedModeTests
     }
 
     [Theory]
+    [InlineData("perf_main", """{ "Steps": [ { "Role": "R", "Agent": "a1" } ] }""")]                                      // 종류를 받지 않는 판
+    [InlineData("perf_main", """{ "Kinds": { "code": "R" }, "Steps": [ { "Role": "R", "Agent": "a1" } ] }""")]            // 그 종류가 없는 판
+    [InlineData("review_high", """{ "Steps": [ { "Role": "R", "Agent": "a1" } ] }""")]                                    // 둘째 검토자가 없는 판
+    public async Task Name_from_before_the_merge_points_at_the_old_modes_json_instead_of_arguments_the_caller_never_gave(string old, string reviewMain)
+    {
+        using var h = Harness($$"""{ "Roles": { "R": { "Prompt": "역할" } }, "Modes": { "review_main": {{reviewMain}} } }""");
+
+        var result = await Run(h, old);
+
+        Assert.StartsWith($"[모드 '{old}']", result);
+        Assert.Contains("HB_Orchestration.bat modes", result);
+        Assert.DoesNotContain("없이 다시 호출", result);
+        Assert.Equal(0, h.Client.Calls);
+    }
+
+    [Theory]
+    [InlineData("Concurrent", """{ "Role": "R", "Agent": "a2", "Second": true }, { "Role": "R", "Agent": "a1" }""")]
+    [InlineData("Sequential", """{ "Role": "R", "Agent": "a1" }, { "Role": "R", "Agent": "a2", "Second": true }, { "Role": "R", "Agent": "a1" }""")]
+    [InlineData("Concurrent", """{ "Role": "R", "Agent": "a1", "Second": true }""")]
+    public async Task Second_step_before_an_ordinary_step_is_a_config_error(string flow, string steps)
+    {
+        using var h = Harness($$"""{ "Roles": { "R": { "Prompt": "역할" } }, "Modes": { "m": { "Flow": "{{flow}}", "Steps": [ {{steps}} ] } } }""");
+
+        foreach (var second in new[] { false, true })
+            Assert.Contains("Second", await Run(h, "m", second: second));
+        Assert.Contains("(설정 오류: ", h.Runner.Listing.Describe());
+        Assert.Equal((0, 0), (h.Client.Calls, h.FallbackClient.Calls));
+    }
+
+    [Theory]
     [InlineData("panel", "지금은 review_main (second=true)입니다")]   // 이름이 바뀐 뒤 다시 합쳐짐
     [InlineData("parallel", "사용 가능: review_main")]               // 이름이 바뀐 뒤 없어짐
     public async Task Older_names_are_explained_with_what_exists_now(string old, string message)

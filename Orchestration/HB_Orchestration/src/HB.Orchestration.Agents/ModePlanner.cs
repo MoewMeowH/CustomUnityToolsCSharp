@@ -56,7 +56,8 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
     {
         var (loaded, mode, name, error) = Locate(modeName);
         if (error is not null) return (null, error);
-        string? note = null;
+        if (ModeGraph.SecondOrderError(mode!) is { } orderError) return (null, $"[모드 '{name}'] {orderError}");
+        string? note = null, staleFile = null;
         if (!string.Equals(name, modeName, StringComparison.OrdinalIgnoreCase))
         {
             var merged = ModeNames.Merged[modeName];
@@ -64,19 +65,22 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
                 return (null, $"[모드 '{modeName}'] 이제 {merged.HowToCall}입니다. kind · second는 새 이름으로 부를 때만 씁니다 — 새 이름으로 다시 호출하세요.");
             (kind, second) = (merged.Kind, merged.Second);
             note = $"('{modeName}'은(는) {merged.HowToCall}로 합쳐져 그대로 실행했습니다. 다음부터 새 이름으로 부르세요.)";
+            // 아래에서 거절되면 부른 쪽이 준 적 없는 인자 탓을 하지 않는다 — 사용 중 파일이 합치기 전 판인 것이다.
+            staleFile = $"[모드 '{modeName}'] {merged.HowToCall}로 합쳐졌는데, 사용 중 modes.json의 '{name}'이 옛 판이라 그 호출을 받지 못합니다. " +
+                        "HB_Orchestration.bat modes로 새 판을 넣은 뒤 다시 호출하세요.";
         }
 
         var steps = mode!.Steps;
         if (!string.IsNullOrWhiteSpace(kind))
         {
             if (mode.Kinds is not { Count: > 0 } kinds)
-                return (null, $"[모드 '{name}'] 종류(kind)를 받지 않는 모드입니다. kind 없이 다시 호출하세요.");
+                return (null, staleFile ?? $"[모드 '{name}'] 종류(kind)를 받지 않는 모드입니다. kind 없이 다시 호출하세요.");
             if (kinds.FirstOrDefault(k => string.Equals(k.Key, kind.Trim(), StringComparison.OrdinalIgnoreCase)).Value is not { } role)
-                return (null, $"[모드 '{name}'] 모르는 종류(kind) '{kind}'. 쓸 수 있는 종류: {string.Join(" · ", kinds.Keys)}");
+                return (null, staleFile ?? $"[모드 '{name}'] 모르는 종류(kind) '{kind}'. 쓸 수 있는 종류: {string.Join(" · ", kinds.Keys)}");
             steps = [.. steps.Select(s => s.WithRole(role))];
         }
         if (second && !steps.Any(s => s.Second))
-            return (null, $"[모드 '{name}'] 둘째 검토자(second)가 없는 모드입니다. second 없이 다시 호출하세요.");
+            return (null, staleFile ?? $"[모드 '{name}'] 둘째 검토자(second)가 없는 모드입니다. second 없이 다시 호출하세요.");
         if (!second) steps = [.. steps.Where(s => !s.Second)];
         return (new FoundMode(loaded, name, mode.WithSteps(steps)) { MergedNote = note }, null);
     }

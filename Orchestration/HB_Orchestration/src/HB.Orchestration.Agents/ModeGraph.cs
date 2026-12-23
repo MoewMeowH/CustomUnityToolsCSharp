@@ -29,6 +29,7 @@ public static partial class ModeGraph
     {
         var (stepById, idError) = CollectIds(mode);
         if (idError is not null) return (null, idError);
+        if (SecondOrderError(mode) is { } secondError) return (null, secondError);
 
         if (mode.Flow != ModeFlow.Graph)
         {
@@ -46,6 +47,18 @@ public static partial class ModeGraph
             // 열거형 변환기는 정의되지 않은 숫자("Flow": 7)도 받는다 — 실행 계획을 만들 수 없으니 설정 오류다.
             _ => (null, $"Flow 값 '{mode.Flow}'을(를) 모릅니다. 쓸 수 있는 값: {string.Join(" · ", Enum.GetNames<ModeFlow>())}."),
         };
+    }
+
+    /// <summary>
+    /// Second 단계는 일반 단계 뒤에만 둔다 (아니면 이유). 앞에 있으면 부르지 않을 때 뒤 단계의 번호와 연결이 밀려,
+    /// 기록의 단계 번호로 원래 단계를 찾는 재질문이 다른 에이전트로 간다.
+    /// </summary>
+    public static string? SecondOrderError(ModeDefinition mode)
+    {
+        var second = mode.Steps.FindIndex(s => s.Second);
+        return second >= 0 && (second == 0 || mode.Steps.FindIndex(second, s => !s.Second) >= 0)
+            ? $"{second + 1}단계가 Second인데 일반 단계보다 앞에 있거나 일반 단계가 없습니다. Second 단계는 일반 단계 뒤에 모아 두세요."
+            : null;
     }
 
     /// <summary>끝 단계: 다른 단계가 기다리지 않는 단계. 반환 범위가 Last일 때 보이는 단계다.</summary>

@@ -182,7 +182,7 @@ neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google �
 |---|---|---|
 | `Role` | 역할 이름 | 이 단계가 맡을 역할 |
 | `Agent` | 에이전트 이름 | appsettings.json `Agents`의 `Name` |
-| `Second` | `true` / 없음 | 둘째 검토자. `run_mode`에 `second=true`를 줄 때만 도는 단계입니다. 다른 단계 **뒤**에 적습니다 (앞에 두면 부르지 않을 때 뒤 단계 번호가 밀립니다) |
+| `Second` | `true` / 없음 | 둘째 검토자. `run_mode`에 `second=true`를 줄 때만 도는 단계입니다. 다른 단계 **뒤**에 적습니다 (앞에 두면 설정 오류로 거절합니다 — 부르지 않을 때 뒤 단계 번호가 밀립니다) |
 | `Sees` (Sequential) | 아래 표 | 이 단계가 볼 내용 |
 | `Id` | 영문 · 숫자 · `_` · `-` 1~32자 | 다른 단계가 `From`으로 가리킬 이름 (선택). 모드 안에서 겹치지 않고 `input`은 쓸 수 없습니다 |
 | `From` (Graph) | `"input"` · 앞 단계의 `Id` 배열 | 이 단계가 보는 것. 없으면 `["input"]` |
