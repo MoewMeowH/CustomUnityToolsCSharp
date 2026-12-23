@@ -141,6 +141,11 @@ public sealed class ModeRunner(ModeStore store, AgentCatalog catalog, AgentRunne
             }
         }
 
+        // 부를 수 없는 제공사(agy를 켜지 않은 방 등)는 어느 단계도 시작하기 전에 거절한다 — 뒤 단계에서 실패하면 앞 단계에 쓴 한도를 버린다.
+        foreach (var step in plan.DistinctBy(p => p.Agent.Provider, StringComparer.OrdinalIgnoreCase))
+            if (await catalog.WhyNotNowAsync(step.Agent, ct) is { } notNow)
+                return $"[모드 '{modeName}'] {step.Def.Role}@{step.Agent.Name}을(를) 지금 쓸 수 없어 어느 단계도 시작하지 않았습니다.\n{notNow}";
+
         // 첨부 자료는 input과 따로 들고 다니다가 프롬프트 맨 앞에 둔다 (같은 자료로 다시 물을 때 앞부분이 같아야 캐시에 걸린다).
         var bodyInput = new PromptInput(input, attached!.Text, loadedImages!);
         var meta = new CallMeta(files, attached.Sources)

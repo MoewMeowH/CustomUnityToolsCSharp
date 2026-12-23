@@ -78,6 +78,42 @@ public sealed class AgyCliTests : IDisposable
     }
 
     [Fact]
+    public async Task WhyNotNow_SameReasonsAsCall_WithoutSendingRequest()
+    {
+        var runner = new Runner(_ => Ok("x"));
+        var box = new AgySandbox(_settings, _dir, _exe, "1.5.21");
+        Assert.Null(await AgyCliChatClient.WhyNotNowAsync(box, runner.Run, default));
+        Assert.Contains("카나리를 통과했을 때만", await AgyCliChatClient.WhyNotNowAsync(box with { Settings = null }, runner.Run, default));
+        Assert.Contains("실행 파일이 없습니다", await AgyCliChatClient.WhyNotNowAsync(box with { WorkDir = Path.Combine(_dir, "none") }, runner.Run, default));
+        Assert.Contains("1.5.20과 다릅니다", await AgyCliChatClient.WhyNotNowAsync(box with { Version = "1.5.20" }, runner.Run, default));
+        Assert.Empty(runner.Seen);
+    }
+
+    [Theory]
+    [InlineData("Sequential")]
+    [InlineData("Concurrent")]
+    public async Task Mode_LaterStepNotUsableNow_RefusedBeforeFirstStep(string flow)
+    {
+        var modes = """
+            { "Roles": { "R": { "Prompt": "역할 R" } },
+              "Modes": { "mix": { "Flow": "FLOW", "Steps": [ { "Role": "R", "Agent": "a1" }, { "Role": "R", "Agent": "a2" } ] } } }
+            """.Replace("FLOW", flow);
+        using var h = new Fakes.ModeRunnerHarness(modes, withFallbackAgent: true) { FallbackNotNow = "[agy-cli] 꺼져 있음" };
+
+        var result = await h.Run("mix");
+
+        Assert.Contains("[모드 'mix'] R@a2", result);
+        Assert.Contains("[agy-cli] 꺼져 있음", result);
+        Assert.Equal(0, h.Client.Calls); // 앞 단계도 부르지 않는다
+        Assert.Empty(h.Records());
+
+        h.FallbackNotNow = null;
+        await h.Run("mix");
+        Assert.Equal(1, h.Client.Calls);
+        Assert.Equal(1, h.FallbackClient.Calls);
+    }
+
+    [Fact]
     public async Task Runs_GivenExeWithSandbox_PromptInFile_ReturnsResponse_DeletesFile()
     {
         var runner = new Runner(_ => Ok("## 지적\n없음"));

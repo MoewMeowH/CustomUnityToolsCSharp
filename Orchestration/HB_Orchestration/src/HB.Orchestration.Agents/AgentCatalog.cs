@@ -89,6 +89,10 @@ public sealed partial class AgentCatalog
     public string WhyUnavailable(string name) =>
         Current.Skipped.TryGetValue(name, out var reason) ? reason : "appsettings.json에 정의되지 않음";
 
+    /// <summary>등록된 에이전트를 지금 부르면 실패할 것이 뻔한 이유 (제공사가 판단). 부를 수 있으면 null.</summary>
+    public Task<string?> WhyNotNowAsync(AgentEntry agent, CancellationToken ct) =>
+        agent.ProviderOptions is { } options && _providers.TryGetValue(options.Type, out var provider) ? provider.WhyNotNowAsync(ct) : Task.FromResult<string?>(null);
+
     private Snapshot Current
     {
         get
