@@ -11,7 +11,7 @@ namespace HB.Orchestration.Agents;
 
 /// <summary>
 /// 골든 세트 회귀 평가 (MCP dll의 --golden). 서버를 띄우지 않고 실행·채점 후 끝낸다.
-///   --golden run [사례|all] [--mode 모드] [--agents from=to,...] [--dir 폴더] [--label 이름] [--no-guidelines] [--yes]
+///   --golden run [사례|all] [--mode 모드] [--kind 종류] [--agents from=to,...] [--dir 폴더] [--label 이름] [--no-guidelines] [--yes]
 ///   --golden score &lt;사례&gt; --from &lt;파일&gt; [--dir 폴더] [--label 이름]
 /// run은 --yes가 없으면 사례·에이전트·입력 크기만 보여 주고 외부 호출 없이 멈춘다.
 /// 지침을 쓰는 역할인데 지침 파일을 못 찾으면 실행 전 거절한다. --no-guidelines는 파일이 있어도 지침을 빼고 돈다 (지침 있음·없음 비교용).
@@ -26,7 +26,7 @@ public static class GoldenCli
     public const string Tool = "golden";
 
     private const string Usage =
-        "사용법: HB.Orchestration.Mcp.dll --golden run [사례|all] [--mode 모드] [--agents from=to,...] [--reasoning 에이전트=강도,...] [--dir 폴더] [--label 이름] [--no-guidelines] [--yes]\n" +
+        "사용법: HB.Orchestration.Mcp.dll --golden run [사례|all] [--mode 모드] [--kind 종류] [--agents from=to,...] [--reasoning 에이전트=강도,...] [--dir 폴더] [--label 이름] [--no-guidelines] [--yes]\n" +
         "        HB.Orchestration.Mcp.dll --golden score <사례> --from <파일> [--dir 폴더] [--label 이름]\n" +
         "        HB.Orchestration.Mcp.dll --golden replay-build [runId|all] [--exclude 프로젝트글자 ...] [--dir 폴더] [--yes]";
 
@@ -38,7 +38,13 @@ public static class GoldenCli
     };
 
     internal sealed record Args(string Verb, string Which, string? Mode, IReadOnlyList<string>? Agents, string? Dir, string? Label, string? From, bool Yes,
-        bool NoGuidelines = false, IReadOnlyList<string>? Reasoning = null, IReadOnlyList<string>? Exclude = null);
+        bool NoGuidelines = false, IReadOnlyList<string>? Reasoning = null, IReadOnlyList<string>? Exclude = null, string? Kind = null);
+
+    /// <summary>사례를 돌릴 모드와 종류 (run_mode의 mode · kind).</summary>
+    private sealed record ModePick(string Name, string? Kind)
+    {
+        public override string ToString() => Kind is null ? Name : $"{Name}({Kind})";
+    }
 
     /// <summary>리플레이 사례 만들기.</summary>
     public const string ReplayBuildVerb = "replay-build";
@@ -46,7 +52,7 @@ public static class GoldenCli
     internal static (Args? Parsed, string? Error) Parse(string[] args)
     {
         if (args.Length < 2 || args[0] != Flag || args[1] is not ("run" or "score" or ReplayBuildVerb)) return (null, null);
-        string? which = null, mode = null, dir = null, label = null, from = null;
+        string? which = null, mode = null, kind = null, dir = null, label = null, from = null;
         List<string>? agents = null, reasoning = null, exclude = null;
         bool yes = false, noGuidelines = false;
 
@@ -60,6 +66,7 @@ public static class GoldenCli
                 switch (args[i])
                 {
                     case "--mode": mode = Next(); break;
+                    case "--kind": kind = Next(); break;
                     case "--agents": (agents ??= []).AddRange(Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)); break;
                     case "--reasoning": (reasoning ??= []).AddRange(Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)); break;
                     case "--dir": dir = Next(); break;
@@ -80,14 +87,14 @@ public static class GoldenCli
 
         var verb = args[1];
         if (verb is "run" or ReplayBuildVerb) which ??= "all";
-        if (verb == ReplayBuildVerb && (agents is not null || reasoning is not null || mode is not null || noGuidelines || from is not null || label is not null))
+        if (verb == ReplayBuildVerb && (agents is not null || reasoning is not null || mode is not null || kind is not null || noGuidelines || from is not null || label is not null))
             return (null, "replay-build는 [runId|all] · --exclude · --dir · --yes만 받습니다 (외부 호출 없음).");
         if (verb != ReplayBuildVerb && exclude is not null) return (null, "--exclude는 replay-build에서만 씁니다.");
         if (verb == "score" && (which is null or "all" || from is null)) return (null, "score는 사례 하나와 --from <파일>이 필요합니다.");
-        if (verb == "score" && (yes || agents is not null || reasoning is not null || mode is not null || noGuidelines))
-            return (null, "score는 --yes · --agents · --reasoning · --mode · --no-guidelines를 받지 않습니다 (외부 호출 없음).");
+        if (verb == "score" && (yes || agents is not null || reasoning is not null || mode is not null || kind is not null || noGuidelines))
+            return (null, "score는 --yes · --agents · --reasoning · --mode · --kind · --no-guidelines를 받지 않습니다 (외부 호출 없음).");
         if (label is not null && label.Any(c => !(char.IsLetterOrDigit(c) || c is '_' or '-' or '.'))) return (null, "--label은 글자·숫자·_-. 만 씁니다.");
-        return (new Args(verb, which!, mode, agents, dir, label, from, yes, noGuidelines, reasoning, exclude), null);
+        return (new Args(verb, which!, mode, agents, dir, label, from, yes, noGuidelines, reasoning, exclude, kind), null);
     }
 
     /// <param name="runnerFactory">run에서만 부른다 (score는 에이전트·설정이 필요 없음).</param>
@@ -148,7 +155,7 @@ public static class GoldenCli
         foreach (var g in candidates.Where(c => c.Skip is not null).GroupBy(c => c.Skip!.Split(" (")[0]).OrderByDescending(g => g.Count()))
             output.WriteLine($"  건너뜀 {g.Count()}개: {g.Key}");
         foreach (var c in ready)
-            output.WriteLine($"  {c.RunId} · {c.Mode} · {c.Result.ReturnedAt?.ToLocalTime():yyyy-MM-dd} · {Path.GetFileName(c.Result.ProjectDir?.TrimEnd('/', '\\'))} · {Short(c.Result.Description ?? "")}");
+            output.WriteLine($"  {c.RunId} · {c.ReviewKind} · {c.Result.ReturnedAt?.ToLocalTime():yyyy-MM-dd} · {Path.GetFileName(c.Result.ProjectDir?.TrimEnd('/', '\\'))} · {Short(c.Result.Description ?? "")}");
         if (!a.Yes)
         {
             output.WriteLine("만들지 않고 멈췄습니다 (통째로 읽지 않은 파일이 있는 후보는 만들 때 건너뜀). 만들려면 같은 명령에 --yes를 붙이세요.");
@@ -160,7 +167,7 @@ public static class GoldenCli
         foreach (var c in ready)
         {
             var (folder, skip, notes) = ReplayCaseBuilder.Build(c, root, verdictPath, exclude);
-            output.WriteLine(folder is not null ? $"  만듦 {Path.GetFileName(folder)} ({c.Mode})" : $"  건너뜀 {c.RunId}: {skip}");
+            output.WriteLine(folder is not null ? $"  만듦 {Path.GetFileName(folder)} ({c.ReviewKind})" : $"  건너뜀 {c.RunId}: {skip}");
             foreach (var n in notes) output.WriteLine($"      {n}");
             if (folder is not null) made++;
         }
@@ -198,20 +205,21 @@ public static class GoldenCli
     {
         // 실행 전 확인: 모드·에이전트·구조화 출력·입력 상한 오류는 여기서 전부 거절한다 (토큰 0).
         logPath ??= runner.LogPath; // 실제로 기록하는 파일에서 provenance를 찾는다
-        var plans = new List<(GoldenCase Case, string Mode, IReadOnlyList<PlanStep> Steps)>();
+        var plans = new List<(GoldenCase Case, ModePick Mode, IReadOnlyList<PlanStep> Steps)>();
         foreach (var c in cases)
         {
-            var mode = a.Mode ?? c.Info.Mode;
+            // --mode로 모드를 바꾸면 사례에 적힌 종류는 그 모드의 것이 아니므로 쓰지 않는다.
+            var mode = a.Mode is { } picked ? new ModePick(picked, a.Kind) : new ModePick(c.Info.Mode, a.Kind ?? c.Info.ModeKind);
             IReadOnlyList<PlanStep>? steps; string? previewError;
             if (c.Info.IsReplay && a.NoGuidelines)
             {
                 error.WriteLine($"[{c.Info.Id}] replay 사례는 run_mode 경로로 돌아 --no-guidelines를 받지 않습니다.");
                 return 2;
             }
-            if (c.Info.IsReplay) (steps, previewError) = runner.Fixed.PreviewReplay(mode, a.Agents, c.Input.Length, a.Reasoning);
+            if (c.Info.IsReplay) (steps, previewError) = runner.Fixed.PreviewReplay(mode.Name, a.Agents, c.Input.Length, a.Reasoning, mode.Kind);
             else
             {
-                var (step, e) = runner.Fixed.PreviewPrompt(mode, a.Agents, c.Input.Length, a.NoGuidelines, a.Reasoning);
+                var (step, e) = runner.Fixed.PreviewPrompt(mode.Name, a.Agents, c.Input.Length, a.NoGuidelines, a.Reasoning, mode.Kind);
                 (steps, previewError) = (step is { } s ? [s] : null, e);
             }
             if (previewError is not null)
@@ -276,7 +284,7 @@ public static class GoldenCli
 
             var step = steps[0];
             string? runId; StepResult? result; ModeRunResult? refusal;
-            try { (runId, result, refusal) = await runner.Fixed.RunAsync(mode, c.Input, a.Agents, Tool, $"golden {c.Info.Id}", ct, a.NoGuidelines, step.Guidelines, a.Reasoning, step.AppendSha256); }
+            try { (runId, result, refusal) = await runner.Fixed.RunAsync(mode.Name, c.Input, a.Agents, Tool, $"golden {c.Info.Id}", ct, a.NoGuidelines, step.Guidelines, a.Reasoning, step.AppendSha256, mode.Kind); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 error.WriteLine($"[취소] {c.Info.Id} 실행 중 취소. 남은 사례는 돌리지 않았습니다.");
@@ -284,7 +292,7 @@ public static class GoldenCli
                 break;
             }
 
-            var baseLine = new ResultRecord { CaseId = c.Info.Id, Kind = c.Info.Kind, Mode = mode, RunId = runId, Agent = step.Agent, Model = step.Model,
+            var baseLine = new ResultRecord { CaseId = c.Info.Id, Kind = c.Info.Kind, Mode = mode.Name, ModeKind = mode.Kind, RunId = runId, Agent = step.Agent, Model = step.Model,
                 ReasoningEffort = step.Effort, InputSha256 = Sha(c.Input), KeySha256 = c.KeySha256,
                 GuidelinesAttached = step.Guidelines.Attached, GuidelinesSha256 = step.Guidelines.Sha256, GuidelinesReason = step.Guidelines.Reason };
             if (result is not { Success: true })
@@ -320,7 +328,7 @@ public static class GoldenCli
             scores.Add((c, score));
             Save(ResultLine(c, score, findings) with
             {
-                Mode = mode, RunId = runId, Agent = result.Agent, Model = record?.Model ?? step.Model, ReasoningEffort = record is not null ? record.ReasoningEffort : step.Effort, // 기록이 있으면 "보내지 않음"(null)도 그대로
+                Mode = mode.Name, ModeKind = mode.Kind, RunId = runId, Agent = result.Agent, Model = record?.Model ?? step.Model, ReasoningEffort = record is not null ? record.ReasoningEffort : step.Effort, // 기록이 있으면 "보내지 않음"(null)도 그대로
                 OutputState = structured.State,
                 InputTokens = result.InputTokens, OutputTokens = result.OutputTokens, ElapsedMs = result.ElapsedMs,
                 Source = "run", Provenance = record?.Provenance,
@@ -345,17 +353,17 @@ public static class GoldenCli
     /// replay 사례 하나: run_mode와 같은 경로(ModeRunner.RunAsync)로 사례의 files/를 작업 폴더 원본 삼아 돌리고,
     /// 응답의 '## 지적'(self-reviewer 형식)을 읽어 채점한다. 기록 Tool은 golden. Quota(서버의 최근 Quota 빠른 실패 포함)면 남은 사례를 멈춘다.
     /// </summary>
-    private static async Task<(GoldenScore? Score, bool Stop, bool Quota)> RunReplayCaseAsync(Args a, GoldenCase c, string mode, PlanStep step, ModeRunner runner,
+    private static async Task<(GoldenScore? Score, bool Stop, bool Quota)> RunReplayCaseAsync(Args a, GoldenCase c, ModePick mode, PlanStep step, ModeRunner runner,
         string? logPath, Func<string, string?> providerOf, Action<ResultRecord> save, TextWriter output, TextWriter error, CancellationToken ct)
     {
-        var baseLine = new ResultRecord { CaseId = c.Info.Id, Kind = c.Info.Kind, Mode = mode, Agent = step.Agent, Model = step.Model,
+        var baseLine = new ResultRecord { CaseId = c.Info.Id, Kind = c.Info.Kind, Mode = mode.Name, ModeKind = mode.Kind, Agent = step.Agent, Model = step.Model,
             ReasoningEffort = step.Effort, InputSha256 = InputHash(c), KeySha256 = c.KeySha256,
             GuidelinesAttached = step.Guidelines.Attached, GuidelinesSha256 = step.Guidelines.Sha256, GuidelinesReason = step.Guidelines.Reason };
         ModeRunResult run;
         try
         {
-            run = await runner.RunAsync(mode, c.Input, null, a.Agents, c.Context, null, $"golden {c.Info.Id}", null, ct, a.Reasoning,
-                rootDir: c.FilesFolder, tool: Tool);
+            run = await runner.RunAsync(mode.Name, c.Input, null, a.Agents, c.Context, null, $"golden {c.Info.Id}", null, ct, a.Reasoning,
+                rootDir: c.FilesFolder, tool: Tool, kind: mode.Kind);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -387,7 +395,7 @@ public static class GoldenCli
         Print(output, c, score, findings);
         save(ResultLine(c, score, findings) with
         {
-            Mode = mode, RunId = runId, Agent = record.Agent, Model = record.Model ?? step.Model, ReasoningEffort = record.ReasoningEffort,
+            Mode = mode.Name, ModeKind = mode.Kind, RunId = runId, Agent = record.Agent, Model = record.Model ?? step.Model, ReasoningEffort = record.ReasoningEffort,
             InputTokens = record.InputTokens, OutputTokens = record.OutputTokens, ElapsedMs = record.ElapsedMs,
             Source = "run", Provenance = record.Provenance,
             GuidelinesAttached = baseLine.GuidelinesAttached, GuidelinesSha256 = baseLine.GuidelinesSha256, GuidelinesReason = baseLine.GuidelinesReason,
@@ -456,6 +464,9 @@ public static class GoldenCli
         public required string CaseId { get; init; }
         public required string Kind { get; init; }
         public string? Mode { get; init; }
+
+        /// <summary>모드의 종류 (run_mode의 kind). 기본이면 null.</summary>
+        public string? ModeKind { get; init; }
         public string? Source { get; init; }
         public string? RunId { get; init; }
         public string? Agent { get; init; }
@@ -511,7 +522,7 @@ public static class GoldenCli
         var unmatched = s.Unmatched.ToHashSet(StringComparer.Ordinal);
         return new ResultRecord
         {
-            CaseId = c.Info.Id, Kind = c.Info.Kind, Mode = c.Info.Mode, InputSha256 = InputHash(c), KeySha256 = c.KeySha256,
+            CaseId = c.Info.Id, Kind = c.Info.Kind, Mode = c.Info.Mode, ModeKind = c.Info.ModeKind, InputSha256 = InputHash(c), KeySha256 = c.KeySha256,
             Expected = s.ExpectedCount, Found = s.Found.Count, TrapHits = s.TrapHits.Count, Unmatched = s.Unmatched.Count, Findings = s.FindingCount,
             Pairs = s.Found, Weak = s.Weak.Count == 0 ? null : s.Weak, Missed = s.Missed, Traps = s.TrapHits,
             Duplicates = s.Duplicates.Count == 0 ? null : s.Duplicates,

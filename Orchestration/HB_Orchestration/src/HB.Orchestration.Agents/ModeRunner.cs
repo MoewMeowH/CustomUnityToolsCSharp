@@ -56,19 +56,24 @@ public sealed class ModeRunner
     /// <param name="images">서버가 읽어 보낼 이미지 경로 (프로젝트 루트 기준, image_prep.py shrink 결과). 입력을 받는 단계에만 붙는다.</param>
     /// <param name="reason">지휘자가 이 모드를 부른 이유 (필수). 기록에만 남고 에이전트에게는 보내지 않는다.</param>
     /// <param name="ownReview">결과를 보기 전의 자체 검토 (RequireOwnReview 모드에서 필수). 기록에만 남는다.</param>
+    /// <param name="kind">모드의 종류 (modes.json Kinds가 있는 모드만). null이면 모드에 적힌 역할 그대로.</param>
+    /// <param name="second">둘째 검토자(modes.json Second 단계)도 함께 돌릴지.</param>
     public async Task<ModeRunResult> RunAsync(
         string modeName, string input, IReadOnlyList<string>? files, IReadOnlyList<string>? agentOverrides,
         IReadOnlyList<ContextRange>? context, IReadOnlyList<string>? images, string? reason, string? ownReview, CancellationToken ct,
         IReadOnlyList<string>? reasoningOverrides = null, string? rootDir = null, string? tool = null, string? fallbackNote = null,
-        WorkRequest? work = null)
+        WorkRequest? work = null, string? kind = null, bool second = false)
     {
         // fallbackNote: 대체 에이전트로 다시 부른 실행이면 그 이유 (결과 끝에 붙고, 다시 대체하지 않는다).
         // rootDir: context · images 경로의 기준 (기본 = 현재 폴더). 골든 리플레이는 사례의 files/ 폴더를 준다.
         // tool: 호출 기록의 Tool (기본 run_mode). 골든은 GoldenCli.Tool로 남겨 대시보드 집계와 구분한다.
         var root = rootDir ?? Environment.CurrentDirectory;
         // ── 1. 실행 전 검증: 여기서 걸리면 토큰을 한 개도 쓰지 않는다 ──────────────
-        var (loaded, mode, findError) = _planner.Find(modeName);
+        var called = modeName; // 대체 실행은 부른 이름 · 인자 그대로 다시 부른다
+        var (found, findError) = _planner.Find(modeName, kind, second);
         if (findError is not null) return ModeRunResult.Refused(findError);
+        var (loaded, mode) = (found!.Loaded, found.Mode);
+        modeName = found.Name;
 
         // 작업 모드: 승인 파일을 다른 검사보다 먼저 소비한다 (뒤 검사에서 걸려도 파일이 남아 다음 요청을 막지 않게).
         WorkRun.Admission? admitted = null;
@@ -139,7 +144,7 @@ public sealed class ModeRunner
         // 결과 머리말의 첨부 여유 (작업 폴더 단계는 첨부 본문을 보내지 않아 이 상한과 무관 — 본문 단계가 있을 때만)
         var headroom = bodySteps ? ResultFormatter.AttachmentHeadroom(attached!.Text.Length, input.Length, maxChars) : null;
 
-        // 이미지는 요청을 받는 단계에만 붙는다 (BuildPrompt). Graph에서는 요청을 보지 않는 단계의 에이전트에 Vision을 요구하지 않는다.
+        // 이미지는 요청을 받는 단계에만 붙는다 (ModePrompt.ForStep). Graph에서는 요청을 보지 않는 단계의 에이전트에 Vision을 요구하지 않는다.
         var imageSteps = mode.Flow == ModeFlow.Graph ? plan.Where((_, i) => nodes![i].SeesInput) : plan;
         if (loadedImages!.Count > 0 && imageSteps.Where(p => !p.Agent.Options.Vision).Select(p => p.Agent.Name).Distinct().ToList() is { Count: > 0 } blind)
             return ModeRunResult.Refused($"[모드 '{modeName}'] 이미지를 받지 않는 에이전트(Vision=false): {string.Join(", ", blind)}. images 없이 호출하거나 agents로 바꾸세요.");
@@ -281,6 +286,8 @@ public sealed class ModeRunner
         // 겹침 후보: 서로 다른 단계가 같은 위치를 지적했으면 끝에 한 줄씩 (판단은 지휘자).
         if (FindingOverlap.Lines(results.SelectMany(r => r.Structured?.Findings ?? [])) is { Count: > 0 } overlaps)
             note = note is null ? string.Join("\n", overlaps) : $"{string.Join("\n", overlaps)}\n{note}";
+        if (found.MergedNote is { } mergedNote)
+            note = note is null ? mergedNote : $"{note}\n{mergedNote}";
 
         return new ModeRunResult(ResultFormatter.Format(runId, results, returnAll, note, headroom, shownSteps), ModeRunResult.FailureOf(results), runId);
 
@@ -290,7 +297,7 @@ public sealed class ModeRunner
         {
             var map = swaps.Select(s => s.Split('=', 2)).ToDictionary(p => p[0], p => p[1], StringComparer.Ordinal);
             var moved = efforts?.Select(e => e.Split('=', 2) is [var agent, var level] && map.TryGetValue(agent.Trim(), out var to) ? $"{to}={level}" : e).ToList();
-            var result = await RunAsync(modeName, input, files, swaps, context, images, reason, ownReview, ct, moved, rootDir, tool, why);
+            var result = await RunAsync(called, input, files, swaps, context, images, reason, ownReview, ct, moved, rootDir, tool, why, kind: kind, second: second);
             return result.RunId is null ? result with { Text = $"{why}\n{result.Text}" } : result;
         }
     }

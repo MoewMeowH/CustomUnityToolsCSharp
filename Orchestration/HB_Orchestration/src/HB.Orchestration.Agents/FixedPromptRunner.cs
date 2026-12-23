@@ -15,9 +15,9 @@ public sealed class FixedPromptRunner(ModePlanner planner, AgentRunner runner)
     public async Task<(string? RunId, StepResult? Result, ModeRunResult? Refusal)> RunAsync(
         string modeName, string prompt, IReadOnlyList<string>? agentOverrides, string tool, string reason, CancellationToken ct,
         bool withoutGuidelines = false, GuidelinesProvenance? expectedGuidelines = null, IReadOnlyList<string>? reasoningOverrides = null,
-        string? expectedAppendSha256 = null)
+        string? expectedAppendSha256 = null, string? kind = null)
     {
-        var (plan, error) = PlanPrompt(modeName, agentOverrides, prompt.Length, withoutGuidelines, reasoningOverrides);
+        var (plan, error) = PlanPrompt(ref modeName, kind, agentOverrides, prompt.Length, withoutGuidelines, reasoningOverrides);
         if (error is not null) return (null, null, ModeRunResult.Refused(error));
 
         var now = plan!.Steps[0].Guidelines;
@@ -43,9 +43,10 @@ public sealed class FixedPromptRunner(ModePlanner planner, AgentRunner runner)
     /// Guidelines는 이 단계에 지침이 붙는지 (골든 실행이 지침 없이 도는 것을 실행 전에 알리려고).
     /// </summary>
     public ((string Role, string Agent, string Model, GuidelinesProvenance Guidelines, string? Effort, string? AppendSha256)? Step, string? Error) PreviewPrompt(
-        string modeName, IReadOnlyList<string>? agentOverrides, int promptLength, bool withoutGuidelines = false, IReadOnlyList<string>? reasoningOverrides = null)
+        string modeName, IReadOnlyList<string>? agentOverrides, int promptLength, bool withoutGuidelines = false, IReadOnlyList<string>? reasoningOverrides = null,
+        string? kind = null)
     {
-        var (plan, error) = PlanPrompt(modeName, agentOverrides, promptLength, withoutGuidelines, reasoningOverrides);
+        var (plan, error) = PlanPrompt(ref modeName, kind, agentOverrides, promptLength, withoutGuidelines, reasoningOverrides);
         if (error is not null) return (null, error);
         var s = plan!.Steps[0];
         return ((s.Def.Role, s.Agent.Name, s.Agent.Model, s.Guidelines, s.EffortName, s.Append?.Sha256), null);
@@ -56,13 +57,15 @@ public sealed class FixedPromptRunner(ModePlanner planner, AgentRunner runner)
 
     /// <summary>
     /// 점수는 한 단계의 구조화 지적으로 매기므로 단계가 하나이고 Output이 있는 모드만 받는다 (없으면 비용을 쓰고도 채점하지 못함).
-    /// 입력 상한(MaxInputChars)은 run_mode와 같다.
+    /// 입력 상한(MaxInputChars)은 run_mode와 같다. modeName은 실제로 도는 모드 이름으로 바뀐다 (합친 모드의 옛 이름 — 기록은 새 이름으로).
     /// </summary>
-    private (PreparedPlan? Plan, string? Error) PlanPrompt(string modeName, IReadOnlyList<string>? agentOverrides, int promptLength,
+    private (PreparedPlan? Plan, string? Error) PlanPrompt(ref string modeName, string? kind, IReadOnlyList<string>? agentOverrides, int promptLength,
         bool withoutGuidelines = false, IReadOnlyList<string>? reasoningOverrides = null)
     {
-        var (loaded, mode, findError) = planner.Find(modeName);
+        var (found, findError) = planner.Find(modeName, kind);
         if (findError is not null) return (null, findError);
+        var (loaded, mode) = (found!.Loaded, found.Mode);
+        modeName = found.Name;
         if (mode.Steps.Count != 1 || mode.Flow == ModeFlow.Debate)
             return (null, $"[모드 '{modeName}'] 골든 실행은 단계가 하나인 모드만 됩니다 (지금 {mode.Steps.Count}단계, {mode.Flow}).");
         // run_mode가 거절할 연결 설정이면 여기서도 거절한다 (실행 전 확인이 실제 실행과 같은 검사를 하도록).
@@ -93,18 +96,20 @@ public sealed class FixedPromptRunner(ModePlanner planner, AgentRunner runner)
 
     /// <summary>--golden replay 사례의 실행 전 확인: 단계마다 역할·에이전트·모델·지침. 외부 호출 없음.</summary>
     public (IReadOnlyList<(string Role, string Agent, string Model, GuidelinesProvenance Guidelines, string? Effort, string? AppendSha256)>? Steps, string? Error) PreviewReplay(
-        string modeName, IReadOnlyList<string>? agentOverrides, int inputLength, IReadOnlyList<string>? reasoningOverrides = null)
+        string modeName, IReadOnlyList<string>? agentOverrides, int inputLength, IReadOnlyList<string>? reasoningOverrides = null, string? kind = null)
     {
-        var (plan, error) = PlanReplay(modeName, agentOverrides, inputLength, reasoningOverrides);
+        var (plan, error) = PlanReplay(modeName, kind, agentOverrides, inputLength, reasoningOverrides);
         return error is not null ? (null, error) : ([.. plan!.Steps.Select(s => (s.Def.Role, s.Agent.Name, s.Agent.Model, s.Guidelines, s.EffortName, s.Append?.Sha256))], null);
     }
 
     /// <summary>Sequential 모드만. 구조화 출력은 요구하지 않는다 (응답의 '## 지적'을 읽어 채점).</summary>
-    private (PreparedPlan? Plan, string? Error) PlanReplay(string modeName, IReadOnlyList<string>? agentOverrides, int inputLength,
+    private (PreparedPlan? Plan, string? Error) PlanReplay(string modeName, string? kind, IReadOnlyList<string>? agentOverrides, int inputLength,
         IReadOnlyList<string>? reasoningOverrides)
     {
-        var (loaded, mode, findError) = planner.Find(modeName);
+        var (found, findError) = planner.Find(modeName, kind);
         if (findError is not null) return (null, findError);
+        var (loaded, mode) = (found!.Loaded, found.Mode);
+        modeName = found.Name;
         if (mode.Steps.Count == 0 || mode.Flow != ModeFlow.Sequential)
             return (null, $"[모드 '{modeName}'] 골든 replay 실행은 Sequential 모드만 됩니다 (지금 {mode.Steps.Count}단계, {mode.Flow}).");
         var (_, graphError) = ModeGraph.Resolve(mode);

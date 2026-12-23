@@ -12,7 +12,7 @@
 역할 프롬프트 · modes.json · 모델을 바꾼 뒤에 씁니다. MCP 서버를 띄우지 않는 일회성 실행입니다.
 
 ```
-dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --golden run [사례|all] [--mode 모드] [--agents from=to,...] [--reasoning 에이전트=강도,...] [--dir 폴더] [--label 이름] [--no-guidelines] [--yes]
+dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --golden run [사례|all] [--mode 모드] [--kind 종류] [--agents from=to,...] [--reasoning 에이전트=강도,...] [--dir 폴더] [--label 이름] [--no-guidelines] [--yes]
 dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --golden score <사례> --from <파일> [--dir 폴더] [--label 이름]
 ```
 
@@ -22,7 +22,8 @@ dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --golden score <사례> --from 
 - 하루 비용 상한은 없습니다. 계획의 예상 비용을 보고 `--yes`로 돌립니다.
 - run_mode와 같은 시스템 프롬프트(역할 + 출력 형식 + 공통 규칙 + 지침) · 에이전트로 보냅니다.
 - reason · ownReview · context 첨부는 쓰지 않습니다. 첨부는 사례의 `input.md`에 이미 들어 있습니다.
-- 단계가 하나이고 구조화 출력(`Output`)이 있는 모드만 채점됩니다.
+- 단계가 하나이고 구조화 출력(`Output`)이 있는 모드만 채점됩니다. 둘째 검토자(`second`)는 돌리지 않습니다.
+- `--kind`는 모드의 종류(`run_mode`의 `kind`)입니다. `--mode`로 모드를 바꾸면 사례에 적힌 `modeKind`는 쓰지 않습니다.
 - 호출 기록에는 `Tool = golden`, `Mode = 원래 모드`로 남습니다 (대시보드 · 비용 집계에 보임). 세션 상태 파일은 남기지 않습니다.
 
 ### score
@@ -93,7 +94,7 @@ CLI가 한도 소진 문구(usage limit 등)로 끝나면 `ErrorKind.Quota`로 �
 
 | 파일 | 내용 |
 |---|---|
-| `case.json` | `id` · `kind` · `mode` · `source` · `description` (아래) |
+| `case.json` | `id` · `kind` · `mode` · `modeKind` · `source` · `description` (아래) |
 | `input.md` | 에이전트에게 보낼 프롬프트 원문 (그대로 보냄) |
 | `expected.json` | 기대 지적 목록 (아래) |
 | `traps.json` | (선택) 과거에 기각된 지적. 같은 형식 + `why`(기각 이유) |
@@ -105,6 +106,7 @@ CLI가 한도 소진 문구(usage limit 등)로 끝나면 `ErrorKind.Quota`로 �
 | `id` | 폴더 이름과 같게 |
 | `kind` | `record` 판정 기록 · `seeded` 고친 결함을 되돌린 코드 · `replay` 과거 검토형 리뷰 복원 |
 | `mode` | 기본 review_main. 예전 이름은 새 이름으로 읽습니다 |
+| `modeKind` | (선택) 모드의 종류. 예: 성능 사례는 `mode: review_main` · `modeKind: perf` |
 | `source` · `description` | 출처 · 설명 |
 
 **`expected.json`**
@@ -190,9 +192,9 @@ CLI가 한도 소진 문구(usage limit 등)로 끝나면 `ErrorKind.Quota`로 �
 
 ## replay 사례
 
-`kind: replay`, `mode: sub_self` · `sub_perf` · `sub_security` · `sub_direction`.
+`kind: replay`, `mode: sub_main`, `modeKind: self` · `perf` · `security` · `direction`. 합치기 전 사례의 `mode: sub_self` 등도 그대로 읽습니다.
 
-과거 검토형 서브에이전트 리뷰를 당시 코드 · 위임 메시지 그대로 복원해 `sub_*` 모드로 다시 돌립니다.
+과거 검토형 서브에이전트 리뷰를 당시 코드 · 위임 메시지 그대로 복원해 `sub_main`으로 다시 돌립니다.
 
 **언제 돌리나**: **역할 프롬프트(Sub*) · 모델 · effort를 바꾸면 replay 세트를 1회** 돌려 기준점과 비교합니다.
 

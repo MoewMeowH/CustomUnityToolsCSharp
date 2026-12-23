@@ -340,16 +340,18 @@ public sealed class ReviewWorkFolderTests : IDisposable
     }
 
     [Fact]
-    public void Template_has_all_sub_review_modes_on_the_cli_agent()
+    public void Template_sub_review_has_all_kinds_on_the_cli_agent()
     {
         var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "HB.Orchestration.Mcp", "modes.json"));
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        foreach (var (mode, role) in new[] { ("sub_self", "SubSelf"), ("sub_perf", "SubPerf"), ("sub_security", "SubSecurity"), ("sub_direction", "SubDirection") })
+        var mode = doc.RootElement.GetProperty("Modes").GetProperty("sub_main");
+        var step = Assert.Single(mode.GetProperty("Steps").EnumerateArray());
+        // Codex 구독만 — 한도 소진이면 대체 없이 실패 (API 호출을 쓰지 않는다)
+        Assert.Equal(("SubSelf", "codex_cli_sol"), (step.GetProperty("Role").GetString(), step.GetProperty("Agent").GetString()));
+        Assert.False(step.TryGetProperty("FallbackAgent", out _));
+        foreach (var (kind, role) in new[] { ("self", "SubSelf"), ("perf", "SubPerf"), ("security", "SubSecurity"), ("direction", "SubDirection") })
         {
-            var step = doc.RootElement.GetProperty("Modes").GetProperty(mode).GetProperty("Steps")[0];
-            // Codex 구독만 — 한도 소진이면 대체 없이 실패 (API 호출을 쓰지 않는다)
-            Assert.Equal((role, "codex_cli_sol"), (step.GetProperty("Role").GetString(), step.GetProperty("Agent").GetString()));
-            Assert.False(step.TryGetProperty("FallbackAgent", out _));
+            Assert.Equal(role, mode.GetProperty("Kinds").GetProperty(kind).GetString());
             var prompt = doc.RootElement.GetProperty("Roles").GetProperty(role).GetProperty("Prompt").GetString()!;
             Assert.Contains("작업 폴더", prompt);
             Assert.DoesNotContain("subagent_in", prompt);                                 // 서브에이전트용 폴더 지시가 남지 않게

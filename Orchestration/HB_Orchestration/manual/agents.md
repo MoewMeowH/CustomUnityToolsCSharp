@@ -13,13 +13,13 @@
 
 | 이름 | 제공사 | 모델 | 쓰는 곳 |
 |---|---|---|---|
-| `codex_cli_sol` | codex | gpt-6.1-sol | 기본 모드의 sol 자리 전부 — 리뷰 · sub_* · 반박 · 판정 · 성능 · preflight A · 탐색 · 실효성 · 지시서 검토 (ChatGPT 구독, [codex-cli 제공사](#codex-cli-제공사-sol-자리)) |
+| `codex_cli_sol` | codex | gpt-6.1-sol | 기본 모드의 sol 자리 전부 — 리뷰 · 검토형 리뷰 · 반박 · 판정 · 성능 · preflight A · 탐색 · 실효성 · 지시서 검토 (ChatGPT 구독, [codex-cli 제공사](#codex-cli-제공사-sol-자리)) |
 | `codex_cli_sol62` | codex | gpt-6.2-sol | 교체용 (기본 모드에는 없음) |
 | `codex_cli_astra62` | codex | gpt-6.2-astra | 교체용 (기본 모드에는 없음) |
 | `codex_cli_astra63` | codex | gpt-6.3-astra | 교체용 (기본 모드에는 없음, codex-cli 0.177.3 이상) |
 | `codex_cli_work` | codex | gpt-6.1-sol | `work_main` 전용 — HB_Chat 방의 실제 작업 폴더에 씀 (`Work`, 780초, 1회, [작업 모드](#작업-모드-work)) |
-| `agy_cli_neon` | agy | gemini-4-neon-high | review_high · perf_high의 두 번째 시선 · crash 분류 · preflight B · preflight_check (Google 구독, `Vision: false`) |
-| `agy_cli_helium` | agy | gemini-helium-medium | 논리 검증 · 토론 상대 · parallel · 지시서 검토 (Google 구독, `Vision: false`) |
+| `agy_cli_neon` | agy | gemini-4-neon-high | `review_main`의 둘째 검토자(`second=true`) · crash 분류 · preflight B · preflight_check (Google 구독, `Vision: false`) |
+| `agy_cli_helium` | agy | gemini-helium-medium | 논리 검증 · 토론 상대 · 지시서 검토 (Google 구독, `Vision: false`) |
 | `agy_cli_carbon` | agy | gemini-4-carbon-high | 교체용 (기본 모드에는 없음) |
 
 agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서만 돕니다 (밖이면 바로 실패, agy가 스스로 올라가면 카나리를 다시 돌릴 때까지 실패). 강도는 모델 이름 끝에 붙습니다 (`agy models`).
@@ -207,19 +207,19 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 
 누가 쓰나: 서버는 비용 계산에 쓰지 않습니다 (설정을 읽을 때 `Changes` 문제만 경고). 대시보드 비용과 골든 실행 전 비용 추정이 씁니다.
 
-## `sub_*` 모드 (검토형 리뷰)
+## `sub_main` (검토형 리뷰)
 
 검토형 서브에이전트(self-reviewer 등)와 같은 검토를 `codex_cli_sol`(Codex 구독)로 돌립니다. 한도 소진이면 대체 없이 실패합니다.
 
 | 항목 | 값 |
 |---|---|
-| 모드 | `sub_self` · `sub_perf` · `sub_security` · `sub_direction` |
-| 역할 | `SubSelf` · `SubPerf` · `SubSecurity` · `SubDirection` = 각 검토형 서브에이전트 정의 본문 (읽는 것만 작업 폴더 기준) |
+| 종류 (`kind`) | `self`(기본) · `perf` · `security` · `direction` |
+| 역할 | 종류 차례로 `SubSelf` · `SubPerf` · `SubSecurity` · `SubDirection` = 각 검토형 서브에이전트 정의 본문 (읽는 것만 작업 폴더 기준) |
 | 자료 | 넷 모두 `CodexMaterial: Repository` — [작업 폴더](#작업-폴더-reviewworkfolder) |
 
-`sub_*`는 `/self-review`의 기본입니다. `/cross-review`(main · high) 2단계와 `perf_*` ownReview는 외부 쪽 sol도 Codex라 기본이 서브에이전트입니다. 서브에이전트는 `/self-review sub …`로 고르거나 한도가 소진됐을 때도 씁니다.
+`sub_main`은 `/self-review`의 기본입니다. `/cross-review` 2단계와 성능 리뷰의 ownReview는 외부 쪽 sol도 Codex라 기본이 서브에이전트입니다. 서브에이전트는 `/self-review sub …`로 고르거나 한도가 소진됐을 때도 씁니다.
 
-ownReview로 쓸 때 (`/cross-review` 2단계 · `perf_*`):
+ownReview로 쓸 때 (`/cross-review` 2단계 · 성능 리뷰):
 
 - 응답 본문(`## 지적`부터)만 넣습니다.
 - reason 태그는 `[ownReview:sub_self]` · `[ownReview:sub_perf]` · `[ownReview:sub_self+sub_security]`.
@@ -374,8 +374,8 @@ codex-cli 단계가 자료를 받는 길입니다.
 
 | 값 | 작업 폴더 | 프롬프트 | 쓰는 곳 |
 |---|---|---|---|
-| `Repository` (비우면 이것) | 저장소 추적 파일 사본 (+ 원본 자료 모드) | 요청 + 주목 범위 · diff 본문 | 코드 리뷰 — review_* · perf_* · sub_* · preflight_p1 |
-| `Prompt` | 빈 폴더 | 요청 + 첨부 본문 | 문서를 다 읽어야 하는 판정 · 설계 — design_* · research · crash_check · parallel · work_order · preflight_p2 · p3 · perf |
+| `Repository` (비우면 이것) | 저장소 추적 파일 사본 (+ 원본 자료 모드) | 요청 + 주목 범위 · diff 본문 | 코드 리뷰 — review_main · sub_main · preflight_p1 |
+| `Prompt` | 빈 폴더 | 요청 + 첨부 본문 | 문서를 다 읽어야 하는 판정 · 설계 — design_* · research · crash_check · work_order · preflight_p2 · p3 · perf |
 
 - 입력을 보지 않는 단계(`Sees: "Previous"` 등)와 context 없는 실행도 빈 폴더입니다.
 - 빈 폴더에도 자료 도구(`hb_evidence`)를 붙여 셸을 끄고 사후 검사를 겁니다 — 작업 폴더 없이 부르면 셸이 켜진 채 임시 폴더에서 돌기 때문입니다. 그래서 제공사 `CodexEvidenceTools`가 꺼져 있으면 빈 폴더 단계는 실행 전에 거절합니다. 원본 자료 정책은 넘기지 않습니다.

@@ -68,6 +68,9 @@ public sealed record StepCall(
     /// <summary>역할의 자유 텍스트 출력 형식 절 개수 (modes.json OutputSections). 있으면 응답 검사기가 절 빠짐을 본다.</summary>
     public int? OutputSections { get; init; }
 
+    /// <summary>응답의 '## 읽은 파일' 목록이 경로로 적혔는지 검사할지 (modes.json RequireContext — 검토할 파일을 받는 리뷰).</summary>
+    public bool ChecksReadFiles { get; init; }
+
     /// <summary>구조화 출력 요청 방식 (에이전트 → 제공사 → Prompt). Output이 없으면 의미 없다.</summary>
     public StructuredOutputMode OutputMode => AgentSettings.ResolveStructuredOutput(Agent.Options, Agent.ProviderOptions);
 
@@ -290,7 +293,7 @@ public sealed class AgentRunner
 
             var warnings = CheckWarnings(call, text, response.FinishReason, outTokens);
             if (structuredWarning is not null) warnings = [.. warnings, structuredWarning];
-            if (call.Mode.StartsWith("sub_", StringComparison.OrdinalIgnoreCase) && ResponseChecker.ReadFilesWarning(text) is { } readFiles)
+            if (call.ChecksReadFiles && ResponseChecker.ReadFilesWarning(text) is { } readFiles)
                 warnings = [.. warnings, readFiles];
 
             _logger.LogInformation("[{Mode}#{Step}] {Role}@{Agent} 완료 (시도 {Attempt}) {Elapsed}ms, 입력 {In} / 출력 {Out}, 경고 {Warnings}",

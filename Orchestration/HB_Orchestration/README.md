@@ -17,10 +17,10 @@ Claude Code ──MCP──▶ HB.Orchestration.Mcp
 
 | 하고 싶은 것 | 모드 (예) | 하는 일 |
 |---|---|---|
-| 코드 리뷰 | `review_main` · `review_high` | Codex(GPT)가 변경을 리뷰, `review_high`는 Gemini도 함께 |
-| 검토형 리뷰 | `sub_self` · `sub_perf` · `sub_security` · `sub_direction` | Codex(GPT)가 읽기 전용으로 코드 · 성능 · 보안 · 방향을 검토 |
+| 코드 리뷰 | `review_main` | Codex(GPT)가 변경을 리뷰, `second=true`면 Gemini도 함께 |
+| 검토형 리뷰 | `sub_main` | Codex(GPT)가 읽기 전용으로 검토 — `kind`로 코드 · 성능 · 보안 · 방향을 고름 |
 | 설계 결정 | `design_lite` · `design_main` · `design_high` | 비평 → 반박 · 논리 검증 → 다회차 토론 후 판정 |
-| 성능 점검 | `perf_main` · `perf_high` | 핫패스 · 할당 · 동기화 위주 검토 |
+| 성능 점검 | `review_main` + `kind=perf` | 핫패스 · 할당 · 동기화 위주 검토 |
 | 기능 · 도구 조사 | `research_main` | 웹검색으로 후보를 모으고 적용 가능성 판단 |
 | 크래시 조사 | `crash_main` | 원인 분류와 검색할 목록 (검색 · 종합은 지휘자) |
 | 큰 작업 사전 점검 | `preflight_*` | 반박 · 위험 · 성능을 동시에 보고 확정 사항을 정리 |

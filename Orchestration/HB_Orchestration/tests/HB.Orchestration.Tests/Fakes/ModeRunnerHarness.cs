@@ -45,6 +45,9 @@ public sealed class ModeRunnerHarness : IDisposable
     public bool FailLoad { get; set; }
     public ModeRunner Runner { get; }
 
+    /// <summary>Runner와 같은 설정을 읽는 계획 — 부르지 않고 모드 풀이만 볼 때.</summary>
+    public ModePlanner Planner { get; }
+
     /// <summary>대체 에이전트 a2(제공사 plain, 보통 API 제공사 자리)의 클라이언트. withFallbackAgent일 때만 등록된다.</summary>
     public ScriptedChatClient FallbackClient { get; } = new(ScriptedChatClient.Reply("대체 응답"));
 
@@ -82,6 +85,7 @@ public sealed class ModeRunnerHarness : IDisposable
             providers, NullLogger<AgentCatalog>.Instance);
         Sessions = new SessionTracker(NullLogger<SessionTracker>.Instance, Path.Combine(Root, "sessions"));
         var agentRunner = new AgentRunner(NullLogger<AgentRunner>.Instance, (_, _) => Task.CompletedTask, LogPath);
+        Planner = new ModePlanner(new ModeStore(catalog), catalog, agentRunner);
         Runner = new ModeRunner(new ModeStore(catalog), catalog, agentRunner, Sessions, work ?? new Agents.Work.WorkRun(Path.Combine(Root, "work"), () => null));
     }
 

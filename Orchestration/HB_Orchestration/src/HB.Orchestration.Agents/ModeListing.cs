@@ -23,11 +23,13 @@ public sealed class ModeListing(ModeStore store, AgentCatalog catalog, SessionTr
             var (nodes, graphError) = ModeGraph.Resolve(mode);
             var steps = string.Join(arrow, mode.Steps.Select((s, i) =>
                 (catalog.TryGet(s.Agent, out _) ? $"{s.Role}@{s.Agent}" : $"{s.Role}@{s.Agent}(사용불가)")
-                + (mode.Flow == ModeFlow.Graph && nodes is not null ? SeesSuffix(nodes[i]) : "")));
+                + (mode.Flow == ModeFlow.Graph && nodes is not null ? SeesSuffix(nodes[i]) : "")
+                + (s.Second ? "(second=true일 때만)" : "")));
             var rounds = mode.Flow == ModeFlow.Debate ? $" 최대 {Math.Clamp(mode.MaxRounds ?? 2, 1, ModeDefinition.MaxRoundsHardCap)}회차" : "";
+            var kinds = mode.Kinds is { Count: > 0 } k ? $" [kind: {string.Join(" · ", k.Keys)}]" : "";
             var ownReview = mode.RequireOwnReview ? " [ownReview 필수]" : "";
             var problem = graphError is null ? "" : $" (설정 오류: {graphError})";
-            sb.AppendLine($"- {name}: {mode.Description} [{steps}]{rounds}{ownReview}{problem}");
+            sb.AppendLine($"- {name}: {mode.Description} [{steps}]{rounds}{kinds}{ownReview}{problem}");
         }
         if (sb.Length == 0) return "정의된 모드가 없습니다.";
 

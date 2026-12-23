@@ -254,7 +254,7 @@ public static partial class ResponseChecker
     private static partial Regex PlainSection();
 
     /// <summary>
-    /// API 리뷰(sub_*) 결과의 '## 읽은 파일' 줄 중 작업 폴더 기준 상대 경로가 아닌 것(절대 경로 · 드라이브 · UNC · '~' · '..')이 있으면 경고 문구, 없으면 null.
+    /// 검토형 리뷰(sub_main) 결과의 '## 읽은 파일' 줄 중 작업 폴더 기준 상대 경로가 아닌 것(절대 경로 · 드라이브 · UNC · '~' · '..')이 있으면 경고 문구, 없으면 null.
     /// 지휘자 훅(run_mode_guard H4)이 ownReview에서 막는 것과 같은 기준 — 결과를 받는 자리에서 먼저 알린다.
     /// 'Grep: …' · 'Glob: …' 검색 기록 줄은 경로 모양 토큰('/' · '\' 포함)만 본다.
     /// </summary>

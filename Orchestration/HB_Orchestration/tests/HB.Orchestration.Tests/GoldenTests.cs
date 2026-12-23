@@ -614,6 +614,30 @@ public sealed class GoldenTests
         Assert.Equal(0, h.Client.Calls);
     }
 
+    [Theory]
+    [InlineData("""{ "id": "a", "kind": "seeded", "mode": "perf_main" }""", null, "PerfReviewer", "perf")]                          // 합치기 전 사례
+    [InlineData("""{ "id": "a", "kind": "seeded", "mode": "review_main", "modeKind": "perf" }""", null, "PerfReviewer", "perf")]
+    [InlineData("""{ "id": "a", "kind": "seeded", "mode": "review_main" }""", "--kind perf", "PerfReviewer", "perf")]
+    [InlineData("""{ "id": "a", "kind": "seeded", "mode": "review_main", "modeKind": "perf" }""", "--mode review_main", "Reviewer", null)] // 모드를 바꾸면 사례의 종류는 안 씀
+    public async Task Merged_modes_run_with_the_kind_of_the_case(string caseJson, string? extra, string role, string? kind)
+    {
+        using var h = new ModeRunnerHarness(MergedModeTests.Modes);
+        using var d = new GoldenDir();
+        d.Add("a", caseJson);
+        h.Client.Script = [ScriptedChatClient.Reply(Answer)];
+
+        var (code, _, err) = await Cli(h, ["run", "all", "--dir", d.Root, "--yes", "--label", "t", .. extra?.Split(' ') ?? []]);
+
+        Assert.True(code == 0, err);
+        var record = Assert.Single(h.Records());
+        Assert.Equal(("review_main", role), (record.Mode, record.Role));
+        using var doc = JsonDocument.Parse(Assert.Single(File.ReadAllLines(Path.Combine(d.Root, "results", $"{DateTime.Now:yyyy-MM-dd}_t.jsonl"))));
+        // 옛 이름으로 적힌 사례는 결과에도 적힌 그대로 (종류를 이름이 담고 있다)
+        var old = caseJson.Contains("perf_main");
+        Assert.Equal(old ? "perf_main" : "review_main", doc.RootElement.GetProperty("mode").GetString());
+        Assert.Equal(old ? null : kind, doc.RootElement.TryGetProperty("modeKind", out var k) ? k.GetString() : null);
+    }
+
     [Fact]
     public async Task Unknown_agent_override_is_rejected_before_any_call()
     {

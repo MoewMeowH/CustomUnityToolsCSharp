@@ -66,7 +66,8 @@ public sealed class FollowUpRunner(ModeStore store, AgentCatalog catalog, ModePl
             if (original is null) return Fail + $"runId '{runId}'에 성공한 {followUp.Step}단계가 없습니다.";
             if (original.Agent is { } originalAgent && catalog.TryGet(originalAgent, out var originalEntry) && originalEntry.Options.Work)
                 return Fail + WorkNoFollowUp;
-            if (!string.Equals(original.Mode, modeName, StringComparison.OrdinalIgnoreCase))
+            // 합친 모드의 옛 이름으로 남은 실행은 새 이름으로도, 옛 이름으로도 이어 부를 수 있다.
+            if (!string.Equals(planner.CurrentName(original.Mode), planner.CurrentName(modeName), StringComparison.OrdinalIgnoreCase))
                 return Fail + $"그 실행의 모드는 '{original.Mode}'입니다 (mode에 같은 이름을 넣으세요).";
             if (original.Images is { Count: > 0 }) return Fail + "이미지를 받은 단계는 보충 재질문을 하지 않습니다.";
             if (original.Response is not { Length: > 0 } previous) return Fail + "원래 응답 원문이 기록에 없습니다.";
@@ -80,13 +81,15 @@ public sealed class FollowUpRunner(ModeStore store, AgentCatalog catalog, ModePl
             var requested = known.Where(q => ids.Contains(q.Id, StringComparer.OrdinalIgnoreCase)).ToList();
             var skipped = known.Where(q => !ids.Contains(q.Id, StringComparer.OrdinalIgnoreCase)).Select(q => q.Id).ToList();
 
-            var (loaded, mode, findError) = planner.Find(modeName);
+            var (found, findError) = planner.FindForStep(modeName, original.Role ?? "", followUp.Step);
             if (findError is not null) return findError;
+            var (loaded, mode) = (found!.Loaded, found.Mode);
+            modeName = found.Name;
             if (mode.Flow == ModeFlow.Debate) return Fail + "Debate 모드는 보충 재질문을 하지 않습니다 (턴 번호가 단계와 다름).";
             if (followUp.Step < 1 || followUp.Step > mode.Steps.Count || !string.Equals(mode.Steps[followUp.Step - 1].Role, original.Role, StringComparison.OrdinalIgnoreCase))
                 return Fail + $"modes.json의 {followUp.Step}단계가 원래 실행의 역할('{original.Role}')과 다릅니다.";
             // 그 단계 하나만, 원래 실행의 에이전트로 계획한다 (다른 단계·기본 에이전트가 지금 쓸 수 없어도 막히지 않게).
-            var single = new ModeDefinition { Flow = ModeFlow.Sequential, Steps = [mode.Steps[followUp.Step - 1]] };
+            var single = new ModeDefinition { Flow = ModeFlow.Sequential, Steps = [mode.Steps[followUp.Step - 1]], RequireContext = mode.RequireContext };
             // 추론 강도도 원래 호출 값을 그대로 쓴다 (그 사이 설정이 바뀌어도 같은 조건으로 보충한다).
             // 원래 보내지 않았으면(이 기능 이전 기록 포함) 이번에도 보내지 않는다 — 아래 OmitReasoning.
             var (plan, planError) = planner.Build(loaded, modeName, single, original.Agent is { } a ? [$"*={a}"] : null,

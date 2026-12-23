@@ -130,7 +130,7 @@ publish는 사용 중 `modes.json`을 바꾸지 않습니다. 원본으로 바�
 publish가 끝나면 원본(`src/HB.Orchestration.Mcp/`)과 사용 중 설정을 비교해 알려 줍니다.
 
 ```
-[알림] modes.json: 원본에만 있음 Modes.perf_high
+[알림] modes.json: 원본에만 있음 Modes.review_main.Kinds
 [알림] appsettings.json: 원본에만 있음 Agents[Name=gpt_new].MaxOutputTokens
 [알림] appsettings.json: 원본 값 바뀜 Orchestration.Agents[Name=codex_cli_sol].MaxAttempts (사용 중 1 → 원본 3)
 [알림] modes.json: 원본과 사용 중이 둘 다 바뀜 Modes.review_main.Steps (내용 다름)

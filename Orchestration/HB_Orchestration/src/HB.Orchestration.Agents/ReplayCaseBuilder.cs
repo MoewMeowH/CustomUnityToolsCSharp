@@ -17,7 +17,8 @@ namespace HB.Orchestration.Agents;
 public static partial class ReplayCaseBuilder
 {
     /// <summary>후보 하나. Skip이 있으면 사례로 만들지 않는 이유.</summary>
-    public sealed record Candidate(string RunId, SubagentResult Result, string? Mode, string? Skip);
+    /// <param name="ReviewKind">sub_main의 종류 (검토형 서브에이전트가 아니면 null).</param>
+    public sealed record Candidate(string RunId, SubagentResult Result, string? ReviewKind, string? Skip);
 
     /// <summary>
     /// 세션 기록에서 꺼낸 것. Base = 위임 폴더(읽은 파일 경로에 가장 많이 나온 subagent_in/&lt;실행&gt;, 없으면 cwd),
@@ -34,9 +35,12 @@ public static partial class ReplayCaseBuilder
         public bool Continued { get; init; }
     }
 
-    private static readonly Dictionary<string, string> ModeOf = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>복원한 사례를 돌릴 모드. 종류는 서브에이전트마다 다르다.</summary>
+    internal const string ReplayMode = "sub_main";
+
+    private static readonly Dictionary<string, string> KindOf = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["self-reviewer"] = "sub_self", ["perf-reviewer"] = "sub_perf", ["security-reviewer"] = "sub_security", ["direction-reviewer"] = "sub_direction",
+        ["self-reviewer"] = "self", ["perf-reviewer"] = "perf", ["security-reviewer"] = "security", ["direction-reviewer"] = "direction",
     };
 
     private static readonly JsonSerializerOptions CaseJson = new()
@@ -67,16 +71,16 @@ public static partial class ReplayCaseBuilder
             var runs = selfRuns.GetValueOrDefault(Normalize(r.Message)) ?? [];
             var judgedRuns = runs.Where(judged.Contains).Distinct().ToList();
             var run = judgedRuns.Count == 1 ? judgedRuns[0] : runs.FirstOrDefault();
-            var mode = ModeOf.GetValueOrDefault(r.AgentType);
+            var kind = KindOf.GetValueOrDefault(r.AgentType);
             var skip = run is null ? "selfReview 실행 없음 (cross-review ownReview 등)"
                 : judgedRuns.Count > 1 ? $"같은 원문의 판정 있는 실행이 여럿 ({string.Join(", ", judgedRuns)})"
                 : !judged.Contains(run) ? "판정 없음"
-                : mode is null ? $"검토형 아님 ({r.AgentType})"
+                : kind is null ? $"검토형 아님 ({r.AgentType})"
                 : excluded(r) ? $"제외 프로젝트 ({r.ProjectDir})"
                 : r.SourcePath is null || !File.Exists(r.SourcePath) ? "세션 기록 없음 (Claude Code가 지웠을 수 있음)"
                 : r.Cwd is null ? "작업 폴더(cwd) 모름"
                 : null;
-            list.Add(new Candidate(run ?? "-", r, mode, skip));
+            list.Add(new Candidate(run ?? "-", r, kind, skip));
         }
         return list;
     }
@@ -250,7 +254,7 @@ public static partial class ReplayCaseBuilder
 
             Write(folder, GoldenCaseLoader.CaseFile, new GoldenCaseInfo
             {
-                Id = id, Kind = GoldenCaseInfo.Replay, Mode = c.Mode!,
+                Id = id, Kind = GoldenCaseInfo.Replay, Mode = ReplayMode, ModeKind = c.ReviewKind,
                 Source = $"runId {c.RunId} · {c.Result.AgentType} · {c.Result.ReturnedAt?.ToLocalTime():yyyy-MM-dd HH:mm} · {Path.GetFileName(c.Result.ProjectDir?.TrimEnd('/', '\\'))}",
                 Description = c.Result.Description,
             });

@@ -43,9 +43,6 @@
     "Judge": {
       "Prompt": "너는 판정자다. 요청과 토론 기록 전체를 받는다. 어느 편도 들지 않는다.\n- 논리의 타당성과 근거로만 판단한다. 말을 많이 한 쪽이 이긴 게 아니다.\n- 사실 확인이 필요한 부분은 '검증 필요'로 남긴다.\n\n출력 형식:\n1. 쟁점별 판정 표 — | 쟁점 | 원안 우세 · 반론 우세 · 미결 | 이유 한 줄 |\n2. 최종 권고: 원안 유지 / 수정 후 진행(수정 내용) / 재설계 + 핵심 이유\n3. 결정 전 확인할 것 (최대 3개, 없으면 생략)"
     },
-    "Worker": {
-      "Prompt": "너는 구현 작업자다. 파일 시스템에는 접근할 수 없다. 요청된 작업의 코드만 작성한다.\n- 결과는 바로 적용 가능한 코드 또는 unified diff로.\n- 요청에서 확정되지 않은 부분은 가정을 한 줄로 밝히고 진행한다.\n\n출력 형식:\n1. 가정 (없으면 생략)\n2. 코드 / diff\n3. 주의할 점 (최대 3줄)"
-    },
     "WorkerWork": {
       "UseGuidelines": false,
       "Prompt": "너는 작업자다. 지금 폴더(방의 실제 작업 폴더)에서 요청한 일을 직접 한다 — 파일을 고치고 필요한 명령을 돌린다.\n- 요청의 할 일 · 제약 · 완료 조건만 한다. 요청에 없는 정리 · 기능을 더하지 않는다.\n- 작업 폴더 밖은 건드리지 않는다. git 커밋 · 브랜치 · 인덱스(add · reset · stash) 조작을 하지 않는다.\n- 셸은 샌드박스 안이다 — 쓰기는 작업 폴더 안만, 네트워크는 막혀 있다. 막힌 것을 다른 경로로 우회하지 않고 '못 한 일'에 적는다.\n- 붙은 MCP 도구는 이 작업에 필요할 때만 쓴다.\n\n출력 형식:\n## 한 일\n- 바꾼 파일과 무엇을 바꿨는지, 돌린 명령과 결과\n## 못 한 일\n- 하지 못한 것과 이유 (없으면 \"없음\")\n## 확인이 필요한 것\n- 남은 위험 · 사람이 확인할 것 (없으면 \"없음\")"
@@ -99,19 +96,11 @@
   "Modes": {
     "review_main": {
       "RequireOwnReview": true,
-      "Description": "코드/diff 교차 리뷰 (sol 단독 — Codex CLI 구독, 저장소 사본에서 직접 찾음. context = diff 파일 먼저 + 중심 파일. 한도 소진이면 대체 없이 실패)",
-      "Flow": "Sequential",
-      "Steps": [
-        {
-          "Role": "Reviewer",
-          "Agent": "codex_cli_sol",
-          "CodexMaterial": "Repository"
-        }
-      ]
-    },
-    "review_high": {
-      "RequireOwnReview": true,
-      "Description": "코드/diff 교차 리뷰 (sol(Codex 구독, 저장소 사본) · neon(agy 구독, 첨부 본문) 동시, 중요한 변경만. agy 단계는 HB_Chat에서 agy를 켠 방에서만)",
+      "Description": "코드/diff 교차 리뷰 — kind=code(기본)는 결함, perf는 성능만 (실행 비용·할당·동기화·규모 증가, 설계안도 가능). sol(Codex 구독)이 저장소 사본에서 직접 찾음. context = diff 파일 먼저 + 중심 파일. 한도 소진이면 대체 없이 실패. second=true면 neon(agy 구독, 첨부 본문)도 동시 — 중요한 변경만, HB_Chat에서 agy를 켠 방에서만",
+      "Kinds": {
+        "code": "Reviewer",
+        "perf": "PerfReviewer"
+      },
       "Flow": "Concurrent",
       "Steps": [
         {
@@ -121,83 +110,26 @@
         },
         {
           "Role": "Reviewer",
-          "Agent": "agy_cli_neon"
+          "Agent": "agy_cli_neon",
+          "Second": true
         }
       ]
     },
-    "sub_self": {
+    "sub_main": {
       "RequireContext": true,
-      "Description": "/self-review 기본: Codex CLI sol(구독)이 저장소 추적 파일 사본에서 직접 찾아 self-reviewer 형식으로 리뷰. 한도 소진이면 대체 없이 실패. context 필수 (검토의 중심)",
+      "Description": "/self-review 기본: Codex CLI sol(구독)이 저장소 추적 파일 사본에서 직접 찾아 self-reviewer 형식으로 검토 — kind=self(기본) 결함, perf 성능, security 보안, direction 요청 원문 대 계획서 방향(context에 request.md · 계획서). 한도 소진이면 대체 없이 실패. context 필수 (검토의 중심)",
+      "Kinds": {
+        "self": "SubSelf",
+        "perf": "SubPerf",
+        "security": "SubSecurity",
+        "direction": "SubDirection"
+      },
       "Flow": "Sequential",
       "Steps": [
         {
           "Role": "SubSelf",
           "Agent": "codex_cli_sol",
           "CodexMaterial": "Repository"
-        }
-      ]
-    },
-    "sub_perf": {
-      "RequireContext": true,
-      "Description": "/self-review perf 기본: Codex CLI sol(구독) 성능 검토 (self-reviewer 형식), 한도 소진이면 대체 없이 실패. context 필수. perf_*의 ownReview는 perf-reviewer 서브에이전트 (perf_*의 sol도 Codex)",
-      "Flow": "Sequential",
-      "Steps": [
-        {
-          "Role": "SubPerf",
-          "Agent": "codex_cli_sol",
-          "CodexMaterial": "Repository"
-        }
-      ]
-    },
-    "sub_security": {
-      "RequireContext": true,
-      "Description": "/self-review security 기본: Codex CLI sol(구독) 보안 검토 (self-reviewer 형식), 한도 소진이면 대체 없이 실패. context 필수",
-      "Flow": "Sequential",
-      "Steps": [
-        {
-          "Role": "SubSecurity",
-          "Agent": "codex_cli_sol",
-          "CodexMaterial": "Repository"
-        }
-      ]
-    },
-    "sub_direction": {
-      "RequireContext": true,
-      "Description": "/self-review direction 기본: Codex CLI sol(구독)이 요청 원문 대 계획서 방향 검토, 한도 소진이면 대체 없이 실패. context에 request.md · 계획서",
-      "Flow": "Sequential",
-      "Steps": [
-        {
-          "Role": "SubDirection",
-          "Agent": "codex_cli_sol",
-          "CodexMaterial": "Repository"
-        }
-      ]
-    },
-    "perf_main": {
-      "Description": "성능 단독 검토 (sol): 실행 비용·할당·동기화·규모 증가만 본다. 코드·설계안 모두 가능",
-      "RequireOwnReview": true,
-      "Flow": "Sequential",
-      "Steps": [
-        {
-          "Role": "PerfReviewer",
-          "Agent": "codex_cli_sol",
-          "CodexMaterial": "Repository"
-        }
-      ]
-    },
-    "perf_high": {
-      "Description": "성능 검토 (sol(Codex 구독) · neon(agy 구독) 동시): 두 회사 모델이 따로 본다. 중요한 핫패스·큰 변경용",
-      "RequireOwnReview": true,
-      "Flow": "Concurrent",
-      "Steps": [
-        {
-          "Role": "PerfReviewer",
-          "Agent": "codex_cli_sol",
-          "CodexMaterial": "Repository"
-        },
-        {
-          "Role": "PerfReviewer",
-          "Agent": "agy_cli_neon"
         }
       ]
     },
@@ -295,21 +227,6 @@
           "Role": "CrashReview",
           "Agent": "codex_cli_sol",
           "CodexMaterial": "Prompt"
-        }
-      ]
-    },
-    "parallel_main": {
-      "Description": "같은 작업을 두 모델이 각자 구현 (Claude가 비교 후 적용)",
-      "Flow": "Concurrent",
-      "Steps": [
-        {
-          "Role": "Worker",
-          "Agent": "codex_cli_sol",
-          "CodexMaterial": "Prompt"
-        },
-        {
-          "Role": "Worker",
-          "Agent": "agy_cli_helium"
         }
       ]
     },

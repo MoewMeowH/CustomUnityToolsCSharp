@@ -10,6 +10,16 @@ public sealed record PreparedPlan(ModeStore.Loaded Loaded, GuidelinesLoader.Resu
     public string? ReasoningNote { get; init; }
 }
 
+/// <summary>
+/// 부른 이름 · kind · second를 푼 결과. Mode는 실제로 도는 정의다 — 고른 종류의 역할이 들어가고, 부르지 않은 둘째 검토자 단계는 빠져 있다.
+/// Name은 modes.json의 모드 이름 (기록에 남는 이름).
+/// </summary>
+public sealed record FoundMode(ModeStore.Loaded Loaded, string Name, ModeDefinition Mode)
+{
+    /// <summary>합친 모드를 옛 이름으로 불렀으면 결과 끝에 붙일 안내. 없으면 null.</summary>
+    public string? MergedNote { get; init; }
+}
+
 /// <summary>실행 계획의 한 단계. Guidelines는 이 단계 역할에 지침을 붙였는지 (기록용).</summary>
 public sealed record PlannedStep(StepDefinition Def, AgentEntry Agent, string Instructions, GuidelinesProvenance Guidelines, FindingFormat? Output)
 {
@@ -21,6 +31,9 @@ public sealed record PlannedStep(StepDefinition Def, AgentEntry Agent, string In
 
     /// <summary>역할의 출력 형식 절 개수 (응답 검사기용). 없으면 null.</summary>
     public int? OutputSections { get; init; }
+
+    /// <summary>응답의 '## 읽은 파일' 목록을 검사할지 (모드의 RequireContext).</summary>
+    public bool ChecksReadFiles { get; init; }
 
     /// <summary>실제로 보낼 추론 강도 이름 (표시용). null이면 보내지 않음.</summary>
     public string? EffortName => (Reasoning ?? Agent.Reasoning) is { } e ? AgentSettings.EffortName(e) : null;
@@ -35,15 +48,63 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
     /// <summary>지침 읽기. 테스트가 바꿔 끼운다 (기본 로더는 환경 변수·현재 폴더까지 찾아 테스트 결과가 PC 환경에 따라 달라지므로).</summary>
     internal Func<OrchestrationOptions, GuidelinesLoader.Result> LoadGuidelines { get; set; } = GuidelinesLoader.Load;
 
-    /// <summary>modes.json에서 모드를 찾는다. 못 읽었거나 없는 이름이면 Error는 '['로 시작하는 문구.</summary>
-    public (ModeStore.Loaded Loaded, ModeDefinition Mode, string? Error) Find(string modeName)
+    /// <summary>
+    /// modes.json에서 모드를 찾아 이번에 실제로 돌 정의로 만든다. 못 읽었거나 없는 이름 · 받지 않는 kind · second면 Error는 '['로 시작하는 문구.
+    /// 합친 모드의 옛 이름은 modes.json에 그 이름이 없을 때만 새 이름 · 종류로 바꾼다 (<see cref="ModeNames.Merged"/>).
+    /// </summary>
+    public (FoundMode? Found, string? Error) Find(string modeName, string? kind = null, bool second = false)
+    {
+        var (loaded, mode, name, error) = Locate(modeName);
+        if (error is not null) return (null, error);
+        string? note = null;
+        if (!string.Equals(name, modeName, StringComparison.OrdinalIgnoreCase))
+        {
+            var merged = ModeNames.Merged[modeName];
+            if (!string.IsNullOrWhiteSpace(kind) || second)
+                return (null, $"[모드 '{modeName}'] 이제 {merged.HowToCall}입니다. kind · second는 새 이름으로 부를 때만 씁니다 — 새 이름으로 다시 호출하세요.");
+            (kind, second) = (merged.Kind, merged.Second);
+            note = $"('{modeName}'은(는) {merged.HowToCall}로 합쳐져 그대로 실행했습니다. 다음부터 새 이름으로 부르세요.)";
+        }
+
+        var steps = mode!.Steps;
+        if (!string.IsNullOrWhiteSpace(kind))
+        {
+            if (mode.Kinds is not { Count: > 0 } kinds)
+                return (null, $"[모드 '{name}'] 종류(kind)를 받지 않는 모드입니다. kind 없이 다시 호출하세요.");
+            if (kinds.FirstOrDefault(k => string.Equals(k.Key, kind.Trim(), StringComparison.OrdinalIgnoreCase)).Value is not { } role)
+                return (null, $"[모드 '{name}'] 모르는 종류(kind) '{kind}'. 쓸 수 있는 종류: {string.Join(" · ", kinds.Keys)}");
+            steps = [.. steps.Select(s => s.WithRole(role))];
+        }
+        if (second && !steps.Any(s => s.Second))
+            return (null, $"[모드 '{name}'] 둘째 검토자(second)가 없는 모드입니다. second 없이 다시 호출하세요.");
+        if (!second) steps = [.. steps.Where(s => !s.Second)];
+        return (new FoundMode(loaded, name, mode.WithSteps(steps)) { MergedNote = note }, null);
+    }
+
+    /// <summary>끝난 실행의 한 단계를 다시 부를 정의: 종류는 그 단계의 역할로, 둘째 검토자는 단계 번호로 정한다 (기록에는 kind · second를 따로 남기지 않는다).</summary>
+    public (FoundMode? Found, string? Error) FindForStep(string modeName, string role, int step)
+    {
+        var (_, mode, name, error) = Locate(modeName);
+        if (error is not null) return (null, error);
+        var kind = mode!.Steps.Any(s => string.Equals(s.Role, role, StringComparison.OrdinalIgnoreCase)) ? null
+            : mode.Kinds?.FirstOrDefault(k => string.Equals(k.Value, role, StringComparison.OrdinalIgnoreCase)).Key;
+        var first = mode.Steps.Count(s => !s.Second);
+        return Find(name, kind, second: step > first && first < mode.Steps.Count);
+    }
+
+    /// <summary>기록 · 요청의 모드 이름이 지금 가리키는 모드. 합친 모드의 옛 이름이면 새 이름, 아니면 그대로.</summary>
+    public string? CurrentName(string? modeName) =>
+        modeName is not null && Locate(modeName) is { Error: null, Name: var name } ? name : modeName;
+
+    private (ModeStore.Loaded Loaded, ModeDefinition? Mode, string Name, string? Error) Locate(string modeName)
     {
         ModeStore.Loaded loaded;
         try { loaded = store.Load(); }
-        catch (ModeConfigException ex) { return (null!, null!, $"[모드 설정 오류] {ex.Message}"); }
-        return loaded.File.Modes.TryGetValue(modeName, out var mode)
-            ? (loaded, mode, null)
-            : (loaded, null!, UnknownMode(modeName, loaded));
+        catch (ModeConfigException ex) { return (null!, null, modeName, $"[모드 설정 오류] {ex.Message}"); }
+        if (loaded.File.Modes.TryGetValue(modeName, out var mode)) return (loaded, mode, modeName, null);
+        return ModeNames.Merged.TryGetValue(modeName, out var merged) && loaded.File.Modes.TryGetValue(merged.Mode, out mode)
+            ? (loaded, mode, merged.Mode, null)
+            : (loaded, null, modeName, UnknownMode(modeName, loaded));
     }
 
     /// <summary>이 모드의 입력 상한 (글자, 0 = 없음).</summary>
@@ -103,7 +164,7 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
             plan.Add(new PlannedStep(step, agent,
                 role.Prompt + (role.Output?.PromptText ?? "") + Prompts.CommonRules + (attach ? guidelines.Text : ""),
                 ProvenanceBuilder.ForStep(guidelines, role.UseGuidelines, skipped: withoutGuidelines), role.Output)
-                { Append = append, OutputSections = ModeStore.OutputSections(loaded, step.Role) });
+                { Append = append, OutputSections = ModeStore.OutputSections(loaded, step.Role), ChecksReadFiles = mode.RequireContext });
         }
 
         var (efforts, effortError) = ParseReasoningOverrides(reasoningOverrides, plan);
@@ -144,6 +205,7 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
             Images = prompt.Images,
             Output = p.Output,
             OutputSections = p.OutputSections,
+            ChecksReadFiles = p.ChecksReadFiles,
             ReasoningOverride = p.Reasoning,
         };
 
@@ -165,7 +227,7 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
                 return (map, $"교체 대상 '{parts[1]}' 사용 불가: {catalog.WhyUnavailable(parts[1])}");
             map[parts[0]] = parts[1];
         }
-        // 단계마다 다른 에이전트를 쓰는 모드(*_high 비교 · 단계별 분담)에 '*'를 쓰면 모든 단계가 한 모델이 된다 — 바꿀 에이전트만 지정하게 한다
+        // 단계마다 다른 에이전트를 쓰는 실행(둘째 검토자 · 단계별 분담)에 '*'를 쓰면 모든 단계가 한 모델이 된다 — 바꿀 에이전트만 지정하게 한다
         if (map.ContainsKey("*") && used.Count > 1)
             return (map, $"'*=…'은 단계마다 다른 에이전트({used.Count}개)를 쓰는 모드에서 쓸 수 없습니다 (모든 단계가 한 모델이 되어 모델 비교 · 단계별 분담이 사라짐). " +
                          $"바꿀 에이전트만 'from=to'로 지정하세요. 사용 중: {string.Join(", ", used)}");
@@ -202,8 +264,14 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
     /// <summary>모르는 모드 이름. 예전 이름이면 새 이름을 알려 준다 (예전 이름으로 실행하지는 않는다 — ModeNames).</summary>
     private static string UnknownMode(string modeName, ModeStore.Loaded loaded)
     {
-        if (ModeNames.RenamedHint(modeName) is { } hint)
-            return $"[알 수 없는 모드 '{modeName}'] {hint} 새 이름으로 다시 호출하세요.";
+        if (ModeNames.Renamed.TryGetValue(modeName, out var renamed))
+        {
+            // 새 이름도 그 뒤에 합쳐졌으면 지금 부르는 법까지, 모드 자체가 없어졌으면 이름 안내 대신 목록을 준다.
+            if (loaded.File.Modes.ContainsKey(renamed))
+                return $"[알 수 없는 모드 '{modeName}'] {ModeNames.RenamedHint(modeName)} 새 이름으로 다시 호출하세요.";
+            if (ModeNames.Merged.TryGetValue(renamed, out var merged) && loaded.File.Modes.ContainsKey(merged.Mode))
+                return $"[알 수 없는 모드 '{modeName}'] 지금은 {merged.HowToCall}입니다. 새 이름으로 다시 호출하세요.";
+        }
         // modes.json이 아직 예전 이름 키를 쓰면 새 이름이 없다 → 원인을 알려 준다.
         if (StaleModeKeys(loaded).FirstOrDefault(k => string.Equals(ModeNames.Normalize(k), modeName, StringComparison.OrdinalIgnoreCase)) is { } stale)
             return $"[알 수 없는 모드 '{modeName}'] modes.json({loaded.Path})에 예전 이름 '{stale}'로 남아 있습니다. 키를 '{modeName}'(으)로 바꾸세요.";
