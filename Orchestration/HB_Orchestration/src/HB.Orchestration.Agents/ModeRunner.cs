@@ -25,7 +25,7 @@ public sealed class ModeRunner
         _planner = new ModePlanner(store, catalog, runner);
         _flows = new ModeFlows(_planner, runner);
         FollowUp = new FollowUpRunner(store, catalog, _planner, runner);
-        Fixed = new FixedPromptRunner(_planner, runner);
+        Fixed = new FixedPromptRunner(_planner, catalog, runner);
         Listing = new ModeListing(store, catalog, sessions);
     }
 

@@ -252,6 +252,12 @@ public static class GoldenCli
             return 2;
         }
 
+        if (await runner.Fixed.WhyNotNowAsync(plans.SelectMany(p => p.Steps).Select(s => s.Agent), ct) is { } notNow)
+        {
+            error.WriteLine($"{notNow}\n어느 사례도 시작하지 않았습니다.");
+            return 2;
+        }
+
         if (!a.Yes)
         {
             output.WriteLine("외부 호출 없이 멈췄습니다. 실행하려면 같은 명령에 --yes를 붙이세요.");

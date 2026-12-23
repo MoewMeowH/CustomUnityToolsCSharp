@@ -727,6 +727,25 @@ public sealed class GoldenTests
         Assert.Equal(0, InflightReport.Run([InflightReport.Flag, h.LogPath], TextWriter.Null, TextWriter.Null));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Agent_not_usable_now_is_refused_before_the_first_case(bool yes)
+    {
+        using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true) { FallbackNotNow = "[agy-cli] 꺼져 있음" };
+        using var d = new GoldenDir();
+        d.Add("a");
+        d.Add("b");
+
+        var (code, plan, err) = await Cli(h, ["run", "--dir", d.Root, "--agents", "a1=a2", "--label", "n", .. yes ? ["--yes"] : Array.Empty<string>()]);
+
+        Assert.Equal(2, code);
+        Assert.Contains("사례 2개", plan);
+        Assert.Contains("[agy-cli] 꺼져 있음", err);
+        Assert.Equal((0, 0), (h.Client.Calls, h.FallbackClient.Calls));
+        Assert.Empty(h.Records());
+    }
+
     [Fact]
     public async Task Cancel_keeps_results_of_finished_cases()
     {

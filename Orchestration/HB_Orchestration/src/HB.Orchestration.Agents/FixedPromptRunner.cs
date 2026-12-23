@@ -3,8 +3,20 @@ using HB.Orchestration.Shared;
 namespace HB.Orchestration.Agents;
 
 /// <summary>골든 세트(--golden)의 실행 전 확인과 고정 프롬프트 실행. 시스템 프롬프트 · 에이전트는 run_mode와 같은 계획(<see cref="ModePlanner"/>)을 쓴다.</summary>
-public sealed class FixedPromptRunner(ModePlanner planner, AgentRunner runner)
+public sealed class FixedPromptRunner(ModePlanner planner, AgentCatalog catalog, AgentRunner runner)
 {
+    /// <summary>
+    /// 실행 전 확인이 고른 에이전트 중 지금 부를 수 없는 것(agy를 켜지 않은 셸 등)이 있으면 그 이유. 없으면 null.
+    /// run_mode는 시작 전에 거절하지만 고정 실행은 사례마다 따로 불러 그 검사를 거치지 않는다.
+    /// </summary>
+    public async Task<string?> WhyNotNowAsync(IEnumerable<string> agents, CancellationToken ct)
+    {
+        foreach (var name in agents.Distinct(StringComparer.OrdinalIgnoreCase))
+            if (catalog.TryGet(name, out var agent) && await catalog.WhyNotNowAsync(agent, ct) is { } notNow)
+                return $"[지금 쓸 수 없는 에이전트] {name}: {notNow}";
+        return null;
+    }
+
     /// <summary>
     /// 골든 세트 실행 (--golden run): 고정된 프롬프트 원문을 run_mode와 같은 시스템 프롬프트·에이전트로 보낸다.
     /// ownReview·context 첨부는 쓰지 않는다 (첨부는 프롬프트 원문에 이미 들어 있음).
