@@ -187,10 +187,9 @@ public sealed partial class AppMcpStore
     /// 작업 폴더 .mcp.json에 같은 이름이 있는 것은 뺀다 — 같은 이름이면 작업 폴더 서버가 붙어 다른 서버가 켜진다.
     /// </summary>
     /// <param name="workspaceNames">그 방 작업 폴더 .mcp.json 서버 이름 (<see cref="McpConfigFile.ServerNames"/>).</param>
-    /// <param name="playground">놀이터 구성원 방 (<see cref="GroupChat.IsPlaygroundMember"/>) — 기본 켬을 더하지 않는다. 놀이터는 방별 서버 도구를 모두 거절해 붙여도 쓰지 못한다.</param>
-    public static IReadOnlyList<string> RoomServers(Room room, AppMcpStore? app, IReadOnlyCollection<string> workspaceNames, bool playground)
+    public static IReadOnlyList<string> RoomServers(Room room, AppMcpStore? app, IReadOnlyCollection<string> workspaceNames)
     {
-        var on = playground ? [] : app?.AlwaysOn() ?? [];
+        var on = app?.AlwaysOn() ?? [];
         if (on.Count == 0) return room.McpExtra;
         return [.. room.McpExtra.Concat(on.Where(n => !room.McpOff.Contains(n) && !workspaceNames.Contains(n))).Distinct(StringComparer.Ordinal)];
     }

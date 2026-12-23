@@ -395,10 +395,10 @@ public sealed class WorktreeTests : IDisposable
     {
         var room = await CreateAsync();
         var plain = _store.Create("root", PermissionLevel.Command, "opus", "plain");
-        var (root, peers) = await RepoPeers.FindAsync(plain, _store.All(), _changes, r => RoomPaths.WorkDir(_options, r), _ => RoomActivity.Busy, _store.Get);
+        var (root, peers) = await RepoPeers.FindAsync(plain, _store.All(), _changes, r => RoomPaths.WorkDir(_options, r), _ => RoomActivity.Busy);
         Assert.Equal(Path.GetFullPath(_repo), root, ignoreCase: true);
         Assert.Empty(peers);
-        var (wtRoot, _) = await RepoPeers.FindAsync(room, _store.All(), _changes, r => RoomPaths.WorkDir(_options, r), _ => RoomActivity.Busy, _store.Get);
+        var (wtRoot, _) = await RepoPeers.FindAsync(room, _store.All(), _changes, r => RoomPaths.WorkDir(_options, r), _ => RoomActivity.Busy);
         Assert.Equal(room.Worktree!.Root, wtRoot, ignoreCase: true);
     }
 

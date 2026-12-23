@@ -878,9 +878,9 @@ public sealed class RoomHubTests : IDisposable
         _hub.Send(room.Id, "echo first");
         var first = await Echoed(ch);
         Assert.StartsWith("<system-reminder>", first);
-        Assert.Contains(RoomRules.For(PermissionLevel.Read, modeCard: true, rest: true), first);
+        Assert.Contains(RoomRules.For(PermissionLevel.Read, modeCard: true), first);
         Assert.EndsWith("echo first", first);
-        Assert.Equal(RoomRules.Hash(RoomRules.For(PermissionLevel.Read, modeCard: true, rest: true)), _store.Get(room.Id)!.RulesHash);
+        Assert.Equal(RoomRules.Hash(RoomRules.For(PermissionLevel.Read, modeCard: true)), _store.Get(room.Id)!.RulesHash);
 
         // 그대로면 붙이지 않는다
         _hub.Send(room.Id, "echo second");

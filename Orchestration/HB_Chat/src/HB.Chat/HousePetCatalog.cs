@@ -6,11 +6,11 @@ public sealed record HousePet(string Id, string Name);
 /// <summary>
 /// 놀이방 캐릭터 = 스티커 폴더 아래 <c>Pets/&lt;이름&gt;/spritesheet.webp</c> (데스크톱 내장 펫과 같은 그림, 원본 대시보드 IconPack/Pets).
 /// 내장 6종만 쓴다 (결정 "내장 6종만") — 이름은 이 목록에서만 받아 경로를 만든다. 그림이 없는 펫은 목록에서 빠진다.
-/// 기본값: Claude 구성원 · 1:1 방 = 까마귀, Codex 구성원 = 해달 (결정 "기본은 동물"), 같은 엔진이 여럿이어도 같은 그림 (결정 "겹쳐도 같은 그림").
+/// 기본값: Claude 방 = 까마귀, Codex 방 = 해달 (결정 "기본은 동물").
 /// </summary>
 public sealed class HousePetCatalog(Func<string?> stickerDir)
 {
-    /// <summary>1:1 방의 캐릭터 키 (<see cref="Room.HousePets"/>).</summary>
+    /// <summary>방 캐릭터의 키 (<see cref="Room.HousePets"/>).</summary>
     public const string MainKey = "main";
 
     public const string SheetFile = "spritesheet.webp";

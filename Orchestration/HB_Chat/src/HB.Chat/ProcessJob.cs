@@ -63,7 +63,7 @@ public static class ProcessJob
     }
 
     /// <summary>
-    /// 실행 하나(Codex 구성원 한 턴)의 자손까지 끝내는 Job — 앱 Job 안의 중첩 Job이다 (sol 리뷰 ②-P2).
+    /// 실행 하나(Codex 한 턴 등)의 자손까지 끝내는 Job — 앱 Job 안의 중첩 Job이다 (sol 리뷰 ②-P2).
     /// Kill(entireProcessTree)는 부모가 이미 끝났으면 자손을 찾지 못한다. 띄운 직후 넣고, <see cref="Terminate"/>나 Dispose(KILL_ON_JOB_CLOSE)로
     /// 남은 프로세스를 모두 끝낸다. 넣지 못하면(Windows가 아님 · 실패) null — 그때는 트리 종료만 남는다.
     /// </summary>

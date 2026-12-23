@@ -19,26 +19,6 @@ public sealed partial class RoomHub
     private async Task<string> DecideToolAsync(Room room, Live live, int generation, ToolPermission ask, CancellationToken aborted,
         IReadOnlyCollection<string>? attached = null, string? unity = null, string? workspace = null, bool askWrites = false, bool askRunMode = false)
     {
-        // 놀이터 구성원: 사람 없이 도는 판 — 웹 검색 · 웹 페이지 읽기(주소 검사)만 받고 나머지 승인 요청(폴더 밖 쓰기 등)은 카드 없이 거절 (설계 검토 b420efd860 R3).
-        // 부모를 못 찾아도 놀이터로 본다(일반 권한으로 돌아가지 않게)
-        if (GroupChat.IsPlaygroundMember(store, room))
-        {
-            if (ask.Tool == ClaudeArgs.WebSearchTool) return PermissionDecision.Allow(ask.InputJson);
-            // run_mode는 예전처럼 카드 없이 (CLI가 미리 허용하던 것), 작업 모드 · 되돌리기는 거절 — 사람 없는 판에서 실제 폴더에 쓰지 않는다
-            var orchestration = $"mcp__{options.Value.McpServer}__";
-            if (ask.Tool == orchestration + ClaudeArgs.WorkRevertTool
-                || ask.Tool == orchestration + ClaudeArgs.RunModeTool && (workspace is null || ModeCatalog.Read(workspace, options.Value.McpServer).Find(ModeNameOf(ask.InputJson)) is { Work: true }))
-            {
-                HostDenied(room, live, generation, WorkCardTool, "", "놀이터", "작업 모드: 놀이터에서는 작업 모드를 쓰지 않아 거절");
-                return PermissionDecision.Deny("놀이터에서는 작업 모드를 쓰지 않습니다.");
-            }
-            if (ask.Tool == orchestration + ClaudeArgs.RunModeTool) return PermissionDecision.Allow(ask.InputJson);
-            // 웹 페이지 읽기: 주소 검사(로컬 · 사설망 등)만 통과하면 카드 없이 — 사람 없는 판 (사용자 결정 "허용, Codex도"). 기록에는 남긴다
-            if (ask.Tool == ClaudeArgs.WebFetchTool) return await DecideWebFetchAsync(room, live, generation, ask, "놀이터 자동", aborted);
-            var asked = ApprovalRequest.Parse(ask.RequestJson)?.Summary ?? "";
-            HostDenied(room, live, generation, ask.Tool, asked, "놀이터", $"{ask.Tool}{(asked.Length > 0 ? " " + (asked.Length > 120 ? asked[..120] + "…" : asked) : "")}: 놀이터에서는 판 폴더 밖 쓰기 · 그 밖의 요청을 받지 않아 거절");
-            return PermissionDecision.Deny("놀이터에서는 판 폴더(지금 작업 폴더) 안 편집과 웹 검색 · 웹 페이지 읽기만 됩니다 — 이 요청은 거절됐습니다. 다시 시도하지 말고 판 폴더 안에서 다른 방법으로 하세요.");
-        }
         if (attached is { Count: > 0 } && McpServerOf(ask.Tool) is { } server && attached.Contains(server))
             return DecideRoomServer(room, live, generation, ask, server, unity);
         // 계획 승인 (Claude 앱 기능 C): 계획 모드로 돈 명령 방의 ExitPlanMode → 계획 카드. 허용이면 그 방 단계의 원래 모드로 돌려
@@ -434,7 +414,7 @@ public sealed partial class RoomHub
                 waiting = new PendingApproval(request, DateTimeOffset.Now + timeout)
                 {
                     InTurn = live.Cts is not null,
-                    RestMinutes = store.Get(roomId)?.GroupId is null ? (int)(SessionTimings ?? ClaudeSession.DefaultTimings).Cap.TotalMinutes : null,
+                    RestMinutes = (int)(SessionTimings ?? ClaudeSession.DefaultTimings).Cap.TotalMinutes,
                 };
                 live.Approvals[waiting.Id] = waiting;
                 Broadcast(live, new LiveEvent("approval") { Approval = waiting.View });
@@ -580,7 +560,7 @@ public sealed partial class RoomHub
         lock (live.Gate) SetTrust(live, false);
     }
 
-    /// <summary>지금 "이 턴 동안 묻지 않기"가 켜져 있는지 (단톡방 화면이 다시 붙을 때).</summary>
+    /// <summary>지금 "이 턴 동안 묻지 않기"가 켜져 있는지.</summary>
     public bool TurnTrusted(string roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var live)) return false;

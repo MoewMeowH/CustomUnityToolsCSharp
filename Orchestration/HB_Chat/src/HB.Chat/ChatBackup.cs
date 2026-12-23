@@ -6,7 +6,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// 데이터 백업 zip (사용자 결정: 설정 단추로 내려받기만 · 앱 데이터 + 세션 기록 · 복원은 zip 안 글대로 수동 · 암호 없음).
-/// data/ = 데이터 폴더(브라우저 캐시 · 로그 · 실행 때 다시 만드는 파일 빼고), claude/projects/ · claude/tasks/ = 이 앱 방들(휴지통 · 단톡방 구성원 포함)의
+/// data/ = 데이터 폴더(브라우저 캐시 · 로그 · 실행 때 다시 만드는 파일 빼고), claude/projects/ · claude/tasks/ = 이 앱 방들(휴지통 포함)의
 /// 세션 기록 · 서브에이전트 기록 · 할 일만. 다른 Claude 세션은 넣지 않는다.
 /// </summary>
 public static class ChatBackup
@@ -154,7 +154,7 @@ public static class ChatBackup
             5. 방을 열어 대화가 보이는지 확인한다.
 
             빠진 것: 브라우저 캐시(webview2) · 앱 탭 웹 로그인(webapps — 복원 뒤 다시 로그인) · 지휘자 브라우저 프로필 · 로그 · 실행 때 다시 만드는 MCP 설정 파일 ·
-            단톡방 Codex 구성원의 스레드(~/.codex/sessions — 복원하면 단톡방 대화는 보이지만 Codex 구성원은 맥락 없이 새로 시작한다).
+            Codex 방의 스레드(~/.codex/sessions — 복원하면 대화는 보이지만 Codex는 맥락을 잇지 못한다. 첫 말은 이어 가던 대화를 찾지 못해 실패하고, 다음 말부터 새 대화로 시작한다).
             받을 때 실행 중이던 방은 그 순간까지의 기록만 담긴다.
             이 zip에는 대화 · 첨부 · MCP 서버 설정(토큰이 있을 수 있음)이 들어 있다 — 다른 사람에게 보내지 않는다.
 

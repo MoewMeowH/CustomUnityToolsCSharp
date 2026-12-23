@@ -40,7 +40,7 @@ public static class CodexLimits
             WorkingDirectory = Path.GetTempPath(),
         };
         foreach (var a in Args) psi.ArgumentList.Add(a);
-        psi.Environment["CODEX_MANAGED_BY_NPM"] = "1"; // CodexRunner와 같게 — 업데이트 안내 판단용
+        psi.Environment["CODEX_MANAGED_BY_NPM"] = "1"; // CodexConductor와 같게 — 업데이트 안내 판단용
         if (!string.IsNullOrWhiteSpace(codexHome)) psi.Environment["CODEX_HOME"] = codexHome;
 
         using var proc = new Process { StartInfo = psi };
@@ -50,7 +50,7 @@ public static class CodexLimits
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException) { return null; }
 
-        // 자손까지 묶는다 — 끝(Dispose)에 남은 프로세스를 모두 끝낸다 (CodexRunner와 같은 방식)
+        // 자손까지 묶는다 — 끝(Dispose)에 남은 프로세스를 모두 끝낸다 (CodexConductor와 같은 방식)
         using var job = ProcessJob.Turn.Attach(proc);
         void KillAll()
         {

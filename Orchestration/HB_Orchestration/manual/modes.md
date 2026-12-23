@@ -479,7 +479,6 @@ work_revert(runId)
 **어디서 되나**
 
 - HB_Chat 방 중 단계가 명령 이상이고 기본 서버(hb-orchestration)를 켠 방만. 앱이 턴마다 기본 서버에 `HB_WORK_ROOT`(방 작업 폴더) · `HB_WORK_ROOM_ID` · `HB_WORK_APPROVALS`(승인 폴더)를 env로 넣고, 이 값이 없는 서버(Claude Code 터미널 등)에서는 부를 수 없습니다. 작업 폴더 .mcp.json에 적어 둔 `HB_WORK_*`는 앱이 지웁니다.
-- 놀이터 구성원은 카드 없이 거절됩니다.
 
 **승인 (HB_Chat)**
 

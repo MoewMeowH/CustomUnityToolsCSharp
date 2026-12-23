@@ -8,7 +8,7 @@ public sealed record VisitView(string Call, IReadOnlyList<string> Agents);
 
 /// <summary>
 /// visit 알림: Claude 1:1 방에서 외부 에이전트 호출(run_mode · agy_run)이 허가되면 start, 결과 · 거절 · 실행 끝에 end를 방 구독자에게 보낸다
-/// (놀이방 Agent Habitat가 기차 손님을 부른다). 단톡방 · 놀이터 구성원과 서브에이전트가 낸 호출은 보내지 않는다.
+/// (놀이방 Agent Habitat가 기차 손님을 부른다). 서브에이전트가 낸 호출은 보내지 않는다.
 /// </summary>
 public sealed partial class RoomHub
 {
@@ -20,7 +20,6 @@ public sealed partial class RoomHub
     {
         var runMode = workspace is not null && ask.Tool == $"mcp__{options.Value.McpServer}__{ClaudeArgs.RunModeTool}";
         if (!runMode && ask.Tool != AgyTools.RunTool) return;
-        if (room.GroupId is not null || GroupChat.IsPlaygroundMember(store, room)) return;
         if (VisitCall(ask.RequestJson) is not { } call || AllowedInput(decision) is not { } input) return;
         var agents = runMode ? VisitAgents(input, ModeCatalog.Read(workspace!, options.Value.McpServer)) : [VisitGemini];
         if (agents.Count == 0) return;

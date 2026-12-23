@@ -1219,6 +1219,14 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Contains("가져오지 않습니다", seen.Single(e => e.Kind == "end").Text);
     }
 
+    [Fact]
+    public async Task WhyNotResolved_LoopbackName_Refused_IpSkipped()
+    {
+        // localhost는 이 PC 안에서 풀린다 (네트워크 없이) — 실제 DNS 검사가 루프백을 거르는지
+        Assert.Contains("사설망", await WebFetchSites.WhyNotResolved(new Uri("http://localhost/"), CancellationToken.None));
+        Assert.Null(await WebFetchSites.WhyNotResolved(new Uri("https://93.184.215.14/"), CancellationToken.None)); // IP는 WhyNot이 본다
+    }
+
     /// <summary>
     /// 작업 폴더 밖 Read는 어느 단계든 카드 없이 거절하되 까닭을 정확히 — "승인할 사람이 없다"가 아니라 "작업 폴더 밖 읽기" (사용자 보고 2026-10-30).
     /// </summary>

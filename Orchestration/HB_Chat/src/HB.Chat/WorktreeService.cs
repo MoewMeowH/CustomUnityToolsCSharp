@@ -126,7 +126,7 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
     /// 마지막 방이 지워지는 워크트리를 정리 대기에 먼저 적고(<paramref name="which"/>로 미리 셈) 방 색인에서 뺀다(<paramref name="remove"/> — 뺀 방 ID).
     /// 둘 사이에 앱이 꺼져도 워크트리가 기록 없이 남지 않게. 대기를 적지 못하면 방도 빼지 않는다(예외 — 부르는 쪽이 실패로 알림).
     /// 미리 센 방이 그사이 되살아나 남으면 정리가 참조를 보고 대기만 지운다. 둘은 같은 잠금 안 — 갈래 · /clear가 같은 순간 참조를 더하지 못한다.
-    /// git은 여기서 돌리지 않는다 (백그라운드). 워크트리 방은 단톡방 구성원이 아니므로 <paramref name="which"/>에 걸리는 방만 본다.
+    /// git은 여기서 돌리지 않는다 (백그라운드).
     /// </summary>
     public List<string> RemoveRooms(Func<Room, bool> which, Func<List<string>> remove)
     {

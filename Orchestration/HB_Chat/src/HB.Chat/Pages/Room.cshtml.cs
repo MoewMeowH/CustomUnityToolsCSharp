@@ -14,7 +14,7 @@ namespace HB.Chat.Pages;
 /// </summary>
 public sealed partial class RoomModel(
     RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, StickerPacks packs, FaceCatalog faces, RoomRuns runs,
-    RoomNotes notes, Terminals terminals, AgentBrowser browser, McpProbe probe, IOptions<ChatOptions> options, GroupChat groups, RoomMemos memos,
+    RoomNotes notes, Terminals terminals, AgentBrowser browser, McpProbe probe, IOptions<ChatOptions> options, RoomMemos memos,
     GitChanges git, RoomEdits edits, Snippets snippets, DiffComments comments, WorktreeService worktrees)
     : PageModel
 {
@@ -86,7 +86,7 @@ public sealed partial class RoomModel(
     public Face Face => hub.FaceOf(Room);
 
     /// <summary>왼쪽 방 목록 (첫 화면에서만 만든다 — 방 전환 · 말풍선 다시 받기에는 쓰지 않음).</summary>
-    public SidebarView Sidebar => new(list.All(), Room.Id) { TrashCount = store.All().Count(r => r.DeletedAt is not null && r.GroupId is null) };
+    public SidebarView Sidebar => new(list.All(), Room.Id) { TrashCount = store.All().Count(r => r.DeletedAt is not null) };
     /// <summary>대시보드 채팅방 (세션 기록이 생긴 뒤부터 보인다 — 첫 말 전에는 대시보드가 404).</summary>
     public string? DashboardLink =>
         options.Value.DashboardUrl is { Length: > 0 } url ? $"{url.TrimEnd('/')}/Room/{Room.SessionId}" : null;
@@ -144,7 +144,7 @@ public sealed partial class RoomModel(
 
     /// <summary>
     /// 곁칸 "문서" 탭의 방 기준 목록: 이 방 세션 기록의 도구 입력에 나온 계획서 · 로그.
-    /// 상태 — null: 보이지 않음 (Codex 구성원 방 · 아직 세션 기록 없음), "error": 세션 기록을 읽지 못함, "ok": 목록(비어 있을 수 있음).
+    /// 상태 — null: 보이지 않음 (아직 세션 기록 없음), "error": 세션 기록을 읽지 못함, "ok": 목록(비어 있을 수 있음).
     /// </summary>
     public IReadOnlyList<ProjectDocs.RoomProject> RoomDocs { get; private set; } = [];
     public string? RoomDocsState { get; private set; }
@@ -199,19 +199,11 @@ public sealed partial class RoomModel(
         return Page();
     }
 
-    /// <summary>Codex 구성원 과정 창 (_CodexLog) — 화면이 실행 중 · 턴 끝에 다시 받는다 (sol 리뷰 ①-P2). Codex 방이 아니면 404.</summary>
-    public IActionResult OnGetCodexLog(string id)
-    {
-        Response.Headers.CacheControl = "no-store";
-        if (!Load(id) || !Room.IsCodexMember) return NotFound();
-        return Partial("_CodexLog", this);
-    }
-
     public IActionResult OnGetPane(string id)
     {
         Response.Headers.CacheControl = "no-store";
         if (!Load(id)) return NotFound();
-        return Partial(Room.IsGroup ? "_GroupPane" : "_RoomPane", this);
+        return Partial("_RoomPane", this);
     }
 
     /// <summary>
@@ -241,11 +233,6 @@ public sealed partial class RoomModel(
     {
         Response.Headers.CacheControl = "no-store";
         if (!Load(id)) return NotFound();
-        if (Room.IsGroup)
-        {
-            LoadGroup(after);
-            return Partial("_GroupMessages", this);
-        }
         // 읽기 실패는 실패로 돌려준다: 화면이 앞 말풍선을 그대로 둔다 (대시보드 채팅방과 같은 처리).
         if (Transcript?.FormatError is not null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
         Messages = RoomList.Page(Transcript?.Entries ?? [], before, after);
@@ -256,12 +243,12 @@ public sealed partial class RoomModel(
 
     /// <summary>
     /// 턴 도중 run_mode 결과가 온 뒤(runs 알림) 화면이 부른다: 화면이 그린 마지막 줄(after) 뒤에 놓일 실행 말풍선만 돌려준다.
-    /// 이 방 세션 기록에서 찾으므로 다른 방 실행은 나오지 않는다. 단톡방은 아직 없음.
+    /// 이 방 세션 기록에서 찾으므로 다른 방 실행은 나오지 않는다.
     /// </summary>
     public IActionResult OnGetRuns(string id, int after)
     {
         Response.Headers.CacheControl = "no-store";
-        if (!Load(id) || Room.IsGroup) return NotFound();
+        if (!Load(id)) return NotFound();
         if (Transcript?.FormatError is not null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
         LiveRuns = LiveRunsAfter(Transcript?.Entries ?? [], Runs, after);
         return Partial("_Messages", this);
@@ -303,7 +290,6 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
         var current = store.Get(id);
-        if (current is { } target && GroupSettingsRefusal(target) is { } refusal) return BadRequest(refusal);
         string? cleanEffort;
         if (current is { IsCodexConductor: true })
         {
@@ -377,7 +363,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostAskRunMode(string id, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
+        if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
         return Change(id, r => r with { AskRunMode = on }, "외부 요청 전에 묻기를 바꾸지 못했습니다");
     }
 
@@ -385,7 +371,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostChrome(string id, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
+        if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
         if (on && room.Level != PermissionLevel.App) return BadRequest("Chrome은 앱 단계 방에서만 쓸 수 있습니다.");
         var result = Change(id, r => r with { Chrome = on }, "Chrome 쓰기를 바꾸지 못했습니다");
         // 끄면 지금 턴을 멈춘다 (결정 "끄면 턴 멈춤") — Chrome 도구는 auto 판정이라 앱이 중간에 막을 자리가 없다. 단계 내리기와 같음
@@ -397,7 +383,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostPeers(string id, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
+        if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
         if (on && room.Level != PermissionLevel.App) return BadRequest("다른 세션과 대화는 앱 단계 방에서만 쓸 수 있습니다.");
         return Change(id, r => r with { Peers = on }, "다른 세션과 대화를 바꾸지 못했습니다");
     }
@@ -427,7 +413,6 @@ public sealed partial class RoomModel(
     public IActionResult OnPostModeRequest(string id, string? mode, string? picks, string? text, bool interrupt)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (room.IsGroup || room.GroupId is not null) return BadRequest("단톡방에서는 외부 에이전트 요청 창을 쓰지 않습니다.");
         if (CodexRefusal(room) is { } codexRefusal) return BadRequest(codexRefusal);
         if (room.McpOff.Contains(options.Value.McpServer)) return BadRequest($"이 방은 {options.Value.McpServer} 연결을 꺼 두었습니다 — 곁칸에서 켜 주세요.");
         if (string.IsNullOrWhiteSpace(text)) return BadRequest("요청 글을 써 주세요.");
@@ -445,9 +430,6 @@ public sealed partial class RoomModel(
     public IActionResult OnPostTrash(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        if (store.Get(id) is { IsGroup: true })
-            return groups.SetDeleted(id, DateTimeOffset.Now) is { } groupError ? BadRequest(groupError) : ChangedGroup(id);
-        if (store.Get(id) is { GroupId: not null }) return BadRequest("단톡방 구성원 방은 단톡방과 함께 휴지통에 넣습니다.");
         if (hub.IsBusy(id)) return BadRequest("실행 중인 방입니다 — 중지한 뒤 휴지통에 넣으세요.");
         hub.EndRest(id); // 답 뒤 쉬던 백그라운드 작업도 끝낸다 — 휴지통 방에서 프로세스 · 자동 답이 남지 않게
         hub.ForgetCommands(id);
@@ -461,15 +443,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostRestore(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        if (store.Get(id) is { IsGroup: true })
-            return groups.SetDeleted(id, null) is { } groupError ? BadRequest(groupError) : ChangedGroup(id);
         return Change(id, r => r with { DeletedAt = null }, "되살리지 못했습니다");
-    }
-
-    private JsonResult ChangedGroup(string id)
-    {
-        hub.Touch(id);
-        return new JsonResult(new { ok = true });
     }
 
     /// <summary>
@@ -518,7 +492,6 @@ public sealed partial class RoomModel(
     public IActionResult OnPostNewSession(string id)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (room.IsGroup || room.GroupId is not null) return BadRequest("단톡방에서는 /clear를 쓸 수 없습니다.");
         if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방입니다.");
         if (hub.IsBusy(id)) return BadRequest("실행 중인 방입니다 — 턴이 끝난 뒤 다시 하세요.");
         try
@@ -543,7 +516,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostSlashSetting(string id, string? name, string? value)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
+        if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
         var models = options.Value.ModelList;
         Func<Room, Room> change;
         switch (name)
@@ -573,8 +546,7 @@ public sealed partial class RoomModel(
     }
 
     /// <summary>앱이 처리하는 기본 명령이 보내기 · 끼어들기로 들어오면 거절 글 (화면이 먼저 가로챈다 — 다른 탭 · 옛 화면 대비).</summary>
-    private string? SlashRefusal(string id, string? text) => SlashCommands.Classify(text) is not { } slash ? null
-        : store.Get(id) is { IsGroup: true } or { GroupId: not null } ? $"단톡방에서는 /{slash.Name}을 쓸 수 없습니다."
+    private string? SlashRefusal(string? text) => SlashCommands.Classify(text) is not { } slash ? null
         : $"/{slash.Name}은 앱이 처리합니다 — 화면을 새로 고친 뒤 다시 보내세요.";
 
     /// <summary>Markdown 내보내기 (내려받기).</summary>
@@ -605,20 +577,17 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
         if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지입니다.");
-        if (SlashRefusal(id, text) is { } slash) return BadRequest(slash);
-        if (store.Get(id) is { IsGroup: true }) return groups.Send(id, text ?? "") is { } groupError ? BadRequest(groupError) : new JsonResult(new { ok = true });
-        if (ChildRefusal(id) is { } refusal) return BadRequest(refusal);
+        if (SlashRefusal(text) is { } slash) return BadRequest(slash);
         return hub.Send(id, text ?? "") is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
 
     /// <summary>
     /// 채팅창 '!' 명령 — 사용자가 친 명령이라 승인 카드 없이 방 작업 폴더에서 돌고, 끝나면 결과가 지휘자에게 간다 (<see cref="RoomHub.RunShell"/>).
-    /// 일반 방만 (단톡방 · 구성원 방은 '!'도 말로 간다 — 화면이 여기로 보내지 않는다). 모든 권한 단계 (결정 "모든 단계").
+    /// 모든 권한 단계 (결정 "모든 단계").
     /// </summary>
     public IActionResult OnPostShell(string id, string? command)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (room.IsGroup || room.GroupId is not null) return BadRequest("'!' 명령은 일반 방에서만 됩니다.");
         if (RoomPaths.WhyNotRunnable(options.Value, room, out var workspace) is { } blocked) return BadRequest(blocked);
         return hub.RunShell(id, command ?? "", workspace) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
@@ -629,29 +598,12 @@ public sealed partial class RoomModel(
         return hub.StopShell(id) ? new JsonResult(new { ok = true }) : BadRequest("도는 '!' 명령이 없습니다.");
     }
 
-    /// <summary>Codex 구성원 과정 (앱이 남긴 이벤트 기록 — 보낸 말 · 답 · 실행한 명령 · 오류 · 토큰). Claude 방이면 빈 목록.</summary>
-    public IReadOnlyList<CodexLog.Step> CodexSteps => Room.IsCodexMember ? new CodexLog(() => options.Value.DataFolder).Read(Room.Id) : [];
-
-    /// <summary>
-    /// 보낸 말 앞의 안내 블록(&lt;system-reminder&gt; … &lt;/system-reminder&gt;, 하나 이상 — 규칙 바뀜 안내 · 단톡방 안내)과 나머지 사용자 말로 나눈다.
-    /// 블록 안의 표식은 보낼 때 바꿔 두므로 첫 닫는 표식이 그 블록의 끝이다 (GroupChat.Delta). 안내가 없으면 Guide는 빈 글.
-    /// </summary>
-    public static (string Guide, string Text) SplitGuide(string text)
-    {
-        var m = LeadingGuide().Match(text);
-        return m.Success && m.Length > 0 ? (m.Value.Trim(), text[m.Length..].TrimStart()) : ("", text);
-    }
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"\A(?:\s*<system-reminder>.*?</system-reminder>)+\s*", System.Text.RegularExpressions.RegexOptions.Singleline)]
-    private static partial System.Text.RegularExpressions.Regex LeadingGuide();
-
     /// <summary>
     /// 입력칸 + 메뉴의 "외부 에이전트 요청" · "외부 요청 전에 묻기" 스위치를 보일지: 읽기 이상 단계 · 기본 MCP 서버가 켜진 보통 방.
     /// </summary>
-    public bool CanModeRequest => Room.DeletedAt is null && !Room.IsGroup && Room.GroupId is null
-                                  && Room.Engine is null && !Room.McpOff.Contains(options.Value.McpServer);
+    public bool CanModeRequest => Room.DeletedAt is null && Room.Engine is null && !Room.McpOff.Contains(options.Value.McpServer);
 
-    /// <summary>방 머리 · 곁칸의 모델 글: Codex 방(단톡방 구성원 과정 보기)이면 "Codex · 모델"(빈 모델 = 기본 모델 — ② K4), 그 밖은 모델 이름.</summary>
+    /// <summary>방 머리 · 곁칸의 모델 글: Codex 방이면 "Codex · 모델"(빈 모델 = 기본 모델 — ② K4), 그 밖은 모델 이름.</summary>
     public string ModelLabel => Room.Engine == RoomEngines.Codex
         ? "Codex · " + (Room.Model.Length > 0 ? Room.Model : "기본 모델")
         : Room.Model;
@@ -662,8 +614,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostStop(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        if (store.Get(id) is { IsGroup: true }) groups.Stop(id);
-        else hub.Stop(id);
+        hub.Stop(id);
         return new JsonResult(new { ok = true });
     }
 
@@ -702,9 +653,12 @@ public sealed partial class RoomModel(
         _runs = null;
         _answers = null;
         _stickers = null;
-        if (room.IsGroup) LoadGroup(null);
         return true;
     }
+
+    /// <summary>Codex 지휘자 방에서 쓰지 않는 기능 (갈래 · 계획 먼저 · 외부 요청 창 · Chrome · 다른 세션 · Unity · / 설정 · 쉬는 실행) — 곁칸 · 입력칸에서도 숨긴다.</summary>
+    private static string? CodexRefusal(Room? room) =>
+        room is { IsCodexConductor: true } ? "Codex 방에서는 쓰지 않는 기능입니다." : null;
 
     /// <summary>토큰 수 짧게 (8K · 1.2M). K로 반올림해 1000이 되면 M으로 (/self-review 83b453653b C10 — "1000K"가 나오지 않게).</summary>
     public static string Tokens(long n)

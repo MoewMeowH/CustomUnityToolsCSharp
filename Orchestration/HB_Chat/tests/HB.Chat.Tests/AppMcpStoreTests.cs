@@ -253,7 +253,7 @@ public sealed class AppMcpStoreTests : IDisposable
     }
 
     [Fact]
-    public void RoomServers_AddsAlwaysOn_ExceptRoomOffWorkspaceNameAndPlayground()
+    public void RoomServers_AddsAlwaysOn_ExceptRoomOffAndWorkspaceName()
     {
         var store = New();
         store.Add("Rider", J("""{"command":"rider"}"""));
@@ -263,14 +263,13 @@ public sealed class AppMcpStoreTests : IDisposable
             Id = Room, SessionId = Guid.NewGuid().ToString("D"), Workspace = "ws", Level = PermissionLevel.Read, Model = "opus",
             CreatedAt = DateTimeOffset.Now, McpExtra = ["notion"],
         };
-        Assert.Same(room.McpExtra, AppMcpStore.RoomServers(room, store, [], false)); // 기본 켬이 없으면 방 목록 그대로
-        Assert.Equal(["notion"], AppMcpStore.RoomServers(room, null, [], false));
+        Assert.Same(room.McpExtra, AppMcpStore.RoomServers(room, store, [])); // 기본 켬이 없으면 방 목록 그대로
+        Assert.Equal(["notion"], AppMcpStore.RoomServers(room, null, []));
 
         store.SetAlwaysOn("Rider", true);
-        Assert.Equal(["notion", "Rider"], AppMcpStore.RoomServers(room, store, [], false));
-        Assert.Equal(["notion"], AppMcpStore.RoomServers(room with { McpOff = ["Rider"] }, store, [], false)); // 방에서 끔
-        Assert.Equal(["notion"], AppMcpStore.RoomServers(room, store, ["Rider"], false));                      // 작업 폴더에 같은 이름 — 그쪽을 켜지 않는다
-        Assert.Equal(["Rider"], AppMcpStore.RoomServers(room with { McpExtra = ["Rider"] }, store, [], false)); // 손으로도 켰으면 한 번만
-        Assert.Equal(["notion"], AppMcpStore.RoomServers(room, store, [], true));                              // 놀이터 구성원 — 기본 켬을 더하지 않는다
+        Assert.Equal(["notion", "Rider"], AppMcpStore.RoomServers(room, store, []));
+        Assert.Equal(["notion"], AppMcpStore.RoomServers(room with { McpOff = ["Rider"] }, store, [])); // 방에서 끔
+        Assert.Equal(["notion"], AppMcpStore.RoomServers(room, store, ["Rider"]));                      // 작업 폴더에 같은 이름 — 그쪽을 켜지 않는다
+        Assert.Equal(["Rider"], AppMcpStore.RoomServers(room with { McpExtra = ["Rider"] }, store, [])); // 손으로도 켰으면 한 번만
     }
 }

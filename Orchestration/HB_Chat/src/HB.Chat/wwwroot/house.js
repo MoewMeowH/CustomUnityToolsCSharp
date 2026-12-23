@@ -1,5 +1,5 @@
 // 놀이방 창 (/House/{방}): 방 작업을 2.5D 집 안 펫 캐릭터로 보인다. 방 · 벽은 코드로, 가구는 Kenney glb(CC0), 캐릭터는 펫 시트를 세운 판(Y축 빌보드).
-// 움직임은 방 SSE(/events/{방})만 읽어 정한다 — 1:1 방은 face · tool · delta · 카드, 단톡방은 member · member-tool · member-delta · 카드.
+// 움직임은 방 SSE(/events/{방})만 읽어 정한다 — face · tool · delta · 카드.
 // 도구 → 가구: 웹 = 컴퓨터, 읽기 = 책장, 고치기 = 작업 책상, 명령 = 터미널 책상, 글 쓰는 중 = 소파, 쉼 = 돌아다니기.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -223,7 +223,7 @@ async function placeRoom(g, room) {
       occupy(g, x, room.z, f.fw, f.fd);
       g.reserved.add(key(use.x, use.z));
       f.group.position.set(x + f.fw / 2, 0, room.z + WALL_T / 2 + f.size.z / 2 + 0.02);
-      g.furniture.push({ ...f, use, room, busy: null });
+      g.furniture.push({ ...f, use, room });
       placed = true;
       break;
     }
@@ -239,7 +239,7 @@ async function placeRoom(g, room) {
       if (!fits(g, c.x, c.z, f.fw, f.fd, room)) continue;
       occupy(g, c.x, c.z, f.fw, f.fd);
       f.group.position.set(c.x + f.fw / 2, 0, c.z + f.fd / 2);
-      g.furniture.push({ ...f, use: null, room, busy: null });
+      g.furniture.push({ ...f, use: null, room });
       placed = true;
       break;
     }
@@ -378,7 +378,6 @@ async function makeChar(info, at) {
   const c = {
     info, root, mesh, stand, tex: null, rows: 11, tile: { ...at }, path: [], anim: 'idle', t0: performance.now(), facing: 'right',
     el, status, mode: 'idle', action: null, target: null, wanderAt: performance.now() + 500 + live() * 2000, onceUntil: 0, lastTool: 0,
-    waitKind: null, retryAt: 0,
   };
   await skin(c, info.pet);
   chars.set(info.key, c);
@@ -392,10 +391,7 @@ function setFrame(c, now) {
   c.tex?.offset.set(f / 8, 1 - (a.row + 1) / c.rows);
 }
 
-function release(c) {
-  if (c.target) { c.target.busy = null; c.target = null; }
-  c.waitKind = null;
-}
+function release(c) { c.target = null; }
 
 // 지금 서 있는(걷는 중이면 다음) 칸에서 dest로 길을 다시 잡는다
 function walkTo(c, dest) {
@@ -406,50 +402,26 @@ function walkTo(c, dest) {
   return true;
 }
 
-/**
- * 그 동작의 가구로. 그 밖 도구(other)는 컴퓨터. 빈 가구 → 쉬다 들른 캐릭터가 잡은 가구(비켜 줌) → 다 일하는 중이면 그 옆에서 기다림.
- * 옆에서 기다리는 중이면 같은 종류 알림마다 자리를 다시 잡지 않는다 — 빈 가구가 생기면 update가 다시 부른다.
- */
+// 그 동작의 가구로. 그 밖 도구(other)는 컴퓨터.
 function goUse(c, action) {
   const kind = action === 'other' ? 'web' : action;
   if (c.target?.action === kind) return;
   const all = grid.furniture.filter(f => f.action === kind && f.use);
-  const open = all.filter(f => !f.busy || (f.busy !== c && f.busy.mode === 'idle'));
-  if (!open.length && c.waitKind === kind) return;
   release(c);
-  if (open.length) {
-    const f = pickOf(open);
-    if (f.busy) { const other = f.busy; other.target = null; other.path = other.path.slice(0, 1); other.wanderAt = 0; } // 쉬던 캐릭터는 비켜 준다
-    f.busy = c; c.target = f;
-    walkTo(c, f.use);
-    return;
-  }
   if (!all.length) return;
-  c.waitKind = kind;
-  c.retryAt = performance.now() + 1000;
-  const spot = near(pickOf(all).use);
-  if (spot) walkTo(c, spot);
-}
-
-function near(t) {
-  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [1, 1], [-1, 1]]) {
-    const n = { x: t.x + dx, z: t.z + dz };
-    if (grid.reach.has(key(n.x, n.z))) return n;
-  }
-  return null;
+  c.target = pickOf(all);
+  walkTo(c, c.target.use);
 }
 
 /**
  * 캐릭터 상태: work(action) = 그 가구로 가서 그 동작 · think = 제자리 생각 · ask = 제자리 손 흔들기(승인 · 질문 기다림) ·
- * idle = 알아서 돌아다님 · sleep = 침대(놀이터 일시 정지 · 끝).
+ * idle = 알아서 돌아다님.
  */
 function setMode(c, mode, action = null) {
   if (!c || (c.mode === mode && c.action === action)) return;
-  if (c.mode !== mode) c.waitKind = null;
   c.mode = mode; c.action = action;
   const now = performance.now();
   if (mode === 'work') goUse(c, action);
-  else if (mode === 'sleep') goUse(c, 'rest');
   else if (mode === 'think' || mode === 'ask') { release(c); c.path = c.path.slice(0, 1); }
   else { release(c); c.wanderAt = now + 800 + live() * 2000; }
 }
@@ -465,7 +437,6 @@ function once(c, anim, ms) {
 function statusText(c) {
   if (c.mode === 'ask') return '승인 · 질문 기다림';
   if (c.mode === 'think') return '생각 중';
-  if (c.mode === 'sleep') return '쉬는 중';
   if (c.mode === 'work') return ACTIONS[c.action]?.text ?? '';
   if (c.mode === 'idle' && c.target && !c.path.length) return c.target.action === 'read' ? '책 구경' : '쉬는 중'; // 쉬다 들른 곳 — 작업 글(말하는 중 등)을 쓰지 않는다
   return '';
@@ -488,12 +459,7 @@ function update(c, now, dt) {
   switch (c.mode) {
     case 'work':
       setAnim(c, c.target ? ACTIONS[c.action].anim : 'waiting', now);
-      if (!c.target && c.waitKind && now >= c.retryAt) { // 옆에서 기다리는 중 — 가구가 비었는지 1초마다 본다
-        c.retryAt = now + 1000;
-        if (grid.furniture.some(f => f.action === c.waitKind && f.use && (!f.busy || f.busy.mode === 'idle'))) goUse(c, c.action);
-      }
       break;
-    case 'sleep': setAnim(c, 'waiting', now); break;
     case 'think': setAnim(c, 'waiting', now); break;
     case 'ask': setAnim(c, 'wave', now); break;
     default: idleStep(c, now);
@@ -505,11 +471,10 @@ function idleStep(c, now) {
   setAnim(c, c.target?.action === 'read' ? 'review' : c.target ? 'waiting' : 'idle', now);
   if (now < c.wanderAt) return;
   release(c);
-  const spots = grid.furniture.filter(f => f.use && !f.busy && ['talk', 'rest', 'read'].includes(f.action));
+  const spots = grid.furniture.filter(f => f.use && ['talk', 'rest', 'read'].includes(f.action));
   if (spots.length && live() < 0.5) {
-    const f = pickOf(spots);
-    f.busy = c; c.target = f;
-    walkTo(c, f.use);
+    c.target = pickOf(spots);
+    walkTo(c, c.target.use);
     c.wanderAt = now + 6000 + live() * 8000;
     return;
   }
@@ -540,10 +505,9 @@ function onText(c) {
   setMode(c, 'work', 'talk');
 }
 
-const single = data.kind === 'single';
 const main = () => chars.get('main');
 
-// 1:1 방 표정 상태 (Face 이름) → 캐릭터
+// 방 표정 상태 (Face 이름) → 캐릭터
 function onFace(face, tool) {
   const c = main();
   if (!c) return;
@@ -558,78 +522,25 @@ function onFace(face, tool) {
   }
 }
 
-// 단톡방 구성원 상태 글(GroupChat.MemberState) → 캐릭터
-function onMemberState(id, label) {
-  const c = chars.get(id);
-  if (!c) return;
-  if (!label) {
-    if (c.mode !== 'idle' && c.mode !== 'sleep') { setMode(c, playgroundResting() ? 'sleep' : 'idle'); }
-    return;
-  }
-  if (label.includes('승인') || label.includes('질문')) setMode(c, 'ask');
-  else if (label.includes('차례')) setMode(c, 'idle');
-  else if (c.mode === 'idle' || c.mode === 'sleep' || c.mode === 'ask') setMode(c, 'think');
-}
-
-let playgroundState = null;
-const playgroundResting = () => playgroundState === 'Paused' || playgroundState === 'Done';
-async function syncPlayground() {
-  if (data.kind !== 'playground') return;
-  try {
-    const res = await fetch(`/Room/${encodeURIComponent(data.room)}?handler=Playground`, { cache: 'no-store' });
-    if (!res.ok) return;
-    playgroundState = (await res.json()).state;
-    for (const c of chars.values()) {
-      if (playgroundResting() && c.mode === 'idle') setMode(c, 'sleep');
-      else if (!playgroundResting() && c.mode === 'sleep') setMode(c, 'idle');
-    }
-  } catch { }
-}
-
-async function syncMembers() {
-  if (single) return;
-  try {
-    const res = await fetch(`/Room/${encodeURIComponent(data.room)}?handler=GroupState`, { cache: 'no-store' });
-    if (!res.ok) return;
-    for (const s of await res.json()) onMemberState(s.member, s.state);
-  } catch { }
-  await syncPlayground();
-}
-
-// 승인 · 질문 답(approval-done · question-done)은 보지 않는다 — 남은 카드가 없을 때 서버가 보내는 face Thinking · member 상태 글이 맞춘다
-async function handle(ev) {
-  if (single) {
-    switch (ev.kind) {
-      case 'snapshot': if (!ev.busy) setMode(main(), 'idle'); else onFace(ev.face); break;
-      case 'face': onFace(ev.face, ev.text); break;
-      case 'end': onFace(ev.face); break; // 끝남 · 실패 · 중지는 face가 아니라 end 알림으로 온다
-      case 'tool': onTool(main(), ev.text); break;
-      case 'delta': onText(main()); break;
-      case 'approval': case 'question': setMode(main(), 'ask'); break;
-      case 'idle': setMode(main(), 'idle'); break;
-    }
-    return;
-  }
+// 승인 · 질문 답(approval-done · question-done)은 보지 않는다 — 남은 카드가 없을 때 서버가 보내는 face Thinking이 맞춘다
+function handle(ev) {
   switch (ev.kind) {
-    case 'snapshot': case 'group': await syncMembers(); break;
-    case 'member': onMemberState(ev.detail, ev.text); break;
-    case 'member-tool': onTool(chars.get(ev.member), ev.text); break;
-    case 'member-delta': onText(chars.get(ev.member)); break;
-    case 'member-reset': if (ev.text) onText(chars.get(ev.member)); break;
-    case 'approval': case 'question': setMode(chars.get(ev.detail), 'ask'); break;
+    case 'snapshot': if (!ev.busy) setMode(main(), 'idle'); else onFace(ev.face); break;
+    case 'face': onFace(ev.face, ev.text); break;
+    case 'end': onFace(ev.face); break; // 끝남 · 실패 · 중지는 face가 아니라 end 알림으로 온다
+    case 'tool': onTool(main(), ev.text); break;
+    case 'delta': onText(main()); break;
+    case 'approval': case 'question': setMode(main(), 'ask'); break;
+    case 'idle': setMode(main(), 'idle'); break;
   }
 }
 
 // 방 SSE: 창이 숨으면 닫고 보이면 다시 연다 — 창마다 연결 하나를 잡아 HTTP/1.1 한 호스트 연결 6개를 채팅 화면과 나눠 쓰므로.
-// 알림은 온 차례대로 하나씩 처리한다 (GroupState 응답이 그 뒤에 온 알림을 옛 상태로 덮지 않게 — chat.js mountGroup과 같은 방식)
-let es = null, chain = Promise.resolve();
+let es = null;
 function connect() {
   if (es || document.hidden) return;
   es = new EventSource(`/events/${encodeURIComponent(data.room)}`);
-  es.onmessage = msg => {
-    const ev = JSON.parse(msg.data);
-    chain = chain.then(() => handle(ev)).catch(() => { });
-  };
+  es.onmessage = msg => handle(JSON.parse(msg.data));
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { es?.close(); es = null; }

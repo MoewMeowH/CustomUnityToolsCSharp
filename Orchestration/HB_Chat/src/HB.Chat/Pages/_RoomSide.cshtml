@@ -27,7 +27,7 @@
         {
             @* Codex 지휘자 방: 이 계정의 Codex 모델 · 강도 (빈 값 = Codex 기본). 목록에 없는 지금 값은 고른 채로 보인다 — 그대로 두면 서버가 목록을 보지 않는다 *@
             var codexModels = Model.CodexModelList;
-            var efforts = codexModels.FirstOrDefault(m => m.Slug == room.Model) is { Efforts.Count: > 0 } known ? known.Efforts : GroupChat.CodexEfforts;
+            var efforts = codexModels.FirstOrDefault(m => m.Slug == room.Model) is { Efforts.Count: > 0 } known ? known.Efforts : CodexModels.Efforts;
             <label><span class="muted">모델</span>
                 <select name="model">
                     <option value="" selected="@(room.Model.Length == 0)">Codex 기본 모델</option>
@@ -226,9 +226,7 @@
                 }
                 @if (c.AlwaysOn)
                 {
-                    <div class="muted side-settings-note">@(Model.Room.GroupId is null && !Model.Room.IsGroup
-                        ? "모든 방 기본 켬 (설정) — 끄면 이 방에서만 꺼집니다."
-                        : "모든 방 기본 켬 (설정) — 단톡방 방은 여기서 끌 수 없습니다 (설정에서 표시를 끄면 빠집니다).")</div>
+                    <div class="muted side-settings-note">모든 방 기본 켬 (설정) — 끄면 이 방에서만 꺼집니다.</div>
                 }
                 @if (c.NeedsLogin)
                 {

@@ -61,7 +61,7 @@ public sealed record LiveEvent(string Kind)
     public int? BackgroundCount { get; init; }
     public DateTimeOffset? BackgroundUntil { get; init; }
 
-    /// <summary>background 알림 · snapshot: 쉬는 실행의 백그라운드 작업 목록 (화면 작업 줄 · 하나씩 끝내기). 예전 기다림(단톡방 구성원)은 null.</summary>
+    /// <summary>background 알림 · snapshot: 쉬는 실행의 백그라운드 작업 목록 (화면 작업 줄 · 하나씩 끝내기).</summary>
     public IReadOnlyList<BgTaskView>? Tasks { get; init; }
 
     /// <summary>denied 알림: 승인 기록에도 남겨 기록 화면 제자리에 방 기록 줄로 보인다 — 화면이 턴 끝에 진행 칸의 줄을 지운다.</summary>
@@ -77,9 +77,6 @@ public sealed record LiveEvent(string Kind)
 
     /// <summary>browser 알림 · snapshot: 지휘자 브라우저 상태 (곁칸 브라우저 탭). browser-frame 알림은 Data에 jpeg(base64).</summary>
     public BrowserView? Browser { get; init; }
-
-    /// <summary>단톡방 member-delta · member-tool 알림: 그 글 조각 · 도구를 낸 구성원 ID (tool의 Detail은 도구 대상 그대로).</summary>
-    public string? Member { get; init; }
 
     /// <summary>trust 알림 · snapshot: 이 턴 동안 명령을 묻지 않는 중인지.</summary>
     public bool? Trust { get; init; }
@@ -156,8 +153,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         /// <summary>도는 '!' 명령 (방마다 하나). 바꿀 때는 잠금 안에서.</summary>
         public ShellRun? Shell;
 
-        /// <summary>"지금 끝내기" — 메인 답 뒤 백그라운드 작업을 기다리는 실행을 끝낸다 (Cts와 같은 수명). 기다리는 수 · 정리 시각은 snapshot용.</summary>
-        public CancellationTokenSource? WrapUpCts;
+        /// <summary>답 뒤에 남은 백그라운드 작업 수 · 정리 시각 (snapshot용).</summary>
         public int BackgroundCount;
         public DateTimeOffset? BackgroundUntil;
         public string? Current;
@@ -243,8 +239,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         /// <summary>화면 턴 도중 뜬 카드인지 — 쉬는 동안(턴 없음) 뜬 카드는 "이 턴 동안 묻지 않기"를 받지 않는다(턴 경계가 없어 쉬는 시간 전체로 넓어짐, self C8).</summary>
         public bool InTurn;
 
-        /// <summary>쉬는 실행 방이면 백그라운드가 사는 최대 분(상한) — 카드에 보인다 (self C3). 단톡방 구성원은 null(예전 10 · 30분).</summary>
-        public int? RestMinutes;
+        /// <summary>백그라운드가 사는 최대 분(상한) — 카드에 보인다 (self C3).</summary>
+        public int RestMinutes;
 
         /// <summary>결정을 기록하고 approval-done을 알린 뒤 끝난다 — 실행 끝 알림(end)이 그 뒤에 나가게 기다린다.</summary>
         public readonly TaskCompletionSource Settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -260,9 +256,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             FromAgent = Request.FromAgent,
             TurnAllow = Request.TurnAllowable && InTurn,
             AlwaysFolder = Request.DenyOnly ? null : Request.AlwaysFolder,
-            // 서브에이전트가 낸 요청이면 그 서브에이전트를 기다리는 상한(30분)까지 돈다
-            BackgroundMinutes = !Request.Background ? null
-                : RestMinutes ?? (Request.FromAgent ? ClaudeRunner.BackgroundAgentMinutes : ClaudeRunner.BackgroundBashMinutes),
+            BackgroundMinutes = Request.Background ? RestMinutes : null,
         };
     }
 
@@ -404,9 +398,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         }
     }
 
-    /// <summary>앱을 끄는 중 (Dispose 뒤) — 그 때문에 끊긴 실행은 끝난 것으로 적지 않는다 (단톡방 답 줄도).</summary>
-    public bool ShuttingDown => _disposed;
-
     /// <summary>앱 전체 구독 (방 목록 화면 · 2-3 알림): 목록 줄이 바뀌었을 수 있는 방 ID를 받는다.</summary>
     private readonly Lock _appGate = new();
     private readonly List<Channel<string>> _appSubscribers = [];
@@ -544,27 +535,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
 
     public bool IsBusy(string roomId) => _rooms.TryGetValue(roomId, out var live) && live.Busy;
 
-    /// <summary>
-    /// 실행 중이면 지금까지 흘린 글(reset) · 마지막 도구(tool)를 그 채널에 넣는다 — 단톡방 화면이 구독할 때 구성원 임시 말풍선을 되살린다.
-    /// 이 방 잠금 안에서 써서, 같은 채널로 오는 이 방의 글 조각(<see cref="Streamed"/>)과 겹치거나 빠지지 않는다 (/self-review 7e68bf5791 C1 —
-    /// 따로 HTTP로 받으면 그 사이 조각이 두 번 붙었다). <paramref name="shape"/>: 알림 모양을 바꾼다 (단톡방 — member- 종류 · 구성원 ID).
-    /// </summary>
-    /// <param name="also">같은 잠금 안에서 reset 뒤에 더 보낼 알림 (단톡방 — 서버 요약 중간 글).</param>
-    public void ReplayLive(string roomId, ChannelWriter<LiveEvent> to, Func<LiveEvent, LiveEvent> shape, Func<IEnumerable<LiveEvent>>? also = null)
-    {
-        if (!_rooms.TryGetValue(roomId, out var live)) return;
-        lock (live.Gate)
-        {
-            if (!live.Busy) return;
-            to.TryWrite(shape(new LiveEvent("reset") { Text = live.Partial.ToString() }));
-            foreach (var ev in also?.Invoke() ?? []) to.TryWrite(shape(ev));
-            if (live.Tool is { } tool) to.TryWrite(shape(new LiveEvent("tool") { Text = tool.Name, Detail = tool.Detail }));
-        }
-    }
-
-    /// <summary>방 SSE 구독이 붙은 뒤 (snapshot 다음, 잠금 밖) — 단톡방이 구성원 진행 글을 같은 채널에 이어 넣는다 (<see cref="ReplayLive"/>).</summary>
-    public event Action<string, ChannelWriter<LiveEvent>>? Subscribed;
-
     /// <summary>방 목록에 보일 실행 상태: 쉼 · 실행 중 · 답 기다림(승인 · 질문 카드) (실패는 방 색인의 LastError로 따로 본다).</summary>
     public RoomActivity ActivityOf(string roomId)
     {
@@ -664,7 +634,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     /// 방 줄이 아니라 사이드바 전체가 바뀌었을 때(예 CLI 판 띠 · 한도 알림) 열린 화면이 목록을 다시 받게 한다 — 목록 알림은 방 ID를 달고 가므로 보이는 방 하나로 낸다.
     /// 방이 없어도 빈 ID로 낸다 — 사이드바 한도 줄 · 데스크톱 한도 알림은 방과 상관없다 (/self-review sub C6). 받는 쪽은 ID를 보지 않고 목록을 다시 받는다.
     /// </summary>
-    public void TouchAll() => Touch(store.All().FirstOrDefault(r => r.GroupId is null && r.DeletedAt is null)?.Id ?? "");
+    public void TouchAll() => Touch(store.All().FirstOrDefault(r => r.DeletedAt is null)?.Id ?? "");
 
     /// <summary>
     /// 프로필 · 지휘자 표정이 바뀌었다고 알린다 (3차 e): 방 목록 줄마다 Touch에 더해, 열린 방 화면이 방을 다시 열어
@@ -766,19 +736,13 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     };
 
     /// <summary>
-    /// 지금 끝내기: 메인 답이 끝나고 백그라운드 작업(서버 등)을 기다리는 실행을 정리한다 — 큐 · 다음 말은 그대로 (중지와 다름).
-    /// 답 전이면 러너가 무시한다.
+    /// 지금 끝내기: 답 뒤에 남은 백그라운드 작업(서버 등)을 모두 정리한다 — 큐 · 다음 말은 그대로 (중지와 다름).
+    /// 응답 중이면 받지 않는다 (그 턴은 중지로).
     /// </summary>
     public void WrapUp(string roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var live)) return;
-        lock (live.Gate)
-        {
-            // 쉬는 실행: 쉬는 중이면 작업을 모두 끝낸다 (응답 중이면 받지 않는다 — 그 턴은 중지로)
-            if (live.Session is { } run && run.Proc.WrapUp()) return;
-            // 기다림이 시작된 뒤(정리 시각이 있음)면 — 작업이 다 끝나 지휘자가 이어 답하는 중이어도 받는다
-            if (live.BackgroundUntil is not null) live.WrapUpCts?.Cancel();
-        }
+        lock (live.Gate) live.Session?.Proc.WrapUp();
     }
 
     /// <summary>중지: 큐를 비우고 진행 중 실행을 끝낸다. 기다리던 승인은 거절로 돌려준다.</summary>
@@ -871,7 +835,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             if (_disposed) ch.Writer.TryComplete();
             else _roomListeners.Add(ch);
         }
-        try { Subscribed?.Invoke(roomId, ch.Writer); } catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
         return ch;
     }
 
@@ -889,7 +852,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         while (true)
         {
             string? text;
-            CancellationTokenSource cts, wrapUp;
+            CancellationTokenSource cts;
             lock (live.Gate)
             {
                 SetTrust(live, false); // 턴마다 다시 — 다음 말로 넘어가지 않는다
@@ -901,7 +864,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                     live.Busy = false;
                     live.Current = null;
                     live.Cts = null;
-                    live.WrapUpCts = null;
                     live.Tool = null;
                     ClearPartial(live);
                     // 중지로 끝난 경우 새 세대에서 이미 받은 말이 있으면 이어서 돈다.
@@ -932,7 +894,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 // 지난 턴의 "앱 밖에서 바뀜" 경고는 지운다 — 이번 턴에도 그렇다면 RunRoomAsync가 다시 낸다. 화면은 start에서 숨긴다.
                 live.Notice = null;
                 cts = live.Cts = new CancellationTokenSource();
-                wrapUp = live.WrapUpCts = new CancellationTokenSource();
                 // 쉬는 실행의 작업 줄 · 도는 서브에이전트 말풍선은 턴 사이에도 남긴다
                 if (!Resting(live))
                 {
@@ -952,7 +913,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             try
             {
                 result = auto is { } a ? await AutoTurnAsync(roomId, live, a.Run, a.Wait, generation, cts.Token)
-                    : await RunOneAsync(roomId, live, await WithRepoNoteAsync(roomId, text!, cts.Token), generation, cts.Token, wrapUp.Token);
+                    : await RunOneAsync(roomId, live, await WithRepoNoteAsync(roomId, text!, cts.Token), generation, cts.Token);
             }
             catch (Exception ex)
             {
@@ -982,7 +943,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             lock (live.Gate)
             {
                 live.Cts = null;
-                live.WrapUpCts = null;
                 if (!Resting(live))
                 {
                     live.BackgroundCount = 0;
@@ -1008,26 +968,17 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 SubagentLines(live);
             }
             DeleteWorkApproval(roomId);
-            try { TurnEnded?.Invoke(roomId, result); } catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
             cts.Dispose();
-            wrapUp.Dispose();
         }
     }
 
-    private async Task<RunResult> RunOneAsync(string roomId, Live live, string text, int generation, CancellationToken ct, CancellationToken wrapUp = default)
+    private async Task<RunResult> RunOneAsync(string roomId, Live live, string text, int generation, CancellationToken ct)
     {
         if (store.Get(roomId) is not { } room) return new RunResult(false, false, "없는 방입니다.", null, null, null, 0, 0, null);
-        if (room.Engine == RoomEngines.Codex)
+        if (room.IsCodexConductor)
         {
-            try
-            {
-                // 혼자 쓰는 Codex 지휘자 방: codex app-server — 승인 카드 · MCP · 단계 셋
-                if (room.IsCodexConductor) return await RunCodexConductorAsync(room, live, text, generation, ct);
-                // Codex 구성원 (②): claude 대신 codex exec — 승인 · MCP · 터미널 없음, 읽기 전용
-                if (room.IsCodexMember) return await RunCodexAsync(room, text, ct);
-                // 지휘자도 구성원도 아닌 Codex 방은 돌리지 않는다 — 구성원 경로(읽기 전용 · 단톡방 규칙)로 흘려보내지 않게
-                return new RunResult(false, false, "방 구성 오류: Codex 방이 지휘자 방도 단톡방 구성원도 아닙니다.", null, null, null, 0, 0, null) { NotStarted = true };
-            }
+            // Codex 지휘자 방: codex app-server — 승인 카드 · MCP · 단계 셋
+            try { return await RunCodexConductorAsync(room, live, text, generation, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return new RunResult(false, false, $"내부 오류: {ex.GetType().Name}: {ex.Message}", null, null, null, 0, 0, null);
@@ -1042,27 +993,23 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             if (syncError is not null) return Record(room, new RunResult(false, false, syncError, null, null, null, 0, 0, null) { NotStarted = true });
         }
         var before = transcripts.Size(room.SessionId);
-        // 쉬는 실행 (백그라운드 명령): 단톡방 구성원이 아닌 방 — 쉬는 프로세스가 있으면 그리로 보낸다. 못 쓰면 끝내고 새로 띄운다
-        var rest = room.GroupId is null;
-        RunResult? result = null;
-        if (rest)
+        // 쉬는 실행 (백그라운드 명령): 쉬는 프로세스가 있으면 그리로 보낸다. 못 쓰면 끝내고 새로 띄운다
+        RunResult? result;
+        try { result = await TryRestTurnAsync(room, live, text, generation, ct); }
+        catch (OperationCanceledException) { result = Record(room, new RunResult(false, true, "중지됨", null, null, null, 0, 0, null)); }
+        // 쉬는 실행을 끝냈으면 그때 적은 기록 크기(RetireAsync)를 새로 띄우기 전 검사가 쓰게 다시 읽는다. 끝나며 CLI가 쓴 줄 뒤로 before도 다시 잰다
+        // (안 재면 새 실행이 말을 기록하지 못하고 실패해도 크기가 달라 '보내지 못함'이 안 붙는다)
+        if (result is null && store.Get(roomId) is { } fresh)
         {
-            try { result = await TryRestTurnAsync(room, live, text, generation, ct); }
-            catch (OperationCanceledException) { result = Record(room, new RunResult(false, true, "중지됨", null, null, null, 0, 0, null)); }
-            // 쉬는 실행을 끝냈으면 그때 적은 기록 크기(RetireAsync)를 새로 띄우기 전 검사가 쓰게 다시 읽는다. 끝나며 CLI가 쓴 줄 뒤로 before도 다시 잰다
-            // (안 재면 새 실행이 말을 기록하지 못하고 실패해도 크기가 달라 '보내지 못함'이 안 붙는다)
-            if (result is null && store.Get(roomId) is { } fresh)
-            {
-                room = fresh;
-                before = transcripts.Size(room.SessionId);
-            }
+            room = fresh;
+            before = transcripts.Size(room.SessionId);
         }
         if (result is null)
         {
             // 앱 MCP (터미널 · 지휘자 브라우저 · 새 방 열기): 명령 · 앱 단계는 다 붙이고, 읽기 단계는 새 방 열기만 쓰게 붙인다(나머지는 실행 인자가 뺀다).
-            // 단톡방 구성원 방은 예전처럼 명령 단계에만 (새 방 열기는 쓰지 않음). 이 실행 동안만 듣는 토큰 — 끝나면 거두고 설정 파일도 지운다 (쉬는 실행이면 프로세스가 끝날 때)
+            // 이 실행 동안만 듣는 토큰 — 끝나면 거두고 설정 파일도 지운다 (쉬는 실행이면 프로세스가 끝날 때)
             var resources = new RunResources(_terminals);
-            if ((ClaudeArgs.RunsCommands(room.Level) || room.GroupId is null) && _terminals is not null && !room.McpOff.Contains(TerminalMcp.Server) && SelfUrl?.Invoke() is { } self)
+            if (_terminals is not null && !room.McpOff.Contains(TerminalMcp.Server) && SelfUrl?.Invoke() is { } self)
             {
                 resources.TerminalToken = _terminals.Issue(room.Id);
                 try
@@ -1076,7 +1023,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             }
             try
             {
-                result = await RunRoomAsync(room, live, text, generation, ct, wrapUp, resources, rest);
+                result = await RunRoomAsync(room, live, text, generation, ct, resources);
             }
             catch (Exception ex)
             {
@@ -1093,74 +1040,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         return !result.Ok && !result.Cancelled && !result.NotStarted && transcripts.Size(room.SessionId) == before
             ? result with { NotStarted = true }
             : result;
-    }
-
-    /// <summary>Codex 실행기를 바꿀 때 (테스트: 가짜 codex). 기본은 Codex 실행 파일 + <see cref="CodexRunner.Args"/>.</summary>
-    public Func<Room, IReadOnlyList<string>, string, ProcessSpec>? CodexProcessFactory { get; init; }
-
-    /// <summary>
-    /// Codex 구성원 한 턴: 설정에서 고른 작업 폴더만, 새 스레드는 규칙을 developer_instructions로, 이어 가는 스레드는 규칙이 바뀌었으면
-    /// 이번 말 앞에 "규칙 바뀜" 안내(resume에서는 바꾼 지시가 먹지 않음 — 0단계 실측 ②). 이벤트 줄은 과정 기록(CodexLog)에 그대로 남긴다.
-    /// </summary>
-    private async Task<RunResult> RunCodexAsync(Room room, string text, CancellationToken ct)
-    {
-        var o = options.Value;
-        static RunResult Blocked(string error) => new(false, false, error, null, null, null, 0, 0, null) { NotStarted = true };
-        RunResult Refused(RunResult r)
-        {
-            try { store.Update(room.Id, x => x with { LastRunAt = DateTimeOffset.Now, LastError = r.Error, RunStartedAt = null }); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
-            return r;
-        }
-        if (o.WorkspacePath(room.Workspace) is not { } workspace || !Directory.Exists(workspace))
-            return Refused(Blocked($"작업 폴더 '{room.Workspace}'가 허용 목록에 없거나 없는 폴더입니다."));
-        if (!o.Workspaces.ContainsKey(room.Workspace) && o.AppWorkspaces?.WhyUnsafe(workspace) is { } unsafeWhy)
-            return Refused(Blocked($"작업 폴더 '{room.Workspace}'를 지금은 쓸 수 없습니다: {unsafeWhy}"));
-        if (!new CodexSettings(() => o.DataFolder, o.WorkspacePath).Allowed(room.Workspace))
-            return Refused(Blocked($"작업 폴더 '{room.Workspace}'에서는 Codex 구성원을 켜지 않았습니다 — 설정 화면의 'Codex'에서 고르세요."));
-        var exe = o.ResolveCodex();
-        if (exe is null && CodexProcessFactory is null)
-            return Refused(Blocked("Codex CLI를 찾지 못했습니다 — npm i -g @openai/codex 뒤 터미널에서 codex login (또는 설정 Chat:CodexPath)."));
-
-        var rules = CodexRunner.Rules + GroupRules.For(store, room, o.WorkspacePath);
-        var hash = RoomRules.Hash(rules);
-        var thread = room.CodexThread;
-        var noted = thread is not null && room.RulesHash != hash;
-        var prompt = noted ? RoomRules.ChangedNote(rules) + text : text;
-        var args = CodexRunner.Args(workspace, string.IsNullOrWhiteSpace(room.Model) ? null : room.Model, room.Effort, rules, thread);
-        var spec = CodexProcessFactory?.Invoke(room, args, workspace) ?? new ProcessSpec(exe!, args, workspace);
-        var log = new CodexLog(() => o.DataFolder);
-        log.Append(room.Id, CodexLog.PromptLine(text));
-        try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now }); }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
-
-        var outcome = await CodexRunner.RunAsync(spec, prompt, line => log.Append(room.Id, CodexLog.Slim(line)), ct);
-        // 규칙을 받은 때: 새 스레드가 시작됐거나(developer_instructions) 안내를 붙인 턴이 성공
-        var delivered = thread is null && outcome.Thread is not null || noted && outcome.Result.Ok;
-        // 이어 가던 스레드를 Codex가 찾지 못함(세션 기록이 지워짐 · 계정 바뀜 — 실측: 이벤트 없이 "no rollout found", 종료 코드 1):
-        // 스레드를 잊고 다음 말부터 새로 시작한다 — 안 그러면 이 구성원은 계속 실패했다.
-        // 그 문구이거나, 문구가 없어도(판이 바뀜) 이어 가기가 thread.started 없이 실패했고 그 스레드의 세션 기록이 Codex 홈에 정말 없을 때만 —
-        // 시작 실패 · 설정 오류 · 시간 초과까지 잊으면 멀쩡한 대화를 버렸다 (sol 리뷰 ②-P2 · 9c54e0c54a C1).
-        // 새 대화의 첫 말에는 단톡방 대화를 처음부터 다시 붙인다 (GroupChat.SendLocked — 스레드 없는 Codex 구성원)
-        var failed = thread is not null && !outcome.Result.Ok && !outcome.Result.Cancelled;
-        var lost = failed && (outcome.ThreadMissing
-            || outcome.Ran && outcome.Thread is null && CodexRunner.RolloutExists(o.CodexHomeDir(), thread!) == false);
-        var result = lost ? outcome.Result with { Error = outcome.Result.Error + " — 이어 가던 Codex 대화를 찾지 못해 다음 말부터 새 대화로 시작합니다." } : outcome.Result;
-        try
-        {
-            store.Update(room.Id, r => r with
-            {
-                LastRunAt = DateTimeOffset.Now,
-                LastError = result.Ok || result.Cancelled ? null : result.Error,
-                RunStartedAt = null,
-                CodexThread = lost ? null : outcome.Thread ?? r.CodexThread,
-                RulesHash = lost ? null : delivered ? hash : r.RulesHash,
-                CodexInputTokens = r.CodexInputTokens + (outcome.InputTokens ?? 0),
-                CodexOutputTokens = r.CodexOutputTokens + (outcome.OutputTokens ?? 0),
-            });
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
-        return result;
     }
 
     /// <summary>
@@ -1182,8 +1061,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         }
     }
 
-    private async Task<RunResult> RunRoomAsync(Room room, Live live, string text, int generation, CancellationToken ct, CancellationToken wrapUp,
-        RunResources resources, bool rest)
+    private async Task<RunResult> RunRoomAsync(Room room, Live live, string text, int generation, CancellationToken ct,
+        RunResources resources)
     {
         var terminalConfig = resources.TerminalConfig;
         var o = options.Value;
@@ -1277,7 +1156,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             return Record(room, Blocked(ex.Message));
         }
         // 방 MCP 설정 파일은 실행 자원과 같이 정리한다 (RunOneAsync, 쉬는 실행이면 프로세스가 끝날 때)
-        return await RunWithConfigAsync(room, live, text, generation, ct, wrapUp, terminalConfig, workspace, resume, mcpConfig, extraServers, unityName, resources, rest);
+        return await RunWithConfigAsync(room, live, text, generation, ct, terminalConfig, workspace, resume, mcpConfig, extraServers, unityName, resources);
     }
 
     /// <summary>
@@ -1377,9 +1256,9 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     /// <summary>앱만 넣는 agy 변수의 앞 이름 — 작업 폴더 .mcp.json에 적힌 값은 지운다 (관문을 건너뛰지 않게).</summary>
     public const string AgyVariablePrefix = "HB_AGY_";
 
-    /// <summary>이 실행에 agy(도구 · 안내 · run_mode env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방 · 단톡방 구성원 · 놀이터가 아님.</summary>
+    /// <summary>이 실행에 agy(도구 · 안내 · run_mode env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방.</summary>
     private bool AgyOn(Room room, bool terminal) =>
-        Agy?.Enabled == true && terminal && ClaudeArgs.RunsCommands(room.Level) && room.GroupId is null && !GroupChat.IsPlaygroundMember(store, room);
+        Agy?.Enabled == true && terminal && ClaudeArgs.RunsCommands(room.Level);
 
     /// <summary>방 칸 알림 한 줄 (잠금 안에서 보낸다).</summary>
     private void Notice(Live live, string text)
@@ -1391,21 +1270,16 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         }
     }
 
-    private async Task<RunResult> RunWithConfigAsync(Room room, Live live, string text, int generation, CancellationToken ct, CancellationToken wrapUp,
+    private async Task<RunResult> RunWithConfigAsync(Room room, Live live, string text, int generation, CancellationToken ct,
         string? terminalConfig, string workspace, bool resume, string? mcpConfig, IReadOnlyList<string> extraServers, string? unityName,
-        RunResources resources, bool rest)
+        RunResources resources)
     {
         var o = options.Value;
-        // 놀이터 구성원 (부모를 못 찾아도 놀이터로 — 일반 명령 권한으로 돌아가지 않게, 설계 검토 b420efd860 R3)
-        var playground = GroupChat.IsPlaygroundMember(store, room);
-        if (playground && room.Level != PermissionLevel.Command)
-            return Record(room, new RunResult(false, false, "놀이터 구성원은 명령 단계로만 돕니다 — 이 방 단계가 바뀌었습니다.", null, null, null, 0, 0, null) { NotStarted = true });
-
         // 그 방 첨부 폴더: 열어도 되는 폴더일 때만 (링크 · .claude가 있으면 열지 않고 알림 — /self-review 0c3b7e3514 C2 · C3)
         string? attachDir = null;
         var folder = Attachments.Folder(o.DataFolder, room.Id);
         // 쉬는 실행: 첨부 폴더를 미리 만든다 — 쉬는 동안 첫 첨부로 폴더가 생기면 인자(--add-dir)가 달라져 작업을 끝내야 했다
-        if (rest && !Directory.Exists(folder))
+        if (!Directory.Exists(folder))
             try { Directory.CreateDirectory(folder); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         if (Attachments.WhyNotOpen(folder) is not { } why) attachDir = folder;
@@ -1429,13 +1303,13 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
 
         // 실행 하나 동안 같은 값 — 규칙 글과 ask 규칙이 어긋나지 않게 한 번 읽는다
         var askWrites = o.AskAppWrites;
-        // 규칙 재료는 쉬는 실행이 이어 쓰는 턴에서도 같은 규칙을 만들게 남긴다 (RulesFor — 기본 서버 · 스티커 · 단톡방 규칙 포함)
-        // agy 중계: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방(단톡방 구성원 아님) — 규칙 글과 도구 허용이 같은 값
+        // 규칙 재료는 쉬는 실행이 이어 쓰는 턴에서도 같은 규칙을 만들게 남긴다 (RulesFor — 기본 서버 · 스티커 포함)
+        // agy 중계: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방 — 규칙 글과 도구 허용이 같은 값
         var agy = AgyOn(room, terminalConfig is not null);
         var setup = new RunSetup(Terminal: terminalConfig is not null, Unity: unityName, Extras: extraServers, McpOn: mcpConfig is not null,
             AskWrites: room.Level == PermissionLevel.App && askWrites, Workspace: workspace, AppAskWrites: askWrites, Agy: agy,
             // 인자(ClaudeArgs)와 같은 조건 — 앱 단계에서만 붙는다
-            Chrome: room.Chrome && room.Level == PermissionLevel.App && !playground, Peers: room.Peers && room.Level == PermissionLevel.App && !playground);
+            Chrome: room.Chrome && room.Level == PermissionLevel.App, Peers: room.Peers && room.Level == PermissionLevel.App);
         var rules = RulesFor(room, setup);
         // 이어 쓰는 세션은 CLI가 압축 전까지 처음 시스템 프롬프트를 쓴다 (단계 실측: resume에 넣은 새 규칙은 안 보임).
         // 지휘자가 마지막으로 받은 규칙과 다르면 이번 말 앞에 새 규칙을 붙인다 — 갈래 첫 실행 · 이 칸 전에 만든 방도 한 번 받는다.
@@ -1466,14 +1340,13 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             InheritedAttachDirs = inheritedDirs, // 갈래 방: 원래 방들의 첨부
             Effort = room.Effort, // 곁칸에서 바꾸면 다음 실행부터 (Claude 앱 기능 B)
             AutoCompactWindow = o.AutoCompactWindow,
-            Plan = room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null && !playground, // "계획 먼저" (C) — 명령 단계만
-            Playground = playground, // 놀이터 구성원: 판 폴더 안 편집 · 웹 검색 · 웹 페이지 읽기
+            Plan = room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null, // "계획 먼저" (C) — 명령 단계만
             AskRunMode = room.AskRunMode || runPick is not null, // 외부 요청 전에 묻기 · + 요청 창 말
             ProtectedWorkspaces = room.Level == PermissionLevel.App ? [.. o.AllWorkspaces.Select(w => w.Path)] : [],
             ProtectedWorktreeFolders = room.Level == PermissionLevel.App ? ProtectedWorktreeFolders() : [],
             AskWrites = room.Level == PermissionLevel.App && askWrites, // 앱 단계 폴더 밖 쓰기 묻기 (설정 · 규칙 글과 같은 값)
             TerminalMcpConfigPath = terminalConfig, // 명령 방: 앱 MCP(터미널 도구)
-            RoomMemory = terminalConfig is not null && room.GroupId is null, // 방 기억 도구 — 규칙 글(RulesFor)과 같은 조건
+            RoomMemory = terminalConfig is not null, // 방 기억 도구 — 규칙 글(RulesFor)과 같은 조건
             AgyRelay = agy,
             Chrome = room.Chrome, // Chrome 쓰기 — 앱 단계에서만 붙는다 (ClaudeArgs)
             Peers = room.Peers, // 다른 세션과 대화 — 앱 단계에서만, 끈 방은 받기도 끔
@@ -1518,10 +1391,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 throw;
             }
         };
-        var result = rest
-            ? await StartRunAsync(room.Id, live, generation, RunKey(room), spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
-                stopOnMismatch.Token)
-            : await ClaudeRunner.RunAsync(process, prompt, view, decide, stopOnMismatch.Token, wrapUp);
+        var result = await StartRunAsync(room.Id, live, generation, RunKey(room), spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
+            stopOnMismatch.Token);
 
         // 턴 끝에 한 번 더 — 마지막 변경이 출력 뒤에 써졌거나 중지된 경우 (실제 확인). 중지는 세대를 올리므로 세대 · 간격 검사 없이.
         if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
@@ -1535,8 +1406,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             try { store.Update(room.Id, r => r with { RulesHash = rulesHash }); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 다음 말에 다시 붙을 뿐
         }
-        // 답 뒤 백그라운드 기다림을 정리했으면 방 기록 줄로 남긴다 — 기록 화면이 그 자리에 그린다 ("끝남"이 몇 초뿐이던 것, 사용자 확인 2026-10-29)
-        if (BackgroundNote(result) is { } note) Log?.Note(room.Id, RoomNotes.BackgroundTool, note);
         return Record(room, result, forked: spec.ForkFrom is not null && result.Ok);
     }
 
@@ -1644,12 +1513,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             }
             if (ev is TaskEvent task) TrackSubagent(live, task);
             if (ev is UsageEvent blocks)
-            {
-                // 서버가 요약한 중간 글 — Partial에 넣지 않는다: 일반 방은 다시 열면 세션 기록으로 그려진다 (단톡방은 ReplayLive의 also로 다시 보낸다)
+                // 서버가 요약한 중간 글 — Partial에 넣지 않는다: 다시 열면 세션 기록으로 그려진다
                 foreach (var said in blocks.Narrations) Broadcast(live, new LiveEvent("narration") { Text = said });
-                foreach (var text in blocks.Texts)
-                    try { TextBlock?.Invoke(live.Id, text); } catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
-            }
             var shown = ev switch
             {
                 DeltaEvent d => AppendPartial(live, d.Text),
@@ -1657,7 +1522,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 RetryEvent r => new LiveEvent("retry") { Text = $"API 재시도 {r.Attempt}회 ({r.Error})" },
                 StatusEvent s => new LiveEvent("status") { Status = new RoomStatus(s.Category, s.Detail, s.NeedsAction) },
                 TaskEvent t => new LiveEvent("agent") { Task = ShownTask(live, t) }, // 서브에이전트 · 백그라운드 명령 진행 줄 (Claude 앱 기능 D)
-                BackgroundWaitEvent b => Background(live, b), // 메인 답 뒤 기다림 — "지금 끝내기" 줄
                 _ => null,
             };
             if (shown is not null) Broadcast(live, shown);
@@ -1720,17 +1584,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         ("settings", true) => $"방 설정이 바뀌어 백그라운드 작업 {r.BackgroundLeft}개를 정리했습니다",
         _ => null,
     };
-
-    /// <summary>
-    /// 기다림 상태를 기억하고(snapshot) 알림을 만든다. 정리 시각은 처음 알린 값을 실행 끝까지 지킨다 — 작업 수만 바뀐 알림은 Until이 없고,
-    /// 수가 0이어도 두 번째 답을 기다리는 동안은 기다림 상태다. 실행이 끝나면 LoopAsync가 지운다. 잠금 안에서 부른다.
-    /// </summary>
-    private static LiveEvent Background(Live live, BackgroundWaitEvent b)
-    {
-        live.BackgroundCount = b.Count;
-        if (b.Until is { } until) live.BackgroundUntil = until;
-        return new LiveEvent("background") { BackgroundCount = b.Count, BackgroundUntil = live.BackgroundUntil };
-    }
 
     private int? ForkReadUpTo(string sessionId) => RoomList.ReadUpToBeforeLastUser(transcripts.Read(sessionId));
 
@@ -1848,60 +1701,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     private void Broadcast(Live live, LiveEvent ev)
     {
         foreach (var ch in live.Subscribers) ch.Writer.TryWrite(ev);
-        if (CardKinds.Contains(ev.Kind))
-            try { CardChanged?.Invoke(live.Id, ev); } catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
-        if (StreamKinds.Contains(ev.Kind))
-            try { Streamed?.Invoke(live.Id, ev); } catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
-        if (ListKinds.Contains(ev.Kind))
-        {
-            Touch(live.Id);
-            try { ActivityChanged?.Invoke(live.Id, ev.Kind); } catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
-        }
-    }
-
-    /// <summary>
-    /// 방 실행 상태가 바뀜 (시작 · 끝 · 승인 · 질문 …, 방 목록 신호와 같은 때) — 단톡방이 구성원 진행 줄을 갱신한다.
-    /// 방 잠금 안에서 부르므로 받는 쪽은 오래 걸리는 일을 넘겨서 할 것.
-    /// </summary>
-    public event Action<string, string>? ActivityChanged;
-
-    /// <summary>한 턴이 끝남 (end 알림 뒤, 잠금 밖) — 단톡방이 구성원 답을 대화 줄에 올린다.</summary>
-    public event Action<string, RunResult>? TurnEnded;
-
-    private static readonly HashSet<string> CardKinds = ["approval", "approval-done", "question", "question-done", "trust"];
-
-    /// <summary>
-    /// 승인 · 질문 카드 알림 (나옴 · 끝남) — 단톡방이 구성원 카드를 단톡방 화면에도 보인다 (⑤).
-    /// 방 잠금 안에서 부르므로 받는 쪽은 짧게(다른 방 잠금을 오래 잡지 않게).
-    /// </summary>
-    public event Action<string, LiveEvent>? CardChanged;
-
-    private static readonly HashSet<string> StreamKinds = ["delta", "tool", "narration"];
-
-    /// <summary>
-    /// 글 조각 · 도구 알림 — 단톡방이 구성원 임시 말풍선에 흘린다. 방 잠금 안에서 부르므로 받는 쪽은 짧게 (CardChanged와 같음).
-    /// </summary>
-    public event Action<string, LiveEvent>? Streamed;
-
-    /// <summary>완성된 글 블록 하나 (assistant 줄) — 단톡방이 답 앞 중간 글로 모은다. 화면은 글 조각으로 받으므로 알림은 없다. 방 잠금 안에서 부른다.</summary>
-    public event Action<string, string>? TextBlock;
-
-    /// <summary>그 방이 답을 기다리는 승인 · 질문 카드 (단톡방 화면이 다시 붙을 때).</summary>
-    public (IReadOnlyList<ApprovalView> Approvals, IReadOnlyList<QuestionView> Questions) WaitingCards(string roomId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var live)) return ([], []);
-        lock (live.Gate)
-            return ([.. live.Approvals.Values.Where(p => !p.Answer.Task.IsCompleted).Select(p => p.View)],
-                    [.. live.Questions.Values.Where(q => !q.Answer.Task.IsCompleted).Select(q => q.View)]);
-    }
-
-    /// <summary>실행 없는 방(단톡방)에 알림을 흘린다 — 그 방을 열어 둔 화면이 받는다.</summary>
-    public void Announce(string roomId, LiveEvent ev)
-    {
-        if (_disposed) return;
-        var live = _rooms.GetOrAdd(roomId, id => new Live(id));
-        lock (live.Gate)
-            foreach (var ch in live.Subscribers) ch.Writer.TryWrite(ev);
+        if (ListKinds.Contains(ev.Kind)) Touch(live.Id);
     }
 
     /// <summary>

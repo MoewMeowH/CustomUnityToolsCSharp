@@ -175,28 +175,6 @@
             if (list) list.hidden = true;
         } catch { /* 다음 입력 때 다시 */ }
     }
-    // ---- 단톡방 만들기: 엔진 칸에 맞춘다 — Codex 구성원은 읽기만(단계 칸을 읽기로 맞추고 다른 값을 막음), Codex 모델 · 강도 칸은 Codex일 때만 보임 ----
-    function syncEngine(engine) {
-        const row = engine?.closest(".group-member-row");
-        const level = row?.querySelector("select[name=levels]");
-        if (!level) return;
-        const codex = engine.value === "codex";
-        if (codex && level.dataset.before == null) { level.dataset.before = level.value; level.value = "Read"; }
-        else if (!codex && level.dataset.before != null) { level.value = level.dataset.before; delete level.dataset.before; } // Claude로 돌리면 고르던 값으로
-        for (const o of level.options) o.disabled = codex && o.value !== "Read";
-        // 숨겨도 고른 값은 둔다 — 서버는 Claude 구성원의 Codex 값을 쓰지 않는다
-        row.querySelectorAll("select[name=codexModels], select[name=codexEfforts]").forEach(s => { s.hidden = !codex; });
-    }
-    // 놀이터 체크: 주제 · 상한 칸을 보이고 판 폴더를 앱이 만드는 칸(작업 폴더 · 단계 · 구성원 작업 폴더 · 기본 MCP)은 숨긴다. 켤 때 모델은 sonnet으로 (사용자 결정 — 구독 한도)
-    function syncPlaygroundForm(box, pickModel) {
-        const form = box?.closest("form.group-create");
-        if (!form) return;
-        const on = box.checked;
-        form.querySelector(".playground-fields").hidden = !on;
-        form.querySelectorAll("[data-not-playground]").forEach(el => { el.hidden = on; });
-        const model = form.querySelector("select[name=model]");
-        if (on && pickModel && model && [...model.options].some(o => o.value === "sonnet")) model.value = "sonnet";
-    }
     // ---- 새 방: 엔진 칸에 맞춰 모델 · 강도 칸을 바꾼다 — 숨긴 칸은 꺼서 보내지 않는다 (같은 이름 model · effort가 둘씩) ----
     function syncRoomEngine(engine) {
         const form = engine?.closest("form.room-create");
@@ -205,8 +183,6 @@
     }
     document.addEventListener("change", (e) => {
         if (e.target instanceof Element && e.target.matches("form.room-create select[name=engine]")) syncRoomEngine(e.target);
-        if (e.target instanceof Element && e.target.matches("form.group-create select[name=engines]")) syncEngine(e.target);
-        if (e.target instanceof Element && e.target.matches("form.group-create input[name=playground]")) syncPlaygroundForm(e.target, true);
     });
     // 놀이방 단추: 방마다 이름 붙은 따로 창 — 같은 방을 다시 누르면 그 창으로 (데스크톱 앱은 새 창 요청을 받아 놀이방 창을 띄운다)
     document.addEventListener("click", (e) => {
@@ -217,9 +193,7 @@
     });
     // 뒤로 가기 · 양식 복원으로 엔진 칸이 Codex로 돌아와도 맞추게 (C6)
     window.addEventListener("pageshow", () => {
-        document.querySelectorAll("form.group-create select[name=engines]").forEach(syncEngine);
         document.querySelectorAll("form.room-create select[name=engine]").forEach(syncRoomEngine);
-        document.querySelectorAll("form.group-create input[name=playground]").forEach(b => syncPlaygroundForm(b, false));
     });
     searchBox?.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });
     searchBox?.addEventListener("keydown", (e) => { if (e.key === "Escape") { searchBox.value = ""; searchSeq++; showList(); } });
@@ -292,7 +266,7 @@
         markActive(id);
         const root = pane.querySelector(".room");
         if (root) {
-            room = root.dataset.group ? mountGroup(root) : mountRoom(root);
+            room = mountRoom(root);
             appEvents?.close(); // 이제 방 SSE가 목록 신호를 싣는다
             appEvents = null;
             if (line != null) room.reveal(line);
@@ -695,34 +669,7 @@
                 queueBox.append(chip);
             }
         }
-        function setBusy(busy) { stopBtn.disabled = !busy; interruptBtn.disabled = !busy; watchCodexLog(busy); }
-        // Codex 구성원 과정 창 (단톡방 ② · sol 리뷰 ①-P2): 말풍선 다시 받기에는 이 창이 없어 굳어 있었다 —
-        // 실행 중에는 몇 초마다, 턴이 끝나면 한 번 다시 받는다. Codex 방이 아니면(창이 없으면) 아무것도 하지 않는다.
-        let codexTimer = 0, codexSeq = 0;
-        function watchCodexLog(busy) {
-            if (!$("#codex-log")) return;
-            clearInterval(codexTimer);
-            codexTimer = busy ? setInterval(refreshCodexLog, 3000) : 0;
-            refreshCodexLog();
-        }
-        async function refreshCodexLog() {
-            if (!$("#codex-log") || disposed) return;
-            // 마지막으로 보낸 요청의 응답만 쓴다 — 주기 요청이 턴 끝 요청보다 늦게 오면 낡은 기록이 마지막 답을 덮었다 (3cc5ce85df C1 · Codex C2)
-            const seq = ++codexSeq;
-            try {
-                const res = await fetch(self + "?handler=CodexLog", { cache: "no-store" });
-                if (!res.ok || disposed) return;
-                const html = await res.text();
-                const panel = $("#codex-log");
-                if (seq !== codexSeq || disposed || !panel) return;
-                const fresh = new DOMParser().parseFromString(html, "text/html").getElementById("codex-log");
-                // 펼쳐 둔 안내 블록은 펼친 채로 (D11) — 끝 300단계만 오므로 차례 대신 서버가 단 키로 맞춘다
-                const opened = new Set([...panel.querySelectorAll("details.codex-guide[open]")].map(d => d.dataset.key));
-                fresh?.querySelectorAll("details.codex-guide").forEach(d => { if (opened.has(d.dataset.key)) d.open = true; });
-                // 같은 내용이면 두어 선택 · 말풍선 자리가 흔들리지 않게 (지휘자 K5)
-                if (fresh && fresh.innerHTML !== panel.innerHTML) panel.replaceWith(fresh);
-            } catch { } // 다음 주기 · 턴 끝에 다시 받는다
-        }
+        function setBusy(busy) { stopBtn.disabled = !busy; interruptBtn.disabled = !busy; }
         // 진행 단계 (3차 b): 지휘자 할 일 목록. 요약 줄은 "단계 끝난 수/전체 · 지금: 하는 단계" — 펼치면 목록. 곁칸 단계 탭에도 같은 목록 (3차 c).
         const stepsBox = $("#steps");
         function renderSteps(steps) {
@@ -1580,10 +1527,10 @@
             if (store.get("hbchat.side") === "1" && wide() && !root.closest(".mini")) setSide(true);
         }
 
-        // 승인 · 질문 · 계획 카드 — 단톡방 화면과 같이 쓰는 cardKit (단톡방 ⑤)
+        // 승인 · 질문 · 계획 카드 (chat.cards.js)
         const kit = cardKit({
             live, atBottom, toBottom,
-            post: (_, handler, data) => post(handler, data),
+            post,
             onPlanDone: (label) => { if (label === "허용" && planToggle) planToggle.checked = false; },
             // 답한 질문은 '나' 말풍선 (4차 D1, 서버 _Messages의 answer 말풍선과 같은 모양)
             answered: (q, answers) => {
@@ -1711,7 +1658,7 @@
             if (!confirm(`백그라운드 작업 ${n}개가 돌고 있습니다. 이 설정을 바꾸면 그 작업을 끝내고(지금 답하는 중이면 그 답이 끝난 뒤) 다음 말부터 새로 시작합니다. 바꿀까요?`)) return null;
             return async () => { await post("EndRest", new FormData(), true); };
         }
-        // tasks: 쉬는 실행의 작업 목록 (있으면 하나씩 끝내기 단추 — 답이 끝나도 산다). 없으면 예전 기다림(단톡방 구성원).
+        // tasks: 쉬는 실행의 작업 목록 (하나씩 끝내기 단추 — 답이 끝나도 산다).
         function showBackground(count, until, tasks) {
             if (!until) { clearBackground(); return; }
             if (!bgLine || !bgLine.isConnected) {
@@ -1729,7 +1676,7 @@
             const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
             const at = hhmm(until);
             bgLine.firstChild.textContent = (count
-                ? (tasks ? `백그라운드 작업 ${count}개가 돌고 있습니다 — 그동안 말을 보낼 수 있고, 끝나면 지휘자가 이어 답합니다` : `답은 끝났고 백그라운드 작업 ${count}개를 기다립니다`)
+                ? `백그라운드 작업 ${count}개가 돌고 있습니다 — 그동안 말을 보낼 수 있고, 끝나면 지휘자가 이어 답합니다`
                 : "백그라운드 작업이 끝나 지휘자가 이어 답하는 중입니다") + ` — ${at}까지 안 끝나면 정리합니다 `;
             // 작업 목록 · 하나씩 끝내기 (쉬는 실행). 설명은 글자로만 넣는다 (textContent)
             bgLine.list?.remove();
@@ -2371,7 +2318,6 @@
                 for (const v of termViews.values()) v.term.dispose(); // 프로세스는 그대로 — 방을 다시 열면 버퍼로 다시 그린다
                 termViews.clear();
                 kit.dispose();
-                clearInterval(codexTimer);
                 clearTimeout(readTimer);
                 clearTimeout(faceTimer);
                 document.removeEventListener("visibilitychange", markRead);
@@ -2380,339 +2326,7 @@
         };
     }
 
-    // ---- 단톡방 (1단계) ----
-    // 앱이 가진 대화 줄로 그린다: 구성원 답이 올라오면(group 알림) 새 줄만 받아 붙이고, 구성원 상태(member 알림)는 머리 칩에 보인다.
-    // 구성원 도구 · 승인 · 질문 카드는 그 구성원 자식 방("과정 보기")에서 본다 — 이 칸에는 진행 줄 · 답만.
-    function mountGroup(root) {
-        const roomId = root.dataset.room;
-        const self = "/Room/" + roomId;
-        const $ = (sel) => root.querySelector(sel);
-        const scroller = $(".scroll"), form = $("#send-form"), textBox = $("#text"), stopBtn = $("#stop"), conn = $("#conn");
-        const token = form.querySelector("input[name=__RequestVerificationToken]").value;
-        let disposed = false, chain = Promise.resolve(), sending = false;
-        document.title = "HB Chat · " + (root.dataset.title || "");
-        const atBottom = () => scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 120;
-        const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
-
-        async function post(handler, data) {
-            data.append("__RequestVerificationToken", token);
-            try {
-                const res = await fetch(self + "?handler=" + handler, { method: "POST", body: data });
-                if (!res.ok) { alert(await res.text() || ("요청 실패 " + res.status)); return false; }
-                return true;
-            } catch (e) { alert("요청 실패: " + e); return false; }
-        }
-        // 새 줄만 받아 붙인다 (대화 줄은 덧붙이기만 — 마지막 줄 번호가 줄었으면 전체를 다시 받는다)
-        let revealUntil = 0; // 검색 결과로 연 말을 보는 동안은 새 말 받기가 맨 아래로 끌어내리지 않는다
-        async function refresh() {
-            const chat = $("#chat");
-            const follow = atBottom() && Date.now() > revealUntil;
-            try {
-                const res = await fetch(self + "?handler=Messages&after=" + encodeURIComponent(chat.dataset.lastLine), { cache: "no-store" });
-                if (!res.ok || disposed) return;
-                const fresh = parseChat(await res.text());
-                if (!fresh || disposed || $("#chat") !== chat) return;
-                // 새로 올라온 구성원 답 — 그 구성원의 임시 말풍선을 지운다 (같은 답이 두 번 보이지 않게)
-                const answered = [...fresh.querySelectorAll(".msg.group-member[data-member]")].map(m => m.dataset.member);
-                if (Number(fresh.dataset.lastLine) < Number(chat.dataset.lastLine)) {
-                    const all = await fetch(self + "?handler=Messages", { cache: "no-store" });
-                    const whole = all.ok && !disposed ? parseChat(await all.text()) : null;
-                    if (!whole || disposed) return;
-                    decorate(whole);
-                    chat.replaceWith(whole);
-                } else if (fresh.firstElementChild) {
-                    chat.querySelector(".empty")?.remove();
-                    decorate(fresh);
-                    while (fresh.firstChild) chat.append(fresh.firstChild);
-                }
-                answered.forEach(dropStream);
-                if ($("#chat") === chat) chat.dataset.lastLine = fresh.dataset.lastLine;
-                if (follow) toBottom();
-            } catch { }
-        }
-        function setMember(id, label) {
-            const chip = memberChip(id);
-            if (chip) {
-                chip.querySelector(".member-state").textContent = label || "";
-                chip.classList.toggle("active", !!label);
-            }
-            stopBtn.disabled = !root.querySelector(".member.active");
-            // 그 구성원이 쉬면 끝난 카드 줄(허용 · 거절 · 답함)을 지운다 — 답은 대화 줄 말풍선으로 온다
-            if (!label) live.querySelectorAll(`:scope > .live-line[data-member="${CSS.escape(id || "")}"]`).forEach(l => l.remove());
-            // 답 쓰는 중 임시 말풍선: 돌기 시작하면 "입력 중" 점(글 조각이 없는 Codex도), 쉬거나 차례를 기다리면 지운다 (중지 · 실패 · 답 없이 끝남)
-            if (label === "생각 중" || label === "승인 · 질문 기다림") streamOf(id);
-            else dropStream(id);
-        }
-        const memberChip = (id) => root.querySelector(`.member[data-member="${CSS.escape(id || "")}"]`);
-
-        // ---- 구성원 답 쓰는 중 (임시 말풍선, 구성원마다 하나): 자식 방의 글 조각을 텍스트로 이어 붙이고 도구는 칩으로 —
-        // 일반 방처럼 Markdown은 끝난 답(대화 줄)에서만. 답이 대화 줄에 올라오거나 구성원이 쉬면 지운다
-        const streams = new Map(); // 구성원 ID → { msg, body, chips }
-        function streamOf(id) {
-            const known = streams.get(id);
-            if (known?.msg.isConnected) return known;
-            const chip = memberChip(id);
-            if (!chip) return null;
-            const follow = atBottom();
-            const m = el("div", "msg conductor group-member streaming"), b = el("div", "bubble");
-            m.dataset.member = id;
-            const face = root.querySelector(`template.member-avatar[data-member="${CSS.escape(id)}"]`);
-            if (face) m.append(face.content.cloneNode(true));
-            const who = el("div", "who");
-            who.append(el("b", null, chip.dataset.name));
-            const chips = el("div", "chips");
-            chips.hidden = true;
-            const body = el("div", "body stream");
-            typingInto(body);
-            b.append(who, chips, body);
-            m.append(b);
-            live.append(m);
-            const s = { msg: m, body, chips };
-            streams.set(id, s);
-            if (follow) toBottom();
-            return s;
-        }
-        function dropStream(id) {
-            streams.get(id)?.msg.remove();
-            streams.delete(id);
-        }
-        function typingInto(body) {
-            const dots = el("span", "typing");
-            dots.setAttribute("aria-label", "입력 중");
-            dots.append(el("i"), el("i"), el("i"));
-            body.replaceChildren(dots);
-            body.dataset.empty = "1";
-        }
-        function streamText(id, text) {
-            const s = streamOf(id);
-            if (!s || !text) return;
-            const follow = atBottom();
-            const part = s.body.dataset.empty ? text.trimStart() : text; // 글 블록 사이 빈 줄 — 맨 앞이면 띄울 것이 없다
-            if (!part) return;
-            if (s.body.dataset.empty) { s.body.textContent = ""; delete s.body.dataset.empty; }
-            s.body.append(part); // 텍스트 노드로 — 일반 방과 같음 (C11)
-            if (follow) toBottom();
-        }
-        // 구성원의 서버 요약 중간 글 (임시 말풍선 안 흐린 줄) — 턴이 끝나면 대화 줄로 바뀐다
-        function streamNarration(id, text) {
-            const s = streamOf(id);
-            if (!s || !text) return;
-            const follow = atBottom();
-            if (s.body.dataset.empty) { s.body.textContent = ""; delete s.body.dataset.empty; }
-            const said = el("div", "narration-line"), tag = el("span", "detail", "요약");
-            tag.title = "서버가 요약한 중간 글 — 구성원이 쓴 원문이 아닙니다";
-            said.append(tag, " ", text);
-            s.body.append(said);
-            if (follow) toBottom();
-        }
-        // SSE를 붙일 때 서버가 같은 채널로 주는 쌓인 글 (member-reset) — 본문을 통째로 바꾸고 칩을 비운다(마지막 도구는 뒤따르는 member-tool로).
-        // 그 앞에 온 조각은 이 글에 들어 있고 뒤에 오는 조각은 이어 붙는다
-        function resetStream(id, text) {
-            const s = streamOf(id);
-            if (!s) return;
-            s.chips.replaceChildren();
-            s.chips.hidden = true;
-            if (text) { s.body.textContent = text; delete s.body.dataset.empty; }
-            else typingInto(s.body);
-        }
-        function streamTool(id, name, detail) {
-            const s = streamOf(id);
-            if (!s) return;
-            const label = shortTool(name) + (detail ? " " + detail : "");
-            s.chips.hidden = false;
-            const last = s.chips.lastElementChild;
-            if (last && last.dataset.name === label) {
-                last.dataset.count = String(Number(last.dataset.count) + 1);
-                last.textContent = label + " ×" + last.dataset.count;
-                return;
-            }
-            const c = el("span", "chip", label);
-            c.dataset.name = label;
-            c.dataset.count = "1";
-            s.chips.append(c);
-            while (s.chips.children.length > 20) s.chips.firstElementChild.remove(); // 최근 20개만 (일반 방 MaxChips와 같은 수)
-        }
-
-        // 구성원 승인 · 질문 카드 (⑤): 자식 방 카드 알림이 detail(구성원 ID)을 달고 온다. 답은 그 구성원 자식 방 처리기로 보낸다
-        const live = $("#live");
-        const kit = cardKit({
-            live, atBottom, toBottom,
-            who: (a) => (memberChip(a.detail)?.dataset.name || "구성원") + "의 ",
-            post: async (a, handler, data) => {
-                const child = memberChip(a.detail)?.dataset.room;
-                if (!child) { alert("구성원을 찾지 못했습니다 — 화면을 새로 고쳐 주세요."); return false; }
-                data.append("__RequestVerificationToken", token);
-                try {
-                    const res = await fetch("/Room/" + encodeURIComponent(child) + "?handler=" + handler, { method: "POST", body: data });
-                    if (res.status === 409) return "gone"; // 과정 보기에서 이미 답함 (A3)
-                    if (!res.ok) { alert(await res.text() || ("요청 실패 " + res.status)); return false; }
-                    return true;
-                } catch (e) { alert("요청 실패: " + e); return false; }
-            },
-        });
-        // 다시 붙을 때: 기다리는 카드를 서버에서 다시 받는다 (끊긴 사이 끝난 카드는 사라진다)
-        async function syncCards() {
-            try {
-                const res = await fetch(self + "?handler=GroupCards", { cache: "no-store" });
-                if (!res.ok || disposed) return;
-                const list = await res.json();
-                if (disposed) return;
-                kit.clear();
-                trustLines.forEach(l => l.remove()); trustLines.clear();
-                for (const ev of list)
-                    ev.kind === "trust" ? showTrust(ev.detail, true)
-                        : ev.kind === "question" ? kit.showQuestion({ ...ev.question, detail: ev.detail })
-                        : kit.showApproval({ ...ev.approval, detail: ev.detail });
-            } catch { }
-        }
-        // 구성원 "이 턴 동안 묻지 않기" 켜짐 줄 · 끄기 — 끄기는 그 구성원 자식 방으로 보낸다
-        const trustLines = new Map();
-        function showTrust(id, on) {
-            const old = trustLines.get(id);
-            if (!on) { old?.remove(); trustLines.delete(id); return; }
-            if (old?.isConnected) return;
-            const row = el("div", "live-line bg-wait");
-            row.append(el("span", null, (memberChip(id)?.dataset.name || "구성원") + ": 이 턴은 명령을 묻지 않습니다 "));
-            const off = el("button", "btn", "끄기");
-            off.type = "button";
-            off.addEventListener("click", async () => {
-                const child = memberChip(id)?.dataset.room;
-                if (!child) return;
-                off.disabled = true;
-                const data = new FormData();
-                data.append("__RequestVerificationToken", token);
-                try {
-                    const res = await fetch("/Room/" + encodeURIComponent(child) + "?handler=TrustOff", { method: "POST", body: data });
-                    if (!res.ok) off.disabled = false;
-                } catch { off.disabled = false; }
-            });
-            row.append(off);
-            trustLines.set(id, row);
-            live.prepend(row);
-        }
-        // 구성원 상태를 서버에서 다시 받아 맞춘다 — 다시 붙었을 때 · 대화 줄이 바뀔 때 (끊긴 사이 놓친 member 알림, b8697252eb C4)
-        async function syncMembers() {
-            try {
-                const res = await fetch(self + "?handler=GroupState", { cache: "no-store" });
-                if (!res.ok || disposed) return;
-                for (const s of await res.json()) setMember(s.member, s.state);
-            } catch { }
-            // 머리의 구성원 비용 합계 — 답이 오면 바뀐다
-            try {
-                const res = await fetch(self + "?handler=GroupCost", { cache: "no-store" });
-                const cost = $("#group-cost");
-                if (res.ok && !disposed && cost) cost.textContent = await res.text();
-            } catch { }
-            await syncPlayground();
-        }
-        // 놀이터 줄: 상태 · 말 수 · 시간 · 비용, 상태에 맞는 단추만 (시작 · 계속 / 일시 정지 / 멈춤)
-        const playground = $("#playground");
-        function showPlayground(state) {
-            if (!playground) return;
-            playground.dataset.state = state;
-            playground.querySelectorAll("[data-pg-show]").forEach(b => { b.hidden = !b.dataset.pgShow.split(" ").includes(state); });
-            const start = playground.querySelector("[data-pg-start]");
-            if (start) start.textContent = state === "Paused" ? "계속" : "시작";
-        }
-        async function syncPlayground() {
-            if (!playground) return;
-            try {
-                const res = await fetch(self + "?handler=Playground", { cache: "no-store" });
-                if (!res.ok || disposed) return;
-                const pg = await res.json();
-                $("#playground-line").textContent = pg.line || "";
-                showPlayground(pg.state);
-            } catch { }
-        }
-        if (playground) {
-            showPlayground(playground.dataset.state);
-            playground.querySelectorAll("[data-pg-action]").forEach(b => b.addEventListener("click", async () => {
-                if (b.dataset.pgAction === "stop" && !confirm("놀이터를 끝낼까요? 도는 답도 멈추고, 다시 시작할 수 없습니다.")) return;
-                const data = new FormData();
-                data.append("action", b.dataset.pgAction);
-                b.disabled = true;
-                await post("Playground", data);
-                b.disabled = false;
-                await syncPlayground();
-            }));
-        }
-
-        const es = new EventSource("/events/" + roomId);
-        es.onopen = () => { conn.textContent = ""; };
-        es.onerror = () => { if (!disposed) conn.textContent = "연결 끊김 · 다시 시도 중"; };
-        es.onmessage = (msg) => {
-            const ev = JSON.parse(msg.data);
-            switch (ev.kind) {
-                case "rooms": scheduleList(); break; // 방 목록 신호 (탭당 SSE 하나)
-                case "profiles": reopenRoom(roomId); break;
-                case "snapshot": chain = chain.then(() => disposed ? null : refresh()).then(() => disposed ? null : syncMembers()).then(() => disposed ? null : syncCards()).catch(() => { }); break;
-                case "group": chain = chain.then(() => disposed ? null : refresh()).then(() => disposed ? null : syncMembers()).catch(() => { }); break;
-                // 구성원 상태 · 글 조각 · 도구도 차례(chain) 안에서 — 답 말풍선 받기(refresh)보다 먼저 지우거나, 늦게 그려 지운 말풍선이 되살아나지 않게
-                case "member": chain = chain.then(() => disposed ? null : setMember(ev.detail, ev.text)).catch(() => { }); break;
-                case "member-delta": chain = chain.then(() => disposed ? null : streamText(ev.member, ev.text)).catch(() => { }); break;
-                case "member-narration": chain = chain.then(() => disposed ? null : streamNarration(ev.member, ev.text)).catch(() => { }); break;
-                case "member-reset": chain = chain.then(() => disposed ? null : resetStream(ev.member, ev.text)).catch(() => { }); break;
-                case "member-tool": chain = chain.then(() => disposed ? null : streamTool(ev.member, ev.text, ev.detail)).catch(() => { }); break;
-                // 구성원 카드 — 차례(chain) 뒤에: snapshot의 syncCards가 지운 뒤 그리게. 실패해도 차례가 끊기지 않게 catch (⑤ 리뷰 C4)
-                case "approval": chain = chain.then(() => disposed ? null : kit.showApproval({ ...ev.approval, detail: ev.detail })).catch(() => { }); break;
-                case "approval-done": chain = chain.then(() => disposed ? null : kit.doneApproval({ ...ev.approval, detail: ev.detail }, ev.text)).catch(() => { }); break;
-                case "question": chain = chain.then(() => disposed ? null : kit.showQuestion({ ...ev.question, detail: ev.detail })).catch(() => { }); break;
-                case "question-done": chain = chain.then(() => disposed ? null : kit.doneQuestion({ ...ev.question, detail: ev.detail }, ev.text, ev.ok === true, ev.answers)).catch(() => { }); break;
-                case "trust": chain = chain.then(() => disposed ? null : showTrust(ev.detail, ev.trust === true)).catch(() => { }); break;
-            }
-        };
-
-        // 구성원 칩을 누르면 입력칸 앞에 @이름
-        root.querySelectorAll(".member-call").forEach(b => b.addEventListener("click", () => {
-            const tag = "@" + b.dataset.name;
-            if (!textBox.value.includes(tag)) textBox.value = tag + " " + textBox.value;
-            textBox.focus();
-        }));
-        form.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            const text = textBox.value;
-            if (!text.trim() || sending) return;
-            sending = true;
-            const data = new FormData();
-            data.append("text", text);
-            if (await post("Send", data) && textBox.value === text) { textBox.value = ""; toBottom(); }
-            sending = false;
-        });
-        // 한글 조합 중 Enter는 글자 확정이다 — 보내지 않는다.
-        textBox.addEventListener("keydown", (e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
-        });
-        stopBtn.addEventListener("click", () => post("Stop", new FormData()));
-        root.querySelector(".menu-trash")?.addEventListener("click", async () => {
-            if (!confirm("이 단톡방을 휴지통에 넣을까요? 구성원 방도 함께 들어갑니다.")) return;
-            if (await post("Trash", new FormData())) location.href = "/";
-        });
-        root.querySelector(".menu-restore")?.addEventListener("click", async () => {
-            if (await post("Restore", new FormData())) reopenRoom(roomId);
-        });
-
-        decorate(root);
-        toBottom();
-        // 검색 결과로 열면 그 말로: 단톡방은 대화 전부를 그리므로 앞 쪽을 받을 일은 없다 —
-        // 화면이 처음 맨 아래로 내리는 것보다 뒤에 오도록 잠깐 기다렸다가, 아직 없으면(새 말 받기 중) 몇 번 다시 본다
-        function reveal(line) {
-            let tries = 0;
-            revealUntil = Date.now() + 5000;
-            const go = () => {
-                if (disposed) return;
-                const target = root.querySelector(`#chat .msg[data-line="${line}"], #chat .system[data-line="${line}"]`);
-                if (target) {
-                    target.scrollIntoView({ block: "center" });
-                    target.classList.add("hit");
-                    setTimeout(() => target.classList.remove("hit"), 2500);
-                } else if (++tries < 20) setTimeout(go, 150);
-            };
-            setTimeout(go, 50);
-        }
-        return { id: roomId, reveal, dispose() { disposed = true; es.close(); kit.dispose(); } };
-    }
-
     const first = pane?.querySelector(".room");
-    if (first) room = first.dataset.group ? mountGroup(first) : mountRoom(first);
+    if (first) room = mountRoom(first);
     else openAppEvents();
 })();

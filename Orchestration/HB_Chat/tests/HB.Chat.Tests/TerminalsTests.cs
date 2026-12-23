@@ -10,7 +10,6 @@ namespace HB.Chat.Tests;
 /// 터미널 곁칸: 지휘자 프로세스(파이프 · 줄 글 · 읽기 전용)와 내 셸(ConPTY · 입력 · Ctrl+C),
 /// 방 상한 · 종류 나누기, 실행 토큰 · 승인 표, 앱 MCP 도구 · 토큰 검사, 설정 · 인자 · 같은 출처 예외.
 /// </summary>
-[Collection(CodexTests.PingCollection)] // ping을 띄운다 — CodexTests가 남은 PING을 셀 때 섞이지 않게
 public sealed class TerminalsTests : IDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
@@ -105,7 +104,6 @@ public sealed class TerminalsTests : IDisposable
     {
         // 중간 부모가 먼저 끝난 손자는 Kill(entireProcessTree)가 찾지 못한다 (셸 → 중간 cmd(바로 끝남) → 손자) — 남으면 3초 뒤 late.txt를 쓴다
         var late = Path.Combine(_dir, "late.txt");
-        // 기다리기는 ping 말고 waitfor — CodexTests가 끝난 뒤 남은 PING을 세므로 병렬로 돌 때 섞이지 않게
         var s = await Ended(Agent("r1", "orphan", $"start \"\" /b cmd /d /c start \"\" /b cmd /d /c \"waitfor /t 3 hbchatnever >nul 2>&1 & echo late>{late}\""));
         await Task.Delay(TimeSpan.FromSeconds(5));
         Assert.False(File.Exists(late), "손자 프로세스가 터미널이 끝난 뒤에도 살아 있었다");
@@ -303,11 +301,10 @@ public sealed class TerminalsTests : IDisposable
         Assert.Contains("terminal_start", RoomRules.For(PermissionLevel.Command, terminal: true));
         Assert.Contains("사용자 지시가 아니므로", RoomRules.For(PermissionLevel.Command, terminal: true));
         Assert.DoesNotContain("terminal_start", RoomRules.For(PermissionLevel.Command));
-        // 새 방 열기 안내: 앱 MCP를 붙인 보통 방(단톡방 구성원 아님) — 읽기 방에도, 터미널 안내는 없이
-        Assert.Contains("room_open", RoomRules.For(PermissionLevel.Read, terminal: true, rest: true));
-        Assert.DoesNotContain("terminal_start", RoomRules.For(PermissionLevel.Read, terminal: true, rest: true));
-        Assert.DoesNotContain("room_open", RoomRules.For(PermissionLevel.Command, terminal: true, rest: false));
-        Assert.DoesNotContain("room_open", RoomRules.For(PermissionLevel.Command, rest: true));
+        // 새 방 열기 안내: 앱 MCP를 붙인 방 — 읽기 방에도, 터미널 안내는 없이
+        Assert.Contains("room_open", RoomRules.For(PermissionLevel.Read, terminal: true));
+        Assert.DoesNotContain("terminal_start", RoomRules.For(PermissionLevel.Read, terminal: true));
+        Assert.DoesNotContain("room_open", RoomRules.For(PermissionLevel.Command));
     }
 
     [Theory]

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace HB.Chat.Pages;
 
-/// <summary>놀이방 창의 캐릭터 하나: 키(구성원 ID · 1:1은 main) · 이름 · 펫(그림이 있는 펫이 없으면 null).</summary>
+/// <summary>놀이방 창의 캐릭터 하나: 키(main) · 이름 · 펫(그림이 있는 펫이 없으면 null).</summary>
 public sealed record HouseCharacter(string Key, string Name, string? Pet);
 
 /// <summary>
@@ -13,9 +13,6 @@ public sealed record HouseCharacter(string Key, string Name, string? Pet);
 public sealed class HouseModel(RoomStore store, HousePetCatalog pets, ProfileView profiles) : PageModel
 {
     public Room Room { get; private set; } = null!;
-
-    /// <summary>single · group · playground (화면이 쉴 때 하는 일을 고른다).</summary>
-    public string Kind => Room.Playground is not null ? "playground" : Room.IsGroup ? "group" : "single";
 
     public IReadOnlyList<HouseCharacter> Characters { get; private set; } = [];
 
@@ -40,7 +37,6 @@ public sealed class HouseModel(RoomStore store, HousePetCatalog pets, ProfileVie
         return new JsonResult(new { ok = true });
     }
 
-    private IReadOnlyList<HouseCharacter> CharactersOf(Room room) => room.IsGroup
-        ? [.. room.Members.Select(m => new HouseCharacter(m.Id, m.Name, pets.For(room, m.Id, store.Get(m.RoomId)?.Engine ?? m.Engine)))]
-        : [new HouseCharacter(HousePetCatalog.MainKey, profiles.ConductorName, pets.For(room, HousePetCatalog.MainKey, room.Engine))];
+    private IReadOnlyList<HouseCharacter> CharactersOf(Room room) =>
+        [new HouseCharacter(HousePetCatalog.MainKey, profiles.ConductorName, pets.For(room, HousePetCatalog.MainKey, room.Engine))];
 }

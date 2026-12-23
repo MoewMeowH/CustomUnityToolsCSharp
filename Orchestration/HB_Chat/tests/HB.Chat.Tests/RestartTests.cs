@@ -30,7 +30,7 @@ public sealed class RestartTests(ITestOutputHelper output) : IDisposable
     private string TranscriptPath(string sessionId) => Path.Combine(_dir, "projects", "F--ws", sessionId + ".jsonl");
 
     /// <summary>서버 한 벌 — 같은 데이터 폴더 · 세션 기록 폴더를 읽는다 (다시 켜기 = 새로 만들기).</summary>
-    private (RoomStore Store, RoomHub Hub, GroupChat Groups) Server()
+    private (RoomStore Store, RoomHub Hub) Server()
     {
         Directory.CreateDirectory(Path.Combine(_dir, "ws"));
         Directory.CreateDirectory(Path.Combine(_dir, "projects", "F--ws")); // 가짜 claude 'say'는 세션 기록 폴더를 만들지 않는다
@@ -44,8 +44,7 @@ public sealed class RestartTests(ITestOutputHelper output) : IDisposable
             ProcessFactory = (room, spec, workspace) => new ProcessSpec("powershell.exe",
                 ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId, Path.Combine(_dir, "tasks"), TranscriptPath(spec.SessionId)], workspace),
         };
-        var groups = new GroupChat(store, hub, new GroupLog(() => options.DataFolder), null, Microsoft.Extensions.Options.Options.Create(options));
-        return (store, hub, groups);
+        return (store, hub);
     }
 
     private static async Task<List<LiveEvent>> Until(Channel<LiveEvent> ch, Func<LiveEvent, bool> last)
@@ -85,7 +84,7 @@ public sealed class RestartTests(ITestOutputHelper output) : IDisposable
     {
         string roomId, sessionId;
         {
-            var (store, hub, _) = Server();
+            var (store, hub) = Server();
             var room = store.Create("ws", PermissionLevel.Command, "opus", "재시작");
             (roomId, sessionId) = (room.Id, room.SessionId);
             var ch = hub.Subscribe(room.Id);
@@ -93,12 +92,12 @@ public sealed class RestartTests(ITestOutputHelper output) : IDisposable
             Assert.True((await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end").Ok); // 끝까지 돈 턴 하나 (세션 기록 크기가 적힘)
             Assert.Null(hub.Send(room.Id, "hangpid"));
             await Until(ch, e => e.Kind == "approval");
-            Assert.Single(hub.WaitingCards(room.Id).Approvals);
+            Assert.Equal(RoomActivity.Approval, hub.ActivityOf(room.Id));
             hub.Dispose(); // 서버를 끔 (호스트가 끌 때)
             Assert.True(await ProcessGone(sessionId), "claude 프로세스가 끝나지 않음");
         }
 
-        var (store2, hub2, _) = Server(); // 다시 켬
+        var (store2, hub2) = Server(); // 다시 켬
         try
         {
             var after = store2.Get(roomId)!;
@@ -106,9 +105,8 @@ public sealed class RestartTests(ITestOutputHelper output) : IDisposable
             // 끊긴 실행은 중지로 적히지 않는다 — 시작 표시가 남고 실패도 아님 (다음 말에 안내)
             Assert.NotNull(after.RunStartedAt);
             Assert.Null(after.LastError);
-            Assert.Equal(RoomActivity.Idle, hub2.ActivityOf(roomId));
+            Assert.Equal(RoomActivity.Idle, hub2.ActivityOf(roomId)); // 기다리던 카드도 없다
             Assert.False(hub2.IsBusy(roomId));
-            Assert.Empty(hub2.WaitingCards(roomId).Approvals);
 
             // 다음 말이 그대로 돈다
             var ch2 = hub2.Subscribe(roomId);
@@ -119,45 +117,6 @@ public sealed class RestartTests(ITestOutputHelper output) : IDisposable
             Assert.Contains(seen, e => e.Kind == "notice" && e.Text!.Contains("앱 종료로 끊겼습니다"));
             output.WriteLine($"다음 말 뒤: LastError={store2.Get(roomId)!.LastError ?? "null"} · RunStartedAt={store2.Get(roomId)!.RunStartedAt?.ToString() ?? "null"}");
             Assert.Null(store2.Get(roomId)!.RunStartedAt);
-        }
-        finally { hub2.Dispose(); }
-    }
-
-    [Fact]
-    public async Task Group_ShutdownWhileMemberWaits_RestartClean()
-    {
-        string groupId, childId, childSession;
-        {
-            var (store, hub, groups) = Server();
-            var (group, error) = groups.Create("ws", PermissionLevel.Read, "opus", null, "재시작 단톡방",
-                [new GroupMemberSpec("A", "", Level: PermissionLevel.Command), new GroupMemberSpec("B", "")]);
-            Assert.Null(error);
-            groupId = group!.Id;
-            childId = group.Members[0].RoomId;
-            childSession = store.Get(childId)!.SessionId;
-            var events = hub.Subscribe(groupId);
-            Assert.Null(groups.Send(groupId, "hangpid @A"));
-            await Until(events, e => e.Kind == "approval");
-            Assert.True(groups.Waiting(childId));
-            hub.Dispose();
-            Assert.True(await ProcessGone(childSession), "구성원 claude 프로세스가 끝나지 않음");
-        }
-
-        var (store2, hub2, groups2) = Server();
-        try
-        {
-            var group = store2.Get(groupId)!;
-            Assert.All(groups2.States(group), s => Assert.Null(s.State)); // 칩이 "생각 중" · "승인 기다림"에 멈춰 있지 않음
-            Assert.Empty(groups2.Cards(group));
-            Assert.False(groups2.Waiting(childId));
-            var log = new GroupLog(() => Options().DataFolder).Read(groupId);
-            output.WriteLine("다시 켠 뒤 대화 줄: " + string.Join(" | ", log.Select(e => $"{e.Kind}:{e.Text}")));
-            // 사용자 말은 남고 답은 없다 — 화면은 "답이 없습니다 (실행이 끊김)"으로 그린다 (Answered · Waiting 둘 다 아님)
-            var user = Assert.Single(log, e => e.Kind == GroupEntryKind.User);
-            Assert.DoesNotContain((user.Line, group.Members[0].Id), GroupChat.AnsweredBy(log));
-
-            // 새 말을 막지 않는다 ("답하는 중" 아님)
-            Assert.Null(groups2.Send(groupId, "@B 다시"));
         }
         finally { hub2.Dispose(); }
     }

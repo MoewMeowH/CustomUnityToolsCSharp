@@ -159,7 +159,7 @@ public sealed class RoomMemoryTests : IDisposable
     }
 
     [Fact]
-    public void Tools_RefuseWithoutRun_GroupMembers_AndEmptyRooms()
+    public void Tools_RefuseWithoutRun_AndEmptyRooms()
     {
         var room = Room(ChatApp.User("말", 1));
         Assert.StartsWith("[거절]", Tools(null).Search("말"));
@@ -168,11 +168,6 @@ public sealed class RoomMemoryTests : IDisposable
         var token = _terminals.Issue(room.Id);
         _terminals.Revoke(token); // 끝난 실행
         Assert.StartsWith("[거절]", Tools(token).Read(1));
-
-        var member = Room(ChatApp.User("말", 1));
-        _store.Update(member.Id, r => r with { GroupId = room.Id });
-        Assert.StartsWith("[거절]", ToolsFor(member).Search("말"));
-        Assert.StartsWith("[거절]", ToolsFor(member).MemoWrite("x"));
 
         Assert.StartsWith("[없음]", ToolsFor(Room()).Search("말")); // 첫 말 전 — 기록 없음
     }
@@ -250,7 +245,7 @@ public sealed class RoomMemoryTests : IDisposable
         Assert.Contains("--disallowedTools | mcp__hb-chat__terminal_start", read);
         Assert.DoesNotContain("mcp__hb-chat__room_search", read[..read.IndexOf("--allowedTools", StringComparison.Ordinal)]);
 
-        // 단톡방 구성원(RoomMemory 없음) · 앱 MCP 없는 실행에는 없다
+        // RoomMemory를 켜지 않은 실행 · 앱 MCP 없는 실행에는 없다
         Assert.DoesNotContain("room_search", string.Join(" | ", ClaudeArgs.Build(spec with { Level = PermissionLevel.Command, RoomMemory = false }, ["opus"])));
         Assert.DoesNotContain("room_search", string.Join(" | ", ClaudeArgs.Build(spec with { TerminalMcpConfigPath = null }, ["opus"])));
     }
@@ -267,9 +262,9 @@ public sealed class RoomMemoryTests : IDisposable
         Assert.DoesNotContain("room_memo", RoomRules.For(PermissionLevel.Command));
     }
 
-    /// <summary>방 실행이 실제로 켜는지: 앱 MCP를 붙인 보통 방은 실행 인자 · 규칙 글 모두 켜고, 단톡방 구성원 방은 규칙 글에 넣지 않는다.</summary>
+    /// <summary>방 실행이 실제로 켜는지: 앱 MCP를 붙인 방은 실행 인자 · 규칙 글 모두 켠다.</summary>
     [Fact]
-    public async Task Hub_TurnsMemoryOnForPlainRooms_NotForGroupMembers()
+    public async Task Hub_TurnsMemoryOn()
     {
         Directory.CreateDirectory(Path.Combine(_dir, "ws"));
         File.WriteAllText(Path.Combine(_dir, "ws", ".mcp.json"), """{"mcpServers":{"hb-orchestration":{"command":"dotnet"}}}""");
@@ -285,15 +280,15 @@ public sealed class RoomMemoryTests : IDisposable
         {
             Terminals = _terminals,
             SelfUrl = () => "http://127.0.0.1:1",
-            ProcessFactory = (room, spec, workspace) =>
+            ProcessFactory = (_, spec, workspace) =>
             {
                 lock (specs) specs.Add(spec);
                 return new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId], workspace);
             },
         };
 
-        var plain = _store.Create("ws", PermissionLevel.Read, "opus", null);
-        Assert.Null(hub.Send(plain.Id, "echo hi"));
+        var room = _store.Create("ws", PermissionLevel.Read, "opus", null);
+        Assert.Null(hub.Send(room.Id, "echo hi"));
         var until = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < until)
         {
@@ -306,12 +301,6 @@ public sealed class RoomMemoryTests : IDisposable
         Assert.NotNull(spec.TerminalMcpConfigPath);
         Assert.True(spec.RoomMemory);
         Assert.Contains("room_memo_write", spec.AppendSystemPrompt);
-
-        var member = _store.Create("ws", PermissionLevel.Command, "opus", null);
-        _store.Update(member.Id, r => r with { GroupId = plain.Id });
-        var setup = new RoomHub.RunSetup(Terminal: true, Unity: null, Extras: [], McpOn: true, AskWrites: false, Workspace: "ws", AppAskWrites: true);
-        Assert.DoesNotContain("room_search", hub.RulesFor(_store.Get(member.Id)!, setup));
-        Assert.Contains("room_search", hub.RulesFor(plain, setup));
     }
 
     [Fact]

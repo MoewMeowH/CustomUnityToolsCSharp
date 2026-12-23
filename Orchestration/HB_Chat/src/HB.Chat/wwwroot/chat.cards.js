@@ -42,13 +42,12 @@
         return { el: box, read: () => Object.fromEntries(reads.map(f => f())) };
     }
 
-    // 승인 · 질문 · 계획 카드 (방 화면 mountRoom · 단톡방 화면 mountGroup이 같이 쓴다 — 단톡방 ⑤). 서버가 답을 기다리는 동안 live 칸에 보인다 (2-2 b).
-    // 남은 시간은 1초마다 다시 쓴다. opts: live · atBottom · toBottom · post(카드 알림, 처리기, FormData) — 답은 그 카드가 난 방으로,
-    // who(알림) — 머리 앞 이름(단톡방은 구성원 이름, 방 화면은 ""), onPlanDone(결정), answered(질문, 답) — 답한 질문 말풍선(없으면 한 줄).
+    // 승인 · 질문 · 계획 카드 (방 화면 mountRoom이 쓴다). 서버가 답을 기다리는 동안 live 칸에 보인다 (2-2 b).
+    // 남은 시간은 1초마다 다시 쓴다. opts: live · atBottom · toBottom · post(처리기, FormData),
+    // onPlanDone(결정), answered(질문, 답) — 답한 질문 말풍선(없으면 한 줄).
     function cardKit(opts) {
         const { live, atBottom, toBottom } = opts;
         const cards = new Map();
-        const who = (a) => opts.who ? opts.who(a) : "";
         function showApproval(a) {
             if (cards.has(a.id)) return;
             if (a.plan) { showPlan(a); return; }
@@ -58,7 +57,7 @@
             const card = el("div", "approval");
             const head = el("div", "head");
             const left = el("span"); left.style.marginLeft = "auto";
-            head.append(el("span", null, who(a) + "승인 요청 · " + a.tool + (a.fromAgent ? " · 서브에이전트" : "")), left); // 서브에이전트가 낸 요청 (D)
+            head.append(el("span", null, "승인 요청 · " + a.tool + (a.fromAgent ? " · 서브에이전트" : "")), left); // 서브에이전트가 낸 요청 (D)
             // 명령 전문(스크롤 칸) — 사용자가 본 것이 허용되는 것과 같게.
             card.append(head, el("div", "cmd", a.summary));
             // 터미널 시작 · 브라우저 사이트 카드의 설명은 앱이 쓴 안내다 — 지휘자 설명으로 보이지 않게
@@ -99,9 +98,8 @@
             place(a, card);
             if (follow) toBottom();
         }
-        // 카드를 live 칸에 넣는다 — 알림의 detail(단톡방 구성원 ID)을 달아 둔다
+        // 카드를 live 칸에 넣는다
         function place(a, card) {
-            if (a.detail) card.dataset.member = a.detail;
             live.append(card);
             cards.set(a.id, card);
             tick();
@@ -113,7 +111,7 @@
             const card = el("div", "approval plan-card");
             const head = el("div", "head");
             const left = el("span"); left.style.marginLeft = "auto";
-            head.append(el("span", null, who(a) + "계획 승인"), left);
+            head.append(el("span", null, "계획 승인"), left);
             card.append(head, el("div", "plan-text", a.summary));
             if (a.truncated) card.append(el("div", "warn-line", "계획이 길어 끝부분이 잘려 보입니다 — 지휘자는 전체 계획대로 진행합니다."));
             // 계획 글 · 파일 경로 밖의 입력은 승인해도 넘기지 않는다
@@ -144,7 +142,7 @@
             const card = el("div", "approval mode-card");
             const head = el("div", "head");
             const left = el("span"); left.style.marginLeft = "auto";
-            head.append(el("span", null, who(a) + "외부 에이전트 요청 · " + m.mode), left);
+            head.append(el("span", null, "외부 에이전트 요청 · " + m.mode), left);
             card.append(head);
             if (m.description) card.append(el("div", "desc", m.description));
             if (m.reason) card.append(el("div", "desc", "Claude 이유: " + m.reason));
@@ -188,7 +186,7 @@
             const card = el("div", "approval room-card");
             const head = el("div", "head");
             const left = el("span"); left.style.marginLeft = "auto";
-            head.append(el("span", null, who(a) + "새 방 열기 요청"), left);
+            head.append(el("span", null, "새 방 열기 요청"), left);
             card.append(head, el("div", "desc", "허용하면 새 방이 아래 첫 말로 바로 시작하고, 이 방에는 [열기] 줄이 남습니다. 새 방은 이 대화를 모릅니다 — 첫 말이 인계의 전부입니다."));
             if (r.note) card.append(el("div", "warn-line", r.note));
             const field = (label, input) => { const f = el("label", "room-field"); f.append(el("span", "muted", label), input); card.append(f); return input; };
@@ -253,26 +251,22 @@
             place(a, card);
             if (follow) toBottom();
         }
-        // 끝난 카드는 한 줄로 바꾼다. 줄에도 구성원 ID를 달아 단톡방이 그 구성원 턴이 끝나면 지운다
-        function line(a, cls, text) {
-            const l = el("div", "live-line " + cls, text);
-            if (a.detail) l.dataset.member = a.detail;
-            return l;
-        }
+        // 끝난 카드는 한 줄로 바꾼다
+        const line = (cls, text) => el("div", "live-line " + cls, text);
         function doneApproval(a, label) {
             const card = cards.get(a.id);
             if (!card) return;
             cards.delete(a.id);
             if (a.plan) {
                 opts.onPlanDone?.(label); // 승인하면 서버가 "계획 먼저"를 껐다 — 토글도 맞춘다
-                card.replaceWith(line(a, "approval-line" + (label === "허용" ? "" : " denied"), who(a) + "계획 " + (label === "허용" ? "승인 — 진행합니다" : (label || "끝남"))));
+                card.replaceWith(line("approval-line" + (label === "허용" ? "" : " denied"), "계획 " + (label === "허용" ? "승인 — 진행합니다" : (label || "끝남"))));
                 return;
             }
             // approval-line: 턴이 끝나 기록을 다시 그리면 지운다 — 같은 줄이 기록 속 제자리(방 기록 줄)에 있다
             // 모델 선택 카드의 허가는 "허용 (바꾼 줄)"로 온다
             const allowed = label === "허용" || label === "항상 허용" || label === "이 턴 허용" || ((a.mode || a.roomOpen) && label?.startsWith("허용"));
-            card.replaceWith(line(a, "approval-line" + (allowed ? "" : " denied"),
-                who(a) + "승인 " + (label || "끝남") + " — " + (a.mode ? "외부 에이전트 " + a.mode.mode
+            card.replaceWith(line("approval-line" + (allowed ? "" : " denied"),
+                "승인 " + (label || "끝남") + " — " + (a.mode ? "외부 에이전트 " + a.mode.mode
                     : a.roomOpen ? "새 방 열기" : a.tool + ": " + a.summary.slice(0, 120))));
         }
         // 질문 카드 (3차 a): 지휘자의 AskUserQuestion. 질문마다 선택지(하나 · 여러 개) + "기타" 직접 쓰기. 남은 시간은 승인 카드와 같이 다시 쓴다.
@@ -282,7 +276,7 @@
             const card = el("div", "approval question-card");
             const head = el("div", "head");
             const left = el("span"); left.style.marginLeft = "auto";
-            head.append(el("span", null, who(q) ? who(q) + "질문" : "지휘자의 질문"), left);
+            head.append(el("span", null, "지휘자의 질문"), left);
             card.append(head);
             const reads = [];
             q.questions.forEach((item, qi) => {
@@ -341,7 +335,7 @@
             const data = new FormData();
             data.append("question", q.id);
             if (answers) data.append("answers", JSON.stringify(answers)); else data.append("skip", "true");
-            const r = await opts.post(q, "Answer", data);
+            const r = await opts.post("Answer", data);
             // 다른 화면에서 이미 답함 — 오류 창 없이, 실제 답(끝남 알림)을 기다렸다가 닫는다. 알림이 안 오면 잠시 뒤 닫기만 (A3 · 9c54e0c54a C2)
             if (r === "gone") setTimeout(() => { if (cards.get(q.id) === card) doneQuestion(q, "", false); }, 3000);
             else if (!r) controls.forEach(b => b.disabled = false);
@@ -352,7 +346,7 @@
             cards.delete(q.id);
             const bubbled = answered && answers ? opts.answered?.(q, answers) : null;
             // q-done: 턴 끝에 세션 기록의 같은 줄(답하지 않음)로 바뀌므로 그때 지운다
-            card.replaceWith(bubbled || line(q, "q-done" + (answered ? "" : " denied"), who(q) + "질문 " + (answered ? "답함 — " + text : (text || "끝남"))));
+            card.replaceWith(bubbled || line("q-done" + (answered ? "" : " denied"), "질문 " + (answered ? "답함 — " + text : (text || "끝남"))));
         }
         async function decide(a, choice, card) {
             const reason = choice === "deny" ? card.querySelector("input.reason")?.value.trim() : null;
@@ -363,7 +357,7 @@
             if (reason) data.append("reason", reason);
             if (choice === "allow" && card.readPicks) data.append("picks", JSON.stringify(card.readPicks())); // 모델 선택 카드
             if (choice === "allow" && card.readRoom) data.append("room", JSON.stringify(card.readRoom())); // 새 방 열기 카드
-            const r = await opts.post(a, "Approve", data);
+            const r = await opts.post("Approve", data);
             if (r === "gone") setTimeout(() => { if (cards.get(a.id) === card) doneApproval(a, null); }, 3000); // 위 질문과 같음 (A3 · C2)
             else if (!r) buttons.forEach(b => b.disabled = false);
         }
@@ -376,7 +370,6 @@
         const ticker = setInterval(tick, 1000);
         return {
             cards, showApproval, doneApproval, showQuestion, doneQuestion,
-            clear() { cards.forEach(c => c.remove()); cards.clear(); },
             dispose() { clearInterval(ticker); },
         };
     }

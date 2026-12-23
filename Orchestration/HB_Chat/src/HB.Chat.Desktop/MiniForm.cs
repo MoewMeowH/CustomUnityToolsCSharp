@@ -123,8 +123,6 @@ public sealed class MiniForm : Form
     {
         var mark = r.IsQuestion ? "● 질문 · " : r.IsApproval ? "● 승인 · " : r.IsBusy ? "… " : "";
         var title = r.Title.Length > 40 ? r.Title[..40] + "…" : r.Title;
-        // 단톡방 구성원 — 승인 · 질문을 기다리는 구성원만: 실행 · 답 끝 이름은 답마다 바뀌어 고르기 칸을 자꾸 다시 채웠다 (C4)
-        if (r.IsApproval && !string.IsNullOrWhiteSpace(r.Member)) title += $" ({(r.Member.Length > 30 ? r.Member[..30] + "…" : r.Member)})";
         return mark + (title.Length > 0 ? title : r.Id);
     }
 

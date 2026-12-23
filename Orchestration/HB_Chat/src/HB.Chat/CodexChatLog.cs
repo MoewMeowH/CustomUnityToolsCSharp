@@ -7,7 +7,7 @@ using HB.Orchestration.Shared;
 namespace HB.Chat;
 
 /// <summary>
-/// 혼자 쓰는 Codex 지휘자 방의 대화 기록: 데이터 폴더 codex-chat/&lt;세션 ID&gt;.jsonl (Codex 세션 기록 형식에 기대지 않는다 — 구성원 과정 기록 codex/와 따로).
+/// 혼자 쓰는 Codex 지휘자 방의 대화 기록: 데이터 폴더 codex-chat/&lt;세션 ID&gt;.jsonl (Codex 세션 기록 형식에 기대지 않는다).
 /// 줄: <c>{"v":1,"ts","kind","text","tools","targets","narration"}</c> — kind는 user · assistant · partial · tools · note.
 /// 글 조각(delta)은 적지 않고 끝난 항목만 줄마다 덧붙여 바로 Flush한다. 읽기는 <see cref="ChatTranscript"/>로 — 화면 · 목록 · 읽음 코드가 Claude 방과 같은 길을 쓴다
 /// (<see cref="ChatTranscripts.Read"/>가 Claude 세션 기록이 없을 때 이 파일을 읽는다).

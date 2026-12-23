@@ -103,7 +103,7 @@ public sealed partial class RoomHub
             var outcome = await CodexConductor.RunAsync(spec, host, starter, ct);
 
             // 이어 가던 스레드를 Codex가 찾지 못함 — 세션 기록이 정말 없을 때만 잊는다 (인증 · 설정 오류에는 그대로)
-            var lost = thread is not null && outcome.ResumeError is not null && CodexRunner.RolloutExists(o.CodexHomeDir(), thread) == false;
+            var lost = thread is not null && outcome.ResumeError is not null && CodexThreads.RolloutExists(o.CodexHomeDir(), thread) == false;
             var result = (lost ? outcome.Result with { Error = outcome.Result.Error + " — 이어 가던 Codex 대화를 찾지 못해 다음 말부터 새 대화로 시작합니다." } : outcome.Result)
                 with { NotStarted = false };
             await host.FinishAsync(result, !result.Ok && !result.Cancelled ? $"실행 오류: {result.Error}" : null);

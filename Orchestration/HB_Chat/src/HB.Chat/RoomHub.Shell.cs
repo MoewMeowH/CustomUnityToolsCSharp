@@ -10,7 +10,7 @@ public sealed record ShellView(string Command, DateTimeOffset StartedAt, string 
 /// 채팅창 '!' 명령 (결정 "출력을 전부 지휘자에게 바로 보내줘 … Claude terminal 처럼"): 사용자가 친 명령을 앱이 방 작업 폴더에서 cmd로 돌리고,
 /// 끝나면 결과를 CLI bash 모드와 같은 꼴(&lt;bash-input&gt; · &lt;bash-stdout&gt;)의 사용자 말 하나로 지휘자에게 보낸다.
 /// stream-json에는 bash 모드가 없다 — '!…' 말은 그대로 모델에게 간다 (CLI 2.1.316 실측 2026-11-04).
-/// 사람이 친 명령이라 승인 카드는 없다 (결정 "모든 단계"). 받는 길은 화면 처리기(OnPostShell)뿐 — room_open · 단톡방 글은 여기로 오지 않는다.
+/// 사람이 친 명령이라 승인 카드는 없다 (결정 "모든 단계"). 받는 길은 화면 처리기(OnPostShell)뿐 — room_open 글은 여기로 오지 않는다.
 /// </summary>
 public sealed partial class RoomHub
 {

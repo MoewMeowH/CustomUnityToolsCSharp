@@ -103,7 +103,7 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
     public const string EmptyWorkFolderKey = "hb.emptyWorkFolder";
 
     /// <summary>
-    /// 끄는 Codex 기능 — 셸 샌드박스(-s read-only) 밖에서 도는 도구 (HB_Chat CodexRunner.DisabledFeatures와 같음)
+    /// 끄는 Codex 기능 — 셸 샌드박스(-s read-only) 밖에서 도는 도구
     /// + 리뷰에 필요 없는 하위 에이전트 · 이미지 생성 (2026-10-29 0단계에서 받아들임 확인).
     /// </summary>
     public static readonly IReadOnlyList<string> DisabledFeatures =
@@ -598,7 +598,7 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, ClaudeCliRunne
         throw new ClaudeCliException("[codex-cli] 자료 서버용 dotnet을 찾지 못했습니다. MCP apphost를 함께 배포하거나 dotnet 절대 경로가 PATH에 있어야 합니다.", ErrorKind.Client, retryable: false);
     }
 
-    /// <summary>TOML 기본 문자열 (-c 값은 TOML로 읽힌다): 역슬래시 · 따옴표 · 제어 문자를 이스케이프 (HB_Chat CodexRunner.TomlString).</summary>
+    /// <summary>TOML 기본 문자열 (-c 값은 TOML로 읽힌다): 역슬래시 · 따옴표 · 제어 문자를 이스케이프.</summary>
     public static string TomlString(string value)
     {
         var sb = new StringBuilder("\"");

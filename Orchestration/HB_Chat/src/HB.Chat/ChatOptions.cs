@@ -18,7 +18,7 @@ public enum PermissionLevel
 }
 
 /// <summary>
-/// 방 · 단톡방 기록의 단계. 없앤 대화 · 편집 단계는 읽기로 읽는다 — 저장 파일을 그대로 열면서 권한이 말없이 오르지 않게.
+/// 방 기록의 단계. 없앤 대화 · 편집 단계는 읽기로 읽는다 — 저장 파일을 그대로 열면서 권한이 말없이 오르지 않게.
 /// 모르는 값은 오류로 둔다 (읽지 못한 색인은 덮어쓰지 않는다).
 /// </summary>
 public sealed class PermissionLevelConverter : System.Text.Json.Serialization.JsonConverter<PermissionLevel>
@@ -45,8 +45,8 @@ public sealed class ChatOptions
     public string? ClaudePath { get; set; }
 
     /// <summary>
-    /// Codex CLI 실행 파일 (단톡방 Codex 구성원, ②). 비우면 npm 전역 설치의 codex.exe(%APPDATA%\npm\…\vendor\…\codex.exe),
-    /// 그다음 PATH의 codex.exe. 못 찾으면 null — Codex 구성원이 "Codex CLI를 찾지 못함"으로 실패한다.
+    /// Codex CLI 실행 파일 (Codex 지휘자 방). 비우면 npm 전역 설치의 codex.exe(%APPDATA%\npm\…\vendor\…\codex.exe),
+    /// 그다음 PATH의 codex.exe. 못 찾으면 null — Codex 방의 말이 "Codex CLI를 찾지 못함"으로 실패한다.
     /// </summary>
     public string? CodexPath { get; set; }
 
@@ -144,17 +144,6 @@ public sealed class ChatOptions
 
     public string ProjectsRoot =>
         string.IsNullOrWhiteSpace(ClaudeProjectsDir) ? ClaudeTranscriptReader.DefaultProjectsRoot() : ClaudeProjectsDir.Trim();
-
-    /// <summary>
-    /// 놀이터 판 폴더를 만들 뿌리 (판마다 하위 폴더를 만들어 앱 작업 폴더로 등록). 비우면 %USERPROFILE%/HB_Playground —
-    /// 데이터 폴더 · 앱 저장소 안은 보호 폴더라 작업 폴더로 등록되지 않는다.
-    /// </summary>
-    public string? PlaygroundRoot { get; set; }
-
-    public string PlaygroundFolder =>
-        string.IsNullOrWhiteSpace(PlaygroundRoot)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "HB_Playground")
-            : PlaygroundRoot.Trim();
 
     /// <summary>
     /// 지휘자 할 일 폴더 (세션마다 <c>&lt;세션 ID&gt;/*.json</c>, 3차 b). 세션 기록 폴더(projects) 옆의 tasks — 기본 ~/.claude/tasks

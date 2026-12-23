@@ -242,80 +242,6 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
-    /// <summary>단톡방 칸: 구성원 칩 · @이름 넣기 · 부른 구성원 답 말풍선 · 방 목록에 자식 방 없음.</summary>
-    [Fact]
-    public async Task Group_CallMember_ShowsAnswerBubble()
-    {
-        if (!browser.Available) return;
-        var (group, error) = app.Services.GetRequiredService<GroupChat>()
-            .Create("ws", PermissionLevel.Read, "opus", null, "팀", [("A", "위험을 찾는다"), ("B", "A에 반박한다")]);
-        Assert.Null(error);
-        await using var page = await browser.OpenAsync(app.RoomUrl(group!));
-        Assert.Equal(2, await page.EvalAsync<int>("document.querySelectorAll('.room.group .member').length"));
-        foreach (var m in group!.Members)
-            Assert.Equal(0, await page.EvalAsync<int>($"document.querySelectorAll('.sidebar a[href=\"/Room/{m.RoomId}\"]').length"));
-        Assert.Equal(1, await page.EvalAsync<int>($"document.querySelectorAll('.sidebar a[href=\"/Room/{group.Id}\"]').length"));
-
-        await page.EvalAsync("document.querySelector('.member-call[data-name=\"A\"]').click()");
-        Assert.StartsWith("@A", await page.EvalAsync<string>("document.querySelector('#text').value"));
-        await page.SendAsync("@A 안녕"); // 가짜 claude 기본 모드 → "Hello"
-        await page.WaitForAsync("[...document.querySelectorAll('#chat .msg.group-member .body')].some(b => b.textContent.trim() === 'Hello')", "A의 답", ChatPage.TurnWait);
-        Assert.Contains("@A", await page.EvalAsync<string>("document.querySelector('#chat .msg.user .detail').textContent"));
-        Assert.Equal("", await page.EvalAsync<string>("document.querySelector('#text').value"));
-        page.AssertNoErrors();
-
-        // ③ @All: 둘 다 동시에 답한다 — 사용자 말 머리에 둘, 말풍선 A · B
-        await page.SendAsync("@All 다들");
-        await page.WaitForAsync("[...document.querySelectorAll('#chat .msg.group-member')].filter(m => m.querySelector('.body').textContent.trim() === 'Hello').length === 3",
-            "@All 답 둘", ChatPage.TurnWait);
-        Assert.Equal("→ @A, @B", await page.EvalAsync<string>("[...document.querySelectorAll('#chat .msg.user .detail')].pop().textContent.trim()"));
-        Assert.Equal(["A", "B"], (await page.EvalAsync<string>("[...document.querySelectorAll('#chat .msg.group-member .who b')].slice(-2).map(b => b.textContent).sort().join(',')")).Split(','));
-        Assert.Equal(0, await page.EvalAsync<int>("[...document.querySelectorAll('#chat .note.denied')].length")); // 답이 없다는 줄 없음
-        page.AssertNoErrors();
-
-        // 과정 보기(자식 방): 안내 줄 · 입력칸 숨김, 단계 바꾸기는 서버가 거절 (b8697252eb C1 · Codex 리뷰)
-        await using var child = await browser.OpenAsync(app.RoomUrl(app.Store.Get(group.Members[0].RoomId)!));
-        Assert.True(await child.EvalAsync<bool>("!!document.querySelector('#group-child-banner') && document.querySelector('.composer').hidden"));
-        var refused = await child.EvalAsync<string>(
-            "(() => { const d = new FormData(); d.append('__RequestVerificationToken', document.querySelector('input[name=__RequestVerificationToken]').value); " +
-            "d.append('model', 'opus'); d.append('level', 'Command'); d.append('expectedLevel', 'Read'); " +
-            "return fetch(location.pathname + '?handler=Settings', { method: 'POST', body: d }).then(async r => r.status + ' ' + await r.text()); })()");
-        Assert.StartsWith("400", refused);
-        Assert.Contains("구성원 방", refused);
-        Assert.Equal(PermissionLevel.Read, app.Store.Get(group.Members[0].RoomId)!.Level);
-        Assert.All(child.Errors, e => Assert.Contains("handler=Settings", e)); // 일부러 낸 400 말고는 오류 없음
-    }
-
-    /// <summary>
-    /// 단톡방 ⑤: 명령 구성원의 승인 카드가 단톡방 화면에 구성원 이름으로 나오고, 거기서 허용하면 그 구성원이 이어서 답한다. 쓰는 구성원 칩에 단계 표시.
-    /// 다시 열어도(snapshot) 기다리는 카드를 받는다.
-    /// </summary>
-    [Fact]
-    public async Task Group_WriterApproval_CardInGroupPane()
-    {
-        if (!browser.Available) return;
-        var (group, error) = app.Services.GetRequiredService<GroupChat>()
-            .Create("ws", PermissionLevel.Read, "opus", null, "작업", [new GroupMemberSpec("A", "코드 작업", Level: PermissionLevel.Command), new GroupMemberSpec("B", "리뷰")]);
-        Assert.Null(error);
-        await using var page = await browser.OpenAsync(app.RoomUrl(group!));
-        Assert.Equal("명령", await page.EvalAsync<string>("document.querySelector('.member[data-member] .member-level').textContent.trim()"));
-        await page.SendAsync("approve @A");
-        await page.WaitForAsync("!!document.querySelector('#live .approval')", "단톡방 승인 카드", ChatPage.TurnWait);
-        Assert.Equal("A의 승인 요청 · Bash", await page.EvalAsync<string>("document.querySelector('#live .approval .head span').textContent"));
-        Assert.Equal("git status", await page.EvalAsync<string>("document.querySelector('#live .approval .cmd').textContent"));
-
-        // 다시 열면 기다리는 카드를 서버에서 받는다 (GroupCards)
-        await using var again = await browser.OpenAsync(app.RoomUrl(group!));
-        await again.WaitForAsync("!!document.querySelector('#live .approval')", "다시 연 화면의 카드", ChatPage.TurnWait);
-
-        await page.EvalAsync("[...document.querySelectorAll('#live .approval button')].find(b => b.textContent === '허용').click()");
-        await page.WaitForAsync("[...document.querySelectorAll('#chat .msg.group-member .body')].some(b => b.textContent.trim() === 'allowed')", "A의 답", ChatPage.TurnWait);
-        await page.WaitForAsync("!document.querySelector('#live .approval') && !document.querySelector('#live .live-line')", "카드 · 끝난 줄 정리", ChatPage.TurnWait);
-        await again.WaitForAsync("!document.querySelector('#live .approval')", "다른 화면의 카드도 닫힘", ChatPage.TurnWait);
-        page.AssertNoErrors();
-        again.AssertNoErrors();
-    }
-
     /// <summary>턴 도중 질문에 답하면 지휘자의 다음 글은 답 아래 새 말풍선에 나온다 — 답 위 옛 말풍선에 이어 쓰여 화면이 멈춘 것처럼 보였다 (사용자 보고).</summary>
     [Fact]
     public async Task QuestionAnswered_NextTextBelowAnswer()
@@ -476,34 +402,6 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
-    /// <summary>단톡방 구성원 카드에서도 같은 단추 · 구성원 이름의 켜짐 줄 · 끄기 (자식 방으로 보냄).</summary>
-    [Fact]
-    public async Task Group_TurnAllow_MemberLineAndOff()
-    {
-        if (!browser.Available) return;
-        var (group, error) = app.Services.GetRequiredService<GroupChat>()
-            .Create("ws", PermissionLevel.Read, "opus", null, "작업", [new GroupMemberSpec("A", "코드 작업", Level: PermissionLevel.Command), new GroupMemberSpec("B", "리뷰")]);
-        Assert.Null(error);
-        await using var page = await browser.OpenAsync(app.RoomUrl(group!));
-        await page.SendAsync("approve3 @A");
-        await page.WaitForAsync("document.querySelector('#live .approval .cmd')?.textContent === 'echo one'", "첫 명령 카드", ChatPage.TurnWait);
-        await page.EvalAsync("[...document.querySelectorAll('#live .approval button')].find(b => b.textContent === '이 턴 동안 묻지 않기').click()");
-        await page.WaitForAsync("document.querySelector('#live .approval .cmd')?.textContent === 'git push'", "꼭 묻는 명령 카드", ChatPage.TurnWait);
-        await page.WaitForAsync("document.querySelector('#live .bg-wait')?.textContent.includes('A: 이 턴은 명령을 묻지 않습니다')", "구성원 켜짐 줄", ChatPage.TurnWait);
-
-        // 다시 열어도 켜짐 줄을 서버에서 받는다 (GroupCards)
-        await using var again = await browser.OpenAsync(app.RoomUrl(group!));
-        await again.WaitForAsync("!!document.querySelector('#live .bg-wait')", "다시 연 화면의 줄", ChatPage.TurnWait);
-
-        await page.EvalAsync("[...document.querySelectorAll('#live .bg-wait button')].find(b => b.textContent === '끄기').click()");
-        await page.WaitForAsync("!document.querySelector('#live .bg-wait')", "끄기로 줄 닫힘", ChatPage.TurnWait);
-        await again.WaitForAsync("!document.querySelector('#live .bg-wait')", "다른 화면의 줄도 닫힘", ChatPage.TurnWait);
-        await page.EvalAsync("[...document.querySelectorAll('#live .approval button')].find(b => b.textContent === '허용').click()");
-        await page.WaitForAsync("[...document.querySelectorAll('#chat .msg.group-member .body')].some(b => b.textContent.trim() === 'allowed')", "A의 답", ChatPage.TurnWait);
-        page.AssertNoErrors();
-        again.AssertNoErrors();
-    }
-
     /// <summary>
     /// 첨부 그림 칩을 누르면 새 창(데스크톱은 같은 탭으로 가서 닫을 길이 없었다 — 사용자 보고) 대신 화면 위 크게 보기 — ✕로 닫힌다. 그림이 아닌 첨부는 링크 그대로.
     /// </summary>
@@ -561,81 +459,6 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         await page.EvalAsync("[...document.querySelectorAll('#live .approval button')].find(b => b.textContent === '거절').click()");
         await page.WaitForAsync("!document.querySelector('#live .approval')", "카드 닫힘", ChatPage.TurnWait);
         page.AssertNoErrors();
-    }
-
-    /// <summary>
-    /// 단톡방 답 실시간 표시: 부른 구성원의 글 조각 · 도구 칩이 진행 칸 임시 말풍선에 흐르고, 새로 연 화면(다시 붙음)도 쌓인 글을 받는다.
-    /// 끝나면 임시 말풍선이 사라지고 대화 줄 말풍선 하나만 남는다. 가짜 claude 'stream'은 go 파일을 기다린다.
-    /// </summary>
-    [Fact]
-    public async Task Group_LiveText_StreamsThenAnswer()
-    {
-        if (!browser.Available) return;
-        var (group, error) = app.Services.GetRequiredService<GroupChat>()
-            .Create("ws", PermissionLevel.Read, "opus", null, "흐름", [("A", ""), ("B", "")]);
-        Assert.Null(error);
-        var a = group!.Members[0];
-        const string streaming = "#live .msg.group-member.streaming";
-        await using var page = await browser.OpenAsync(app.RoomUrl(group));
-        await page.SendAsync("stream @A");
-        await page.WaitForAsync($"document.querySelector('{streaming} .body')?.textContent === 'Hello'", "A의 흐르는 글", ChatPage.TurnWait);
-        Assert.Equal(a.Id, await page.EvalAsync<string>($"document.querySelector('{streaming}').dataset.member"));
-        Assert.StartsWith("Read", await page.EvalAsync<string>($"document.querySelector('{streaming} .chips .chip').textContent"));
-        Assert.Equal(1, await page.EvalAsync<int>($"document.querySelectorAll('{streaming}').length")); // 부르지 않은 B는 없음
-
-        await using var again = await browser.OpenAsync(app.RoomUrl(group));
-        await again.WaitForAsync($"document.querySelector('{streaming} .body')?.textContent === 'Hello'", "다시 연 화면의 쌓인 글", ChatPage.TurnWait);
-
-        Directory.CreateDirectory(Path.Combine(app.Dir, "tasks"));
-        File.WriteAllText(Path.Combine(app.Dir, "tasks", "go-" + app.Store.Get(a.RoomId)!.SessionId), "");
-        foreach (var p in new[] { page, again })
-        {
-            await p.WaitForAsync("[...document.querySelectorAll('#chat .msg.group-member .body')].some(b => b.textContent.trim() === 'Hello world')", "A의 답", ChatPage.TurnWait);
-            await p.WaitForAsync($"!document.querySelector('{streaming}')", "임시 말풍선 지움", ChatPage.TurnWait);
-            p.AssertNoErrors();
-        }
-    }
-
-    /// <summary>
-    /// 단톡방 만들기: Codex 모델 · 강도 칸은 엔진이 Codex일 때만 보인다 (단계 칸 잠금 · 되돌림은 그대로). 구성원 작업 폴더 칸 값이 그 구성원 자식 방 폴더가 되고,
-    /// 단톡방 머리에 "작업 폴더 2곳" · 다른 폴더 구성원 칩에 폴더 이름.
-    /// </summary>
-    [Fact]
-    public async Task GroupCreate_CodexFieldsOnlyForCodex_MemberWorkspace()
-    {
-        if (!browser.Available) return;
-        await using var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/?new=1"), ready: "form.group-create");
-        const string row = "document.querySelectorAll('form.group-create .group-member-row')[1]";
-        static string Codex(string row) => $"[...{row}.querySelectorAll('select[name=codexModels], select[name=codexEfforts]')].map(s => s.hidden ? 'h' : 'v').join('')";
-        static string SetEngine(string row, string engine) =>
-            $"(() => {{ const e = {row}.querySelector('select[name=engines]'); e.value = '{engine}'; e.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()";
-        Assert.Equal("hh", await page.EvalAsync<string>(Codex(row)));
-        await page.EvalAsync($"{row}.querySelector('select[name=levels]').value = 'Command'");
-        await page.EvalAsync(SetEngine(row, "codex"));
-        Assert.Equal("vv", await page.EvalAsync<string>(Codex(row)));
-        Assert.Equal("Read", await page.EvalAsync<string>($"{row}.querySelector('select[name=levels]').value"));
-        Assert.Equal("hh", await page.EvalAsync<string>(Codex("document.querySelectorAll('form.group-create .group-member-row')[0]"))); // 다른 줄은 그대로
-        await page.EvalAsync(SetEngine(row, "claude"));
-        Assert.Equal("hh", await page.EvalAsync<string>(Codex(row)));
-        Assert.Equal("Command", await page.EvalAsync<string>($"{row}.querySelector('select[name=levels]').value"));
-
-        await page.EvalAsync("(() => { const f = document.querySelector('form.group-create'); f.querySelector('select[name=workspace]').value = 'ws'; " +
-                             "f.querySelector('input[name=title]').value = '두 폴더'; const n = f.querySelectorAll('input[name=names]'); n[0].value = 'A'; n[1].value = 'B'; " +
-                             "f.querySelectorAll('select[name=memberWorkspaces]')[1].value = 'ToolWithCS'; f.requestSubmit(); })()");
-        await page.WaitForAsync("location.pathname.startsWith('/Room/') && !!document.querySelector('.room.group')", "만든 단톡방", ChatPage.TurnWait);
-        var group = app.Store.All().Single(r => r.IsGroup && r.Title == "두 폴더");
-        Assert.Equal(("ws", "ws", "ToolWithCS"), (group.Workspace, app.Store.Get(group.Members[0].RoomId)!.Workspace, app.Store.Get(group.Members[1].RoomId)!.Workspace));
-        Assert.Contains("작업 폴더 2곳", await page.EvalAsync<string>("document.querySelector('.room-head .head-title .muted').textContent"));
-        Assert.Equal("ToolWithCS", await page.EvalAsync<string>("[...document.querySelectorAll('.member .member-ws')].map(b => b.textContent.trim()).join(',')"));
-        page.AssertNoErrors();
-
-        // 구성원이 모두 단톡방 폴더가 아닌 한 폴더면 머리는 그 폴더 — 칩 배지와 맞게 (/self-review 128de5a971 C1)
-        var (moved, error) = app.Services.GetRequiredService<GroupChat>().Create("ws", PermissionLevel.Read, "opus", null, "옮김",
-            [new GroupMemberSpec("A", "", Workspace: "ToolWithCS"), new GroupMemberSpec("B", "", Workspace: "ToolWithCS")]);
-        Assert.Null(error);
-        await using var other = await browser.OpenAsync(app.RoomUrl(moved!));
-        Assert.EndsWith("· ToolWithCS", (await other.EvalAsync<string>("document.querySelector('.room-head .head-title .muted').textContent")).Trim());
-        other.AssertNoErrors();
     }
 
     /// <summary>

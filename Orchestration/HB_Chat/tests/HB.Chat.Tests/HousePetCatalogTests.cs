@@ -101,14 +101,13 @@ public sealed class HousePetCatalogTests : IDisposable
     }
 
     [Fact]
-    public void Page_Get_UnknownRoom_NotFound_SingleRoomHasMainCharacter()
+    public void Page_Get_UnknownRoom_NotFound_RoomHasMainCharacter()
     {
         var (store, page) = NewPage();
         Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(page.OnGet("0123456789ab"));
         Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(page.OnGet("../x"));
         var room = store.Create("ws", PermissionLevel.Read, "opus", null);
         Assert.IsType<Microsoft.AspNetCore.Mvc.RazorPages.PageResult>(page.OnGet(room.Id));
-        Assert.Equal("single", page.Kind);
         var only = Assert.Single(page.Characters);
         Assert.Equal((HousePetCatalog.MainKey, "crow"), (only.Key, only.Pet));
     }
@@ -117,17 +116,17 @@ public sealed class HousePetCatalogTests : IDisposable
     public void Page_PostPet_ChecksRoomKeyAndPet_ThenSaves()
     {
         var (store, page) = NewPage();
-        var group = store.Create("ws", PermissionLevel.Read, "opus", "g",
-            shape: r => r with { Members = [new GroupMember("m1", "A", "", ""), new GroupMember("m2", "B", "", "") { Engine = RoomEngines.Codex }] });
-        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(page.OnPostPet("0123456789ab", "m1", "cloud"));
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(group.Id, "nobody", "cloud"));
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(group.Id, HousePetCatalog.MainKey, "cloud")); // 단톡방에 main 없음
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(group.Id, "m1", "my_pet"));    // 내장 아님
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(group.Id, "m1", "gpt_chan"));  // 그림 없음
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(group.Id, "m1", null));
-        Assert.IsType<Microsoft.AspNetCore.Mvc.JsonResult>(page.OnPostPet(group.Id, "m1", "cloud"));
-        page.OnGet(group.Id);
-        Assert.Equal([("m1", "cloud"), ("m2", "sea_otter")], page.Characters.Select(c => (c.Key, c.Pet)));
+        var room = store.Create("ws", PermissionLevel.Read, "", "g", shape: r => r with { Engine = RoomEngines.Codex });
+        page.OnGet(room.Id);
+        Assert.Equal("sea_otter", Assert.Single(page.Characters).Pet); // Codex 방 기본
+        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(page.OnPostPet("0123456789ab", HousePetCatalog.MainKey, "cloud"));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(room.Id, "nobody", "cloud"));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(room.Id, HousePetCatalog.MainKey, "my_pet"));    // 내장 아님
+        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(room.Id, HousePetCatalog.MainKey, "gpt_chan"));  // 그림 없음
+        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(room.Id, HousePetCatalog.MainKey, null));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.JsonResult>(page.OnPostPet(room.Id, HousePetCatalog.MainKey, "cloud"));
+        page.OnGet(room.Id);
+        Assert.Equal((HousePetCatalog.MainKey, "cloud"), (page.Characters.Single().Key, page.Characters.Single().Pet));
     }
 
     [Fact]

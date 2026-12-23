@@ -1,0 +1,144 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace HB.Chat;
+
+/// <summary>방 실행 엔진: null = Claude Code(기본), "codex" = OpenAI Codex CLI.</summary>
+public static class RoomEngines
+{
+    public const string Codex = "codex";
+}
+
+/// <summary>Codex 스레드의 세션 기록 확인.</summary>
+public static class CodexThreads
+{
+    /// <summary>
+    /// 그 스레드의 세션 기록(rollout-*-&lt;thread&gt;.jsonl)이 Codex 홈에 있는지 — 문구("no rollout found")가 바뀌어도 유실을 알아보려고
+    /// (/self-review 9c54e0c54a C1: "연달아 실패"로 보면 계속 나는 설정 오류에도 멀쩡한 대화를 버렸다).
+    /// true 있음 · false 세션 폴더는 있는데 없음 · null 알 수 없음(폴더 없음 · 못 읽음 · 이상한 스레드 ID).
+    /// </summary>
+    public static bool? RolloutExists(string codexHome, string thread)
+    {
+        if (thread.Length is 0 or > 100 || thread.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '-'))) return null;
+        try
+        {
+            var found = false;
+            foreach (var dir in new[] { "sessions", "archived_sessions" })
+            {
+                var path = Path.Combine(codexHome, dir);
+                if (!Directory.Exists(path)) continue;
+                found = true;
+                if (Directory.EnumerateFiles(path, "rollout-*" + thread + ".jsonl", SearchOption.AllDirectories).Any()) return true;
+            }
+            return found ? false : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+    }
+}
+
+/// <summary>
+/// Codex 설정: Codex 방을 만들 수 있는 작업 폴더 — 데이터 폴더 codex.json, 기본은 아무 데도 없음.
+/// Codex는 읽기 전용이어도 디스크 전체를 읽을 수 있어(실측), 사용자가 고른 작업 폴더에서만 Codex 방을 만든다.
+/// </summary>
+/// <remarks>
+/// 허용은 이름 + 그때의 경로로 저장한다 — 같은 이름이 다른 경로로 바뀌면(작업 폴더를 빼고 다시 더함 · 설정 파일 수정) 다시 고르기 전까지 꺼진다
+/// (59063d4106 C5 · Codex 리뷰: "디스크 전체 읽기" 동의가 폴더에 묶이게). pathOf가 없으면(시험) 이름만 본다.
+/// </remarks>
+public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>? pathOf = null)
+{
+    /// <summary>모든 인스턴스가 같은 잠금 (실행 쪽은 실행마다 새로 만든다 — 59063d4106 C4).</summary>
+    private static readonly Lock _gate = new();
+
+    private string FilePath() => Path.Combine(dataFolder(), "codex.json");
+
+    private static string Normal(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    /// <summary>저장된 (이름, 경로) — 경로가 없는 옛 항목은 null.</summary>
+    private IReadOnlyList<(string Name, string? Path)> Entries()
+    {
+        try
+        {
+            lock (_gate)
+            {
+                var path = FilePath();
+                if (!File.Exists(path)) return [];
+                return [.. (JsonNode.Parse(File.ReadAllText(path))?["workspaces"]?.AsArray() ?? [])
+                    .Select(n => n is JsonObject o ? ((string?)o["name"], (string?)o["path"]) : ((string?)n, null))
+                    .Where(e => e.Item1 is { Length: > 0 }).Select(e => (e.Item1!, e.Item2))];
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return []; }
+    }
+
+    /// <summary>지금 켜져 있는 작업 폴더 이름 (경로가 바뀐 항목은 빠짐).</summary>
+    public IReadOnlyList<string> Workspaces() => [.. Entries().Select(e => e.Name).Where(Allowed)];
+
+    public bool Allowed(string workspace)
+    {
+        var entry = Entries().FirstOrDefault(e => string.Equals(e.Name, workspace, StringComparison.OrdinalIgnoreCase));
+        if (entry.Name is null) return false;
+        if (pathOf is null) return true;
+        if (entry.Path is null || pathOf(workspace) is not { } now) return false;
+        try { return string.Equals(Normal(entry.Path), Normal(now), StringComparison.OrdinalIgnoreCase); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+    }
+
+    /// <summary>켤 작업 폴더 저장 — 지금 경로를 함께 적는다.</summary>
+    public void Save(IEnumerable<string> workspaces)
+    {
+        var items = workspaces.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(w => (JsonNode)new JsonObject { ["name"] = w, ["path"] = pathOf?.Invoke(w) }).ToArray();
+        lock (_gate)
+        {
+            var path = FilePath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, new JsonObject { ["workspaces"] = new JsonArray(items) }.ToJsonString(), new UTF8Encoding(false));
+            File.Move(tmp, path, overwrite: true);
+        }
+    }
+}
+
+/// <summary>
+/// 이 계정에서 Codex가 쓸 수 있는 모델 — Codex가 받아 둔 목록(~/.codex/models_cache.json의 visibility "list")을 읽는다.
+/// 못 읽으면 빈 목록(모델은 "Codex 기본"만). 추론 강도는 모델마다 supported_reasoning_levels.
+/// </summary>
+public static class CodexModels
+{
+    public sealed record Model(string Slug, string Name, string DefaultEffort, IReadOnlyList<string> Efforts);
+
+    /// <summary>모델을 모를 때(Codex 기본 · 목록에 강도 없음) 고를 수 있는 추론 강도.</summary>
+    public static readonly IReadOnlyList<string> Efforts = ["low", "medium", "high", "xhigh", "max"];
+
+    public static string CachePath(string? codexHome = null) =>
+        Path.Combine(codexHome ?? Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"), "models_cache.json");
+
+    public static IReadOnlyList<Model> Available(string? cachePath = null)
+    {
+        try
+        {
+            var root = JsonNode.Parse(File.ReadAllText(cachePath ?? CachePath()));
+            return [.. (root?["models"]?.AsArray() ?? [])
+                .Where(m => (string?)m?["visibility"] == "list" && (string?)m?["slug"] is { Length: > 0 })
+                .OrderBy(m => (int?)m?["priority"] ?? int.MaxValue)
+                .Select(m => new Model((string)m!["slug"]!, (string?)m["display_name"] ?? (string)m["slug"]!, (string?)m["default_reasoning_level"] ?? "medium",
+                    [.. (m["supported_reasoning_levels"]?.AsArray() ?? []).Select(l => (string?)l?["effort"]).OfType<string>()]))];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return []; }
+    }
+
+    /// <summary>
+    /// Codex 지휘자 방의 모델 · 강도 검사: 모델은 빈 값(Codex 기본) 또는 이 계정 목록의 Slug,
+    /// 강도는 그 모델이 받는 것 — 모델을 모르면(기본 · 목록에 강도 없음) <see cref="Efforts"/>. 통과면 null.
+    /// </summary>
+    public static string? Check(string model, string? effort, IReadOnlyList<Model> available)
+    {
+        if (model.Length > 0 && (!ClaudeArgs.IsSafeName(model) || !available.Any(m => m.Slug == model)))
+            return $"Codex 모델 '{model}'은 이 계정 목록에 없습니다.";
+        if (effort is null) return null;
+        var efforts = available.FirstOrDefault(m => m.Slug == model) is { Efforts.Count: > 0 } known ? known.Efforts : Efforts;
+        return efforts.Contains(effort, StringComparer.Ordinal) ? null
+            : $"Codex 추론 강도 '{effort}'는 {(model.Length > 0 ? model : "Codex 기본 모델")}이 받지 않습니다.";
+    }
+}

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace HB.Chat.Tests;
 
 /// <summary>
-/// 혼자 쓰는 Codex 지휘자 방 끝까지: 방 → RoomHub → CodexConductor → 가짜 app-server(<see cref="FakeAppServer"/>).
+/// Codex 지휘자 방 끝까지: 방 → RoomHub → CodexConductor → 가짜 app-server(<see cref="FakeAppServer"/>).
 /// 대화 기록 · 스레드 · 토큰 · 명령 카드 · 단계 내림 · 편집 판정 · MCP 도구 판정 · 중지 · 섞임 거절.
 /// </summary>
 [Collection(nameof(CodexConductorTests))] // 실행기의 기동 상한(정적 값)을 바꾸는 시험과 겹치지 않게
@@ -387,17 +387,6 @@ public sealed class CodexRoomTests : IDisposable
         Assert.Equal("dotnet", (string?)config["mcp_servers"]!["hb-orchestration"]!["command"]);
         Assert.Empty(config["mcp_servers"]!["hb-orchestration"]!["env_vars"]!.AsArray());
         Assert.DoesNotContain("s3cr3t", config.ToJsonString()); // 실효 설정의 비밀 값을 옮기지 않는다
-    }
-
-    [Fact]
-    public async Task InconsistentCodexRecord_IsNotRun()
-    {
-        // 단톡방 표시가 반쯤만 있는 Codex 방 — 지휘자도 구성원도 아니다
-        var room = _store.Create("ws", PermissionLevel.Command, "", null, shape: r => r with { Engine = RoomEngines.Codex, GroupId = "aaaaaaaaaaaa" });
-        var end = await RunToEnd(room, "안녕");
-        Assert.False(end.Ok);
-        Assert.Contains("방 구성 오류", end.Text);
-        lock (_servers) Assert.Empty(_servers);
     }
 
     [Fact]

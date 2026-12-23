@@ -156,7 +156,7 @@ public sealed class ClaudeArgsTests
         Assert.True(at > 0);
         var rules = args.Skip(at + 1).TakeWhile(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         Assert.Equal(ClaudeArgs.EditDenied.Select(p => $"Edit({p})"), rules);
-        foreach (var must in new[] { "Edit(Orchestration/HB_Chat/**)", "Edit(**/appsettings*.json)", "Edit(**/CLAUDE.md)", "Edit(**/*.bat)", "Edit(Orchestration/Publish_Output/**)" })
+        foreach (var must in new[] { "Edit(Orchestration/HB_Chat/**)", "Edit(**/appsettings*.json)", "Edit(**/CLAUDE.md)", "Edit(**/AGENTS*.md)", "Edit(**/*.bat)", "Edit(Orchestration/Publish_Output/**)" })
             Assert.Contains(must, rules);
 
         // 읽기 단계에는 편집 도구가 없어 금지 규칙도 없다.

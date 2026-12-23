@@ -91,7 +91,7 @@ public sealed partial class RoomModel
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         Room = room;
         var ct = HttpContext.RequestAborted;
-        var (_, peers) = await RepoPeers.FindAsync(room, store.All(), git, r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, store.Get, ct);
+        var (_, peers) = await RepoPeers.FindAsync(room, store.All(), git, r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, ct);
         var working = peers.Where(p => p.Working).ToList();
         if (WorkspacePath is not { } folder)
         {
@@ -214,7 +214,7 @@ public sealed partial class RoomModel
     {
         Response.Headers.CacheControl = "no-store";
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        var (_, peers) = await RepoPeers.FindAsync(room, store.All(), git, r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, store.Get, HttpContext.RequestAborted);
+        var (_, peers) = await RepoPeers.FindAsync(room, store.All(), git, r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, HttpContext.RequestAborted);
         return new JsonResult(new { working = peers.Where(p => p.Working).Select(p => p.Name).ToList() });
     }
 }

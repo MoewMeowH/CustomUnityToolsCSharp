@@ -28,12 +28,6 @@ public sealed record RoomSummary(
 
     /// <summary>이 방에 고른 스티커 팩 (4차 D2, 없으면 전체 설정) — 목록 표정 그림.</summary>
     public string? StickerPack { get; init; }
-
-    /// <summary>
-    /// 단톡방의 구성원 이름 (알림 · 미니 창): 승인 · 질문을 기다리는 구성원, 실행 중이면 도는 구성원,
-    /// 쉬면 마지막 사용자 말에 답한 구성원들 (", "로). 보통 방 · 없으면 null.
-    /// </summary>
-    public string? Member { get; init; }
 }
 
 /// <summary>말풍선 한 쪽: 보일 말들과 그 앞에 더 있는지 (50개씩 위로 불러오기).</summary>
@@ -46,7 +40,7 @@ public sealed record MessagePage(IReadOnlyList<ChatEntry> Items, bool HasMore)
 /// <summary>검색 결과 하나. Line이 없으면 방 제목에서 찾은 것.</summary>
 public sealed record SearchHit(string RoomId, string Title, int? Line, ChatSpeaker? Speaker, DateTimeOffset? At, string Snippet)
 {
-    /// <summary>말한 사람 이름 (단톡방 구성원 답). 없으면 Speaker로 나 · 지휘자 이름.</summary>
+    /// <summary>말한 사람 이름 (서브에이전트 종류). 없으면 Speaker로 나 · 지휘자 이름.</summary>
     public string? Name { get; init; }
 }
 
@@ -61,74 +55,23 @@ public sealed record SidebarView(IReadOnlyList<RoomSummary> Rooms, string? Curre
 /// 방 목록 만들기. 세션 기록은 <see cref="ChatTranscripts"/>의 이어 읽기 캐시로 읽는다 (붙은 줄만).
 /// 휴지통에 있는 방은 넣지 않는다.
 /// </summary>
-public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscripts transcripts, GroupLog? groups = null)
+public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscripts transcripts)
 {
     /// <summary>미리보기 글자 수 상한.</summary>
     public const int PreviewChars = 80;
 
-    /// <summary>최근 활동 순. 단톡방 구성원의 숨은 자식 방은 빼고 단톡방 한 줄로.</summary>
+    /// <summary>최근 활동 순.</summary>
     public IReadOnlyList<RoomSummary> All() =>
-        [.. store.All().Where(r => r.DeletedAt is null && r.GroupId is null).Select(Summarize).OrderByDescending(s => s.LastAt)];
+        [.. store.All().Where(r => r.DeletedAt is null).Select(Summarize).OrderByDescending(s => s.LastAt)];
 
     public RoomSummary Summarize(Room room)
     {
-        if (room.IsGroup) return SummarizeGroup(room);
         return Build(room, transcripts.Read(room.SessionId), hub.ActivityOf(room.Id)) with
         {
             Face = hub.FaceOf(room, transient: false),
             Steps = hub.StepProgress(room.Id),
             Background = hub.RestingTasks(room.Id),
             Status = room.Status,
-            Workspace = room.Workspace,
-            StickerPack = room.StickerPack,
-        };
-    }
-
-    /// <summary>
-    /// 단톡방 줄의 구성원 이름 · 표정 (알림 · 미니 창, 결정 "늘 보이기" · "이번 말에 답한 모두"): 그 상태인 구성원 — 쉬면 마지막 사용자 말 뒤에 답한 구성원.
-    /// 표정은 기다리는 카드가 모두 질문이면 Question(데스크톱이 "질문"으로 보인다), 그 밖의 기다림은 Approval, 아니면 Idle.
-    /// </summary>
-    private (string? Member, Face Face) GroupWho(Room group, IReadOnlyList<GroupEntry> log, RoomActivity activity)
-    {
-        if (activity != RoomActivity.Idle)
-        {
-            var hits = group.Members.Where(m => m.RoomId.Length > 0 && hub.ActivityOf(m.RoomId) == activity).ToList();
-            var face = Face.Idle;
-            // 따로 읽는 사이 카드가 끝나 hits가 비면 빈 All이 참이 된다 — 그때는 Approval
-            if (activity == RoomActivity.Approval)
-                face = hits.Count > 0 && hits.All(m => store.Get(m.RoomId) is { } child && hub.FaceOf(child, transient: false) == Face.Question)
-                    ? Face.Question : Face.Approval;
-            return (hits.Count == 0 ? null : string.Join(", ", hits.Select(m => m.Name)), face);
-        }
-        // 마지막 사용자 말은 뒤에서 찾고(목록 · 폴링마다 불린다 — C6), 실패 · 중지 표시 줄은 답으로 세지 않는다 (C2)
-        var from = 0;
-        for (var i = log.Count - 1; i >= 0; i--)
-            if (log[i].Kind == GroupEntryKind.User) { from = i + 1; break; }
-        var answered = log.Skip(from)
-            .Where(e => e is { Kind: GroupEntryKind.Member, Failed: false, IsMiddle: false, MemberId: not null }).Select(e => e.MemberId!).Distinct()
-            .Select(id => group.Members.FirstOrDefault(m => m.Id == id)?.Name).OfType<string>().ToList();
-        return (answered.Count == 0 ? null : string.Join(", ", answered), Face.Idle);
-    }
-
-    /// <summary>단톡방 한 줄: 구성원 중 하나라도 실행 · 답 기다림이면 그 상태, 미리보기 · 시각은 대화 줄 마지막 말.</summary>
-    private RoomSummary SummarizeGroup(Room room)
-    {
-        IReadOnlyList<GroupEntry> log;
-        try { log = groups?.Read(room.Id) ?? []; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log = []; }
-        var last = log.LastOrDefault(e => !e.IsMiddle);
-        var who = last is null ? null
-            : last.Kind == GroupEntryKind.User ? "나"
-            : room.Members.FirstOrDefault(m => m.Id == last.MemberId)?.Name;
-        var preview = last is null ? (room.Playground is not null ? "[놀이터] " : "[단톡방] ") + string.Join(", ", room.Members.Select(m => m.Name))
-            : Preview((who is null ? "" : who + ": ") + last.Text);
-        var lastAt = new[] { last?.At, room.CreatedAt }.Max() ?? room.CreatedAt;
-        var activity = GroupChat.ActivityOf(room, hub);
-        var (member, face) = GroupWho(room, log, activity);
-        return new RoomSummary(room.Id, room.Title ?? "단톡방", preview, lastAt, 0, activity, false, room.Level, room.Model)
-        {
-            Face = face,
-            Member = member,
             Workspace = room.Workspace,
             StickerPack = room.StickerPack,
         };
@@ -149,43 +92,14 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     public const int SearchMax = 50, QueryMax = 100;
 
     /// <summary>휴지통 밖 모든 방에서 찾기 (제목 + 말 본문, 대소문자 무시). 최근 것부터 <see cref="SearchMax"/>개.</summary>
-    public IReadOnlyList<SearchHit> Search(string query)
-    {
-        var all = store.All().Where(r => r.DeletedAt is null && r.GroupId is null).ToList();
-        return Search(all.Where(r => !r.IsGroup).Select(r => (r, transcripts.Read(r.SessionId))), query,
-            all.Where(r => r.IsGroup).Select(g => (g, GroupEntries(g.Id))));
-    }
+    public IReadOnlyList<SearchHit> Search(string query) =>
+        Search(store.All().Where(r => r.DeletedAt is null).Select(r => (r, transcripts.Read(r.SessionId))), query);
 
-    private IReadOnlyList<GroupEntry> GroupEntries(string groupId)
-    {
-        try { return groups?.Read(groupId) ?? []; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
-    }
-
-    /// <param name="groupRooms">단톡방과 그 대화 줄 — 사용자 말 · 구성원 답을 찾는다 (안내 줄은 뺌).</param>
-    public static IReadOnlyList<SearchHit> Search(IEnumerable<(Room Room, ChatTranscript? Transcript)> rooms, string query,
-        IEnumerable<(Room Group, IReadOnlyList<GroupEntry> Entries)>? groupRooms = null)
+    public static IReadOnlyList<SearchHit> Search(IEnumerable<(Room Room, ChatTranscript? Transcript)> rooms, string query)
     {
         var q = query.Trim();
         if (q.Length == 0 || q.Length > QueryMax) return [];
         var hits = new List<SearchHit>();
-        foreach (var (group, entries) in groupRooms ?? [])
-        {
-            var title = group.Title ?? "단톡방";
-            if (group.Title is { } named && named.Contains(q, StringComparison.OrdinalIgnoreCase))
-                hits.Add(new SearchHit(group.Id, title, null, null, entries.LastOrDefault()?.At ?? group.CreatedAt, named));
-            foreach (var e in entries)
-            {
-                if (e.Kind == GroupEntryKind.Note || e.Failed) continue; // 안내 줄 · 중지 · 실패 답은 뺌 (1:1 방의 중지된 턴과 같이 — 0c7704170c C8)
-                var at = e.Text.IndexOf(q, StringComparison.OrdinalIgnoreCase);
-                if (at < 0) continue;
-                var name = e.Kind == GroupEntryKind.Member ? group.Members.FirstOrDefault(m => m.Id == e.MemberId)?.Name ?? "구성원" : null;
-                hits.Add(new SearchHit(group.Id, title, e.Line, e.Kind == GroupEntryKind.User ? ChatSpeaker.User : ChatSpeaker.Conductor, e.At, Snippet(e.Text, at, q.Length))
-                {
-                    Name = name,
-                });
-            }
-        }
         foreach (var (room, transcript) in rooms)
         {
             var title = TitleOf(room, transcript);

@@ -6,7 +6,6 @@
     var data = System.Text.Json.JsonSerializer.Serialize(new
     {
         room = room.Id,
-        kind = Model.Kind,
         characters = Model.Characters.Select(c => new { key = c.Key, name = c.Name, pet = c.Pet }),
         pets = Model.Pets.Select(p => new { id = p.Id, name = p.Name }),
     });
@@ -17,7 +16,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>놀이방 · @(room.Title ?? (room.IsGroup ? "단톡방" : "방"))</title>
+    <title>놀이방 · @(room.Title ?? "방")</title>
     <style>
         html, body { margin: 0; height: 100%; background: #2a2f3a; color: #e8e8e8; font: 13px/1.4 "Segoe UI", "Malgun Gothic", sans-serif; overflow: hidden; }
         #view { position: absolute; inset: 0; }

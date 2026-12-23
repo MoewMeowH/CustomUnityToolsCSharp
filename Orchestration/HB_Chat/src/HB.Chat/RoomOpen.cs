@@ -157,7 +157,6 @@ public sealed class RoomTools(Terminals terminals, RoomStore store, RoomHub hub,
     {
         if (terminals.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is not { } fromId || store.Get(fromId) is not { } from)
             return "[거절] 채팅방 실행에서만 쓸 수 있습니다.";
-        if (from.GroupId is not null) return "[거절] 단톡방 구성원은 새 방을 열 수 없습니다.";
         if (RoomOpen.ParseLevel(level) is not { } lv) return "[거절] 단계는 read · command · app 중 하나입니다.";
         var spec = new RoomOpenSpec(workspace.Trim(), lv, model.Trim(), string.IsNullOrWhiteSpace(title) ? null : title.Trim(), prompt);
         if (!hub.TakeRoomOpen(from.Id, spec)) return "[거절] 승인 카드에서 허용되지 않은 방 열기입니다.";

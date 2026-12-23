@@ -84,14 +84,14 @@ public sealed class SettingsModel(
     /// <summary>카나리 판정 결과 (그 POST에서 바로 그린다).</summary>
     public string? AgyMessage { get; private set; }
 
-    // ---- Codex 구성원: 켤 수 있는 작업 폴더 · 실행 파일 · 이 계정 모델 ----
+    // ---- Codex: 켤 수 있는 작업 폴더 · 실행 파일 · 이 계정 모델 ----
 
     public IReadOnlyList<string> CodexWorkspaces => codexSettings.Workspaces();
     public IReadOnlyList<WorkspaceEntry> AllWorkspaceList => options.Value.AllWorkspaces;
     public string? CodexExe => options.Value.ResolveCodex();
     public IReadOnlyList<CodexModels.Model> CodexModelList => CodexModels.Available();
 
-    /// <summary>Codex 구성원을 켤 작업 폴더 저장 — 허용 목록에 있는 이름만.</summary>
+    /// <summary>Codex 방을 만들 수 있는 작업 폴더 저장 — 허용 목록에 있는 이름만.</summary>
     public IActionResult OnPostCodexWorkspaces(string[]? names)
     {
         var known = options.Value.AllWorkspaces.Select(w => w.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -288,7 +288,7 @@ public sealed class SettingsModel(
         "mcp-removed" => "MCP 서버를 목록에서 뺐고, 켜 두었던 방에서도 껐습니다.",
         "mcp-always-on" => "모든 방에 기본으로 켰습니다 — 다음 말부터 붙습니다 (방 연결 탭에서 그 방만 끌 수 있음).",
         "mcp-always-off" => "모든 방 기본 켬을 껐습니다 — 방에서 직접 켠 방만 남습니다.",
-        "codex" => "Codex 구성원을 켤 작업 폴더를 저장했습니다.",
+        "codex" => "Codex 방을 만들 수 있는 작업 폴더를 저장했습니다.",
         "appwrites" => "앱 단계 폴더 밖 쓰기 설정을 바꿨습니다 — 방의 다음 실행부터 적용됩니다.",
         "appwrites-added" => "늘 허용 폴더를 더했습니다.",
         "appwrites-removed" => "늘 허용 폴더를 뺐습니다 — 그 폴더 쓰기는 다시 카드로 묻습니다.",
@@ -699,7 +699,7 @@ public sealed class SettingsModel(
     private void Fill()
     {
         var all = store.All();
-        Sidebar = new SidebarView(list.All(), null) { TrashCount = all.Count(r => r.DeletedAt is not null && r.GroupId is null) };
+        Sidebar = new SidebarView(list.All(), null) { TrashCount = all.Count(r => r.DeletedAt is not null) };
         Workspaces =
         [
             .. options.Value.AllWorkspaces.Select(w => new WorkspaceRow(w,
@@ -709,11 +709,11 @@ public sealed class SettingsModel(
         ];
         McpRows =
         [
-            // 켠 방: 휴지통 밖, 작업 폴더에 같은 이름이 없어 이 앱 서버를 실제로 쓰는 방만 (모든 방 기본 켬 포함). 직접 돌지 않는 단톡방 본체 ·
-            // MCP를 쓰지 않는 Codex 구성원 방은 뺀다. 작업 폴더 .mcp.json 읽기(InWorkspace)는 켠 방에서만 — 맨 뒤
+            // 켠 방: 휴지통 밖, 작업 폴더에 같은 이름이 없어 이 앱 서버를 실제로 쓰는 방만 (모든 방 기본 켬 포함).
+            // 작업 폴더 .mcp.json 읽기(InWorkspace)는 켠 방에서만 — 맨 뒤
             .. (options.Value.AppMcp?.All() ?? []).Select(s => new McpRow(s.Name, AppMcpStore.TransportOf(s.Entry), AppMcpStore.Describe(s.Entry),
-                all.Count(r => r.DeletedAt is null && !r.IsCodexMember && !r.IsGroup
-                    && AppMcpStore.RoomServers(r, options.Value.AppMcp, [], GroupChat.IsPlaygroundMember(store, r)).Contains(s.Name, StringComparer.OrdinalIgnoreCase)
+                all.Count(r => r.DeletedAt is null
+                    && AppMcpStore.RoomServers(r, options.Value.AppMcp, []).Contains(s.Name, StringComparer.OrdinalIgnoreCase)
                     && !InWorkspace(r, s.Name)),
                 AppMcpStore.SecretWarnings(s.Entry), options.Value.AppMcp!.IsAlwaysOn(s.Name))),
         ];

@@ -25,8 +25,7 @@ public sealed partial class RoomHub
 
     /// <summary>이 방 실행에 붙는 서버 (방에서 켠 것 + 모든 방 기본 켬 앱 서버 — <see cref="AppMcpStore.RoomServers"/>).</summary>
     private IReadOnlyList<string> RoomServers(Room room) =>
-        AppMcpStore.RoomServers(room, options.Value.AppMcp, options.Value.WorkspacePath(room.Workspace) is { } ws ? McpConfigFile.ServerNames(ws) : [],
-            GroupChat.IsPlaygroundMember(store, room));
+        AppMcpStore.RoomServers(room, options.Value.AppMcp, options.Value.WorkspacePath(room.Workspace) is { } ws ? McpConfigFile.ServerNames(ws) : []);
 
     /// <summary>작업 모드를 쓸 수 있는 방: 명령 이상 · 기본 서버 켬.</summary>
     private bool WorkRoom(Room? room) => room is not null && ClaudeArgs.RunsCommands(room.Level) && !room.McpOff.Contains(options.Value.McpServer);

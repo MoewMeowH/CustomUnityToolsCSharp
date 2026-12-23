@@ -66,7 +66,6 @@ public sealed partial class RoomHub
     /// <summary>room_open 승인 (호스트): 미리 채운 카드 → 사용자가 고친 값을 다시 검사해 표를 남기고, 고친 값으로 입력을 다시 써서 허용한다.</summary>
     private async Task<string> DecideRoomOpenAsync(Room room, Live live, int generation, ToolPermission ask, CancellationToken aborted)
     {
-        if (room.GroupId is not null) return PermissionDecision.Deny("단톡방 구성원은 새 방을 열 수 없습니다.");
         if (store.Get(room.Id) is not { } current) return PermissionDecision.Deny("이 방이 없어졌습니다 — 새 방을 열지 않습니다.");
         if (RoomOpen.Build(ask.InputJson, current, options.Value) is not { } card)
             return PermissionDecision.Deny("room_open 입력을 읽지 못해 거절했습니다.");

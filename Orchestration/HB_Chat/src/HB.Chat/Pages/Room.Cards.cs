@@ -34,7 +34,7 @@ public sealed partial class RoomModel
     }
 
     /// <summary>
-    /// 카드 답 실패: 이미 끝난 카드면 409 — 단톡방 화면과 과정 보기가 같은 카드를 보여 한쪽에서 답한 뒤 다른 쪽을 누른 경우라 화면이 오류 창 없이 카드만 닫는다
+    /// 카드 답 실패: 이미 끝난 카드면 409 — 큰 창과 미니 창처럼 같은 방을 두 화면이 보다가 한쪽에서 답한 뒤 다른 쪽을 누른 경우라 화면이 오류 창 없이 카드만 닫는다
     /// 그 밖의 실패는 지금처럼 400(오류 창).
     /// </summary>
     private IActionResult CardError(string error) =>
@@ -75,9 +75,7 @@ public sealed partial class RoomModel
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
         if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지입니다.");
-        if (SlashRefusal(id, text) is { } slash) return BadRequest(slash);
-        if (store.Get(id) is { IsGroup: true }) return BadRequest("단톡방에는 끼어들기가 없습니다 — 중지한 뒤 보내세요.");
-        if (ChildRefusal(id) is { } refusal) return BadRequest(refusal);
+        if (SlashRefusal(text) is { } slash) return BadRequest(slash);
         return hub.Interrupt(id, text ?? "") is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
 

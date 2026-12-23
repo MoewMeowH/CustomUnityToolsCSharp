@@ -108,45 +108,22 @@ public sealed record Room
     public IReadOnlyList<string> AttachFrom { get; init; } = [];
 
     /// <summary>
-    /// 단톡방 구성원. 있으면 이 방은 단톡방 — 자기 세션으로는 돌지 않고, 구성원마다 숨은 자식 방(<see cref="GroupId"/>)이 돈다.
-    /// 화면은 앱이 가진 대화 줄(<see cref="GroupLog"/>)로 그린다.
-    /// </summary>
-    public IReadOnlyList<GroupMember> Members { get; init; } = [];
-
-    /// <summary>단톡방 구성원의 자식 방이면 그 단톡방 ID — 방 목록 · 검색 · 휴지통 목록에 보이지 않고, 단톡방과 함께 지워진다.</summary>
-    public string? GroupId { get; init; }
-
-    /// <summary>자식 방이 맡은 구성원의 고정 ID (<see cref="GroupMember.Id"/>).</summary>
-    public string? MemberId { get; init; }
-
-    /// <summary>
-    /// 실행 엔진: null = Claude Code, <see cref="RoomEngines.Codex"/> = Codex CLI — 단톡방 구성원(읽기 전용, <see cref="IsCodexMember"/>) 또는
-    /// 혼자 쓰는 Codex 지휘자 방(<see cref="IsCodexConductor"/>). Codex면 Model은 Codex 모델(빈 값 = Codex 기본).
+    /// 실행 엔진: null = Claude Code, <see cref="RoomEngines.Codex"/> = Codex CLI (<see cref="IsCodexConductor"/>). Codex면 Model은 Codex 모델(빈 값 = Codex 기본).
     /// </summary>
     public string? Engine { get; init; }
 
-    /// <summary>혼자 쓰는 Codex 지휘자 방 — 단톡방 부모 · 자식이 아닌 Codex 방 (codex app-server로 돈다).</summary>
+    /// <summary>Codex 지휘자 방 (codex app-server로 돈다).</summary>
     [JsonIgnore]
-    public bool IsCodexConductor => Engine == RoomEngines.Codex && GroupId is null && MemberId is null && !IsGroup;
+    public bool IsCodexConductor => Engine == RoomEngines.Codex;
 
-    /// <summary>단톡방 Codex 구성원 자식 방 (codex exec 읽기 전용). 지휘자도 구성원도 아닌 Codex 방은 실행하지 않는다 (방 구성 오류).</summary>
-    [JsonIgnore]
-    public bool IsCodexMember => Engine == RoomEngines.Codex && GroupId is not null && MemberId is not null && !IsGroup;
-
-    /// <summary>Codex 스레드 ID — 둘째 턴부터 resume으로 이어 간다 (구성원 · 지휘자 방 모두).</summary>
+    /// <summary>Codex 스레드 ID — 둘째 턴부터 resume으로 이어 간다.</summary>
     public string? CodexThread { get; init; }
 
-    /// <summary>
-    /// Codex 구성원이 쓴 토큰 누적 (턴마다 turn.completed usage를 더함 — 입력은 캐시 포함, OpenAI 뜻). 단톡방 머리 비용 합계용
-    /// (/self-review b40d9efb00 C3 — 과정 기록을 다시 세지 않게).
-    /// </summary>
+    /// <summary>Codex 방이 쓴 토큰 누적 (턴마다 더함 — 입력은 캐시 포함, OpenAI 뜻).</summary>
     public long CodexInputTokens { get; init; }
     public long CodexOutputTokens { get; init; }
 
-    /// <summary>놀이터 단톡방이면 그 판 상태 (주제 · 상한 · 진행). 단톡방 방에만 둔다 — 구성원 자식 방은 부모를 보고 판단한다.</summary>
-    public Playground? Playground { get; init; }
-
-    /// <summary>놀이방 창에서 고른 캐릭터: 구성원 ID(1:1 방은 <see cref="HousePetCatalog.MainKey"/>) → 펫 이름. 없는 키는 기본값 (HousePetCatalog.For).</summary>
+    /// <summary>놀이방 창에서 고른 캐릭터: <see cref="HousePetCatalog.MainKey"/> → 펫 이름. 없는 키는 기본값 (HousePetCatalog.For).</summary>
     public IReadOnlyDictionary<string, string>? HousePets { get; init; }
 
     /// <summary>
@@ -154,9 +131,6 @@ public sealed record Room
     /// 갈래 · /clear는 같은 값을 이어받아 한 워크트리를 함께 쓰고, 이 값을 가진 방(휴지통 포함)이 모두 지워지면 정리한다.
     /// </summary>
     public WorktreeRef? Worktree { get; init; }
-
-    [JsonIgnore]
-    public bool IsGroup => Members.Count > 0;
 }
 
 /// <summary>MCP 서버 하나의 실행 상태 (init mcp_servers 한 항목: connected · failed · needs-auth …).</summary>
@@ -224,7 +198,7 @@ public sealed class RoomStore
     private static Room Clean(Room r) => r with
     {
         McpExtra = r.McpExtra ?? [], McpOff = r.McpOff ?? [], McpStatus = r.McpStatus ?? [],
-        McpTools = r.McpTools ?? [], AttachFrom = r.AttachFrom ?? [], Members = r.Members ?? [],
+        McpTools = r.McpTools ?? [], AttachFrom = r.AttachFrom ?? [],
     };
 
     public IReadOnlyList<Room> All()
@@ -240,7 +214,7 @@ public sealed class RoomStore
     /// <summary>
     /// 새 방. forkOf가 있으면 그 세션의 대화를 이어받는 갈래 방 — 읽음 위치는 null(이어받은 말은 읽은 것으로, 켤 때 마지막 줄로 옮겨짐).
     /// </summary>
-    /// <param name="shape">저장 전에 칸을 더 채운다 (단톡방 구성원 · 자식 방 표시 — 목록에 잠깐이라도 보통 방으로 보이지 않게).</param>
+    /// <param name="shape">저장 전에 칸을 더 채운다 (엔진 · 워크트리 · 갈래가 이어받는 값).</param>
     /// <param name="id">미리 정한 방 ID (<see cref="NewId"/> — 워크트리 폴더 · 브랜치 이름을 방보다 먼저 만든다). 비우면 새로.</param>
     public Room Create(string workspace, PermissionLevel level, string model, string? title, string? forkOf = null, long? forkSourceSize = null,
         string? effort = null, Func<Room, Room>? shape = null, string? id = null)

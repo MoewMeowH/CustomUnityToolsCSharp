@@ -8,69 +8,14 @@ namespace HB.Chat.Pages;
 /// 방을 고르지 않은 첫 화면: 왼쪽 방 목록 + 오른쪽 새 방 만들기.
 /// ?handler=RoomList: 앱 전체 알림을 받은 화면이 목록 부분만 다시 받는다.
 /// </summary>
-public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options, GroupChat groups, UsageLimits limits,
+public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options, CodexSettings codexSettings, UsageLimits limits,
     WorktreeService worktrees) : PageModel
 {
-    /// <summary>
-    /// 새 단톡방 (1단계): 구성원 이름 · 역할 줄들. 구성원마다 숨은 자식 방이 생긴다.
-    /// </summary>
-    /// <summary>Codex 구성원 모델 목록 (이 계정 — ~/.codex/models_cache.json). 비면 "Codex 기본"만.</summary>
+    /// <summary>Codex 모델 목록 (이 계정 — ~/.codex/models_cache.json). 비면 "Codex 기본"만.</summary>
     public IReadOnlyList<CodexModels.Model> CodexModelList => CodexModels.Available();
 
-    /// <summary>Codex 구성원을 켤 수 있는 작업 폴더 (설정 화면).</summary>
-    public IReadOnlyList<string> CodexWorkspaces => groups.CodexSettings?.Workspaces() ?? [];
-
-    /// <summary>
-    /// 새 단톡방. 단계는 구성원 칸마다(levels — 비면 읽기 · Codex는 읽기), baseMcp: Claude 구성원에게 작업 폴더 기본 MCP (기본 끔).
-    /// memberWorkspaces: 구성원 작업 폴더 (비면 단톡방 작업 폴더 — 허용 목록 검사는 GroupChat.Create).
-    /// </summary>
-    public IActionResult OnPostCreateGroup(string workspace, string model, string? title, string? effort,
-        string[]? names, string[]? roles, string[]? engines, string[]? codexModels, string[]? codexEfforts, string[]? levels, string[]? memberWorkspaces,
-        bool baseMcp = false, bool playground = false, string? topic = null, int maxMessages = Playground.DefaultMessages, int maxMinutes = Playground.DefaultMinutes,
-        double maxCost = Playground.DefaultCostUsd)
-    {
-        static string? At(string[]? values, int i) => values is not null && i < values.Length ? values[i] : null;
-        var o = options.Value;
-        var (cleanEffort, effortError) = RoomEffort.Clean(effort);
-        // 놀이터: 판 폴더를 앱이 만든다 — 작업 폴더 · 단계 · 구성원 작업 폴더 · 기본 MCP 칸은 쓰지 않는다
-        if (playground)
-        {
-            Error = !o.ModelList.Contains(model, StringComparer.Ordinal) ? "허용 목록에 없는 모델입니다." : effortError;
-            if (Error is null)
-            {
-                var members = (names ?? []).Select((n, i) => new GroupMemberSpec(n, At(roles, i) ?? "", At(engines, i), At(codexModels, i), At(codexEfforts, i))).ToList();
-                var (made, playError) = groups.CreatePlayground(model, cleanEffort, title, members, topic, maxMessages, maxMinutes, maxCost);
-                if (made is not null)
-                {
-                    hub.Touch(made.Id);
-                    return Redirect($"/Room/{made.Id}");
-                }
-                Error = playError;
-            }
-            OnGet();
-            return Page();
-        }
-        Error = o.WorkspacePath(workspace) is null ? "허용 목록에 없는 작업 폴더입니다."
-            : !o.ModelList.Contains(model, StringComparer.Ordinal) ? "허용 목록에 없는 모델입니다."
-            : effortError;
-        // 단계 칸: 비면 기본(읽기, Codex도 읽기), 모르는 값은 거절 — Enum.TryParse는 숫자 글도 받아 이름만 본다
-        PermissionLevel? LevelAt(int i) => At(levels, i) is { Length: > 0 } s && Enum.GetNames<PermissionLevel>().Contains(s) ? Enum.Parse<PermissionLevel>(s) : null;
-        if (Error is null && Enumerable.Range(0, names?.Length ?? 0).Any(i => At(levels, i) is { Length: > 0 } && LevelAt(i) is null)) Error = "알 수 없는 권한 단계입니다.";
-        if (Error is null)
-        {
-            var members = (names ?? []).Select((n, i) => new GroupMemberSpec(n, At(roles, i) ?? "", At(engines, i), At(codexModels, i), At(codexEfforts, i), LevelAt(i),
-                At(memberWorkspaces, i))).ToList();
-            var (group, error) = groups.Create(workspace, PermissionLevel.Read, model, cleanEffort, title, members, baseMcp);
-            if (group is not null)
-            {
-                hub.Touch(group.Id);
-                return Redirect($"/Room/{group.Id}");
-            }
-            Error = error;
-        }
-        OnGet();
-        return Page();
-    }
+    /// <summary>Codex 방을 만들 수 있는 작업 폴더 (설정 화면).</summary>
+    public IReadOnlyList<string> CodexWorkspaces => codexSettings.Workspaces();
 
     /// <summary>휴지통 목록의 방 제목 — 화면 다른 곳과 같은 규칙 (이름 없으면 첫 말, /self-review 95e8b1c242 C6).</summary>
     public string TitleOf(Room room) => RoomList.TitleOf(room, transcripts.Read(room.SessionId));
@@ -90,9 +35,9 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
     /// <summary>trash는 문자열로 받는다 — bool 바인딩은 "1"을 받지 않아 휴지통이 안 보였다 (2-2 c 실제 확인).</summary>
     public void OnGet(string? trash = null)
     {
-        Sidebar = new SidebarView(list.All(), null) { TrashCount = store.All().Count(r => r.DeletedAt is not null && r.GroupId is null) };
+        Sidebar = new SidebarView(list.All(), null) { TrashCount = store.All().Count(r => r.DeletedAt is not null) };
         ShowTrash = trash is "1" or "true";
-        if (ShowTrash) TrashRooms = [.. store.All().Where(r => r.DeletedAt is not null && r.GroupId is null).OrderByDescending(r => r.DeletedAt)];
+        if (ShowTrash) TrashRooms = [.. store.All().Where(r => r.DeletedAt is not null).OrderByDescending(r => r.DeletedAt)];
     }
 
     /// <summary>계정 조회를 기다리는 상한 — 넘으면 있는 값으로 그리고, 조회는 뒤에서 마저 끝나 다음 갱신 때 보인다.</summary>
@@ -112,7 +57,7 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         Response.Headers.CacheControl = "no-store";
         return Partial("_RoomList", new SidebarView(list.All(), RoomStore.IsRoomId(current) ? current : null)
         {
-            TrashCount = store.All().Count(r => r.DeletedAt is not null && r.GroupId is null),
+            TrashCount = store.All().Count(r => r.DeletedAt is not null),
         });
     }
 
@@ -129,9 +74,7 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         if (!RoomStore.IsRoomId(id)) return NotFound();
         try
         {
-            // 단톡방이면 구성원 자식 방도 함께
-            if (store.Get(id) is { IsGroup: true }) { if (groups.SetDeleted(id, null) is { } groupError) throw new InvalidOperationException(groupError); }
-            else store.Update(id, r => r with { DeletedAt = null });
+            store.Update(id, r => r with { DeletedAt = null });
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
@@ -166,7 +109,7 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         if (targets.Length == 0 || !targets.All(RoomStore.IsRoomId)) return NotFound();
         try
         {
-            foreach (var removed in Trash.DeleteNow(store, options.Value.DataFolder, targets, groups.ForgetPlayground, worktrees))
+            foreach (var removed in Trash.DeleteNow(store, options.Value.DataFolder, targets, worktrees))
             {
                 hub.ForgetCommands(removed);
                 hub.Touch(removed);
@@ -194,7 +137,7 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         var cleanModel = codex ? (model ?? "").Trim() : model;
         Error = engine is not (null or "" or "claude" or RoomEngines.Codex) ? "알 수 없는 엔진입니다."
             : o.WorkspacePath(workspace) is null ? "허용 목록에 없는 작업 폴더입니다."
-            : codex && groups.CodexSettings?.Allowed(workspace) != true ? $"작업 폴더 '{workspace}'에서는 Codex를 켜지 않았습니다 — 설정 화면의 'Codex'에서 고르세요."
+            : codex && !codexSettings.Allowed(workspace) ? $"작업 폴더 '{workspace}'에서는 Codex를 켜지 않았습니다 — 설정 화면의 'Codex'에서 고르세요."
             : codex ? CodexModels.Check(cleanModel, cleanEffort, CodexModels.Available())
             : !o.ModelList.Contains(model, StringComparer.Ordinal) ? "허용 목록에 없는 모델입니다."
             : null;

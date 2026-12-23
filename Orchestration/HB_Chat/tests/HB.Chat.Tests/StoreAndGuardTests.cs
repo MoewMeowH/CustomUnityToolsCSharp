@@ -51,6 +51,26 @@ public sealed class StoreAndGuardTests : IDisposable
     }
 
     [Fact]
+    public void RoomStore_ReadsFileWithRemovedFields()
+    {
+        // 옛 판 rooms.json에 있던, 지금은 없는 칸(members · groupId · memberId · playground)은 무시하고 방은 그대로 읽는다
+        var path = Path.Combine(_dir, "rooms.json");
+        var room = new RoomStore(path).Create("w", PermissionLevel.Command, "opus", "옛 방");
+        var root = JsonNode.Parse(File.ReadAllText(path))!;
+        var saved = root["rooms"]!.AsArray().Single()!.AsObject();
+        saved["members"] = new JsonArray();
+        saved["groupId"] = null;
+        saved["memberId"] = null;
+        saved["playground"] = null;
+        File.WriteAllText(path, root.ToJsonString());
+
+        var store = new RoomStore(path);
+        Assert.Null(store.LoadError);
+        var again = store.Get(room.Id)!;
+        Assert.Equal(("옛 방", room.SessionId, PermissionLevel.Command), (again.Title, again.SessionId, again.Level));
+    }
+
+    [Fact]
     public void RoomStore_BrokenFile_IsNotOverwritten()
     {
         var path = Path.Combine(_dir, "rooms.json");
@@ -130,16 +150,6 @@ public sealed class StoreAndGuardTests : IDisposable
         Assert.True(HB.Chat.Pages.RoomModel.IsStoppedTurn(new(1, null, HB.Orchestration.Shared.ChatSpeaker.Conductor, "No response requested.\n", 0)));
         Assert.False(HB.Chat.Pages.RoomModel.IsStoppedTurn(new(1, null, HB.Orchestration.Shared.ChatSpeaker.User, "No response requested.", 0)));
         Assert.False(HB.Chat.Pages.RoomModel.IsStoppedTurn(new(1, null, HB.Orchestration.Shared.ChatSpeaker.Conductor, "No response requested. 하지만", 0)));
-    }
-
-    [Fact]
-    public void SplitGuide_SeparatesLeadingReminderBlocks()
-    {
-        var (guide, text) = HB.Chat.Pages.RoomModel.SplitGuide("<system-reminder>\n규칙 바뀜\n</system-reminder>\n<system-reminder>\n단톡방 안내\n</system-reminder>\n@X 안녕");
-        Assert.Equal("@X 안녕", text);
-        Assert.StartsWith("<system-reminder>", guide);
-        Assert.Contains("단톡방 안내", guide);
-        Assert.Equal(("", "그냥 말 <system-reminder>x</system-reminder>"), HB.Chat.Pages.RoomModel.SplitGuide("그냥 말 <system-reminder>x</system-reminder>")); // 앞에 있을 때만
     }
 
     [Theory]

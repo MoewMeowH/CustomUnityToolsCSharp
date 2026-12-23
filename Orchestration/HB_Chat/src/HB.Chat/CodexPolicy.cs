@@ -22,7 +22,7 @@ public static partial class CodexPolicy
 
     /// <summary>
     /// app-server 기동 인자 <c>-c</c> — 사용자 설정이 단계 경계를 풀지 못하게 기동 때부터 덮는다 (셸 네트워크 끔 · 더 쓸 폴더 없음 · 웹 검색 live ·
-    /// 알림 명령 없음 · unelevated 샌드박스 — MXC는 git이 작업 폴더로 chdir 하지 못함, 구성원과 같은 실측). %TEMP% 쓰기는 막지 않는다 (사용자 결정 "막지 않기").
+    /// 알림 명령 없음 · unelevated 샌드박스 — MXC는 git이 작업 폴더로 chdir 하지 못함, 실측). %TEMP% 쓰기는 막지 않는다 (사용자 결정 "막지 않기").
     /// </summary>
     public static readonly IReadOnlyList<string> Overrides =
     [

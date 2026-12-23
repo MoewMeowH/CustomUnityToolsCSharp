@@ -175,9 +175,9 @@ public sealed class ChangesTests : IDisposable
 
     // ---- 같은 저장소 다른 방 ----
 
-    private static Room R(string id, string ws, string? title = null, string? groupId = null, IReadOnlyList<GroupMember>? members = null, DateTimeOffset? deleted = null) =>
+    private static Room R(string id, string ws, string? title = null, DateTimeOffset? deleted = null) =>
         new() { Id = id, SessionId = id, Workspace = ws, Level = PermissionLevel.Command, Model = "opus", CreatedAt = DateTimeOffset.Now, Title = title,
-            GroupId = groupId, Members = members ?? [], DeletedAt = deleted };
+            DeletedAt = deleted };
 
     [Fact]
     public void Peers_SameRoot_NamesAndLine()
@@ -186,22 +186,21 @@ public sealed class ChangesTests : IDisposable
         var sameSub = R("222222222222", "ws-sub", "다른 방");
         var otherRepo = R("333333333333", "elsewhere", "남의 저장소");
         var trashed = R("444444444444", "ws", "지운 방", deleted: DateTimeOffset.Now);
-        var group = R("555555555555", "ws", "단톡", members: [new GroupMember("m1", "검토자", "역할", "666666666666")]);
-        var child = R("666666666666", "ws", groupId: "555555555555");
-        var all = new[] { me, sameSub, otherRepo, trashed, group, child };
+        var resting = R("555555555555", "ws", "쉬는 방");
+        var all = new[] { me, sameSub, otherRepo, trashed, resting };
         var roots = new Dictionary<string, string?> { ["ws"] = @"C:\Repo", ["ws-sub"] = @"c:\repo", ["elsewhere"] = @"C:\Other" };
-        var activity = new Dictionary<string, RoomActivity> { [sameSub.Id] = RoomActivity.Busy, [child.Id] = RoomActivity.Idle };
+        var activity = new Dictionary<string, RoomActivity> { [sameSub.Id] = RoomActivity.Busy, [resting.Id] = RoomActivity.Idle };
 
-        var peers = RepoPeers.Find(me, all, r => roots.GetValueOrDefault(r.Workspace), id => activity.GetValueOrDefault(id), id => all.FirstOrDefault(r => r.Id == id));
-        Assert.Equal(["다른 방", "단톡 — 검토자"], peers.Select(p => p.Name));
+        var peers = RepoPeers.Find(me, all, r => roots.GetValueOrDefault(r.Workspace), id => activity.GetValueOrDefault(id));
+        Assert.Equal(["다른 방", "쉬는 방"], peers.Select(p => p.Name));
         Assert.Equal([true, false], peers.Select(p => p.Working));
 
         var line = RepoPeers.Line(@"C:\Repo", peers)!;
         Assert.StartsWith(RepoPeers.Marker, line);
         Assert.Contains("'다른 방'", line);
-        Assert.DoesNotContain("검토자", line); // 쉬는 방은 넣지 않음 (결정 "다른 방이 작업 중일 때만")
+        Assert.DoesNotContain("쉬는 방", line); // 쉬는 방은 넣지 않음 (결정 "다른 방이 작업 중일 때만")
         Assert.Null(RepoPeers.Line(@"C:\Repo", [peers[1]]));
-        Assert.Empty(RepoPeers.Find(R("777777777777", "none"), all, r => roots.GetValueOrDefault(r.Workspace), _ => RoomActivity.Busy, _ => null));
+        Assert.Empty(RepoPeers.Find(R("777777777777", "none"), all, r => roots.GetValueOrDefault(r.Workspace), _ => RoomActivity.Busy));
     }
 
     [Fact]

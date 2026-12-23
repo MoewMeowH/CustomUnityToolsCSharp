@@ -53,27 +53,23 @@ public sealed partial class RoomModel
                     .Select(t => (t[$"mcp__{name}__".Length..], (string?)null)).Order(),
             ];
             string Transport(string name) => ws is not null && McpConfigFile.Entry(ws, name)?["url"] is not null ? "http" : "stdio";
-            // 앱 MCP는 명령 · 앱 단계와, 단톡방 구성원이 아닌 방이면 읽기 단계에도 붙는다 (RoomHub 실행 준비와 같은 조건).
-            // 읽기 방은 새 방 열기 · 방 기억 도구만, 구성원 방은 방 기억 도구 없이
+            // 앱 MCP는 모든 단계에 붙는다 (RoomHub 실행 준비와 같은 조건). 읽기 방은 새 방 열기 · 방 기억 도구만
             var commands = ClaudeArgs.RunsCommands(room.Level);
-            var plain = room.GroupId is null;
             var rows = new List<Connection>
             {
                 new(o.McpServer, "base", ws is null ? "?" : Transport(o.McpServer), ws is null ? null : WorkspaceStore.McpCommand(ws, o.McpServer),
                     !room.McpOff.Contains(o.McpServer), true, null,
                     Init(o.McpServer), probe.Last(room.Id, o.McpServer), probe.IsRunning(room.Id, o.McpServer)) { InitTools = InitTools(o.McpServer) },
                 new(TerminalMcp.Server, "app", "http",
-                    !commands ? "이 앱 (새 방 열기 · 방 기억 도구 — 터미널 · 지휘자 브라우저는 명령 방에서)"
-                    : plain ? "이 앱 (터미널 · 지휘자 브라우저 · 방 기억 도구)" : "이 앱 (터미널 · 지휘자 브라우저 도구)",
+                    commands ? "이 앱 (터미널 · 지휘자 브라우저 · 방 기억 도구)" : "이 앱 (새 방 열기 · 방 기억 도구 — 터미널 · 지휘자 브라우저는 명령 방에서)",
                     !room.McpOff.Contains(TerminalMcp.Server),
-                    commands || plain, commands || plain ? null : "명령 방에서만 붙습니다",
-                    Init(TerminalMcp.Server), null, false, [.. McpProbe.AppTools().Where(t => MemoryTools.IsTool(t.Name) ? plain : commands)]),
+                    true, null,
+                    Init(TerminalMcp.Server), null, false, [.. McpProbe.AppTools().Where(t => MemoryTools.IsTool(t.Name) || commands)]),
             };
             var names = ws is null ? [] : McpConfigFile.ServerNames(ws);
             // 앱에서 더한 서버 — 같은 이름이 작업 폴더에 있으면 그쪽을 쓴다
             var appServers = o.AppMcp?.All() ?? [];
-            var playground = GroupChat.IsPlaygroundMember(store, room);
-            var on = AppMcpStore.RoomServers(room, o.AppMcp, names, playground);
+            var on = AppMcpStore.RoomServers(room, o.AppMcp, names);
             foreach (var name in names.Concat(appServers.Select(a => a.Name)).Concat(room.McpExtra).Distinct(StringComparer.Ordinal)
                          .Where(n => n != o.McpServer && n != TerminalMcp.Server && n != McpConfigFile.UnityServer))
             {
@@ -89,7 +85,7 @@ public sealed partial class RoomModel
                 {
                     InitTools = InitTools(name),
                     Shadowed = inWorkspace && app is not null, // 앱 서버에도 같은 이름 — 작업 폴더 것을 씀
-                    AlwaysOn = !inWorkspace && !playground && app is not null && o.AppMcp!.IsAlwaysOn(name),
+                    AlwaysOn = !inWorkspace && app is not null && o.AppMcp!.IsAlwaysOn(name),
                     NeedsLogin = !inWorkspace && app is not null && app["url"] is not null, // http 앱 서버 — OAuth면 터미널 claude의 /mcp에서 한 번 로그인
                 });
             }
@@ -117,7 +113,6 @@ public sealed partial class RoomModel
     public IActionResult OnPostMcpToggle(string id, string? name, bool on)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (GroupSettingsRefusal(room) is { } refusal) return BadRequest(refusal);
         var o = options.Value;
         if (string.IsNullOrWhiteSpace(name) || !ClaudeArgs.IsServerName(name) || name == McpConfigFile.UnityServer) return BadRequest("알 수 없는 연결입니다.");
         if (name == o.McpServer || name == TerminalMcp.Server)
@@ -143,7 +138,7 @@ public sealed partial class RoomModel
     public IActionResult OnPostUnity(string id, string? project)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if ((GroupSettingsRefusal(room) ?? CodexRefusal(room)) is { } refusal) return BadRequest(refusal);
+        if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
         var p = string.IsNullOrWhiteSpace(project) ? null : project.Trim();
         if (p is not null)
         {

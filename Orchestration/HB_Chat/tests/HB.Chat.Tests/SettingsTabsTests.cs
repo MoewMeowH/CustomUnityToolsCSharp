@@ -54,7 +54,7 @@ public sealed class SettingsTabsTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal("work", TabOf("방 이름"));
         Assert.Equal("connect", TabOf("CLI 도구"));
         Assert.Equal("connect", TabOf("claude CLI · 카드 자가 시험"));
-        Assert.Equal("connect", TabOf("Codex (단톡방 구성원)"));
+        Assert.Equal("connect", TabOf("Codex"));
         Assert.Equal("connect", TabOf("MCP 서버 (앱)"));
         Assert.Equal("decor", TabOf("스티커 팩"));
         Assert.Equal("decor", TabOf("지휘자 표정"));

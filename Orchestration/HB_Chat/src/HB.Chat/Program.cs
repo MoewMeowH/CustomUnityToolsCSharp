@@ -100,7 +100,7 @@ builder.Services.AddSingleton(sp =>
             var store = sp.GetRequiredService<RoomStore>();
             if (store.Get(roomId) is not { } room) return null;
             var hub = sp.GetRequiredService<RoomHub>();
-            var (root, peers) = await RepoPeers.FindAsync(room, store.All(), sp.GetRequiredService<GitChanges>(), r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, store.Get, ct);
+            var (root, peers) = await RepoPeers.FindAsync(room, store.All(), sp.GetRequiredService<GitChanges>(), r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, ct);
             return root is null ? null : RepoPeers.Line(root, peers);
         },
         Cli = sp.GetRequiredService<CliVersions>(),
@@ -113,14 +113,12 @@ builder.Services.AddSingleton(sp =>
         SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()),
     };
 });
-builder.Services.AddSingleton<GroupLog>(); // 단톡방: 대화 줄 · 구성원 실행
-// Codex 구성원을 켤 수 있는 작업 폴더 (단톡방 ② 결정 5 — 기본 없음, 설정 화면에서 고름)
+// Codex 방을 만들 수 있는 작업 폴더 (기본 없음, 설정 화면에서 고름)
 builder.Services.AddSingleton(sp =>
 {
     var options = sp.GetRequiredService<IOptions<ChatOptions>>();
     return new CodexSettings(() => options.Value.DataFolder, name => options.Value.WorkspacePath(name)); // 허용은 그때 경로에 묶임
 });
-builder.Services.AddSingleton<GroupChat>();
 builder.Services.AddSingleton<RoomList>();
 // 주체별 프로필 (3차 e): 데이터 폴더 profiles.json + profiles/ 그림
 builder.Services.AddSingleton(sp => new ProfileStore(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
@@ -188,9 +186,6 @@ if (builder.Configuration["Chat:StickerSettingsDir"] is { Length: > 0 } configur
 if (ProcessJob.AttachCurrentProcess() is { } jobError)
     app.Logger.LogWarning("Job Object에 넣지 못했습니다 — 앱이 비정상 종료되면 claude 프로세스가 남을 수 있습니다: {Error}", jobError);
 
-// 단톡방: 처음부터 만들어 둔다 — 구성원 자식 방의 턴 끝 · 활동 알림을 구독해야 답이 단톡방에 올라간다
-app.Services.GetRequiredService<GroupChat>();
-
 // claude CLI 판을 켤 때 한 번 (토큰 없음, 백그라운드) — 첫 말 전에도 "확인하지 않은 판" 띠가 보이게. 못 읽으면 첫 실행 init에서 적힌다
 _ = Task.Run(async () =>
 {
@@ -225,7 +220,6 @@ void PurgeTrash()
     {
         var removed = Trash.Purge(app.Services.GetRequiredService<RoomStore>(),
             app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, DateTimeOffset.Now,
-            app.Services.GetRequiredService<GroupChat>().ForgetPlayground, // 지운 놀이터의 작업 폴더 등록 · 자동 Codex 허용
             app.Services.GetRequiredService<WorktreeService>()); // 마지막 방이 지워진 워크트리는 정리 대기로 (정리는 백그라운드)
         // 지운 방의 터미널 목록(끝난 것의 버퍼 포함)도 버린다
         foreach (var id in removed)

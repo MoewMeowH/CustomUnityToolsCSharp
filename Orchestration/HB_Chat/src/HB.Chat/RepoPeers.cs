@@ -1,6 +1,6 @@
 namespace HB.Chat;
 
-/// <summary>같은 git 저장소를 쓰는 다른 방: ID · 화면 이름(단톡방 구성원은 "단톡방 — 구성원") · 활동.</summary>
+/// <summary>같은 git 저장소를 쓰는 다른 방: ID · 화면 이름 · 활동.</summary>
 public sealed record RepoPeer(string RoomId, string Name, RoomActivity Activity)
 {
     public bool Working => Activity != RoomActivity.Idle;
@@ -16,19 +16,18 @@ public static class RepoPeers
     public const string Marker = "[같은 저장소] ";
 
     /// <summary>
-    /// 이 방과 같은 저장소 루트를 쓰는 다른 방들 (휴지통 · 단톡방 자체 방 제외, 단톡방 구성원 자식 방 포함). 루트를 모르는 방은 뺀다.
+    /// 이 방과 같은 저장소 루트를 쓰는 다른 방들 (휴지통 제외). 루트를 모르는 방은 뺀다.
     /// rootOf: 방 → 저장소 루트 (모르면 null).
     /// </summary>
-    public static IReadOnlyList<RepoPeer> Find(Room room, IEnumerable<Room> rooms, Func<Room, string?> rootOf, Func<string, RoomActivity> activityOf,
-        Func<string, Room?> get)
+    public static IReadOnlyList<RepoPeer> Find(Room room, IEnumerable<Room> rooms, Func<Room, string?> rootOf, Func<string, RoomActivity> activityOf)
     {
         if (rootOf(room) is not { } root) return [];
         var peers = new List<RepoPeer>();
         foreach (var other in rooms)
         {
-            if (other.Id == room.Id || other.DeletedAt is not null || other.Members.Count > 0) continue; // 단톡방 자체는 돌지 않는다 — 구성원 자식 방으로 본다
+            if (other.Id == room.Id || other.DeletedAt is not null) continue;
             if (rootOf(other) is not { } otherRoot || !string.Equals(otherRoot, root, StringComparison.OrdinalIgnoreCase)) continue;
-            peers.Add(new RepoPeer(other.Id, NameOf(other, get), activityOf(other.Id)));
+            peers.Add(new RepoPeer(other.Id, NameOf(other), activityOf(other.Id)));
         }
         return peers;
     }
@@ -38,28 +37,20 @@ public static class RepoPeers
     /// workDirOf: 방 → 실제 작업 폴더 경로 (워크트리 방은 워크트리 안, 모르면 null).
     /// </summary>
     public static async Task<(string? Root, IReadOnlyList<RepoPeer> Peers)> FindAsync(Room room, IReadOnlyList<Room> rooms, GitChanges git,
-        Func<Room, string?> workDirOf, Func<string, RoomActivity> activityOf, Func<string, Room?> get, CancellationToken ct = default)
+        Func<Room, string?> workDirOf, Func<string, RoomActivity> activityOf, CancellationToken ct = default)
     {
         // 폴더마다 함께 (차례로 하면 캐시가 빌 때 보내기가 폴더 수만큼 늦어진다 — /self-review sub C3) · 이 방 폴더를 먼저 띄운다 (git은 한꺼번에 4개까지)
-        var paths = rooms.Where(r => r.DeletedAt is null && r.Members.Count == 0).Prepend(room)
+        var paths = rooms.Where(r => r.DeletedAt is null).Prepend(room)
             .GroupBy(r => r.Id).Select(g => (id: g.Key, path: workDirOf(g.First()))).ToList();
         var folders = paths.Where(p => p.path is not null).Select(p => p.path!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var found = await Task.WhenAll(folders.Select(async f => (f, root: await git.RootAsync(f, ct))));
         var rootOfFolder = found.ToDictionary(x => x.f, x => x.root, StringComparer.OrdinalIgnoreCase);
         var roots = paths.ToDictionary(p => p.id, p => p.path is { } f ? rootOfFolder.GetValueOrDefault(f) : null);
-        return (roots.GetValueOrDefault(room.Id), Find(room, rooms, r => roots.GetValueOrDefault(r.Id), activityOf, get));
+        return (roots.GetValueOrDefault(room.Id), Find(room, rooms, r => roots.GetValueOrDefault(r.Id), activityOf));
     }
 
-    /// <summary>화면 이름: 단톡방 구성원 자식 방이면 "단톡방 제목 — 구성원 이름", 아니면 방 제목(없으면 "제목 없는 방").</summary>
-    public static string NameOf(Room room, Func<string, Room?> get)
-    {
-        if (room.GroupId is { } groupId && get(groupId) is { } group)
-        {
-            var member = group.Members.FirstOrDefault(m => m.RoomId == room.Id)?.Name ?? "구성원";
-            return $"{group.Title ?? "단톡방"} — {member}";
-        }
-        return room.Title ?? "제목 없는 방";
-    }
+    /// <summary>화면 이름: 방 제목 (없으면 "제목 없는 방").</summary>
+    public static string NameOf(Room room) => room.Title ?? "제목 없는 방";
 
     /// <summary>지휘자에게 보낼 말 끝 줄 — 작업 중인 다른 방이 있을 때만 (결정 "다른 방이 작업 중일 때만"). 없으면 null.</summary>
     public static string? Line(string root, IReadOnlyList<RepoPeer> peers)

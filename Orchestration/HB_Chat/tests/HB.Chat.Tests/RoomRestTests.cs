@@ -8,7 +8,6 @@ namespace HB.Chat.Tests;
 /// 방의 쉬는 실행 (백그라운드 명령 — Claude 앱처럼): RoomHub + ClaudeSession, 진짜 claude 대신 TestData/fake-claude-session.ps1
 /// (한 프로세스 여러 턴 · 2.1.316 실측 모양). 시간 값은 이 허브에만 준다.
 /// </summary>
-[Collection(CodexTests.PingCollection)] // ping을 띄운다 — CodexTests가 남은 PING을 셀 때 섞이지 않게
 public sealed class RoomRestTests : IDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
@@ -378,16 +377,13 @@ public sealed class RoomRestTests : IDisposable
         Assert.Equal(1, _launched);
     }
 
-    /// <summary>방 규칙: 쉬는 실행 방은 "답을 끝내도 계속 돈다 · 120분", 단톡방 구성원은 예전 문구.</summary>
+    /// <summary>방 규칙: "답을 끝내도 계속 돈다 · 120분".</summary>
     [Fact]
-    public void Rules_RestingRoomsSayTasksOutliveTurn()
+    public void Rules_SayTasksOutliveTurn()
     {
-        var rest = RoomRules.For(PermissionLevel.Command, terminal: true, rest: true);
+        var rest = RoomRules.For(PermissionLevel.Command, terminal: true);
         Assert.Contains("답을 끝내도 계속 돈다", rest);
         Assert.Contains($"최대 {ClaudeSession.RestCapMinutes}분", rest);
-        Assert.DoesNotContain("그 턴에서만 산다", rest);
-        var group = RoomRules.For(PermissionLevel.Command, terminal: true);
-        Assert.Contains("그 턴에서만 산다", group);
     }
 
     /// <summary>쉬는 중 "지금 끝내기"는 안 끝나는 작업째 정리하고 기록 줄을 남긴다. 그 뒤 말은 새 프로세스로.</summary>

@@ -67,7 +67,7 @@ public static class ClaudeRunner
 
     /// <summary>
     /// 명령 단계가 아닌 방에서 CLI가 스스로 허용하지 않은 파일 쓰기를 거절할 때 (명령 방은 카드로 묻는다).
-    /// 무엇을 할지 알린다 (사용자 보고 2026-10-30: 단톡방에서 %TEMP%에 Write가 카드 없이 거절돼 "승인을 못 받는다"로 보였다).
+    /// 무엇을 할지 알린다 (사용자 보고 2026-10-30: %TEMP%에 Write가 카드 없이 거절돼 "승인을 못 받는다"로 보였다).
     /// </summary>
     public const string NoWriteApprover =
         "이 방에서는 Write · Edit로 쓸 수 없어 자동으로 거절했습니다 (명령 단계 방이면 작업 폴더 밖 쓰기는 승인 카드로 묻습니다). " +

@@ -260,13 +260,6 @@ pre.diff [data-row]:hover .dc::before { content: "+"; color: var(--accent); font
              border-bottom: 1px solid var(--line); background: var(--panel); }
 .room-head h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .head-title { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
-/* 단톡방: 머리의 구성원 칩 — 이름(누르면 입력칸에 @이름) · 상태 · 과정 보기 */
-.members { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.member { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: 1px solid var(--line); border-radius: 999px; }
-.member.active { border-color: var(--accent); }
-.member .member-call { padding: 2px 8px; }
-.member-state { font-size: 12px; }
-.member-state:empty { display: none; }
 .head-title #face-label { font-size: 12px; }
 
 /* 지휘자 표정 (2-2 b): 스티커 그림이 있으면 그림, 없으면 글자 */
@@ -463,7 +456,7 @@ input.rename { font-size: 15px; font-weight: 600; min-width: 200px; }
 #live { max-width: 920px; margin: 10px auto 0; display: flex; flex-direction: column; gap: 10px; }
 #live .msg.pending .bubble { opacity: .7; }
 /* 서버가 요약한 중간 글: 일반 답과 구분되게 흐리게 */
-.msg.narration .body, .narration-line { color: var(--muted); font-size: 13px; }
+.msg.narration .body { color: var(--muted); font-size: 13px; }
 /* 진행 칸 서브에이전트 말풍선: 도는 동안 중간 글(흐리게) → 끝나면 최종 답 */
 .msg.live-sub .who .sub-title, .msg.live-sub .who .sub-state { color: var(--muted); font-size: 12px; font-weight: normal; }
 .msg.live-sub .sub-said { display: flex; flex-direction: column; gap: 4px; }
@@ -632,7 +625,6 @@ input.rename { font-size: 15px; font-weight: 600; min-width: 200px; }
 .u-warn-line { color: var(--warn); margin: 0 0 8px; }
 .u-warn-line-tight { color: var(--warn); margin: 0 0 6px; }
 .u-warn-text { color: var(--warn); font-family: inherit; }
-.u-pre-wrap { white-space: pre-wrap; }
 .u-push-right { margin-left: auto; }
 .u-centered { text-align: center; }
 .u-pad { padding: 12px; }
