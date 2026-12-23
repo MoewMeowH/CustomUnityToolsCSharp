@@ -350,16 +350,20 @@ public sealed class StructuredOutputTests
         Assert.Contains("겹침 후보: src/A.cs:10 — 1-F1, 2-F1", result);
     }
 
-    [Fact]
-    public async Task Schema_agent_is_recorded_as_schema()
+    // 스키마는 codex-cli에만 넘긴다 — 다른 제공사는 설정이 Schema여도 프롬프트로만 부탁한다.
+    [Theory]
+    [InlineData(Agents.Providers.CodexCliProvider.TypeName, "schema")]
+    [InlineData("plain-cli", "prompt")]
+    public async Task Schema_is_recorded_only_when_it_was_sent(string providerType, string requestedBy)
     {
-        using var h = new ModeRunnerHarness(Modes);
+        using var h = new ModeRunnerHarness(Modes, providerType: providerType);
+        h.Options.Providers["fake"].CodexEvidenceTools = true;
         h.Options.Agents[0].StructuredOutput = StructuredOutputMode.Schema;
         h.Client.Script = [ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
 
         await h.Run("r");
 
-        Assert.Equal("schema", h.Records()[0].Structured!.RequestedBy);
+        Assert.Equal(requestedBy, h.Records()[0].Structured!.RequestedBy);
     }
 
     [Fact]

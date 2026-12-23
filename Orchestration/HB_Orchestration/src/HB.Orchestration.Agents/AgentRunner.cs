@@ -292,7 +292,7 @@ public sealed class AgentRunner
             if (call.Output is { } format)
             {
                 structured = FindingParser.Parse(format, call.Step, text, response.FinishReason,
-                    call.OutputMode == StructuredOutputMode.Schema ? "schema" : "prompt");
+                    call.OutputMode == StructuredOutputMode.Schema && isCodex ? "schema" : "prompt");
                 if (structured.Parsed) text = FindingRenderer.Render(structured);
                 else structuredWarning = $"[경고] 구조화 출력 해석 실패 ({structured.Error}) — 원문을 그대로 전달";
                 if (structured is { Parsed: true, Repaired: { } fix })
