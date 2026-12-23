@@ -112,6 +112,30 @@ public sealed class ClaudeTranscriptTests : IDisposable
         Assert.Equal(["result", "task-notification", "persisted"], calls.Select(c => c.ResultSource));
     }
 
+    /// <summary>지휘자가 일하는 도중에 끝난 백그라운드 실행의 알림은 user 줄이 아니라 queued_command attachment로 온다 (claude 2.1.354 기록 모양).</summary>
+    [Fact]
+    public void RunId_FromNotificationQueuedWhileWorking()
+    {
+        static string Queued(int second, string mode, string prompt) => Line(new
+        {
+            type = "attachment", sessionId = Session, timestamp = Ts(second),
+            attachment = new { type = "queued_command", prompt, commandMode = mode },
+        });
+        static string Moved(string task) => $"MCP tool \"hb-orchestration/run_mode\" was moved to the background as task {task} so that a message can reach you";
+        var path = Write(
+            RunModeUse(1, "u1", "review_main"),
+            ToolResult(2, "u1", Moved("ka")),
+            RunModeUse(3, "u2", "review_main"),
+            ToolResult(4, "u2", Moved("kb")),
+            Queued(5, "task-notification", Notification("ka", "aaaaaaaaaa")),
+            Queued(6, "prompt", "이 알림이 뭐야?\n" + Notification("kb", "bbbbbbbbbb"))); // 사용자가 인용한 글
+
+        var calls = ClaudeTranscriptReader.Read(path).RunCalls;
+
+        Assert.Equal(["aaaaaaaaaa", null], calls.Select(c => c.RunId));
+        Assert.Equal("task-notification", calls[0].ResultSource);
+    }
+
     [Fact]
     public void RunIdInOtherToolResults_IsIgnored()
     {

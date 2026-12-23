@@ -43,6 +43,20 @@ public sealed class ModesModel(ModesConfigService service, CallLogCache log) : P
     /// </summary>
     public string EditorStamp => Errors.Count > 0 && _postedStamp is not null ? _postedStamp : Snapshot?.Stamp ?? "";
 
+    private (string Stamp, string SettingsStamp, List<AgentEdit> Rows)? _postedAgents;
+
+    /// <summary>에이전트 표의 줄. 저장이 거절되면 보낸 값을 그대로 다시 보인다. 마지막 줄은 새 에이전트 자리.</summary>
+    public IReadOnlyList<AgentEdit> AgentRows => _postedAgents?.Rows ??
+    [
+        .. (Snapshot?.Agents ?? []).Select(a => new AgentEdit(a.Name, a.Name, a.Provider, a.Model, $"{a.MaxOutputTokens}", a.Enabled, Delete: false,
+            $"{a.TimeoutSeconds}", a.ReasoningEffort ?? "")),
+        new AgentEdit("", "", "", "", "", Enabled: true, Delete: false),
+    ];
+
+    /// <summary>에이전트 표 폼의 스탬프 둘. 거절된 뒤에는 <see cref="EditorStamp"/>와 같은 까닭으로 화면이 보낸 것을 둔다.</summary>
+    public string AgentsStamp => _postedAgents?.Stamp ?? Snapshot?.Stamp ?? "";
+    public string AgentsSettingsStamp => _postedAgents?.SettingsStamp ?? Snapshot?.SettingsStamp ?? "";
+
     public void OnGet() => TryLoad();
 
     // ── 그래프 편집기: 모드 · 역할을 하나씩 저장 ───────────────────────────────
@@ -103,6 +117,7 @@ public sealed class ModesModel(ModesConfigService service, CallLogCache log) : P
                 ReasoningEffort: F("effort")));
         }
 
+        _postedAgents = (stamp ?? "", settingsStamp ?? "", rows);
         return Finish(() => service.SaveAgents(settingsStamp ?? "", stamp ?? "", rows), "agents");
     }
 

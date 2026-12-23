@@ -223,8 +223,12 @@ public static partial class ClaudeTranscriptReader
                 switch (Str(root, "type"))
                 {
                     case "attachment":
-                        if (root.TryGetProperty("attachment", out var att) && att.ValueKind == JsonValueKind.Object && Str(att, "type") == "instructions")
-                            ReadInstructions(att, lineNo, ts, s);
+                        if (!root.TryGetProperty("attachment", out var att) || att.ValueKind != JsonValueKind.Object) break;
+                        if (Str(att, "type") == "instructions") ReadInstructions(att, lineNo, ts, s);
+                        // 지휘자가 일하는 도중에 끝난 백그라운드 실행의 알림 (claude 2.1.354 확인). 알림을 인용한 사용자 글은 알림으로 시작하지 않는다.
+                        else if (Str(att, "type") == "queued_command" && Str(att, "prompt") is { } queued
+                            && queued.TrimStart().StartsWith("<task-notification>", StringComparison.Ordinal))
+                            ReadNotifications(queued, s);
                         break;
                     case "assistant":
                         if (!HasMessageContent(root)) { s.Unknown++; break; }
@@ -297,14 +301,7 @@ public static partial class ClaudeTranscriptReader
         // grep 출력처럼 그 문자열이 도구 결과에 그냥 섞여 들어온다 (2026-10-19 세션 기록 조사).
         if (content.ValueKind == JsonValueKind.String)
         {
-            foreach (var notification in NotificationBlocks(content.GetString()!))
-            {
-                if (NotificationTaskId(notification) is { Success: true } task
-                    && s.ByTask.TryGetValue(task.Groups[1].Value, out var bg) && bg.RunId is null)
-                {
-                    Resolve(bg, notification, "task-notification");
-                }
-            }
+            ReadNotifications(content.GetString()!, s);
             return;
         }
 
@@ -333,6 +330,18 @@ public static partial class ClaudeTranscriptReader
                 continue;
             }
             Resolve(call, text, text.Contains("<persisted-output>", StringComparison.Ordinal) ? "persisted" : "result");
+        }
+    }
+
+    private static void ReadNotifications(string text, State s)
+    {
+        foreach (var notification in NotificationBlocks(text))
+        {
+            if (NotificationTaskId(notification) is { Success: true } task
+                && s.ByTask.TryGetValue(task.Groups[1].Value, out var bg) && bg.RunId is null)
+            {
+                Resolve(bg, notification, "task-notification");
+            }
         }
     }
 

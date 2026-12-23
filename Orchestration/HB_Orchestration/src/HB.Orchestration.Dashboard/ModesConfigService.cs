@@ -327,27 +327,23 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
 
     // ── 모드 저장 (모드 · 역할 하나씩 저장하는 편집기 쪽은 ModesConfigService.Editor.cs) ──
 
-    /// <summary>modes.json에서 from 에이전트를 쓰는 모든 단계를 to로 바꾼다.</summary>
-    public SaveResult ReplaceAgent(string expectedStamp, string from, string to) =>
-        WithSaveLock(() => ReplaceAgentCore(expectedStamp, from, to));
-
-    private SaveResult ReplaceAgentCore(string expectedStamp, string from, string to)
+    /// <summary>modes.json에서 from 에이전트를 쓰는 모든 단계를 to로 바꾼다. 모드 저장처럼 git 원본에도 적용한다.</summary>
+    public SaveResult ReplaceAgent(string expectedStamp, string from, string to)
     {
-        var snap = Load();
-        if (snap.Stamp != expectedStamp) return SaveResult.Fail(ChangedElsewhere);
         if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to)) return SaveResult.Fail("바꿀 이름을 고르세요.");
-        if (!snap.Agents.Any(a => string.Equals(a.Name, to, StringComparison.OrdinalIgnoreCase)))
+        if (!Load().Agents.Any(a => string.Equals(a.Name, to, StringComparison.OrdinalIgnoreCase)))
             return SaveResult.Fail($"'{to}'은(는) appsettings.json에 없는 에이전트입니다.");
 
-        var count = RenameInModes(snap.Root, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [from] = to });
-        if (count == 0) return SaveResult.Fail($"'{from}'을(를) 쓰는 단계가 없습니다.");
-
-        var json = Serialize(snap.Root);
-        var result = Validate(json, snap.Agents);
-        if (!result.Ok) return result;
-
-        WriteSafely(snap.ModesPath, json, "modes-backup");
-        return result with { Notes = [$"'{from}' → '{to}' : {count}개 단계를 바꿨습니다."] };
+        var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [from] = to };
+        var count = 0;
+        var result = ApplyEdit(expectedStamp, (root, strict) =>
+        {
+            var changed = RenameInModes(root, renames);
+            if (!strict) return null; // 원본에는 그 에이전트를 쓰는 단계가 없을 수 있다
+            count = changed;
+            return count == 0 ? $"'{from}'을(를) 쓰는 단계가 없습니다." : null;
+        });
+        return result.Ok ? result with { Notes = [$"'{from}' → '{to}' : {count}개 단계를 바꿨습니다.", .. result.Notes] } : result;
     }
 
     // ── 에이전트 저장 (appsettings.json) ────────────────────────────────────────
@@ -470,13 +466,27 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
         var settingsJson = Serialize(snap.SettingsRoot);
 
         // appsettings를 먼저 쓴다. 이름 변경이 있으면 modes.json도 바로 이어서 쓴다.
+        var oldSettings = File.ReadAllBytes(snap.McpSettingsPath);
         WriteSafely(snap.McpSettingsPath, settingsJson, "settings-backup");
-        if (renamedSteps > 0) WriteSafely(snap.ModesPath, modesJson, "modes-backup");
+        if (renamedSteps > 0)
+        {
+            try
+            {
+                WriteSafely(snap.ModesPath, modesJson, "modes-backup");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 새 이름이 한 파일에만 남으면 그 에이전트를 쓰는 모드가 모두 거절된다
+                WriteSafely(snap.McpSettingsPath, oldSettings, backupFolderName: null);
+                return SaveResult.Fail($"modes.json에 새 이름을 쓰지 못해 appsettings.json도 원래대로 되돌렸습니다 ({ex.GetType().Name}: {ex.Message}).");
+            }
+        }
 
         var notes = new List<string>();
         foreach (var (from, to) in renames)
             notes.Add($"이름 변경 '{from}' → '{to}'");
         if (renamedSteps > 0) notes.Add($"modes.json의 {renamedSteps}개 단계에도 새 이름을 반영했습니다.");
+        if (WritesSource(snap)) notes.Add("에이전트 표는 사용 중 설정만 고칩니다. git 원본에는 반영하지 않습니다.");
         return result with { Notes = notes };
     }
 
@@ -588,7 +598,10 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
 
     /// <summary>백업을 남기고, 임시 파일에 쓴 뒤 한 번에 교체한다 (MCP 서버가 읽는 도중이어도 반쯤 쓴 파일을 보지 않게).</summary>
     /// <param name="backupFolderName">백업 폴더 이름. null이면 백업하지 않는다 (git 원본 — 이력은 git이 가진다).</param>
-    private static void WriteSafely(string path, string json, string? backupFolderName)
+    private static void WriteSafely(string path, string json, string? backupFolderName) =>
+        WriteSafely(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json), backupFolderName);
+
+    private static void WriteSafely(string path, byte[] content, string? backupFolderName)
     {
         var dir = Path.GetDirectoryName(path)!;
         if (backupFolderName is not null)
@@ -607,7 +620,7 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
         var tmp = Path.Combine(dir, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(tmp, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.WriteAllBytes(tmp, content);
             // MCP 서버가 마침 읽고 있으면 교체가 잠깐 실패할 수 있어 짧게 재시도한다.
             for (var attempt = 0; ; attempt++)
             {

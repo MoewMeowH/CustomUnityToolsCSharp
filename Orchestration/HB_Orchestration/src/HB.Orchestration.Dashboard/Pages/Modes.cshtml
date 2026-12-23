@@ -156,9 +156,9 @@
     else
     {
         <form method="post" asp-page-handler="Agents">
-            <input type="hidden" name="stamp" value="@snap.Stamp" />
-            <input type="hidden" name="settingsStamp" value="@snap.SettingsStamp" />
-            <input type="hidden" name="rowCount" value="@(snap.Agents.Count + 1)" />
+            <input type="hidden" name="stamp" value="@Model.AgentsStamp" />
+            <input type="hidden" name="settingsStamp" value="@Model.AgentsSettingsStamp" />
+            <input type="hidden" name="rowCount" value="@Model.AgentRows.Count" />
             <section class="panel">
                 <div class="table-scroll">
                     <table class="agents edit">
@@ -166,46 +166,46 @@
                         <tr><th>이름</th><th>제공사</th><th>모델 ID</th><th>출력 상한</th><th title="요청 하나의 네트워크 타임아웃. 비우면 제공사 값 → 100초">타임아웃(초)</th><th title="추론 강도. 비우면 보내지 않음(제공사·모델 기본값). 모델마다 받는 값이 다르다 — 설명서 manual/agents.md. 실행마다 run_mode reasoning으로 덮어쓸 수 있다">추론 강도</th><th>사용</th><th title="이미지 입력을 받는지 (Vision). 표시 전용 — 바꾸려면 appsettings.json을 직접 고친다">이미지</th><th>삭제</th><th>쓰는 모드</th></tr>
                         </thead>
                         <tbody>
-                        @for (var i = 0; i <= snap.Agents.Count; i++)
+                        @foreach (var (i, row) in Model.AgentRows.Index())
                         {
-                            var a = i < snap.Agents.Count ? snap.Agents[i] : null;
+                            var a = string.IsNullOrEmpty(row.OriginalName) ? null : Model.FindAgent(row.OriginalName);
                             var used = a is null ? new List<string>() : Model.UsedBy(a.Name).ToList();
                             <tr class="@(a is null ? "newrow" : null)">
                                 <td>
-                                    <input type="hidden" name="@("ag.orig." + i)" value="@(a?.Name)" />
-                                    <input class="mono" name="@("ag.name." + i)" value="@(a?.Name)" placeholder="@(a is null ? "새 에이전트 이름" : null)" />
+                                    <input type="hidden" name="@("ag.orig." + i)" value="@row.OriginalName" />
+                                    <input class="mono" name="@("ag.name." + i)" value="@row.Name" placeholder="@(a is null ? "새 에이전트 이름" : null)" />
                                 </td>
                                 <td>
                                     <select name="@("ag.provider." + i)">
                                         @foreach (var p in snap.ProviderNames)
                                         {
-                                            <option value="@p" selected="@(a is not null && string.Equals(a.Provider, p, StringComparison.OrdinalIgnoreCase))">@p</option>
+                                            <option value="@p" selected="@string.Equals(row.Provider, p, StringComparison.OrdinalIgnoreCase)">@p</option>
                                         }
                                     </select>
                                 </td>
-                                <td><input class="mono wide" name="@("ag.model." + i)" value="@(a?.Model)" placeholder="모델 ID" /></td>
-                                <td><input type="number" min="1" name="@("ag.max." + i)" value="@(a?.MaxOutputTokens)" placeholder="없음" /></td>
-                                <td><input type="number" min="1" name="@("ag.timeout." + i)" value="@(a?.TimeoutSeconds)" placeholder="@Model.TimeoutPlaceholder(a)" /></td>
+                                <td><input class="mono wide" name="@("ag.model." + i)" value="@row.Model" placeholder="모델 ID" /></td>
+                                <td><input type="number" min="1" name="@("ag.max." + i)" value="@row.MaxOutputTokens" placeholder="없음" /></td>
+                                <td><input type="number" min="1" name="@("ag.timeout." + i)" value="@row.TimeoutSeconds" placeholder="@Model.TimeoutPlaceholder(a)" /></td>
                                 <td>
                                     <select name="@("ag.effort." + i)">
-                                        <option value="" selected="@(string.IsNullOrWhiteSpace(a?.ReasoningEffort))">기본</option>
-                                        @if (!string.IsNullOrWhiteSpace(a?.ReasoningEffort) && HB.Orchestration.Agents.AgentSettings.ParseEffort(a.ReasoningEffort).Error is not null)
+                                        <option value="" selected="@string.IsNullOrWhiteSpace(row.ReasoningEffort)">기본</option>
+                                        @if (!string.IsNullOrWhiteSpace(row.ReasoningEffort) && HB.Orchestration.Agents.AgentSettings.ParseEffort(row.ReasoningEffort).Error is not null)
                                         {
                                             @* 설정 파일의 잘못된 값: 말없이 "기본"으로 바뀌어 저장되지 않도록 그대로 선택해 두고, 저장 때 오류로 막는다 *@
-                                            <option value="@a.ReasoningEffort" selected>@a.ReasoningEffort (잘못된 값)</option>
+                                            <option value="@row.ReasoningEffort" selected>@row.ReasoningEffort (잘못된 값)</option>
                                         }
                                         @foreach (var e in HB.Orchestration.Agents.AgentSettings.EffortNames)
                                         {
-                                            <option value="@e" selected="@(string.Equals(a?.ReasoningEffort?.Trim(), e, StringComparison.OrdinalIgnoreCase))">@e</option>
+                                            <option value="@e" selected="@(string.Equals(row.ReasoningEffort.Trim(), e, StringComparison.OrdinalIgnoreCase))">@e</option>
                                         }
                                     </select>
                                 </td>
-                                <td><input type="checkbox" name="@("ag.enabled." + i)" value="true" checked="@(a?.Enabled ?? true)" /></td>
+                                <td><input type="checkbox" name="@("ag.enabled." + i)" value="true" checked="@row.Enabled" /></td>
                                 <td class="@(a is { Vision: false } ? "muted" : "ok")" title="표시 전용">@(a is null ? "" : a.Vision ? "✓" : "✗")</td>
                                 <td>
                                     @if (a is not null)
                                     {
-                                        <input type="checkbox" name="@("ag.del." + i)" value="true" disabled="@(used.Count > 0)"
+                                        <input type="checkbox" name="@("ag.del." + i)" value="true" checked="@(row.Delete && used.Count == 0)" disabled="@(used.Count > 0)"
                                                title="@(used.Count > 0 ? "모드에서 쓰는 중이라 삭제할 수 없습니다" : "삭제")" />
                                     }
                                 </td>
