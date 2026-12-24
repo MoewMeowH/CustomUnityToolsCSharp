@@ -173,7 +173,7 @@ public sealed partial class SettingsModel(
     {
         ProfileStore.ThemeSystem => "시스템 따름 (Windows 밝게 · 어둡게 설정대로)",
         ProfileStore.ThemeLight => "밝게",
-        _ => "디코 다크",
+        _ => "어둡게 (기본)",
     };
 
     /// <summary>

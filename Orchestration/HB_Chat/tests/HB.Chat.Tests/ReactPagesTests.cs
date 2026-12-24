@@ -104,27 +104,16 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.True((int)data["files"]! > 0);
         Assert.Contains(work["rooms"]!.AsArray(), r => (string)r!["shown"]! == "옛 화면과 같은 방");
     }
-
-    [Fact]
-    public async Task V2Pages_AndLinkFromOldScreen()
-    {
-        var built = ReactBuild.WhyNot is null;
-        foreach (var url in new[] { "/v2", "/v2/trash", "/v2/settings" })
-            Assert.Equal(built ? HttpStatusCode.OK : HttpStatusCode.NotFound, (await _client.GetAsync(url)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/v2/nothing")).StatusCode);
-        var old = await _client.GetStringAsync(app.RoomUrl(app.Room("링크")));
-        Assert.Equal(built, old.Contains("id=\"v2-link\""));
-    }
 }
 
 /// <summary>방 목록 칸 · 첫 화면 · 휴지통 · 설정을 실제 브라우저로.</summary>
 public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
 {
-    private const string At = "location.pathname + location.hash";
+    private const string At = "location.pathname + location.search + location.hash";
 
     private async Task<ChatPage> OpenAsync(string path, int width = 1440)
     {
-        var page = await browser.OpenAsync(new Uri(app.BaseAddress, path), width, 900, ".hdr-title");
+        var page = await browser.OpenAsync(app.NewUrl(path), width, 900, ".hdr-title");
         await page.EvalAsync("(() => { window.asked = []; window.confirm = (t) => { asked.push(t); return true; }; })()");
         return page;
     }
@@ -138,7 +127,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     [ReactFact]
     public async Task NewRoom_CreatesAndOpens_ShowsRefusal()
     {
-        await using var page = await OpenAsync("/v2");
+        await using var page = await OpenAsync("/");
         await page.WaitForAsync("document.querySelector('.card-form')", "새 방 양식");
         Assert.True(await page.EvalAsync<bool>("document.querySelector('[name=engine] [value=codex]').disabled")); // 켠 폴더가 없다
         await TypeAsync(page, "[name=title]", "새 화면에서 만든 방");
@@ -150,11 +139,11 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         Assert.Equal("새 화면에서 만든 방", await page.EvalAsync<string>("document.querySelector('[name=title]').value"));
         await ClickAsync(page, "[name=worktree]");
         await ClickAsync(page, ".card-form .primary");
-        await page.WaitForAsync("location.pathname.startsWith('/v2/room/') && document.querySelector('.hdr-title').textContent === '새 화면에서 만든 방'", "만든 방");
+        await page.WaitForAsync("location.pathname.startsWith('/Room/') && document.querySelector('.hdr-title').textContent === '새 화면에서 만든 방'", "만든 방");
         var made = Assert.Single(app.Store.All(), r => r.Title == "새 화면에서 만든 방");
         Assert.Equal((PermissionLevel.Read, "high"), (made.Level, made.Effort));
         await page.EvalAsync("history.back()");
-        await page.WaitForAsync("location.pathname === '/v2' && document.querySelector('.card-form')", "뒤로 가면 첫 화면");
+        await page.WaitForAsync("location.pathname === '/' && document.querySelector('.card-form')", "뒤로 가면 첫 화면");
     }
 
     [ReactFact]
@@ -163,7 +152,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         var a = app.Store.Create("ws", PermissionLevel.Command, "opus", "묶음 가");
         var b = app.Store.Create("ws", PermissionLevel.Command, "opus", "묶음 나");
         var c = app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", "묶음 다");
-        await using var page = await OpenAsync("/v2/room/" + a.Id);
+        await using var page = await OpenAsync("/Room/" + a.Id);
         string Row(Room r) => $"document.querySelector('[data-room=\"{r.Id}\"]')";
         await page.WaitForAsync($"document.querySelectorAll('.ws').length === 2 && {Row(b)}", "폴더 묶음");
         Assert.Matches(@"^\d\d:\d\d$", await page.EvalAsync<string>($"{Row(b)}.querySelector('.r-time').textContent"));
@@ -176,20 +165,20 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await ClickAsync(page, ".list-tools .link", "고르기");
         foreach (var r in new[] { a, b, c }) await page.EvalAsync($"{Row(r)}.querySelector('input').click()");
         await page.WaitForAsync("document.querySelector('.picking .danger').textContent === '휴지통으로 (3)'", "고른 수");
-        Assert.Equal("/v2/room/" + a.Id, await page.EvalAsync<string>(At)); // 고르는 동안 방을 옮기지 않는다
+        Assert.Equal("/Room/" + a.Id, await page.EvalAsync<string>(At)); // 고르는 동안 방을 옮기지 않는다
         await ClickAsync(page, ".picking .danger");
         await page.WaitForAsync("document.querySelector('.picking .error-line')?.textContent.startsWith('묶음 나: ')", "못 넣은 방과 까닭");
         await page.WaitForAsync($"!{Row(a)} && !{Row(c)} && {Row(b)}.querySelector('input').checked", "넣은 방은 빠지고 못 넣은 방은 고른 채");
-        await page.WaitForAsync("location.pathname === '/v2'", "보던 방을 넣으면 첫 화면");
+        await page.WaitForAsync("location.pathname === '/'", "보던 방을 넣으면 첫 화면");
         Assert.NotNull(app.Store.Get(a.Id)!.DeletedAt);
 
-        await ClickAsync(page, ".side-foot a[href='/v2/trash']");
+        await ClickAsync(page, ".side-foot a[href='/?trash=1']");
         await page.WaitForAsync($"document.querySelector('[data-trash=\"{a.Id}\"]')", "휴지통");
         await ClickAsync(page, $"[data-trash=\"{c.Id}\"] .danger");
         await page.WaitForAsync($"!document.querySelector('[data-trash=\"{c.Id}\"]')", "지금 지우기");
         Assert.Null(app.Store.Get(c.Id));
         await ClickAsync(page, $"[data-trash=\"{a.Id}\"] .btn", "되살리기");
-        await page.WaitForAsync($"location.pathname === '/v2/room/{a.Id}' && {Row(a)}", "되살린 방으로");
+        await page.WaitForAsync($"location.pathname === '/Room/{a.Id}' && {Row(a)}", "되살린 방으로");
         Assert.Null(app.Store.Get(a.Id)!.DeletedAt);
     }
 
@@ -201,7 +190,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         Room Sub(string title) => app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", title, shape: r => r with { IsSub = true, Lead = lead.Id });
         Room one = Sub("가족 하나"), two = Sub("가족 둘");
         var other = app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", "가족 아님");
-        await using var page = await OpenAsync("/v2/room/" + one.Id);
+        await using var page = await OpenAsync("/Room/" + one.Id);
         string Row(Room r) => $"document.querySelector('[data-room=\"{r.Id}\"]')";
         string In(string ws, Room r) => $"!!document.querySelector('[data-ws=\"{ws}\"] [data-room=\"{r.Id}\"]')";
         await page.WaitForAsync($"{In("ws", one)} && {In("ws", two)} && {In("toolwithcs", other)} && {Row(one)}.classList.contains('sub') && !{Row(other)}.classList.contains('sub')", "총괄 아래로");
@@ -234,7 +223,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         var runOn = Make("보고 있는 도는 방");
         var wait = Make("기다리는 방");
         var other = Make("다른 폴더의 방", "ToolWithCS");
-        await using var page = await OpenAsync("/v2/room/" + runOn.Id);
+        await using var page = await OpenAsync("/Room/" + runOn.Id);
         string Row(Room r) => $"document.querySelector('[data-room=\"{r.Id}\"]')";
         try
         {
@@ -267,7 +256,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     public async Task List_ShowsLoadingThenRooms_WithoutWaitingForTimer()
     {
         app.Room("바로 보이는 방");
-        await using var page = await OpenAsync("/v2");
+        await using var page = await OpenAsync("/");
         // 새로 연 화면에서 목록 요청이 0.3초 묶음을 기다리지 않는다
         await page.WaitForAsync("['/api/rooms', '/api/appearance'].every(n => performance.getEntriesByType('resource').some(e => e.name.includes(n)))", "두 요청의 기록 (답이 온 뒤에 생김)");
         var delay = await page.EvalAsync<double>("(() => { const at = (n) => performance.getEntriesByType('resource').find(e => e.name.includes(n)).startTime; return at('/api/rooms') - at('/api/appearance'); })()");
@@ -282,12 +271,12 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     {
         var room = app.Room("접기");
         const string shown = "getComputedStyle(document.querySelector('.sidebar')).display !== 'none'";
-        await using var page = await OpenAsync("/v2/room/" + room.Id);
+        await using var page = await OpenAsync("/Room/" + room.Id);
         await page.WaitForAsync(shown, "목록");
         await page.EvalAsync("document.querySelector('.hide-btn').focus()");
         await CtrlBAsync(page, "document.activeElement");
         await page.WaitForAsync($"!({shown}) && document.activeElement.matches('.list-btn')", "접고 여는 단추로 초점");
-        await using (var again = await OpenAsync("/v2")) Assert.False(await again.EvalAsync<bool>(shown)); // 다음에 열어도 접힌 채
+        await using (var again = await OpenAsync("/")) Assert.False(await again.EvalAsync<bool>(shown)); // 다음에 열어도 접힌 채
         await ClickAsync(page, ".list-btn");
         await page.WaitForAsync(shown + " && document.activeElement.matches('.search')", "펴고 검색칸으로");
         await page.ResizeAsync(700, 800);
@@ -311,7 +300,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     [ReactFact]
     public async Task NewRoom_SlowList_NeverSaysMissing_AndDoesNotPullBack()
     {
-        await using var page = await OpenAsync("/v2");
+        await using var page = await OpenAsync("/");
         await page.WaitForAsync("document.querySelector('.card-form')", "새 방 양식");
         await StubAsync(page, "/api/rooms", 1200);
         await page.EvalAsync("(() => { window.titles = []; new MutationObserver(() => titles.push(document.querySelector('.hdr-title')?.textContent)).observe(document.body, { subtree: true, childList: true, characterData: true }); })()");
@@ -325,9 +314,9 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await StubAsync(page, "handler=Create", 600);
         await TypeAsync(page, "[name=title]", "만드는 동안 떠난 방");
         await ClickAsync(page, ".card-form .primary");
-        await ClickAsync(page, ".side-foot a[href='/v2/trash']");
+        await ClickAsync(page, ".side-foot a[href='/?trash=1']");
         await page.WaitForAsync("[...document.querySelectorAll('.r-name')].some(e => e.textContent === '만드는 동안 떠난 방')", "만들어짐");
-        Assert.Equal("/v2/trash", await page.EvalAsync<string>(At));
+        Assert.Equal("/?trash=1", await page.EvalAsync<string>(At));
         page.AssertNoErrors();
     }
 
@@ -335,7 +324,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     public async Task List_UpdatesWhileSignalsKeepComing()
     {
         var room = app.Room("신호가 이어지는 방");
-        await using var page = await OpenAsync("/v2");
+        await using var page = await OpenAsync("/");
         await page.WaitForAsync($"document.querySelector('[data-room=\"{room.Id}\"]')", "방 목록");
         await StubAsync(page, "/api/rooms", 1000); // 답이 다음 요청보다 늦게 온다
         app.Store.Update(room.Id, r => r with { Title = "바뀐 이름" });
@@ -351,8 +340,8 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     {
         var a = app.Store.Create("ws", PermissionLevel.Command, "opus", "창 둘 가");
         app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", "창 둘 나");
-        await using var one = await OpenAsync("/v2");
-        await using var two = await OpenAsync("/v2");
+        await using var one = await OpenAsync("/");
+        await using var two = await OpenAsync("/");
         foreach (var p in new[] { one, two }) await p.WaitForAsync("document.querySelectorAll('.ws').length === 2", "폴더 묶음");
         await ClickAsync(one, "[data-ws=ws] .ws-head");
         await ClickAsync(two, "[data-ws=toolwithcs] .ws-head");
@@ -374,7 +363,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     public async Task Trash_ShowsWorktreeNotice()
     {
         app.Services.GetRequiredService<WorktreeService>().State.AddNotice("wt-notice", "F:/tmp/wt", "남겨 둔 까닭");
-        await using var page = await OpenAsync("/v2/trash");
+        await using var page = await OpenAsync("/?trash=1");
         await page.WaitForAsync("document.querySelector('.banner.notice')?.textContent.includes('남겨 둔 까닭')", "워크트리 알림");
         await ClickAsync(page, ".banner.notice .btn");
         await page.WaitForAsync("!document.querySelector('.banner.notice')", "닫음");
@@ -383,7 +372,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     [ReactFact]
     public async Task Settings_FailedSaveGoesBack_WideningAsks()
     {
-        await using var page = await OpenAsync("/v2/settings#tab-general");
+        await using var page = await OpenAsync("/Settings#tab-general");
         await page.WaitForAsync("document.querySelector('[name=theme]')", "일반 탭");
         var theme = await page.EvalAsync<string>("document.querySelector('[name=theme]').value");
         await page.EvalAsync("(() => { window.realFetch = window.fetch; })()");
@@ -419,7 +408,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     public async Task Settings_SavesInPlace_KeepsDrafts_OpensLinkedSection()
     {
         var room = app.Room("이름 바꿀 방");
-        await using var page = await OpenAsync("/v2/settings#tab-general");
+        await using var page = await OpenAsync("/Settings#tab-general");
         await page.WaitForAsync("document.querySelector('[name=theme]')", "일반 탭");
         await PickAsync(page, "[name=theme]", "light");
         await page.WaitForAsync("document.documentElement.dataset.theme === 'light' && document.querySelector('.set-box .ok')", "테마가 바로 바뀜");
@@ -433,7 +422,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
 
         await ClickAsync(page, "#tab-btn-work");
         await page.WaitForAsync($"document.querySelector('[data-title=\"{room.Id}\"]')", "작업 탭");
-        Assert.Equal("/v2/settings#tab-work", await page.EvalAsync<string>(At));
+        Assert.Equal("/Settings#tab-work", await page.EvalAsync<string>(At));
         Assert.False(await page.EvalAsync<bool>($"!!document.querySelector('[data-title=\"{room.Id}\"] .primary')")); // 바꾼 것이 없으면 저장 단추가 없다
         await TypeAsync(page, $"[data-title=\"{room.Id}\"] input", "바꾼 이름");
         await page.WaitForAsync($"document.querySelector('[data-title=\"{room.Id}\"] .primary')", "바꾸기 단추");
@@ -447,7 +436,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
 
         await page.EvalAsync("document.querySelector('#tab-btn-general').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))");
         await page.WaitForAsync("document.activeElement.id === 'tab-btn-data' && document.querySelector('#backup')", "End로 마지막 탭");
-        await page.EvalAsync("(() => { history.pushState(null, '', '/v2/settings#agy'); dispatchEvent(new PopStateEvent('popstate')); })()");
+        await page.EvalAsync("(() => { history.pushState(null, '', '/Settings#agy'); dispatchEvent(new PopStateEvent('popstate')); })()");
         await page.WaitForAsync("(() => { const top = document.querySelector('#agy')?.getBoundingClientRect().top; return top > 0 && top < 300; })()", "가리킨 섹션으로");
         page.AssertNoErrors();
     }
@@ -455,7 +444,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     [ReactFact]
     public async Task Settings_RefusalShows_AndMcpToggleAsks()
     {
-        await using var page = await OpenAsync("/v2/settings#tab-connect");
+        await using var page = await OpenAsync("/Settings#tab-connect");
         await page.WaitForAsync("document.querySelector('[data-tool]')", "연결 탭");
         const string form = "#tab-connect details form";
         await TypeAsync(page, form + " [name=name]", "mem");
@@ -481,13 +470,13 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
 
     /// <summary>너비마다 가로로 넘치지 않는다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
     [ReactTheory]
-    [InlineData("/v2", ".card-form")]
-    [InlineData("/v2/trash", ".trash-list li")]
-    [InlineData("/v2/settings#tab-general", "[data-profile]")]
-    [InlineData("/v2/settings#tab-work", "[data-workspace]")]
-    [InlineData("/v2/settings#tab-connect", "[data-tool]")]
-    [InlineData("/v2/settings#tab-decor", "[data-face]")]
-    [InlineData("/v2/settings#tab-data", "#backup")]
+    [InlineData("/", ".card-form")]
+    [InlineData("/?trash=1", ".trash-list li")]
+    [InlineData("/Settings#tab-general", "[data-profile]")]
+    [InlineData("/Settings#tab-work", "[data-workspace]")]
+    [InlineData("/Settings#tab-connect", "[data-tool]")]
+    [InlineData("/Settings#tab-decor", "[data-face]")]
+    [InlineData("/Settings#tab-data", "#backup")]
     public async Task Pages_FitEveryWidth(string path, string ready)
     {
         if (app.Store.All().All(r => r.DeletedAt is null))

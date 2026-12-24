@@ -3,7 +3,7 @@ import type { LimitsJson, RoomRow, SideJson } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { listTime } from "../shared/format";
 import { Icon } from "../shared/Icons";
-import { inApp, type Go } from "../shared/nav";
+import { inApp, roomPage, type Go } from "../shared/nav";
 import { useStoredSet } from "../shared/stored";
 import { LimitAlerts, Limits } from "./Limits";
 import { SearchHits } from "./Search";
@@ -20,7 +20,7 @@ const isRunning = (r: RoomRow) => r.activity === "Busy";
 const count = (n: number) => (n > 99 ? "99+" : String(n));
 
 interface ListProps {
-  rooms: RoomRow[] | null; error: string | null; side: SideJson | null; limits: LimitsJson | null; current: string | null; oldUrl: string;
+  rooms: RoomRow[] | null; error: string | null; side: SideJson | null; limits: LimitsJson | null; current: string | null;
   company: boolean; onCompany: (on: boolean) => void; search: RefObject<HTMLInputElement | null>;
   onPick: (id: string, line?: number) => void; onHide: () => void; onReload: () => void; go: Go;
 }
@@ -41,11 +41,11 @@ export function RoomList(p: ListProps) {
   return (
     <nav className="sidebar" aria-label="방 목록">
       <div className="side-head">
-        <a className="brand" href="/v2" onClick={link}>HB Chat</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
-        <a className="btn push new-room" href="/v2" onClick={link}><Icon name="plus" size={14} />새 방</a>
+        <a className="brand" href="/" onClick={link}>HB Chat</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
+        <a className="btn push new-room" href="/" onClick={link}><Icon name="plus" size={14} />새 방</a>
         <button type="button" className="btn hide-btn" title="방 목록 접기 (Ctrl+B)" aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
       </div>
-      {side?.cliBanner && <a className="side-banner warn" href="/v2/settings#cli" onClick={link}>{side.cliBanner}</a>}
+      {side?.cliBanner && <a className="side-banner warn" href="/Settings#cli" onClick={link}>{side.cliBanner}</a>}
       {p.limits && <LimitAlerts alerts={p.limits.alerts} />}
       {p.error && <p className="error-line side-error" role="alert">방 목록을 불러오지 못했어요 — {p.error}</p>}
       <input ref={p.search} type="search" className="field search" aria-label="검색" placeholder="방 · 대화 검색" maxLength={100} value={query} onChange={(e) => setQuery(e.target.value)}
@@ -62,9 +62,8 @@ export function RoomList(p: ListProps) {
       )}
       <Limits limits={p.limits} />
       <div className="side-foot">
-        <a href="/v2/trash" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>
-        <a href="/v2/settings" onClick={link}><Icon name="settings" size={14} />설정</a>
-        <a href={p.oldUrl} title="옛 화면으로 열기"><Icon name="external" size={14} />옛 화면</a>
+        <a href="/?trash=1" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>
+        <a href="/Settings" onClick={link}><Icon name="settings" size={14} />설정</a>
         <label className="push" title="지휘자 표정 · 스티커를 숨겨요 (이 브라우저만)">회사 <input type="checkbox" role="switch" className="switch" aria-label="회사 모드" checked={p.company} onChange={(e) => p.onCompany(e.target.checked)} /></label>
       </div>
     </nav>
@@ -150,7 +149,7 @@ function Room({ r, sub, current, picked, locked, onPick }: { r: RoomRow; sub?: b
   const on = r.id === current;
   const cls = `room${sub ? " sub" : ""}${on ? " on" : ""}${isWaiting(r) ? " waits" : isRunning(r) ? " runs" : ""}`;
   if (picked) return <label className={cls} data-room={r.id}><input type="checkbox" aria-label={`${r.title} 고르기`} checked={picked.has(r.id)} disabled={locked} onChange={() => onPick(r.id)} />{inner}</label>;
-  return <a href={`/v2/room/${r.id}`} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>;
+  return <a href={roomPage(r.id)} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>;
 }
 
 /** 고른 방들을 휴지통으로. 못 넣은 방(실행 중 등)은 까닭과 함께 고른 채로 남긴다. */
@@ -166,7 +165,7 @@ function TrashPicked({ rooms, hidden, busy, onBusy, onDone, onCancel, go }: { ro
     }
     onBusy(false);
     setFailed(why);
-    if (rooms.some((r) => !left.has(r.id) && location.pathname === `/v2/room/${r.id}`)) go("/v2"); // 넣는 동안 다른 방으로 갔으면 그대로
+    if (rooms.some((r) => !left.has(r.id) && location.pathname === roomPage(r.id))) go("/"); // 넣는 동안 다른 방으로 갔으면 그대로
     onDone(left);
   };
   return (

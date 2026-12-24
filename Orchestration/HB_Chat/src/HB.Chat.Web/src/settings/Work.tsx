@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { AppWritesJson, RoomTitleJson, UnityRowJson, WorkJson, WorkspaceRowJson } from "../api-types";
-import { inApp, type Go } from "../shared/nav";
+import { inApp, roomPage, type Go } from "../shared/nav";
 import { More, unityRule } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { AddForm, Loading, saveShown, Section, useSave, Warn, type SetData, type TabProps } from "./parts";
@@ -170,7 +170,7 @@ function RoomTitle({ r, busy, onSave, go }: { r: RoomTitleJson; busy: boolean; o
         <input className="field grow" name="title" aria-label={`${r.shown} 방 제목`} placeholder={r.shown} maxLength={200} value={now} onChange={(e) => setDraft(e.target.value)} />
         {now !== (r.title ?? "") && <button type="submit" className="btn primary" disabled={busy}>바꾸기</button>}
         <span className="muted note">{r.workspace} · {r.level}</span>
-        <a href={`/v2/room/${r.id}`} onClick={inApp(go)}>열기</a>
+        <a href={roomPage(r.id)} onClick={inApp(go)}>열기</a>
       </form>
     </li>
   );

@@ -36,7 +36,7 @@ public sealed partial class ProfileStore
     private bool _notifyBody;
     private string? _chromeBrowser;
 
-    /// <summary>화면 테마 (5차 a): 시스템 따름 · 밝게 · 디코 다크. 기본은 디코 다크 (결정 "모두 추천대로").</summary>
+    /// <summary>화면 테마 (5차 a): 시스템 따름 · 밝게 · 어둡게. 기본은 어둡게 (결정 "모두 추천대로").</summary>
     public const string ThemeSystem = "system", ThemeLight = "light", ThemeDiscord = "discord", DefaultTheme = ThemeDiscord;
     public static readonly IReadOnlyList<string> Themes = [ThemeSystem, ThemeLight, ThemeDiscord];
 

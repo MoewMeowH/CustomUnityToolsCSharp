@@ -26,10 +26,10 @@ public sealed class AppHeaderTests(ChatApp app) : IClassFixture<ChatApp>
             Assert.Equal(HttpStatusCode.OK, res.StatusCode);
             Assert.Equal(Widgets.PageCsp, Assert.Single(res.Headers.GetValues("Content-Security-Policy")));
         }
-        // 새 화면은 빌드하지 않았으면 404지만 헤더는 같다
-        foreach (var path in new[] { "/v2", "/v2/index.html", "/v2/room/" + room.Id })
+        // React 화면 (빌드하지 않았으면 옛 화면이지만 헤더는 같다)
+        foreach (var path in new[] { "/", "/v2", "/v2/index.html", "/Room/" + room.Id })
         {
-            using var res = await client.GetAsync(path);
+            using var res = await client.GetAsync(app.NewUrl(path));
             Assert.Equal(Widgets.PageCsp, Assert.Single(res.Headers.GetValues("Content-Security-Policy")));
         }
         Assert.Contains("frame-ancestors 'none'", Widgets.PageCsp); // 다른 페이지가 앱을 겹쳐 두고 승인 단추를 누르게 하지 못한다

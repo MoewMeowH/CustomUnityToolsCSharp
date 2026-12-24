@@ -185,7 +185,7 @@ public sealed class ProfileStoreTests : IDisposable
     [Fact]
     public void Theme_DefaultDiscord_ValidatesAndReloads()
     {
-        // 5차 a: 기본 디코 다크, 셋 중 하나만, 다시 읽기 · 파일의 이상한 값은 기본으로
+        // 5차 a: 기본 어둡게, 셋 중 하나만, 다시 읽기 · 파일의 이상한 값은 기본으로
         var store = New();
         Assert.Equal(ProfileStore.ThemeDiscord, store.Theme());
         Assert.NotNull(store.SetTheme("dark"));

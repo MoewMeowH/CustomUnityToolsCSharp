@@ -41,6 +41,9 @@ public sealed class PermissionLevelConverter : System.Text.Json.Serialization.Js
 /// </summary>
 public sealed class ChatOptions
 {
+    /// <summary>"old"면 옛 화면(Razor)을 연다. 비우면 React 화면 — 빌드하지 않았으면 그때도 옛 화면.</summary>
+    public string? Screen { get; set; }
+
     /// <summary>claude 실행 파일. 비우면 PATH에서 claude.exe를 찾고, 없으면 공식 설치 자리 %USERPROFILE%\.local\bin.</summary>
     public string? ClaudePath { get; set; }
 

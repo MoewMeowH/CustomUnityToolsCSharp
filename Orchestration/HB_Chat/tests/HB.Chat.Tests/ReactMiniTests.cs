@@ -17,7 +17,7 @@ public sealed class ReactMiniTests(ChatApp app, ChatBrowser browser) : IClassFix
     }
 
     private Task<ChatPage> OpenAsync(Room room, int width = 364, int height = 491) =>
-        browser.OpenAsync(new Uri(app.BaseAddress, $"/v2/room/{room.Id}?view=mini"), width, height, ".hdr-title");
+        browser.OpenAsync(app.NewUrl($"/Room/{room.Id}?view=mini"), width, height, ".hdr-title");
 
     /// <summary>요소가 대화 칸 · 창 안에 온전히 보인다.</summary>
     private static string Inside(string selector) => $"(() => {{ const r = document.querySelector('{selector}')?.getBoundingClientRect(), f = document.querySelector('.feed').getBoundingClientRect(); " +

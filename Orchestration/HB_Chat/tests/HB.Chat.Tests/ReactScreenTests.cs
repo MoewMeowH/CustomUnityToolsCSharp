@@ -121,7 +121,7 @@ public sealed class ReactTheoryAttribute : TheoryAttribute
     public ReactTheoryAttribute() => Skip = ReactBuild.WhyNot;
 }
 
-/// <summary>React 화면(/v2)을 실제 브라우저로. 빌드하지 않았거나 브라우저가 없으면 건너뛰고, 빌드가 원본보다 옛것이면 실패한다.</summary>
+/// <summary>React 화면을 실제 브라우저로. 빌드하지 않았거나 브라우저가 없으면 건너뛰고, 빌드가 원본보다 옛것이면 실패한다.</summary>
 public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
 {
     [ReactFact]
@@ -164,7 +164,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     /// <summary>끝난 카드 줄 · 답 말풍선은 턴이 끝나 기록을 받으면 사라진다 — 기록을 조금 늦게 받게 하고, 지나간 것을 window.done에 적어 둔다.</summary>
     internal static async Task<ChatPage> OpenRoomAsync(ChatBrowser browser, ChatApp app, string id)
     {
-        var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + id), 1440, 900, ".hdr-title");
+        var page = await browser.OpenAsync(app.NewUrl("/Room/" + id), 1440, 900, ".hdr-title");
         await page.EvalAsync("(() => { const real = fetch; window.fetch = async (u, o) => { if (String(u).includes('MessagesJson')) await new Promise(r => setTimeout(r, 200)); return real(u, o); }; window.done = []; const seen = new WeakSet(); new MutationObserver(() => document.querySelectorAll('.done-line, .msg.answer').forEach(e => { " +
             "if (!seen.has(e)) { seen.add(e); window.done.push(e.textContent + (e.matches('.denied') ? ' [거절]' : '')); } })).observe(document.body, { childList: true, subtree: true }); })()");
         return page;

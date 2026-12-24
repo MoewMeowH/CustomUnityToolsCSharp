@@ -13,13 +13,12 @@ import { useLive, useMedia } from "./shared/useLive";
 type Place = { view: "home" | "trash" | "settings"; room: null; hash: string } | { view: "room"; room: string; hash: string };
 
 function placeInUrl(): Place {
-  const room = /^\/v2\/room\/([^/]+)/.exec(location.pathname)?.[1];
+  const room = /^\/Room\/([^/]+)/i.exec(location.pathname)?.[1];
   const { hash } = location;
   if (room) return { view: "room", room, hash };
-  return { view: location.pathname === "/v2/trash" ? "trash" : location.pathname === "/v2/settings" ? "settings" : "home", room: null, hash };
+  const trash = ["1", "true"].includes(new URLSearchParams(location.search).get("trash") ?? "");
+  return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : trash ? "trash" : "home", room: null, hash };
 }
-
-const oldUrls = { home: "/", trash: "/?trash=1", settings: "/Settings" };
 
 function useTheme() {
   const load = useCallback(() => {
@@ -72,14 +71,14 @@ export function App() {
     setListOpen(false);
   };
   const pick = (id: string | null, line?: number) => {
-    go(id ? roomPage(id) : "/v2");
+    go(id ? roomPage(id) : "/");
     if (line !== undefined) setReveal({ line });
   };
   const onList = () => showList(narrow ? !listOpen : true);
   const page = { onList, onRooms: load, onTheme: loadTheme };
   return (
     <div className={`app${mini ? " mini" : ""}${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}`}>
-      {!mini && <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room} oldUrl={place.view === "room" ? `/Room/${place.room}` : oldUrls[place.view]}
+      {!mini && <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room}
         company={company} onCompany={setCompany} search={search} onPick={pick} onHide={() => showList(false)} onReload={load} go={go} />}
       {listOpen && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
       {place.view === "room"

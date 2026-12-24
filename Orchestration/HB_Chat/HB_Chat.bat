@@ -40,8 +40,12 @@ if not exist "%PROJ_DIR%\HB.Chat.csproj" (
     exit /b 1
 )
 
-rem The new screen is optional for now: a missing Node or a failed build only warns.
+rem A missing Node or a failed screen build only warns: the last good build stays, or the old screen opens.
 call "%~dp0src\HB.Chat.Web\build.cmd"
+if errorlevel 1 (
+    echo [WARN] The new screen was not built. Starting with the last good build of it, or with the old screen if there is none. See the messages above.
+    timeout /t 10
+)
 
 echo [Build] HB Chat...
 dotnet build "%PROJ_DIR%\HB.Chat.csproj" -c %CONFIGURATION% --nologo -v q

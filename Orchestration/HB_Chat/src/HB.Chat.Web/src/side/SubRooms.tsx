@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { RoomRow, SubRoomJson, SubRoomsJson } from "../api-types";
 import { stateText } from "../rooms/RoomList";
 import { shortTime } from "../shared/format";
-import { inApp } from "../shared/nav";
+import { inApp, roomPage } from "../shared/nav";
 import { useAction } from "../shared/useAction";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { Subscribe } from "./live";
@@ -51,7 +51,7 @@ function Sub({ r, row, onPick }: { r: SubRoomJson; row: RoomRow | undefined; onP
   const tone = row?.activity === "Approval" ? "warn-text" : state === "실패" ? "err" : row?.activity === "Busy" ? "ok" : "muted";
   return (
     <li data-sub={r.id}>
-      <div className="sub-top"><b className="cut" title={row?.title ?? r.title}>{row?.title ?? r.title}</b><span className={tone}>{state}</span><a className="btn push" href={`/v2/room/${r.id}`} onClick={inApp(() => onPick(r.id))}>열기</a></div>
+      <div className="sub-top"><b className="cut" title={row?.title ?? r.title}>{row?.title ?? r.title}</b><span className={tone}>{state}</span><a className="btn push" href={roomPage(r.id)} onClick={inApp(() => onPick(r.id))}>열기</a></div>
       <div className="muted">
         {r.levelName}
         {r.branch && <> · <span className="mono">{r.branch}</span> · {r.ahead == null ? "커밋 수를 읽지 못함" : r.ahead ? `커밋 ${r.ahead}개` : "커밋 없음"}</>}

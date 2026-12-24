@@ -86,7 +86,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
 
     private async Task<ChatPage> OpenAsync(Room room, string tab)
     {
-        var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+        var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, ".hdr-title");
         await ReactScreenTests.TabAsync(page, tab);
         return page;
     }
@@ -127,7 +127,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.EvalAsync("document.querySelector('[data-tab=runs]').focus()");
         await KeyAsync(page, "[data-tab=runs]", "Escape");
         await page.WaitForAsync("document.querySelector('.dock-host').hidden && document.activeElement.matches('.dock-btn')", "Esc로 닫고 초점은 단추로");
-        await using var read = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + app.Room("읽기 방").Id), 1440, 900, ".hdr-title");
+        await using var read = await browser.OpenAsync(app.NewUrl("/Room/" + app.Room("읽기 방").Id), 1440, 900, ".hdr-title");
         Assert.True(await read.EvalAsync<bool>("document.querySelector('.dock-host').hidden"));
         await ClickAsync(read, ".dock-btn");
         await read.WaitForAsync("document.querySelector('[data-tab=runs]').ariaSelected === 'true' && !document.querySelector('#panel-runs').hidden", "기억한 탭");
@@ -471,7 +471,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.False(await page.EvalAsync<bool>("[...document.querySelectorAll('.msg.user')].some(e => e.textContent.includes('하위 방 보고'))"));
         if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } folder) await page.ScreenshotAsync(Path.Combine(folder, "subs-relay.png"));
         await ClickAsync(page, $"[data-sub=\"{sub.Id}\"] a");
-        await page.WaitForAsync($"location.pathname === '/v2/room/{sub.Id}' && !document.querySelector('[data-tab=subs]')", "하위 방으로");
+        await page.WaitForAsync($"location.pathname === '/Room/{sub.Id}' && !document.querySelector('[data-tab=subs]')", "하위 방으로");
         page.AssertNoErrors();
     }
 
@@ -533,7 +533,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
             await ClickAsync(first, "[data-tab=docs]");
             await first.WaitForAsync("document.querySelector('.dock-host').hidden", "접힘");
         }
-        await using var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, ".hdr-title");
         const string icons = "[...document.querySelectorAll('.dock-rail [role=tab]')].map(t => t.dataset.tab).join()";
         const string expanded = "document.querySelector('[data-tab=mcp]').getAttribute('aria-expanded')";
         await page.WaitForAsync("document.querySelector('.dock-host').hidden && document.querySelector('[data-tab=browser]')", "접힌 채 브라우저 아이콘");
