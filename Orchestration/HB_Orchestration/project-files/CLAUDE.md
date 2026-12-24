@@ -1,37 +1,40 @@
+<!-- HB_Orchestration의 project-files/RULES.src.md에서 만든 파일 — 직접 고치지 않는다 (tools/build_rules.py) -->
 # 프로젝트 지침
 
 리뷰할 때(지휘자 검토 · `/self-review` · `/cross-review`)는 `REVIEW_GUIDELINES.md`를 읽고 그 기준을 따른다.
 
 ## 외부 에이전트 (hb-orchestration MCP)
 
-너(Claude)는 지휘자다. 외부 에이전트(GPT·Gemini·로컬)는 `run_mode`로만 부른다.
+너는 지휘자다. 외부 에이전트(GPT · Gemini)는 `run_mode`로만 부른다.
 모드 이름은 `{종류}_{등급}`(lite · main · high — high는 비싸거나 두 회사 동시), 단계 모드는 `{종류}_{단계}`다. 모를 때만 `list_modes`를 부른다.
-**`run_mode`를 부르기 전에 `/mode` 명령 파일(`.claude/commands/mode.md`)의 "run_mode 공통 규칙"을 읽는다**. `design_high` · `research_main` · `crash_main` · `work_main`은 같은 파일 "모드별 절차"도, 모델 교체(사용자가 명시적으로 요청했을 때만)는 "에이전트(모델) 교체"도.
+**`run_mode`를 부르기 전에 `.claude/commands/mode.md`의 "run_mode 공통 규칙"을 읽는다**. `design_high` · `research_main` · `crash_main` · `work_main` · `perf_*`와 모델 교체(사용자가 명시적으로 요청했을 때만)는 `.claude/commands/mode-steps.md`의 해당 절도.
 
 ### 언제 부르나 — 기본은 부르지 않는다
 
-* 리뷰: 50줄 이상 변경, 스레딩/비동기/메모리 관련 변경, 사용자가 교차 리뷰를 요청했을 때 — **자동으로 부르지 않고 사용자에게 묻는다**. 선택지 · 추천은 `/self-review` 명령 파일의 "리뷰 고르기"를 읽고 보인다. 사용자가 명령을 직접 입력했으면 묻지 않는다. `review_*` 모드는 `/cross-review`로만 부른다.
-* `/self-review` · `/cross-review` · `/preflight`는 자동 호출을 꺼 두었다 — 사용자가 고르면 명령 파일을 Read 해서 따른다 (`Skill` 도구로는 거절된다).
-* 설계 결정(두 가지 이상 방식 중 선택)은 `design_*`, 핫패스 · 할당 · 동기화가 걸린 변경은 `perf_*`. 등급은 무게대로 — `high`는 되돌리기 어려운 것 · 사용자가 명시적으로 요청한 것만. 여러 파일 · 구조를 바꾸는 큰 작업은 `/preflight`를 제안한다 (`preflight_*` 모드는 그 명령으로만).
-* 사용자가 요청했을 때만: `research_main`(기능 · 도구 조사) · `crash_main`(크래시 조사, 마무리 `crash_check`) · `parallel_main` · `work_main`(외부 에이전트가 HB_Chat 방 작업 폴더에 직접 씀, 되돌리기 `work_revert`).
+* 리뷰: 50줄 이상 변경, 스레딩/비동기/메모리 관련 변경, 사용자가 교차 리뷰를 요청했을 때 — **자동으로 부르지 않고 사용자에게 묻는다**. 선택지 · 추천은 `.claude/commands/self-review.md`의 "리뷰 고르기"를 읽고 보인다. `review_*` 모드는 사용자가 교차 리뷰를 골랐을 때 `.claude/commands/cross-review.md` 절차로만 부른다.
+* `/self-review` · `/cross-review` · `/preflight`는 자동 호출을 꺼 두었다 — 사용자가 고르면 명령 파일을 Read 해서 따른다 (`Skill` 도구로는 거절된다). 사용자가 명령을 직접 입력했으면 묻지 않는다.
+* 설계 결정(두 가지 이상 방식 중 선택)은 `design_*`, 핫패스 · 할당 · 동기화가 걸린 변경은 `perf_*`. 등급은 무게대로 — `high`는 되돌리기 어려운 것 · 사용자가 명시적으로 요청한 것만.
+* 사용자가 요청했을 때만: `research_main`(기능 · 도구 조사) · `crash_main`(크래시 조사, 마무리 `crash_check`) · `parallel_main`.
+* `work_main`(외부 에이전트가 HB_Chat 방 작업 폴더에 직접 씀, 되돌리기 `work_revert`)도 사용자가 요청했을 때만.
+* 여러 파일 · 구조를 바꾸는 큰 작업은 `/preflight`를 제안한다 (`preflight_*` 모드는 그 명령으로만).
 * 사소한 변경, 단순 질문에는 쓰지 않는다.
 
 ### input — 독립성
 
-외부 에이전트 · API 리뷰 · 서브에이전트에게 가는 글 모두에 적용한다.
+외부 에이전트 · Codex 리뷰(`sub_*`) · 서브에이전트에게 가는 글 모두에 적용한다.
 * 너의 리뷰·결론·선호를 넣지 않는다. 목적, 의도, 제약, 자료만.
   * 검증 결과도 결론이다 — "시험 N개 통과 · 실측했다 · 안전하다 · 문제없다 · ~라서 괜찮다"를 넣지 않는다. 리뷰어가 코드에서 확인할 수 있는 사실은 쓰지 않는다 (확인은 리뷰어 일이다 — 넣으면 그 부분을 덜 의심한다).
   * 코드로 알 수 없는 실측값(외부 도구 버전 · 측정 수치)은 값만 쓰고 결론 문장을 붙이지 않는다 (예: "codex 0.165.0" O, "그래서 격리됨" X).
   * 의도는 "무엇을 바꾸려는지"만 — 사용자 결정은 원문 인용, "왜 맞는지"는 쓰지 않는다.
-  * 결함 리뷰(review_* · perf_* · sub_self · sub_perf · sub_security · 검토형 서브에이전트)에는 요청 · 계획서 원문을 넣지 않는다 — 넣으면 "계획대로인가"로 쏠린다. 원문 자료는 방향 리뷰(`/self-review direction`)에만. 한 리뷰어에 둘 다 줘야 하면 input 첫 줄에 "코드 결함 찾기가 먼저, 원문은 결함인가 의도인가를 가를 때만 참고"를 쓴다.
-* **diff는 파일로**: 리뷰 대상이 변경(diff)이면 `git diff`(새 파일 포함 — 미추적 파일은 `git add -N` 뒤)를 `review_tmp/<날짜>_<주제>.diff`로 만들어 `context` **첫 항목**(파일 전체 범위)으로 넘긴다. input에 diff 본문을 다시 쓰지 않는다. 리뷰가 끝나면 지운다.
-* 너의 리뷰는 결과를 보기 전에 먼저 완성한다.
+  * 결함 리뷰(review_* · perf_* · sub_self · sub_perf · sub_security · 검토형 서브에이전트)에는 요청 · 계획서 원문을 넣지 않는다 — 넣으면 "계획대로인가"로 쏠린다. 원문 자료는 방향 리뷰(`sub_direction`)에만. 한 리뷰어에 둘 다 줘야 하면 input 첫 줄에 "코드 결함 찾기가 먼저, 원문은 결함인가 의도인가를 가를 때만 참고"를 쓴다.
+* **diff는 파일로**: 리뷰 대상이 변경(diff)이면 `python -I .claude/scripts/review_prep.py <주제>`가 만든 `review_tmp/<날짜>_<주제>.diff`를 `context` **첫 항목**(파일 전체 범위)으로 넘긴다 — 인덱스를 건드려 손으로 만들지 않는다. input에 diff 본문을 다시 쓰지 않는다. 리뷰가 끝나면 지운다.
+* 너의 리뷰는 결과를 보기 전에 먼저 완성한다. 외부 에이전트 결과를 판정 · 승인으로 쓰지 않는다.
 
 ## 서브에이전트 (Claude Code)
 
 외부 에이전트를 대신하지 않는다 (교차 리뷰의 가치는 다른 회사 모델의 시선). 사용자가 `/self-review`를 고른 경우만 교차 리뷰(`review_*`) 없이 끝낸다.
-* 검토형(self · perf · security · direction)은 기본이 API 리뷰(`sub_*` — Codex CLI 구독, 한도 소진이면 대체 없이 실패). 서브에이전트는 `/self-review sub …`로 고르거나 `[실패] Quota` 때 대신 쓴다. `/cross-review`에서는 외부 리뷰의 sol(`review_main` · `review_high`)도 Codex라 지휘자 쪽 리뷰어는 서브에이전트로 한다.
-* **서브에이전트를 부르기 전에 `/self-review` 명령 파일의 "서브에이전트 공통 규칙"을 읽는다** — 정의 · `subagent_in/` 입력 복사 · 실수 목록 · 결과 형식 검사.
+* 검토형(self · perf · security · direction)은 기본이 Codex 리뷰(`sub_*` — Codex CLI 구독, 한도 소진이면 대체 없이 실패). 서브에이전트는 `/self-review sub …`로 고르거나 `[실패] Quota` 때 대신 쓴다. `/cross-review`에서는 외부 리뷰의 sol(`review_main` · `review_high`)도 Codex라 지휘자 쪽 리뷰어는 서브에이전트로 한다.
+* **서브에이전트를 부르기 전에 `.claude/commands/subagent-rules.md`를 읽는다** — 정의 · `subagent_in/` 입력 준비 · 실수 목록 · 결과 형식 검사.
 * 서브에이전트 결과를 판정·승인으로 쓰지 않는다.
 * 단순 · 순차 · 한 파일 작업은 직접 한다. 서브에이전트는 병렬로 돌릴 수 있거나 맥락을 떼어 둬야 할 때만 부른다.
 
@@ -63,8 +66,9 @@
     계획서 없이 진행하던 작업이면 리뷰 전에 계획서를 만들고 맨 위에 "사후 작성"이라고 표시한다.
 * 자리: 계획서 · 작업 로그 · 색인은 작업 대상 **프로젝트 폴더**의 `docs/` 아래에 둔다. 프로젝트 폴더는 저장소 루트다 — 한 저장소에 프로젝트가 여럿이면 그 프로젝트의 폴더 (목록은 `PROJECT.md`).
 * 그 밖의 작은 수정은 같은 프로젝트 폴더의 색인 `docs/worklog.md` "작은 수정" 절에 한 줄만 남긴다.
-* 승인 전에는 코드를 고치지 않는다. 위험 실측(HB_Chat 설정에서 실측 전용으로 표시한 Unity 프로젝트 · scratchpad)은 예외 — 끝나면 되돌린다 (`/record-rules` 1단계).
-* **계획서 · 작업 로그 · 색인을 쓰기 전에 `/record-rules` 명령 파일(`.claude/commands/record-rules.md`)의 "계획서와 작업 로그"를 읽는다** — 단계별 절차 · 계획서 구성 · 결정 · 결과 · 색인.
+* 승인 전에는 코드를 고치지 않는다.
+  * 위험 실측(HB_Chat 설정에서 실측 전용으로 표시한 Unity 프로젝트 · scratchpad)은 예외 — 끝나면 되돌린다 (`/record-rules` 1단계).
+* **계획서 · 작업 로그 · 색인을 쓰기 전에 `.claude/commands/record-rules.md`의 "계획서와 작업 로그"를 읽는다** — 단계별 절차 · 계획서 구성 · 결정 · 결과 · 색인.
 * 코드 주석 · git에 올라가는 문서(README · 명령 · 에이전트 정의 등)에는 계획서 · 작업 로그를 참조하지 않는다 ("계획서 …", "작업 로그 …", `docs/plans/…`) — `docs/`는 git 밖이라 다른 사람 · 리뷰어 사본에서는 볼 수 없다. 필요한 결정 · 까닭은 그 자리에 한 줄로 적는다.
 
 ## Unity 테스트 (Unity CLI)
@@ -76,7 +80,7 @@
 
 자주 하는 실수는 대상별로 나눠 적는다: 지휘자는 프로젝트 루트 `MISTAKES.md`(이 파일 맨 끝에서 불러온다), 서브에이전트는 `.claude/mistakes/`, 외부 에이전트는 HB_Orchestration `project-files/prompts/`.
 * 언제 적나: 사용자가 고쳐 준 것, 같은 실수가 두 번 나온 것, 기각한 지적이 같은 패턴으로 되풀이된 것.
-* 적기 전에 `/record-rules` 명령 파일의 "실수 기록"을 읽는다 — 자리별 형식 · 서식.
+* 적기 전에 `.claude/commands/record-rules.md`의 "실수 기록"을 읽는다 — 자리별 형식 · 서식.
 
 ## Compact instructions
 

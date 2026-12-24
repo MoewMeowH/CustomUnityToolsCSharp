@@ -16,6 +16,16 @@ def run(*args: str, cwd: str) -> tuple[int, str]:
     return r.returncode, (r.stdout + r.stderr).decode('utf-8', 'replace')
 
 
+def run_failing(*args: str, cwd: str) -> tuple[int, str]:
+    """둘째 복사에서 디스크 오류가 난 것처럼 돌린다."""
+    body = (f'import shutil, sys; sys.dont_write_bytecode = True; sys.path.insert(0, {HERE!r}); import subagent_copy as c\n'
+            'real, calls = shutil.copyfile, []\n'
+            'def flaky(s, d):\n    calls.append(d)\n    if len(calls) > 1: raise OSError("simulated")\n    return real(s, d)\n'
+            'shutil.copyfile = flaky\nsys.argv = ["subagent_copy.py", *sys.argv[1:]]; c.main()')
+    r = subprocess.run([sys.executable, '-I', '-c', body, *args], capture_output=True, cwd=cwd)
+    return r.returncode, (r.stdout + r.stderr).decode('utf-8', 'replace')
+
+
 def expect(name: str, cond: bool, detail: str = '') -> None:
     global ok
     ok &= cond
@@ -45,8 +55,41 @@ try:
     expect('subagent_in 밖은 실패', code == 1 and 'subagent_in' in out, out)
     code, out = run('--out', 'subagent_in/../x', 'src/a.diff', cwd=tmp)
     expect("'..'은 실패", code == 1, out)
-    code, out = run('--out', 'subagent_in/r4', 'src/b', cwd=tmp)
-    expect('폴더는 실패', code == 1 and 'subagent_copy_tracked' in out, out)
+    os.makedirs(os.path.join(src, 'b', 'deep'))
+    with open(os.path.join(src, 'b', 'deep', 'CLAUDE.md'), 'w', encoding='utf-8') as f:
+        f.write('# 지시\n')
+    code, out = run('--out', 'subagent_in/r4', 'src/a.diff', 'src/b', cwd=tmp)
+    expect('폴더는 이름 아래에 구조 그대로 · CLAUDE.md는 .txt로', code == 0
+           and all(os.path.isfile(os.path.join(tmp, 'subagent_in', 'r4', *p)) for p in (('a.diff',), ('b', 'a.diff'), ('b', 'deep', 'CLAUDE.md.txt')))
+           and not os.path.exists(os.path.join(tmp, 'subagent_in', 'r4', 'b', 'deep', 'CLAUDE.md')), out)
+    os.makedirs(os.path.join(src, 'empty'))
+    code, out = run('--out', 'subagent_in/r4b', 'src/empty', cwd=tmp)
+    expect('빈 폴더 · 없는 파일은 실패', code == 1 and '비어' in out and run('--out', 'subagent_in/r4c', 'src/no', cwd=tmp)[0] == 1, out)
+    if os.name == 'nt':
+        subprocess.run(['cmd', '/c', 'mklink', '/J', os.path.join(src, 'b', 'link'), os.path.join(src, 'empty')], capture_output=True, check=True)
+        code, out = run('--out', 'subagent_in/r4d', 'src/b', cwd=tmp)
+        expect('폴더 안 junction은 실패', code == 1 and '링크' in out and not os.path.exists(os.path.join(tmp, 'subagent_in', 'r4d')), out)
+        os.rmdir(os.path.join(src, 'b', 'link'))
+        subprocess.run(['cmd', '/c', 'mklink', '/J', os.path.join(src, 'blink'), os.path.join(src, 'b')], capture_output=True, check=True)
+        code, out = run('--out', 'subagent_in/r4e', 'src/blink', cwd=tmp)
+        expect('넘긴 폴더 자체가 junction이어도 실패', code == 1 and '링크' in out and not os.path.exists(os.path.join(tmp, 'subagent_in', 'r4e')), out)
+        os.rmdir(os.path.join(src, 'blink'))
+    code, out = run_failing('--out', 'subagent_in/r4f/x', 'src/a.diff', 'src/b', cwd=tmp)
+    expect('도중 실패면 만든 빈 폴더도 지움 · 있던 폴더는 둠', code == 1 and 'simulated' in out and not os.path.exists(os.path.join(tmp, 'subagent_in', 'r4f'))
+           and os.path.isdir(os.path.join(tmp, 'subagent_in', 'r4')), out)
+
+    # 폴더째 넘길 때: 비밀 모양 이름 · .git은 빼고 알리고, 하네스가 읽는 폴더 이름(.claude 등)은 바꾼다
+    for parts, body in ((('.env',), 'K=1\n'), (('app.pem',), 'k\n'), (('.git', 'HEAD'), 'ref\n'), (('.claude', 'commands', 'x.md'), 'x\n'), (('src', 'm.cs'), 'm\n')):
+        os.makedirs(os.path.dirname(os.path.join(src, 'mix', *parts)), exist_ok=True)
+        with open(os.path.join(src, 'mix', *parts), 'w', encoding='utf-8') as f:
+            f.write(body)
+    code, out = run('--out', 'subagent_in/r4g', 'src/mix', cwd=tmp)
+    box = os.path.join(tmp, 'subagent_in', 'r4g', 'mix')
+    got = sorted(os.path.relpath(os.path.join(d, n), box).replace('\\', '/') for d, _, names in os.walk(box) for n in names)
+    expect('비밀 이름 · .git은 빼고 .claude는 이름 바꿈', code == 0 and got == ['.claude-files/commands/x.md', 'src/m.cs'], out + str(got))
+    expect('뺀 것을 알림', '뺀 것' in out and 'mix/.env' in out and 'mix/app.pem' in out and 'mix/.git' in out, out)
+    code, out = run('--out', 'subagent_in/r4h', 'src/mix/.claude', cwd=tmp)
+    expect('.claude를 바로 넘겨도 이름 바꿈', code == 0 and os.path.isfile(os.path.join(tmp, 'subagent_in', 'r4h', '.claude-files', 'commands', 'x.md')), out)
     code, out = run('--out', 'subagent_in/r5', '--agent', '../x', 'src/a.diff', cwd=tmp)
     expect('이상한 서브에이전트 이름은 실패', code == 1, out)
 

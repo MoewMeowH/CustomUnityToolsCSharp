@@ -84,7 +84,7 @@ def check(data: dict) -> None:
     if problem is None:
         return
     detail = (f"서브에이전트 {agent}({data.get('agent_id') or '?'}) 결과가 형식을 어겼다: {problem}. "
-              '결과를 그대로 쓰지 말고 사용자에게 알린다 (/self-review "서브에이전트 공통 규칙" 결과 형식 검사).')
+              '결과를 그대로 쓰지 말고 사용자에게 알린다 (.claude/commands/subagent-rules.md "부르기 · 결과").')
     log_warning('H10', 'subagent-format', detail)
     add_pending(data.get('session_id') or '', detail)
 

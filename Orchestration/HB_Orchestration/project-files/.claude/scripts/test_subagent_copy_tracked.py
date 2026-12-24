@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 sys.stdout.reconfigure(encoding='utf-8')
+sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import subagent_copy_tracked as sct  # noqa: E402
@@ -54,7 +55,7 @@ try:
     files = {
         'src/A.cs': 'class A {}', 'src/B.txt': 'note', 'src/SecretStore.cs': 'class S {}',
         'CLAUDE.md': 'rules', 'sub/CLAUDE.md': 'rules', 'MISTAKES.md': 'm',
-        'PROJECT.md': 'p', 'AGENTS.md': 'a', '.claude/x.md': 'c', '.codex/config.toml': 'c', 'review_tmp/a.diff': 'd',
+        'PROJECT.md': 'p', 'PROJECT_DIRECTION.md': 'pd', 'AGENTS.md': 'a', 'sub/RULES.src.md': 'src', '.claude/x.md': 'c', '.codex/config.toml': 'c', 'review_tmp/a.diff': 'd',
         'subagent_in/old/a.cs': 'o', 'docs/plans/p.md': 'plan', 'docs/worklog/w.md': 'log', 'docs/worklog.md': 'idx',
         'docs/README.md': 'keep', '.mcp.json': '{}', 'appsettings.local.json': '{}', 'cert.pfx': 'k', '.env': 'K=1',
         'credentials.json': '{}', 'secrets.yaml': 'k', 'Android.keystore': 'k',
@@ -98,7 +99,7 @@ try:
     check('text: 코드 · 글 복사', have('src/A.cs') and have('src/B.txt') and have('docs/README.md'))
     check('intent-to-add · 새 파일 포함, 무시 파일 · 지워진 파일 없음',
           have('src/New.cs') and have('untracked.cs') and not have('ignored/I.cs') and not have('gone.cs'))
-    check('독립성 파일 뺌', not any(have(r) for r in ['CLAUDE.md', 'sub/CLAUDE.md', 'MISTAKES.md', 'PROJECT.md', 'AGENTS.md',
+    check('독립성 파일 뺌', not any(have(r) for r in ['CLAUDE.md', 'sub/CLAUDE.md', 'MISTAKES.md', 'PROJECT.md', 'PROJECT_DIRECTION.md', 'AGENTS.md', 'sub/RULES.src.md',
                                                   '.claude/x.md', '.codex/config.toml', 'review_tmp/a.diff', 'subagent_in/old/a.cs',
                                                   'docs/plans/p.md', 'docs/worklog/w.md', 'docs/worklog.md', 'docs/work-orders/w.md',
                                                   'docs/preflight/x/p1_A.md']))

@@ -317,7 +317,7 @@ def end_turn(session: str) -> None:
 
 def turn_ended(session: str, since: float) -> bool:
     try:
-        return os.path.getmtime(turn_path(session)) >= since
+        return os.path.getmtime(turn_path(session)) >= since - 0.001  # 같은 순간이면 반올림으로 조금 이르게 읽힌다
     except OSError:
         return False
 

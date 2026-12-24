@@ -561,7 +561,7 @@ try:
     expect('H4 태그 없으면 형식 검사 안 함', h3('design_lite', '이유', '자유 형식'), 0)
     expect('H4 지적 없음', h3('review_main', tag, '## 읽은 파일\n- subagent_in/x\n'), 2, "'## 지적'")
     expect('H4 perf_main 원문 형식', h3('perf_main', tag, good), 0)
-    expect('H4 perf_main 요약 (안내에 /mode)', h3('perf_main', tag, '## 지적\n- C1 요약'), 2, '/mode 3단계')
+    expect('H4 perf_main 요약 (안내에 절차 자리)', h3('perf_main', tag, '## 지적\n- C1 요약'), 2, 'mode-steps.md "perf_main"')
     # 2026-10-22 '## 비고' 칸: 읽은 파일 검사는 그대로, 비고는 경로 검사 안 함
     explain = '- 폴더 안에서 Grep으로 StepResult 정의를 찾았으나 없었다.\n'
     expect('H4 비고 칸의 설명 줄', h3('review_main', tag, good + '## 비고\n' + explain), 0)
@@ -1247,6 +1247,26 @@ try:
             f.write(disk)
         return h12(tool, dict(ti, file_path=path))
 
+    # 방향서(구현: 사용자): 절 구성 대신 요구 사항 번호 꼴을 본다
+    guide12 = os.path.join(proj12, 'docs', 'plans', '2026-12-24_방향서.md')
+    GUIDE12 = '# 방향서: x\n\n구현: 사용자\n\n## 목적\n- R 없는 줄\n\n## 요구 사항\n### 묶음\nR1. 체력이 0이 되면 부활한다\n  이어 쓴 줄\nR2. 3초 뒤\n\n## 테스트 항목\n- R1 — 손으로\n'
+    expect_true('H12 방향서 맞음은 조용 (계획서 절 없어도)', written(guide12, 'Write', {'content': GUIDE12}, GUIDE12) == (0, ''), '')
+    for label, disk, want in (('요구 줄 꼴', GUIDE12.replace('R2. 3초', '- R2: 3초'), '꼴이 아니다'), ('번호 건너뜀', GUIDE12.replace('R2.', 'R3.'), 'R1 · R3'),
+                              ('번호 겹침', GUIDE12.replace('R2.', 'R1.'), 'R1 · R1'), ('절 없음', GUIDE12.replace('## 요구 사항', '## 요구'), '절이 없다'),
+                              ('빈 절', GUIDE12.split('### 묶음')[0], '비어 있다'), ('구현 줄 굵게', GUIDE12.replace('구현: 사용자', '**구현**: 사용자'), '그대로 있어야')):
+        code, out = written(guide12, 'Write', {'content': disk}, disk)
+        expect_true(f'H12 방향서 {label}', code == 0 and '방향서' in out and want in out and '절이 없다: 요약' not in out, out)
+    code, out = written(guide12, 'Edit', {'old_string': 'a', 'new_string': 'b'}, GUIDE12.replace('R2.', 'R4.'))
+    expect_true('H12 방향서는 Edit 뒤에도 봄', 'R1 · R4' in out, out)
+    for label, line in (('제목이 방향서로 시작하는 계획서', '# 방향서 검사 넣기'), ('구현: 사용자 화면…으로 이어지는 줄', '구현: 사용자 화면 고치기')):
+        disk = line + '\n\n' + FULL
+        expect_true(f'H12 방향서 아님: {label}', written(plan12, 'Write', {'content': disk}, disk) == (0, ''), '')
+    wide = GUIDE12.replace('# 방향서: x', '# x').replace('구현: 사용자', '구현\uff1a 사용자')
+    code, out = written(guide12, 'Write', {'content': wide}, wide)
+    expect_true('H12 전각 콜론도 방향서로 봄', '그대로 있어야' in out and '절이 없다: 요약' not in out, out)
+    late = FULL + '\n' * 20 + '- 구현: 사용자 방향서 이야기\n'
+    expect_true('H12 본문에 구현: 사용자를 말한 계획서는 방향서 아님', written(plan12, 'Write', {'content': late}, late) == (0, ''), '')
+
     mist = os.path.join(proj12, 'MISTAKES.md')
     HEAD12 = '# x\n\n<!--\n서식: 한 줄에 하나\n- 예시 줄은 항목이 아니다 (YYYY-MM-DD, 출처)\n-->\n\n'
     good = '- 하지 말 것 → 대신 할 것 (2026-11-20, 사용자 지적)'
@@ -1285,7 +1305,8 @@ import hook_common  # noqa: E402
 
 repo14 = tempfile.mkdtemp(prefix='hb-gate-')
 bare14 = tempfile.mkdtemp(prefix='hb-gate-remote-')
-env14 = dict(os.environ, CLAUDE_PROJECT_DIR=repo14, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
+env14 = dict(os.environ, CLAUDE_PROJECT_DIR=repo14, GIT_AUTHOR_NAME=os.path.basename(repo14), GIT_AUTHOR_EMAIL='t@t',  # 이름: 같은 초에 도는 다른 시험과 커밋 id가 겹치지 않게
+             GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
 try:
     def g14(*args: str) -> str:
         return subprocess.run(['git', '-C', repo14, *args], check=True, capture_output=True, env=env14).stdout.decode('utf-8').strip()
@@ -1447,6 +1468,15 @@ try:
             p1.kill()
         ended(p1)
     expect_true('H14 강제로 끝내도 시험은 끝까지', until(lambda: state14(c) == 'passed'), str(commit_gate.load(c)))
+
+    # 같은 순간에 남긴 표시는 시계 반올림으로 조금 이르게 읽힐 수 있다 (실측 4,000번 중 542번, 0.24µs)
+    missed = 0
+    for _ in range(100):
+        began = time.time()
+        commit_gate.end_turn('g8')
+        missed += not commit_gate.turn_ended('g8', began)
+        time.sleep(0.001)
+    expect('H14 같은 순간의 턴 끝 표시도 봄', (missed, ''), 0)
 
     # 훅이 시험을 띄우기 전에 턴이 끝나도 닫기를 붙잡지 않는다
     began = time.time()

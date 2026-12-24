@@ -7,7 +7,7 @@
   docs/plans/는 프로젝트 루트에서 깊이 4까지만 찾는다 (느려지지 않게). 루트가 git 워크트리면 원래 저장소의 같은 폴더도 본다
   (docs/가 git 밖이라 워크트리에는 계획서가 없다).
 - H4: reason이 [ownReview:<서브에이전트>]로 시작하면 ownReview는 그 서브에이전트 결과 원문이어야 한다
-  (/cross-review 3단계 · /mode perf_* 3단계). 서브에이전트는 self-reviewer · perf-reviewer · security-reviewer, 둘 이상은
+  (/cross-review 3단계 · mode-steps.md "perf_main"). 서브에이전트는 self-reviewer · perf-reviewer · security-reviewer, 둘 이상은
   '+'로 잇고(예: [ownReview:self-reviewer+security-reviewer]) 결과도 이어 붙인다 — '## 지적' 절이 서브에이전트 수만큼 있어야 한다.
   모르는 이름 · 겹친 이름이면 막는다. '## 지적'·'## 읽은 파일' 절이 있고, 읽은 파일 줄이 모두 subagent_in/ 안이어야 통과.
   2026-10-19: 첫 호출이 거절된 뒤 재호출 때 원문 대신 요약을 넣은 적이 있다.
@@ -15,7 +15,7 @@
   '## 읽은 파일'의 설명 줄은 계속 막는다 (느슨하게 만들지 않는다는 사용자 결정).
   '## 읽은 파일'에 '- '로 시작하지 않는 줄이 있어도 막는다. 태그가 없어도: review_*에 ownReview가 있거나, ownReview에
   '## 읽은 파일' 절이 있으면 막는다 — 태그를 빼면 검사를 건너뛰던 빈틈.
-  API 리뷰(run_mode sub_* — 서버 작업 폴더에서 읽음)는 태그에 모드 이름을 쓴다: [ownReview:sub_self] · [ownReview:sub_self+sub_security]
+  Codex 리뷰(run_mode sub_* — 서버 작업 폴더에서 읽음)는 태그에 모드 이름을 쓴다: [ownReview:sub_self] · [ownReview:sub_self+sub_security]
   · [ownReview:sub_perf]. 형식 검사는 같고, 읽은 파일은 subagent_in/ 대신 작업 폴더 기준 상대 경로(절대 경로 · 드라이브 · '~' · '..' 없음)인지 본다.
   서브에이전트 이름과 섞지 않는다 (2차 리뷰 9ea51e562a 뒤 결정).
 - 나가는 글 (모든 모드): input에 비밀 패턴 · push_guard.local.txt 개인 값 · share_guard.local.txt 프로젝트 패턴 · 펼친 사용자 폴더 경로가
@@ -44,7 +44,7 @@ from hook_common import warn  # noqa: E402
 PLAN_MODES = {'review_main', 'review_high'}
 # ownReview를 쓸 수 있는 검토형 서브에이전트. 둘 이상이면 '+'로 잇고, 결과 원문도 이어 붙인다.
 REVIEWERS = {'self-reviewer', 'perf-reviewer', 'security-reviewer'}
-# 같은 자리의 API 리뷰 모드 (sub_direction은 ownReview에 쓰지 않는다)
+# 같은 자리의 Codex 리뷰 모드 (sub_direction은 ownReview에 쓰지 않는다)
 API_REVIEWERS = {'sub_self', 'sub_perf', 'sub_security'}
 # 접두어 · 이름 모두 대소문자를 무시한다 — [ownreview:…]로 쓰면 검사를 건너뛰던 빈틈 (/self-review fffbc4440a C5)
 OWN_REVIEW_TAG = re.compile(r'^\[ownReview:([^\]]*)\]', re.IGNORECASE)
@@ -140,7 +140,7 @@ def inside_subagent_in(item: str) -> bool:
 
 
 def inside_work_folder(item: str) -> bool:
-    """API 리뷰(sub_*)의 항목: 서버 작업 폴더 기준 상대 경로인지. 절대 경로 · 드라이브 · UNC · '~' · '..' 구성 요소는 거절."""
+    """Codex 리뷰(sub_*)의 항목: 서버 작업 폴더 기준 상대 경로인지. 절대 경로 · 드라이브 · UNC · '~' · '..' 구성 요소는 거절."""
     path = item.split(' (', 1)[0].strip().strip('`')
     path = re.sub(r':\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)*$', '', path)
     if not path or path[0] in '/\\~' or re.match(r'^[A-Za-z]:', path):
@@ -220,31 +220,31 @@ def check(data: dict, today: datetime.date | None = None) -> None:
         agents = [a.strip().lower() for a in tag.group(1).split('+')]
         if unknown := [a for a in agents if a not in REVIEWERS | API_REVIEWERS]:
             deny(f"reason 태그 '{tag.group(0)}'의 서브에이전트 '{unknown[0]}'를 모른다: {', '.join(sorted(REVIEWERS))} "
-                 f"(API 리뷰면 {', '.join(sorted(API_REVIEWERS))}) 중에서 '+'로 잇는다.")
+                 f"(Codex 리뷰면 {', '.join(sorted(API_REVIEWERS))}) 중에서 '+'로 잇는다.")
         if len(set(agents)) != len(agents):
             deny(f"reason 태그 '{tag.group(0)}'에 같은 서브에이전트가 두 번 있다: 서브에이전트마다 한 번씩만 쓴다.")
         api = all(a in API_REVIEWERS for a in agents)
         if not api and any(a in API_REVIEWERS for a in agents):
-            deny(f"reason 태그 '{tag.group(0)}'에 서브에이전트와 API 리뷰(sub_*)가 섞였다: 한쪽으로만 쓴다 "
+            deny(f"reason 태그 '{tag.group(0)}'에 서브에이전트와 Codex 리뷰(sub_*)가 섞였다: 한쪽으로만 쓴다 "
                  "(한도 소진으로 서브에이전트로 넘어갔으면 둘 다 서브에이전트로).")
         problem = self_review_problem(own, api) or blocks_problem(own, len(agents), api)
         if problem is not None:
             keys = '' if own else f" (받은 입력 키: {', '.join(sorted(ti))})"
-            deny(f'ownReview가 {"+".join(agents)} 결과 원문이 아니다: {problem}{keys}. /cross-review 3단계 · /mode 3단계: ownReview에는 서브에이전트 결과 원문만 넣는다'
-                 + (" (API 리뷰면 응답 본문 '## 지적'부터 끝까지, runId · '### 단계' 머리 줄과 '[경고]' 줄은 빼고)." if api else '.'))
+            deny(f'ownReview가 {"+".join(agents)} 결과 원문이 아니다: {problem}{keys}. /cross-review 3단계 · mode-steps.md "perf_main": ownReview에는 리뷰어 결과 원문만 넣는다'
+                 + (" (Codex 리뷰면 응답 본문 '## 지적'부터 끝까지, runId · '### 단계' 머리 줄과 '[경고]' 줄은 빼고)." if api else '.'))
     # 태그가 빠지면 검사를 건너뛰던 빈틈 (security-reviewer 7282089076 C10).
-    # review_*는 /cross-review로만 부르고 ownReview는 늘 서브에이전트 원문이다. perf_*는 설계안뿐이면 태그 없는 지휘자 의견 (mode.md 2단계).
+    # review_*는 /cross-review로만 부르고 ownReview는 늘 서브에이전트 원문이다. perf_*는 설계안뿐이면 태그 없는 지휘자 의견 (mode-steps.md).
     elif mode in PLAN_MODES and own.strip():
         deny(f"'{mode}'의 ownReview는 서브에이전트 결과 원문이다 — reason 맨 앞에 [ownReview:self-reviewer](둘이면 "
              "[ownReview:self-reviewer+security-reviewer])를 붙인다 (/cross-review 3단계).")
     elif READ_HEAD.search(own):
         deny("ownReview에 서브에이전트 결과 형식('## 읽은 파일')이 있는데 reason에 [ownReview:<서브에이전트>] 태그가 없다 — "
-             '태그를 붙여 훅이 원문을 검사하게 한다 (/cross-review 3단계 · /mode 3단계).')
+             '태그를 붙여 훅이 원문을 검사하게 한다 (/cross-review 3단계 · mode-steps.md "perf_main").')
     # perf_*는 대상이 설계안뿐이면 태그 없는 지휘자 의견('## 지휘자 의견')을 쓴다. 서브에이전트 결과를 요약해 '## 지적'만 남긴 것은 막는다
     # (2026-10-19 사고 유형)
     elif mode.startswith('perf_') and FINDINGS_HEAD.search(own):
         deny("태그 없는 perf ownReview에 '## 지적' 절이 있다 — perf-reviewer 결과면 원문 그대로 넣고 reason 맨 앞에 [ownReview:perf-reviewer], "
-             "설계안에 대한 지휘자 의견이면 '## 지휘자 의견' 제목으로 쓴다 (/mode 2단계).")
+             "설계안에 대한 지휘자 의견이면 '## 지휘자 의견' 제목으로 쓴다 (mode-steps.md 'perf_main').")
 
     root = os.environ.get('CLAUDE_PROJECT_DIR') or data.get('cwd') or os.getcwd()
     text = by_key.get('input') or ''
@@ -253,7 +253,7 @@ def check(data: dict, today: datetime.date | None = None) -> None:
              + ' — 비밀 값은 빼고, 경로는 프로젝트 루트 기준 상대 경로 · @이름/… 으로 쓴다 (crash 조사: 파일 경로 · 계정 · 키는 뺀다).')
     if mode in PLAN_MODES or mode in API_REVIEWERS or mode.startswith('perf_'):
         if DIFF_BODY.search(text):
-            deny('input에 diff 본문이 있다 — CLAUDE.md "diff는 파일로": review_tmp/<날짜>_<주제>.diff로 만들어 context 첫 항목(파일 전체 범위)으로 넘긴다.')
+            deny('input에 diff 본문이 있다 — CLAUDE.md "diff는 파일로": python -I .claude/scripts/review_prep.py <주제>로 만들고 그 출력의 항목을 context 맨 앞에 넣는다.')
         ctx = by_key.get('context') or []
         if isinstance(ctx, str):
             ctx = json.loads(ctx)

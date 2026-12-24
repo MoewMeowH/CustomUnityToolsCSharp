@@ -8,6 +8,7 @@
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/test_hooks.py"],
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/test_subagent_copy.py"],
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/test_subagent_copy_tracked.py"],
+        ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/test_review_prep.py"],
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/test_subagent_read_guard.py"],
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/test_shell_fuzz.py"],
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/check_agents.py"]
@@ -18,6 +19,7 @@
       "paths": ["Orchestration/HB_Orchestration/tools/", "Orchestration/HB_Orchestration/project-files/"],
       "run": [
         ["python", "-I", "Orchestration/HB_Orchestration/tools/test_add_hooks.py"],
+        ["python", "-I", "Orchestration/HB_Orchestration/tools/test_build_rules.py"],
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "Orchestration/HB_Orchestration/tools/Test-SyncProjectFiles.ps1"]
       ]
     },
