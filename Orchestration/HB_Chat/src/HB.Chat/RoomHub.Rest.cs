@@ -376,11 +376,7 @@ public sealed partial class RoomHub
         TurnEndedEvent? ended;
         using (ct.Register(() => run.Proc.Stop()))
             ended = await wait.Ended.Task;
-        var result = await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested);
-        if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
-            lock (live.Gate) Broadcast(live, new LiveEvent("steps") { Steps = last });
-        lock (live.Gate) live.StepsWatch = false;
-        return Record(room, result);
+        return FinishTurn(room, live, generation, await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested));
     }
 
     /// <summary>방 색인에 턴 시작 시각 — 저장 실패는 턴을 막지 않는다 (rooms.json이 잠깐 잠김, self C1).</summary>
@@ -438,7 +434,7 @@ public sealed partial class RoomHub
         return await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested);
     }
 
-    /// <summary>쉬는 실행을 띄우기 전에 막힌 말 — 세션 기록에 들어가지 않았다 (화면이 입력칸에 돌려준다).</summary>
+    /// <summary>보내기 전에 막힌 말 — 세션 기록에 들어가지 않았다 (화면이 입력칸에 돌려준다).</summary>
     private RunResult NotSent(Room room, string error) => Record(room, new RunResult(false, false, error, null, null, null, 0, 0, null) { NotStarted = true });
 
     /// <summary>
@@ -464,13 +460,8 @@ public sealed partial class RoomHub
         if (room.Effort is { } level && !RoomEffort.Levels.Contains(level, StringComparer.Ordinal))
             return NotSent(room, $"알 수 없는 추론 강도: {level}");
 
-        var rules = RulesFor(room, run.Setup);
-        var rulesHash = RoomRules.Hash(rules);
-        var noted = room.RulesHash != rulesHash && !text.TrimStart().StartsWith('/');
-        var prompt = noted ? RoomRules.ChangedNote(rules) + text : text;
-        // 실제로 쓰는 줄은 uuid가 붙는다 (self C12)
-        if (System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D"))) is var lineBytes && lineBytes > ClaudeRunner.MaxStdinLineBytes)
-            return NotSent(room, $"말이 너무 깁니다 ({lineBytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요.");
+        var (prompt, rulesSent, tooLong) = PreparePrompt(room, text, RulesFor(room, run.Setup), continued: true);
+        if (tooLong is not null) return NotSent(room, tooLong);
 
         // 이 말의 턴을 맡는다 — 다른 턴(자동 턴)이 돌고 있으면 그 끝을 기다린다
         var wait = new TurnWait(auto: false);
@@ -533,16 +524,7 @@ public sealed partial class RoomHub
             if (ct.IsCancellationRequested) return Record(room, new RunResult(false, true, "중지됨", null, null, null, 0, 0, null));
             return await RetireAsync(live, run, null) ? null : NotSent(room, StillRunning);
         }
-        var result = await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested);
-        if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
-            lock (live.Gate) Broadcast(live, new LiveEvent("steps") { Steps = last });
-        lock (live.Gate) live.StepsWatch = false;
-        if (noted && (transcripts.Size(room.SessionId) ?? -1) > sizeBefore)
-        {
-            try { store.Update(room.Id, r => r with { RulesHash = rulesHash }); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
-        }
-        return Record(room, result);
+        return FinishTurn(room, live, generation, await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested), rulesSent, sizeBefore);
     }
 
     private const string StillRunning = "앞 실행이 아직 끝나지 않아 보내지 못했습니다 — 잠시 뒤 다시 보내거나 중지하세요.";

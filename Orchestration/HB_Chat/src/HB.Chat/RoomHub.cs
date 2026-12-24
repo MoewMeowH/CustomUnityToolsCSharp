@@ -1308,23 +1308,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             // 인자(ClaudeArgs)와 같은 조건 — 앱 단계에서만 붙는다
             Chrome: room.Chrome && room.Level == PermissionLevel.App, Peers: room.Peers && room.Level == PermissionLevel.App);
         var rules = RulesFor(room, setup);
-        // 이어 쓰는 세션은 CLI가 압축 전까지 처음 시스템 프롬프트를 쓴다 (단계 실측: resume에 넣은 새 규칙은 안 보임).
-        // 지휘자가 마지막으로 받은 규칙과 다르면 이번 말 앞에 새 규칙을 붙인다 — 갈래 첫 실행 · 이 칸 전에 만든 방도 한 번 받는다.
-        // '/명령'은 앞에 글이 붙으면 CLI가 명령으로 알아보지 못한다 — 그 말에는 붙이지 않고 다음 말로 미룬다.
-        // 지문은 규칙을 실은 실행(새 세션 = 시스템 프롬프트, 또는 안내를 붙임)이 세션 기록을 늘렸을 때만 저장한다 — init 뒤 기록 전에 실패하면 다시 붙게
-        var rulesHash = RoomRules.Hash(rules);
-        var continued = resume || room.ForkOf is not null;
-        var noted = continued && room.RulesHash != rulesHash && !text.TrimStart().StartsWith('/');
-        var rulesDelivered = !continued || noted;
-        var prompt = noted ? RoomRules.ChangedNote(rules) + text : text;
-        // stdin 한 줄 상한: 한 번에 써도 약 300KB 줄에서는 CLI가 시작조차 하지 않았다(131KB 정상, 2026-10-29 실측) — 띄우기 전에 막고 말은 입력칸으로
-        // 쉬는 실행은 uuid가 붙은 줄을 쓴다 — 그 모양으로 잰다
-        if (System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D"))) is var lineBytes && lineBytes > ClaudeRunner.MaxStdinLineBytes)
-            return Record(room, new RunResult(false, false,
-                $"말이 너무 깁니다 ({lineBytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요.", null, null, null, 0, 0, null)
-            {
-                NotStarted = true,
-            });
+        var (prompt, rulesSent, tooLong) = PreparePrompt(room, text, rules, continued: resume || room.ForkOf is not null);
+        if (tooLong is not null) return NotSent(room, tooLong);
         var sizeBefore = transcripts.Size(room.SessionId) ?? -1;
         ModePick? runPick;
         lock (live.Gate) runPick = live.CurrentPick;
@@ -1391,19 +1376,40 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         var result = await StartRunAsync(room.Id, live, generation, RunKey(room), spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
             stopOnMismatch.Token);
 
-        // 턴 끝에 한 번 더 — 마지막 변경이 출력 뒤에 써졌거나 중지된 경우 (실제 확인). 중지는 세대를 올리므로 세대 · 간격 검사 없이.
+        if (state.Mismatch is not null) result = result with { Ok = false, Cancelled = false, Error = state.Mismatch };
+        return FinishTurn(room, live, generation, result, state.Mismatch is null ? rulesSent : null, sizeBefore, forked: spec.ForkFrom is not null && result.Ok);
+    }
+
+    /// <summary>
+    /// 말 준비 (새로 띄우는 실행 · 쉬는 실행 공통): CLI에 넣을 글, 이 말로 전해지는 규칙의 지문(전하지 않으면 null), 너무 길면 그 까닭.
+    /// 이어 쓰는 세션(continued)은 CLI가 압축 전까지 처음 시스템 프롬프트를 쓴다 (단계 실측: resume에 넣은 새 규칙은 안 보임) —
+    /// 지휘자가 마지막으로 받은 규칙과 다르면 이번 말 앞에 새 규칙을 붙인다. 갈래 첫 실행 · 이 칸 전에 만든 방도 한 번 받는다.
+    /// '/명령'은 앞에 글이 붙으면 CLI가 명령으로 알아보지 못한다 — 그 말에는 붙이지 않고 다음 말로 미룬다.
+    /// </summary>
+    private static (string Prompt, string? RulesSent, string? TooLong) PreparePrompt(Room room, string text, string rules, bool continued)
+    {
+        var hash = RoomRules.Hash(rules);
+        var noted = continued && room.RulesHash != hash && !text.TrimStart().StartsWith('/');
+        var prompt = noted ? RoomRules.ChangedNote(rules) + text : text;
+        // stdin 한 줄 상한: 한 번에 써도 약 300KB 줄에서는 CLI가 시작조차 하지 않았다(131KB 정상, 2026-10-29 실측) — 보내기 전에 막고 말은 입력칸으로.
+        // 실제로 쓰는 줄처럼 uuid를 붙여 잰다
+        var bytes = System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D")));
+        var tooLong = bytes > ClaudeRunner.MaxStdinLineBytes
+            ? $"말이 너무 깁니다 ({bytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요." : null;
+        return (prompt, !continued || noted ? hash : null, tooLong);
+    }
+
+    /// <summary>
+    /// 턴 마무리 (새로 띄운 실행 · 쉬는 실행 · 자동 턴 공통): 할 일 목록을 마지막으로 읽고 결과를 방에 남긴다.
+    /// rulesSent는 이 턴의 말이 전한 규칙 지문 — 세션 기록이 sizeBefore보다 늘었을 때만 적는다 (기록 전에 실패하면 다음 말에 다시 붙게).
+    /// </summary>
+    private RunResult FinishTurn(Room room, Live live, int generation, RunResult result, string? rulesSent = null, long sizeBefore = 0, bool forked = false)
+    {
+        // 마지막 변경이 출력 뒤에 써졌거나 중지된 경우 (실제 확인). 중지는 세대를 올리므로 세대 · 간격 검사 없이.
         if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
             lock (live.Gate) Broadcast(live, new LiveEvent("steps") { Steps = last });
         lock (live.Gate) live.StepsWatch = false;
-
-        if (state.Mismatch is not null) result = result with { Ok = false, Cancelled = false, Error = state.Mismatch };
-        // 규칙을 실은 말이 세션 기록에 들어갔으면 지휘자가 받은 규칙으로 적는다 (위 noted · rulesDelivered)
-        if (rulesDelivered && state.Mismatch is null && (transcripts.Size(room.SessionId) ?? -1) > sizeBefore)
-        {
-            try { store.Update(room.Id, r => r with { RulesHash = rulesHash }); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 다음 말에 다시 붙을 뿐
-        }
-        return Record(room, result, forked: spec.ForkFrom is not null && result.Ok);
+        return Record(room, result, forked, rulesSent is not null && (transcripts.Size(room.SessionId) ?? -1) > sizeBefore ? rulesSent : null);
     }
 
     /// <summary>실행 하나의 화면 처리(<see cref="ShowRunEvent"/>)가 이벤트 사이에 들고 가는 것.</summary>
@@ -1585,7 +1591,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     private int? ForkReadUpTo(string sessionId) => RoomList.ReadUpToBeforeLastUser(transcripts.Read(sessionId));
 
     /// <summary>실행 결과를 방에 남긴다. 세션 기록 크기는 이 앱이 쓴 뒤의 값으로 (다음 말 때 밖에서 바뀌었는지 볼 기준).</summary>
-    private RunResult Record(Room room, RunResult result, bool forked = false)
+    private RunResult Record(Room room, RunResult result, bool forked = false, string? rulesHash = null)
     {
         // 앱을 끄느라 끊긴 실행은 사용자 중지처럼 적지 않는다 — RunStartedAt · 세션 기록 크기를 그대로 둬 다음 말에 "앞 실행이 앱 종료로 끊겼습니다"가 뜨게
         // (강제 종료와 같은 길, 서버 재시작 실측 2026-10-30: 정상 종료면 중지로 적혀 아무 안내가 없었다)
@@ -1608,6 +1614,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 ContextWindow = result.ContextWindow ?? r.ContextWindow,
                 KnownSize = size ?? r.KnownSize,
                 RunStartedAt = null,
+                RulesHash = rulesHash ?? r.RulesHash,
                 // 지휘자 상태 한 줄은 이번 턴 것으로 — 없으면(실패 · 중지 등) 앞 것을 그대로 (3차 b)
                 Status = result.Status is { } s ? new RoomStatus(s.Category, s.Detail, s.NeedsAction) : r.Status,
             });
