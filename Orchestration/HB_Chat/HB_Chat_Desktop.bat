@@ -6,6 +6,8 @@ rem                 The desktop app starts both servers hidden (or attaches to o
 rem                 the ones it started when it exits.
 rem  A server whose port is already in use is not rebuilt (its exe is locked by the running server).
 rem  If the desktop app is already running, this only brings its window to the front.
+rem    <this>.bat --rebuild [app args] : close the running app (it asks if turns are running), build, start it again
+rem                 with the same args. The tray menu does this too. Do not run it from a chat room: it stops with the server.
 rem  Desktop settings: %LOCALAPPDATA%\HB_Chat\desktop.json (optional). Server logs: %LOCALAPPDATA%\HB_Chat\logs.
 rem ============================================================================
 setlocal EnableExtensions
@@ -13,8 +15,8 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 set "CONFIGURATION=Release"
-set "CHAT_PORT=5290"
-set "DASH_PORT=5280"
+if not defined CHAT_PORT set "CHAT_PORT=5290"
+if not defined DASH_PORT set "DASH_PORT=5280"
 set "CHAT_PROJ=%~dp0src\HB.Chat\HB.Chat.csproj"
 set "DASH_PROJ=%~dp0..\HB_Orchestration\src\HB.Orchestration.Dashboard\HB.Orchestration.Dashboard.csproj"
 set "DESK_PROJ=%~dp0src\HB.Chat.Desktop\HB.Chat.Desktop.csproj"
@@ -27,6 +29,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
+set "REBUILD="
+if /I "%~1"=="--rebuild" set "REBUILD=1"
+if defined REBUILD goto :close_app
+
 rem Already running: starting it again just brings the existing window to the front.
 tasklist /FI "IMAGENAME eq HB.Chat.Desktop.exe" 2>nul | find /I "HB.Chat.Desktop.exe" >nul
 if not errorlevel 1 (
@@ -35,6 +41,7 @@ if not errorlevel 1 (
     exit /b 0
 )
 
+:build
 call :build_if_free "%CHAT_PORT%" "%CHAT_PROJ%" "chat server"
 if errorlevel 1 goto :fail
 call :build_if_free "%DASH_PORT%" "%DASH_PROJ%" "dashboard"
@@ -45,13 +52,39 @@ dotnet build "%DESK_PROJ%" -c %CONFIGURATION% --nologo -v q
 if errorlevel 1 goto :fail
 
 echo [Info] Starting HB Chat Desktop.
+if defined REBUILD goto :start_same
 start "" "%DESK_EXE%"
+exit /b 0
+
+rem The app ignores --rebuild, so the args go through as they came.
+:start_same
+start "" "%DESK_EXE%" %*
 exit /b 0
 
 :fail
 echo [ERROR] Build failed. See the messages above.
+if not defined REBUILD goto :fail_end
+if not exist "%DESK_EXE%" goto :fail_end
+echo 빌드에 실패했습니다. 아무 키나 누르면 전에 빌드한 앱을 켭니다.
+pause >nul
+goto :start_same
+:fail_end
 pause
 exit /b 1
+
+rem A window app: only "start /wait" waits for it and passes its exit code on.
+:close_app
+if not exist "%DESK_EXE%" goto :wait_port
+echo [Info] 떠 있는 앱을 끄는 중... (도는 일이 있으면 앱이 묻습니다)
+start "" /wait "%DESK_EXE%" --exit %*
+if errorlevel 1 (
+    echo [ERROR] 앱이 끝나지 않아 멈췄습니다.
+    pause
+    exit /b 1
+)
+:wait_port
+powershell -NoProfile -Command "for ($i = 0; $i -lt 20 -and (Get-NetTCPConnection -State Listen -LocalPort %CHAT_PORT% -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }" >nul 2>nul
+goto :build
 
 rem %1 = port, %2 = project, %3 = name. Skips the build when something already listens on the port.
 :build_if_free

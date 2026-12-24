@@ -97,7 +97,8 @@ public sealed class MainForm : Form
     private readonly ToolStripMenuItem _petItem = new("펫 보이기");
     private const int HotkeyId = 0x4842, WmHotkey = 0x0312;
 
-    public MainForm(DesktopSettings settings, string? startWarning, EventWaitHandle show, EventWaitHandle exit)
+    /// <param name="args">앱이 받은 인자 — "다시 빌드하고 켜기"가 같은 인자로 다시 켠다.</param>
+    public MainForm(DesktopSettings settings, string? startWarning, EventWaitHandle show, EventWaitHandle exit, IReadOnlyList<string> args)
     {
         _settings = settings;
         _startWarning = startWarning;
@@ -161,6 +162,8 @@ public sealed class MainForm : Form
         _trayMenu.Items.Add(_petItem);
         _petItem.Click += (_, _) => _pet?.SetVisible(!_pet.Visible);
         _trayMenu.Items.Add(new ToolStripSeparator());
+        var batch = RebuildCommand.Batch(RepoLayout.Find(AppContext.BaseDirectory));
+        _trayMenu.Items.Add(new ToolStripMenuItem("다시 빌드하고 켜기", null, (_, _) => Rebuild(batch!, args)) { Enabled = batch is not null });
         _trayMenu.Items.Add("끝내기", null, (_, _) => Exit());
         _tray = new NotifyIcon { Icon = _trayIcons[TrayLevel.Idle], Text = "HB Chat", ContextMenuStrip = _trayMenu, Visible = true };
         _tray.DoubleClick += (_, _) => BringUp();
@@ -924,6 +927,20 @@ public sealed class MainForm : Form
         if (_confirming) return; // 이미 묻는 중
         _exiting = true;
         Close();
+    }
+
+    /// <summary>새 콘솔의 배치가 `--exit`로 이 앱을 끄고 빌드한 뒤 다시 켠다. 도는 일이 있으면 그때 OnFormClosing이 묻는다.</summary>
+    private void Rebuild(string batch, IReadOnlyList<string> args)
+    {
+        Trace("다시 빌드하고 켜기");
+        try
+        {
+            using var _ = Process.Start(RebuildCommand.Create(batch, args, _settings));
+        }
+        catch (Win32Exception ex)
+        {
+            SetStatus("다시 빌드하고 켜기를 시작하지 못했습니다: " + ex.Message);
+        }
     }
 
     /// <summary>이동 결정 기록 (logs/desktop.log) — 막거나 옮긴 것만.</summary>

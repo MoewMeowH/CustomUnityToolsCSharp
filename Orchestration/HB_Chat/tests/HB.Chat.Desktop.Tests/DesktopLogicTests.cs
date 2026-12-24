@@ -107,6 +107,34 @@ public sealed class DesktopLogicTests : IDisposable
     }
 
     [Fact]
+    public void Rebuild_PassesArgsAndPortsToBatch()
+    {
+        var dir = Directory.CreateTempSubdirectory("hb re&build ").FullName;
+        try
+        {
+            var batch = Path.Combine(dir, RebuildCommand.BatchName);
+            Assert.Null(RebuildCommand.Batch(null));
+            Assert.Null(RebuildCommand.Batch(new RepoLayout(dir, "", "", "")));
+            File.WriteAllText(batch, "@>\"%~dp0out.txt\" echo %CHAT_PORT% %DASH_PORT% %*\r\n");
+            Assert.Equal(batch, RebuildCommand.Batch(new RepoLayout(dir, "", "", "")));
+
+            var data = Path.Combine(dir, "데이터 a&b");
+            string[] args = ["--rebuild", "--data=" + Path.GetRelativePath(Environment.CurrentDirectory, data), "--chat-url=http://localhost:5299"];
+            var info = RebuildCommand.Create(batch, args, new DesktopSettings { DataFolder = data, ChatUrl = "http://localhost:5299", DashboardUrl = "http://localhost:5289" });
+            info.CreateNoWindow = true;
+            using (var process = System.Diagnostics.Process.Start(info)!) Assert.True(process.WaitForExit(10_000));
+            // 한글은 콘솔 코드 페이지로 적힌다 — 인자 모양만 본다
+            var line = File.ReadAllText(Path.Combine(dir, "out.txt")).Trim();
+            Assert.StartsWith("5299 5289 --rebuild \"--data=" + dir, line);
+            Assert.EndsWith("a&b\" \"--chat-url=http://localhost:5299\"", line);
+
+            // 끝이 \ 인 폴더 (드라이브 루트)도 닫는 따옴표를 먹지 않는다
+            Assert.Contains("\"--data=D:\\\\\"", RebuildCommand.Create(batch, [@"--data=D:\"], new DesktopSettings { DataFolder = @"D:\" }).Arguments);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void ServerLogs_KeepThreeOld_AndNeverBlockStarting()
     {
         var path = Path.Combine(_dir, "desktop-chat-server.log");
