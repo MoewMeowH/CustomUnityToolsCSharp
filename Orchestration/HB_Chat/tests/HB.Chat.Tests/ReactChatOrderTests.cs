@@ -43,7 +43,7 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
     private async Task<ChatPage> OpenAsync(string record, Room? room = null, params string[] events)
     {
         room ??= app.Store.Create("ws", PermissionLevel.App, "opus", "순서 " + Guid.NewGuid().ToString("N")[..6]);
-        var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2"), 1440, 900, $"[data-room=\"{room.Id}\"]");
+        var page = await browser.OpenAsync(app.NewUrl("/"), 1440, 900, $"[data-room=\"{room.Id}\"]");
         await page.EvalAsync(Fake);
         await page.EvalAsync($"window.rec = [{record}]");
         await ClickAsync(page, $"[data-room=\"{room.Id}\"]");
@@ -259,7 +259,7 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
     public async Task RoomInfoFails_SaysSo_AndRetries()
     {
         var room = app.Store.Create("ws", PermissionLevel.App, "opus", "정보 없음");
-        await using var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2"), 1440, 900, $"[data-room=\"{room.Id}\"]");
+        await using var page = await browser.OpenAsync(app.NewUrl("/"), 1440, 900, $"[data-room=\"{room.Id}\"]");
         await page.EvalAsync(Fake);
         await page.EvalAsync("window.failing = 'handler=ChatJson'");
         await ClickAsync(page, $"[data-room=\"{room.Id}\"]");

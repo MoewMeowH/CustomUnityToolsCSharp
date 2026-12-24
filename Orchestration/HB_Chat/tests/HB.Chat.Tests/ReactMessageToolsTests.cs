@@ -9,7 +9,7 @@ namespace HB.Chat.Tests;
 public sealed class ReactMessageToolsTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
 {
     private string Ws => Path.Combine(app.Dir, "ws");
-    private Task<ChatPage> OpenAsync(Room room, int width = 1440) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), width, 900, ".history .msg");
+    private Task<ChatPage> OpenAsync(Room room, int width = 1440) => browser.OpenAsync(app.NewUrl("/Room/" + room.Id), width, 900, ".history .msg");
     private static string Block(string kind, string text) => $"```{kind}\n{text}\n```";
     private static async Task ShotAsync(ChatPage page, string name)
     {

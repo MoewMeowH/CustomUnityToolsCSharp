@@ -15,6 +15,15 @@ interface HeaderProps {
   onList: () => void; onPick: (id: string | null) => void; onRenamed: () => void;
 }
 
+/** 미니 창의 한 줄 머리. 방 고르기 · 큰 창 단추는 데스크톱 창 줄에 있다. */
+export const MiniHeader = ({ title, alert, idle, others }: Pick<HeaderProps, "title" | "alert" | "idle" | "others">) => (
+  <header className="hdr">
+    <h1 className="hdr-title" title={title}>{title}</h1>
+    <span className={`hdr-sub ${alert?.tone ?? ""}`} role="status">{alert?.text ?? idle}</span>
+    {others && <button type="button" className="wait-badge other" title={others.title} onClick={others.onOpen}>다른 방 {others.count}</button>}
+  </header>
+);
+
 export function Header(p: HeaderProps) {
   const { room, chat, status } = p;
   const [renaming, setRenaming] = useState(false);
@@ -66,7 +75,6 @@ export function Header(p: HeaderProps) {
             {!chat.codex && <button type="button" title="이 대화를 이어받는 갈래 방 만들기" onClick={fork}>방 복제 (갈래)</button>}
             <a href={roomUrl(room, "Export")} download>Markdown 내보내기</a>
             {chat.dashboard && <a href={chat.dashboard} target="_blank" rel="noopener" title="외부 실행 · 판정을 대시보드에서 보기">대시보드 채팅방</a>}
-            <a href={`/Room/${room}`}>지금 화면에서 열기</a>
             {chat.trashDays == null && <button type="button" onClick={trash}>휴지통으로</button>}
             <span className="mono muted menu-note" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요">세션 {chat.session}</span>
           </Menu>

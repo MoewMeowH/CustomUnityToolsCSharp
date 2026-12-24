@@ -30,7 +30,7 @@ export function Settings({ place, warn, onTheme, go }: { place: { hash: string }
   const pick = (id: TabId) => {
     show(id);
     localStorage.setItem(tabKey, id);
-    history.replaceState(null, "", `/v2/settings#tab-${id}`);
+    history.replaceState(null, "", `/Settings#tab-${id}`);
   };
   const onKey = (e: KeyboardEvent) => {
     const at = tabs.findIndex(([id]) => id === tab);

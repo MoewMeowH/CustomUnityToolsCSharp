@@ -100,7 +100,13 @@ if not exist "%~2" (
     echo [ERROR] Project not found: %~2
     exit /b 1
 )
-if not "%~4"=="" call "%~4"
+if "%~4"=="" goto :build_project
+call "%~4"
+if errorlevel 1 (
+    echo [WARN] The new screen was not built. Starting with the last good build of it, or with the old screen if there is none. See the messages above.
+    timeout /t 10
+)
+:build_project
 echo [Build] %~3...
 dotnet build "%~2" -c %CONFIGURATION% --nologo -v q
 exit /b %errorlevel%

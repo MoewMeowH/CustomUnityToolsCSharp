@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { HomeJson, TrashJson } from "../api-types";
 import { errorText, postPage, type Fields } from "../shared/api";
 import { shortTime } from "../shared/format";
-import { inApp, type Go } from "../shared/nav";
+import { inApp, roomPage, type Go } from "../shared/nav";
 import { useJson } from "../shared/useRoomJson";
 import { Notices, StoreNotice } from "./NewRoom";
 
@@ -41,7 +41,7 @@ export function Trash({ count, onPick, onRooms, go }: { count: number | undefine
       <ul className="trash-list">
         {rooms.map((r) => (
           <li key={r.id} data-trash={r.id}>
-            <a href={`/v2/room/${r.id}`} onClick={inApp(go)}>{r.title}</a>
+            <a href={roomPage(r.id)} onClick={inApp(go)}>{r.title}</a>
             <span className="muted note">{shortTime(r.deletedAt)} · {r.daysLeft}일 남음</span>
             <button type="button" className="btn" disabled={busy} onClick={() => restore(r.id)}>되살리기</button>
             <button type="button" className="btn danger" disabled={busy} onClick={() => remove([r.id], "이 방을 지금 지울까요?")}>지금 지우기</button>

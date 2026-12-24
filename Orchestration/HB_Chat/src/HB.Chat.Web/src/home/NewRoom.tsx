@@ -89,7 +89,7 @@ function Form({ data, onPick, go }: { data: HomeJson; onPick: (id: string) => vo
       setBusy(false);
     }
   };
-  const settings = <a href="/v2/settings#tab-work" onClick={inApp(go)}>설정</a>;
+  const settings = <a href="/Settings#tab-work" onClick={inApp(go)}>설정</a>;
   if (data.workspaces.length === 0) return <p>작업 폴더가 없어요 — {settings}에서 먼저 더하세요.</p>;
   return (
     <form className="card-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>

@@ -55,7 +55,7 @@ export async function saveShown<T extends object>(save: Save, setData: SetData<T
   return ok;
 }
 
-/** 주소의 #으로 가리킨 섹션 (/v2/settings#cli). 옮겨 올 때마다 새 객체. */
+/** 주소의 #으로 가리킨 섹션 (/Settings#cli). 옮겨 올 때마다 새 객체. */
 export const SectionTarget = createContext<{ hash: string }>({ hash: "" });
 
 export function Section({ id, title, warn, save, children }: { id?: string; title: string; warn?: boolean; save?: Save; children: ReactNode }) {

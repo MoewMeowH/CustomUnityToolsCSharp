@@ -41,7 +41,7 @@ internal static class ChatLines
         new ApprovalLog(() => app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder).Note(room.Id, RoomNotes.BackgroundTool, text);
 }
 
-/// <summary>대화 칸이 쓰는 JSON 주소 (/v2).</summary>
+/// <summary>대화 칸이 쓰는 JSON 주소.</summary>
 public sealed partial class ReactChatApiTests(ChatApp app) : IClassFixture<ChatApp>
 {
     private async Task<JsonNode> GetAsync(string path)
@@ -187,7 +187,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
     private const string Ready = ".history .msg, .history .system, .empty";
     private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
     private Room CommandRoom(string title) => app.Store.Create("ws", PermissionLevel.Command, "opus", title);
-    private Task<ChatPage> OpenAsync(Room room, string ready = Ready, int width = 1440) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), width, 900, ready);
+    private Task<ChatPage> OpenAsync(Room room, string ready = Ready, int width = 1440) => browser.OpenAsync(app.NewUrl("/Room/" + room.Id), width, 900, ready);
 
     /// <summary>입력칸에 쓰고 보내기 단추로 보낸다.</summary>
     private static async Task SendAsync(ChatPage page, string text)
@@ -306,7 +306,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('.hdr-facts').textContent.includes('sonnet')", "머리의 모델");
         await SendAsync(page, "/clear");
         await page.WaitForAsync($"!location.pathname.endsWith({Js(room.Id)}) && document.querySelector('.empty')", "새 방");
-        Assert.Contains("sonnet", app.Store.Get((await page.EvalAsync<string>("location.pathname"))["/v2/room/".Length..])!.Model);
+        Assert.Contains("sonnet", app.Store.Get((await page.EvalAsync<string>("location.pathname"))["/Room/".Length..])!.Model);
         Assert.All(page.Errors, e => Assert.Contains("400", e)); // 틀린 값의 400만
     }
 
@@ -437,7 +437,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
     public async Task Reconnect_CatchesUpWithoutDuplicates()
     {
         var room = app.Room("다시 붙기", ChatApp.User("q", 0));
-        await using var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2"), 1440, 900, $"[data-room=\"{room.Id}\"]");
+        await using var page = await browser.OpenAsync(app.NewUrl("/"), 1440, 900, $"[data-room=\"{room.Id}\"]");
         await page.EvalAsync("(() => { const Real = EventSource; window.EventSource = class extends Real { constructor(u) { super(u); window.es = this; } }; })()");
         await ClickAsync(page, $"[data-room=\"{room.Id}\"]");
         await page.WaitForAsync("document.querySelector('.history .msg') && window.es?.readyState === 1 && window.es.url.includes('/events/')", "붙음");
@@ -561,7 +561,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.Equal(["Explore"], await TextsAsync(page, ".msg.subagent .who b"));
         Assert.Contains("새 방 '열린 방'을 열었습니다", await page.EvalAsync<string>("document.querySelector('.system.note').textContent"));
         await ClickAsync(page, ".note-room");
-        await page.WaitForAsync($"location.pathname === '/v2/room/{opened.Id}' && document.querySelector('.hdr-title').textContent === '열린 방'", "열린 방으로");
+        await page.WaitForAsync($"location.pathname === '/Room/{opened.Id}' && document.querySelector('.hdr-title').textContent === '열린 방'", "열린 방으로");
         page.AssertNoErrors();
     }
 
@@ -693,7 +693,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
             await ClickAsync(page, ".hdr .menu-items button", item);
         }
         await Menu("휴지통으로");
-        await page.WaitForAsync("location.pathname === '/v2'", "방을 나옴");
+        await page.WaitForAsync("location.pathname === '/'", "방을 나옴");
         Assert.NotNull(app.Store.Get(room.Id)!.DeletedAt);
         await page.EvalAsync("history.back()");
         await page.WaitForAsync("document.querySelector('.banner.warn')?.textContent.includes('휴지통에 있는 방')", "휴지통 안내");

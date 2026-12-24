@@ -9,20 +9,20 @@ cd /d "%~dp0"
 
 where node >nul 2>nul
 if errorlevel 1 (
-    echo [WARN] Node.js was not found on PATH, so the new screen ^(/v2^) was not built. The app itself still works.
+    echo [WARN] Node.js was not found on PATH, so the React screen was not built.
     exit /b 2
 )
 
 fc /b package-lock.json node_modules\.hb-lock >nul 2>nul
 if not errorlevel 1 goto :build
-echo [Build] new screen: installing packages...
+echo [Build] screen: installing packages...
 rem --include=dev: vite and typescript are dev packages, and NODE_ENV=production would skip them.
 call npm ci --include=dev --ignore-scripts --no-audit --no-fund --loglevel=error
 if errorlevel 1 goto :fail
 copy /y package-lock.json node_modules\.hb-lock >nul
 
 :build
-echo [Build] new screen...
+echo [Build] screen...
 call npm run build --silent -- --logLevel warn
 if errorlevel 1 goto :fail
 exit /b 0
@@ -30,5 +30,5 @@ exit /b 0
 :fail
 rem Forget the installed mark, so the next run installs again in case node_modules is broken.
 del node_modules\.hb-lock >nul 2>nul
-echo [WARN] The new screen ^(/v2^) was not built - see the messages above. The app itself still works.
+echo [WARN] The React screen was not built - see the messages above.
 exit /b 1

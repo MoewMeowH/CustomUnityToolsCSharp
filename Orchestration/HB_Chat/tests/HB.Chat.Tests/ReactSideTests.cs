@@ -86,7 +86,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
 
     private async Task<ChatPage> OpenAsync(Room room, string tab)
     {
-        var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+        var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, ".hdr-title");
         await ReactScreenTests.TabAsync(page, tab);
         return page;
     }
@@ -127,7 +127,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.EvalAsync("document.querySelector('[data-tab=runs]').focus()");
         await KeyAsync(page, "[data-tab=runs]", "Escape");
         await page.WaitForAsync("document.querySelector('.dock-host').hidden && document.activeElement.matches('.dock-btn')", "Esc로 닫고 초점은 단추로");
-        await using var read = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + app.Room("읽기 방").Id), 1440, 900, ".hdr-title");
+        await using var read = await browser.OpenAsync(app.NewUrl("/Room/" + app.Room("읽기 방").Id), 1440, 900, ".hdr-title");
         Assert.True(await read.EvalAsync<bool>("document.querySelector('.dock-host').hidden"));
         await ClickAsync(read, ".dock-btn");
         await read.WaitForAsync("document.querySelector('[data-tab=runs]').ariaSelected === 'true' && !document.querySelector('#panel-runs').hidden", "기억한 탭");
@@ -471,11 +471,11 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.False(await page.EvalAsync<bool>("[...document.querySelectorAll('.msg.user')].some(e => e.textContent.includes('하위 방 보고'))"));
         if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } folder) await page.ScreenshotAsync(Path.Combine(folder, "subs-relay.png"));
         await ClickAsync(page, $"[data-sub=\"{sub.Id}\"] a");
-        await page.WaitForAsync($"location.pathname === '/v2/room/{sub.Id}' && !document.querySelector('[data-tab=subs]')", "하위 방으로");
+        await page.WaitForAsync($"location.pathname === '/Room/{sub.Id}' && !document.querySelector('[data-tab=subs]')", "하위 방으로");
         page.AssertNoErrors();
     }
 
-    /// <summary>아이콘 줄: 넓은 창에서는 닫아도 남고, 누르면 그 탭으로 열리고, 열린 탭을 다시 누르면 접힌다. 좁은 창에서는 곁칸과 함께 뜨고 다시 눌러도 안 닫힌다.</summary>
+    /// <summary>아이콘 줄: 760px보다 넓으면 닫아도 남고, 누르면 그 탭으로 열리고, 열린 탭을 다시 누르면 접힌다. 더 좁으면 곁칸과 함께 뜨고 다시 눌러도 안 닫힌다.</summary>
     [ReactFact]
     public async Task Rail_OpensFoldsAndHidesWhenNarrow()
     {
@@ -497,7 +497,22 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
             await page.WaitForAsync($"innerWidth === {width}", "너비");
             Assert.Equal("", await page.EvalAsync<string>("[...document.querySelectorAll('.dock-rail [role=tab]')].filter(t => { const r = t.getBoundingClientRect(); return r.right > innerWidth || r.bottom > innerHeight; }).map(t => t.dataset.tab).join()"));
         }
-        await page.ResizeAsync(1120, 600);
+        // 세로 모니터 너비: 본문은 겹쳐 뜨지만 아이콘 줄은 제자리
+        const string box = "(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right].map(Math.round).join(); })";
+        foreach (var width in new[] { 1120, 1074, 761 })
+        {
+            await page.ResizeAsync(width, 600);
+            await page.WaitForAsync($"innerWidth === {width} && {hidden} && {box}('.dock-rail') === '{width - 42},{width}'", $"{width}: 아이콘 줄");
+            var main = await page.EvalAsync<string>(box + "('.main')");
+            await ClickAsync(page, "[data-tab=files]");
+            await page.WaitForAsync($"!{hidden} && {box}('.dock-host') === '{width - 560},{width - 42}' && {box}('.dock-rail') === '{width - 42},{width}'", $"{width}: 본문이 아이콘 줄 왼쪽에 겹침");
+            Assert.Equal(main, await page.EvalAsync<string>(box + "('.main')"));
+            Assert.StartsWith("rgb(", await page.EvalAsync<string>("getComputedStyle(document.querySelector('.dock-host')).backgroundColor")); // 뒤의 대화가 비치지 않는다
+            Assert.True(await page.EvalAsync<bool>($"document.elementFromPoint({width - 21}, 30).closest('.dock-rail') !== null")); // 어두운 막이 덮지 않는다
+            await ClickAsync(page, "[data-tab=files]");
+            await page.WaitForAsync(hidden, $"{width}: 다시 누르면 접힘");
+        }
+        await page.ResizeAsync(760, 600);
         await page.WaitForAsync($"{hidden} && !document.querySelector('.dock-rail').offsetParent", "좁으면 아이콘 줄도 숨음");
         await ClickAsync(page, ".dock-btn");
         await ClickAsync(page, "[data-tab=files]");
@@ -518,7 +533,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
             await ClickAsync(first, "[data-tab=docs]");
             await first.WaitForAsync("document.querySelector('.dock-host').hidden", "접힘");
         }
-        await using var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id), 1440, 900, ".hdr-title");
         const string icons = "[...document.querySelectorAll('.dock-rail [role=tab]')].map(t => t.dataset.tab).join()";
         const string expanded = "document.querySelector('[data-tab=mcp]').getAttribute('aria-expanded')";
         await page.WaitForAsync("document.querySelector('.dock-host').hidden && document.querySelector('[data-tab=browser]')", "접힌 채 브라우저 아이콘");

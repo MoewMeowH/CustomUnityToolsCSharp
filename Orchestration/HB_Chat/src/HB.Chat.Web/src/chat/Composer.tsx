@@ -3,6 +3,7 @@ import type { ChatJson, QueuedMessage, StepItem } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
+import { mini } from "../shared/nav";
 import { useAction } from "../shared/useAction";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "../side/live";
@@ -123,12 +124,12 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
   const { quote, attached, request } = draft;
   return (
     <div className="composer">
-      {peers.length > 0 && <div className="warn-line" role="status"><Icon name="alert" size={14} /> 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중이에요. 커밋 전에 곁칸 '변경 내용'에서 인덱스를 보세요.</div>}
+      {!mini && peers.length > 0 && <div className="warn-line" role="status"><Icon name="alert" size={14} /> 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중이에요. 커밋 전에 곁칸 '변경 내용'에서 인덱스를 보세요.</div>}
       {queue.length > 0 && <Queue room={room} items={queue} />}
       {picking && <ModePick room={room} current={request} onClose={() => { setPicking(false); box.current?.focus(); }} onPick={(r) => { change(() => ({ request: r })); setPicking(false); box.current?.focus(); }} />}
       {list.view}
       <form className="island" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void send(false); }}>
-        <StepsTray steps={steps} />
+        {!mini && <StepsTray steps={steps} />}
         {quote && <Tag onRemove={() => change(() => ({ quote: null }))} label="인용 빼기">{quote.who}{quote.when && ` ${quote.when}`}: {quote.text.replace(/\s+/g, " ").slice(0, 120)}</Tag>}
         {request && <Tag onRemove={() => change(() => ({ request: null }))} label="외부 요청 빼기">외부 요청: {request.label} — 이 말과 함께 보내요</Tag>}
         {(attached.length > 0 || uploading > 0) && (
@@ -142,7 +143,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
             {uploading > 0 && <span className="muted">올리는 중 {uploading}개…</span>}
           </div>
         )}
-        <textarea id="text" ref={box} rows={1} aria-label="지휘자에게 말하기" placeholder="지휘자에게 말하기 (Enter 보내기 · Shift+Enter 줄바꿈)" maxLength={chat?.maxPromptChars}
+        <textarea id="text" ref={box} rows={1} aria-label="지휘자에게 말하기" placeholder={mini ? "지휘자에게 말하기" : "지휘자에게 말하기 (Enter 보내기 · Shift+Enter 줄바꿈)"} maxLength={chat?.maxPromptChars}
           value={draft.text} onChange={(e) => { list.reopen(); change(() => ({ text: e.target.value })); }} onKeyDown={onKeyDown} onPaste={onPaste} onBlur={list.close} {...list.aria} />
         {(error ?? stop.error) && <div className="error-line" role="alert">{error ?? stop.error}</div>}
         <div className="island-bar">
@@ -153,18 +154,21 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
             </Menu>
           )}
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void upload([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          {chat && <Switches room={room} chat={chat} askRest={askRest} onPatch={onPatch} onSwitched={onSwitched} onError={setError} />}
+          {chat && !mini && <Switches room={room} chat={chat} askRest={askRest} onPatch={onPatch} onSwitched={onSwitched} onError={setError} />}
           <span className="push island-acts">
-            {busy && <button type="button" className="btn danger" disabled={stop.busy} onClick={() => void stop.run("Stop")}>중지</button>}
-            {busy && <button type="button" className="btn" title="지금 턴을 멈추고 이 말을 바로 보내요 (기다리는 말은 남아요)" onClick={() => void send(true)}>끼어들기</button>}
-            <button type="submit" className="btn primary">보내기</button>
+            {busy && <button type="button" className="btn danger" disabled={stop.busy} {...named("중지")} onClick={() => void stop.run("Stop")}>{mini ? <Icon name="stop" /> : "중지"}</button>}
+            {busy && (!mini || draft.text.trim() || attached.length > 0) && <button type="button" className="btn" {...named("끼어들기")} title="지금 턴을 멈추고 이 말을 바로 보내요 (기다리는 말은 남아요)" onClick={() => void send(true)}>{mini ? <Icon name="bolt" /> : "끼어들기"}</button>}
+            <button type="submit" className="btn primary" {...named("보내기")}>{mini ? <Icon name="send" /> : "보내기"}</button>
           </span>
         </div>
       </form>
-      {chat && <details className="hint"><summary>권한: {chat.levelName}</summary>{chat.levelText}</details>}
+      {chat && !mini && <details className="hint"><summary>권한: {chat.levelName}</summary>{chat.levelText}</details>}
     </div>
   );
 }
+
+/** 미니 창의 단추는 그림뿐이라 이름을 따로 단다. */
+const named = (name: string) => (mini ? { "aria-label": name, title: name } : {});
 
 const Tag = ({ label, onRemove, children }: { label: string; onRemove: () => void; children: ReactNode }) => (
   <div className="tag"><span className="cut">{children}</span><button type="button" className="chip-x" title={label} aria-label={label} onClick={onRemove}><Icon name="x" size={12} /></button></div>
@@ -269,6 +273,8 @@ function useCommandList(room: string, refresh: number, text: string, onInsert: (
   const [closed, setClosed] = useState(false); // 고른 뒤 · Esc · 입력칸을 떠난 뒤 — 다시 고칠 때까지
   const shown = closed || !data ? [] : choicesFor(text, data.commands, data.snippets);
   const at = Math.min(index, shown.length - 1);
+  const chosen = useRef<HTMLDivElement>(null);
+  useEffect(() => { chosen.current?.scrollIntoView({ block: "nearest" }); }, [at]);
   const pick = (c: Choice) => { setClosed(true); onInsert(c.text); };
   const onKey = (e: KeyboardEvent): boolean => {
     const c = shown[at];
@@ -283,7 +289,7 @@ function useCommandList(room: string, refresh: number, text: string, onInsert: (
   const view = shown.length > 0 && (
     <div className="cmd-list" role="listbox" id="cmd-list" aria-label="명령 · 상용구">
       {shown.map((c, i) => (
-        <div key={c.key} id={`cmd-${i}`} role="option" aria-selected={i === at} className="cmd-item" onMouseDown={(e) => { e.preventDefault(); pick(c); }}>
+        <div key={c.key} ref={i === at ? chosen : null} id={`cmd-${i}`} role="option" aria-selected={i === at} className="cmd-item" onMouseDown={(e) => { e.preventDefault(); pick(c); }}>
           <span className="mono">{c.label}</span><span className="badge">{c.kind}</span><span className="muted cut">{c.desc}</span>
         </div>
       ))}

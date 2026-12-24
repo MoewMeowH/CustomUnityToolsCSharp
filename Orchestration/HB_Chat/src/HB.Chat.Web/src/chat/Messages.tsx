@@ -2,6 +2,7 @@ import { memo, useState, type ReactNode } from "react";
 import type { ChipJson, MessageJson, PersonJson } from "../api-types";
 import { roomUrl } from "../shared/api";
 import { clock, fullTime } from "../shared/format";
+import { roomPage } from "../shared/nav";
 import { Html } from "./Body";
 import { hideTags, relayName } from "./live";
 import { ConductorBody } from "./RunCmd";
@@ -133,4 +134,4 @@ export const Answers = ({ list }: { list: [string, string | undefined][] }) => l
   <div key={q}><div className="answer-q">{q}</div><div className="answer-a">{a}</div></div>
 ));
 
-export const OpenRoom = ({ id }: { id: string }) => <a className="note-room" href={`/v2/room/${encodeURIComponent(id)}`} data-open={id}>열기</a>;
+export const OpenRoom = ({ id }: { id: string }) => <a className="note-room" href={roomPage(id)} data-open={id}>열기</a>;
