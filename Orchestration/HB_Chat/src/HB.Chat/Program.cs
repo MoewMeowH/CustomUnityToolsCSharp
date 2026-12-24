@@ -47,8 +47,7 @@ builder.Services.AddHttpContextAccessor();
 // 지휘자 브라우저: 방마다 화면 없는 Chrome(없으면 Edge) · 별도 프로필 — 같은 앱 MCP
 builder.Services.AddSingleton(sp => new AgentBrowser(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder,
     blockedPorts: () => TerminalMcp.BlockedPorts(sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>(), sp.GetRequiredService<IOptions<ChatOptions>>().Value)));
-builder.Services.AddMcpServer().WithHttpTransport(o => o.Stateless = true).WithTools<TerminalTools>().WithTools<BrowserTools>().WithTools<RoomTools>().WithTools<MemoryTools>()
-    .WithTools<AgyTools>();
+builder.Services.AddMcpServer().WithHttpTransport(o => o.Stateless = true).WithTools(AppTools.Types);
 // agy 헤드리스 실행(agy_run · 카나리): 데이터 폴더 agy.json · 중계 폴더
 builder.Services.AddSingleton(sp =>
 {

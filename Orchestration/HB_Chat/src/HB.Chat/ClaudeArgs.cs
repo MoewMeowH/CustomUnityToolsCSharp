@@ -122,7 +122,7 @@ public static partial class ClaudeArgs
     /// 방별 서버는 서버 단위로 — 호스트가 지금 연결을 다시 보고 허용 · 거절한다 (<see cref="RunSpec.ExtraMcpServers"/>, /cross-review a30ebb2d3a 1-F1).
     /// </summary>
     public static IReadOnlyList<string> AppAskTools(RunSpec spec) =>
-        [$"mcp__{spec.McpServer}__{RunModeTool}", $"mcp__{spec.McpServer}__{WorkRevertTool}", TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, RoomOpen.Tool, WebFetchTool, .. spec.AgyRelay ? [AgyTools.RunTool] : Array.Empty<string>(),
+        [$"mcp__{spec.McpServer}__{RunModeTool}", $"mcp__{spec.McpServer}__{WorkRevertTool}", .. AppTools.All.Where(t => t.Card && (spec.AgyRelay || t.Full != AgyTools.RunTool)).Select(t => t.Full), WebFetchTool,
             .. spec.Peers ? [SendMessageTool] : Array.Empty<string>(), .. spec.Chrome ? ChromeAddressTools : Array.Empty<string>(),
             .. spec.ExtraMcpServers.Select(s => $"mcp__{s}")];
 
@@ -245,7 +245,7 @@ public static partial class ClaudeArgs
                 if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath))
                 {
                     args.Add("--disallowedTools");
-                    args.AddRange([TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, .. TerminalMcp.QuietTools, AgyTools.RunTool]);
+                    args.AddRange(AppTools.Hidden(spec.Level, spec.AgyRelay).Select(t => t.Full));
                 }
                 AddMcp(args, spec);
                 break;

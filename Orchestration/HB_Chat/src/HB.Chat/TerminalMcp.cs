@@ -23,12 +23,7 @@ public static class TerminalMcp
     /// <summary>지휘자 브라우저 열기 — 호스트가 사이트를 보고 정한다(로컬 · 허용한 사이트는 바로, 그 밖은 카드).</summary>
     public const string BrowserOpenTool = "mcp__" + Server + "__browser_open";
     /// <summary>묻지 않는 도구 (--allowedTools). 터미널 시작 · 브라우저 열기만 호스트가 본다.</summary>
-    public static readonly IReadOnlyList<string> QuietTools =
-    [
-        "mcp__" + Server + "__terminal_list", "mcp__" + Server + "__terminal_read", "mcp__" + Server + "__terminal_stop",
-        "mcp__" + Server + "__browser_click", "mcp__" + Server + "__browser_type", "mcp__" + Server + "__browser_key",
-        "mcp__" + Server + "__browser_scroll", "mcp__" + Server + "__browser_screenshot", "mcp__" + Server + "__browser_read",
-    ];
+    public static readonly IReadOnlyList<string> QuietTools = AppTools.Quiet(commands: true);
 
     /// <summary>terminal_start 입력 (name · command 문자열). 모양이 아니면 null.</summary>
     public static (string Name, string Command)? ParseStart(string inputJson)

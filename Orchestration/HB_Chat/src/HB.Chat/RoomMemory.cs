@@ -81,11 +81,7 @@ public sealed class MemoryTools(Terminals terminals, RoomStore store, ChatTransc
     public const int SearchMax = 20, ReadMax = 10, EntryMaxChars = 4000, SnippetAround = 120;
 
     /// <summary>묻지 않는 도구 (--allowedTools) — 읽기 단계 방에도 넣는다.</summary>
-    public static readonly IReadOnlyList<string> Quiet =
-    [
-        "mcp__" + TerminalMcp.Server + "__room_search", "mcp__" + TerminalMcp.Server + "__room_read",
-        "mcp__" + TerminalMcp.Server + "__room_memo_read", "mcp__" + TerminalMcp.Server + "__room_memo_write",
-    ];
+    public static readonly IReadOnlyList<string> Quiet = AppTools.Quiet(commands: false);
 
     /// <summary>방 기억 도구 이름인지 (서버 머리 없는 이름 — 연결 탭 도구 목록).</summary>
     public static bool IsTool(string name) => Quiet.Contains("mcp__" + TerminalMcp.Server + "__" + name);
