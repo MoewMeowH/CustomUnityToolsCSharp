@@ -686,6 +686,7 @@ export interface RoomRow {
   workspace: string;
   statusLine?: string | null;
   needsYou: boolean;
+  lead?: string | null;
 }
 
 export interface RoomStatus {
@@ -755,6 +756,28 @@ export interface StepItem {
   id: string;
   subject: string;
   status: string;
+}
+
+export interface SubReportJson {
+  kind: string;
+  blocked: boolean;
+  text: string;
+  at: string;
+  delivered: boolean;
+}
+
+export interface SubRoomJson {
+  id: string;
+  title: string;
+  levelName: string;
+  branch?: string | null;
+  ahead?: number | null;
+  report?: SubReportJson | null;
+}
+
+export interface SubRoomsJson {
+  wake: boolean;
+  rooms: SubRoomJson[];
 }
 
 export interface SubagentBubble {

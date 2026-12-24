@@ -5,6 +5,9 @@
 .room { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--radius-sm); color: inherit; text-decoration: none; }
 .room:hover { background: var(--bg-hover); }
 .room.on { background: var(--bg-elevated); box-shadow: inset 2px 0 0 var(--accent); }
+.room.sub { margin-left: 22px; }
+.sub-head { display: flex; align-items: center; gap: 6px; margin-left: 22px; padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; }
+.sub-head:hover { background: var(--bg-hover); }
 .av { position: relative; width: 32px; height: 32px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--bg-elevated); color: var(--text-secondary); font-weight: 700; }
 .av img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
 .dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg-sidebar); }

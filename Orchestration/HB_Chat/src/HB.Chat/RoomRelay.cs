@@ -43,6 +43,9 @@ public static partial class RoomRelay
         : text.StartsWith(SendHead, StringComparison.Ordinal) ? "총괄 방 전달"
         : null;
 
+    /// <summary>앱이 전한 글에서 머리글 줄을 뺀 것 (목록 미리보기).</summary>
+    public static string Body(string text) => text.IndexOf('\n') is >= 0 and var end ? text[end..].Trim() : "";
+
     public static string KindName(RoomReportKind kind) => kind == RoomReportKind.Done ? "끝" : "막힘";
 
     /// <summary>

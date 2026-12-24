@@ -11,7 +11,7 @@ namespace HB.Chat.Tests;
 /// <summary>곁칸 JSON: 지금 화면의 HTML 조각과 같은 값, 비밀 값은 보내지 않는다.</summary>
 public sealed class ReactSideApiTests(ChatApp app) : IClassFixture<ChatApp>
 {
-    private static readonly string[] Handlers = ["InfoJson", "SideRunsJson", "AttachmentsJson", "ConnectionsJson", "DocsJson"];
+    private static readonly string[] Handlers = ["InfoJson", "SideRunsJson", "AttachmentsJson", "ConnectionsJson", "DocsJson", "SubRoomsJson"];
 
     private async Task<JsonNode> GetAsync(HttpClient client, Room room, string handler)
     {
@@ -426,6 +426,47 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         }
         finally { conductor.Close(room.Id, "시험 끝"); }
         await page.WaitForAsync("!document.querySelector('.browser-frame')", "닫으면 사라짐");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>현황판: 하위 방이 있을 때만 탭이 생기고, 브랜치 · 커밋 수 · 보고를 보이고, 깨우기를 끈 채 직접 전한 보고는 사용자 말풍선이 아닌 상자로 보인다.</summary>
+    [ReactFact]
+    public async Task SubRooms_BoardShowsReport_DeliversAsRelayBox()
+    {
+        var repo = TestGit.Init(Path.Combine(app.Dir, "board-repo"));
+        void Commit(string message) { File.AppendAllText(Path.Combine(repo, "a.txt"), message + "\n"); TestGit.Run(repo, "add", "."); TestGit.Run(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", message); }
+        Commit("first");
+        var first = (await new WorktreeGit().InspectAsync(repo, default)).Repo!.Head;
+        Commit("second");
+        Commit("third");
+        var lead = CommandRoom("총괄 방");
+        await using var page = await OpenAsync(lead, "info");
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('[data-tab=subs]')"));
+
+        var sub = app.Store.Create("ws", PermissionLevel.Command, "opus", "하위 방 가", shape: r => r with
+        {
+            IsSub = true, Lead = lead.Id, Worktree = new WorktreeRef("w1", repo, null, "hbchat/w1", first, repo, Path.Combine(repo, ".git")),
+        });
+        Hub.Touch(sub.Id);
+        await page.WaitForAsync("document.querySelector('[data-tab=subs]')", "하위 방이 생기면 탭이 생김");
+        await ReactScreenTests.TabAsync(page, "subs");
+        var row = $"document.querySelector('[data-sub=\"{sub.Id}\"]')";
+        await page.WaitForAsync($"{row}?.textContent.includes('hbchat/w1 · 커밋 2개') && {row}.textContent.includes('아직 보고 없음')", "브랜치와 커밋 수");
+        await ClickAsync(page, "#panel-subs .switch");
+        await page.WaitForAsync("!document.querySelector('#panel-subs .switch').checked && !document.querySelector('#panel-subs .switch').disabled", "깨우기 끔");
+        Assert.True(app.Store.Get(lead.Id)!.WakeOff);
+
+        Assert.Null(Hub.SaveReport(sub.Id, RoomReportKind.Blocked, "<b>결정</b>이 필요함"));
+        await page.WaitForAsync($"{row}.textContent.includes('보고 · 막힘') && {row}.textContent.includes('아직 전하지 않음')", "보고가 저절로 보임");
+        Assert.Equal("<b>결정</b>이 필요함", await page.EvalAsync<string>($"{row}.querySelector('pre').textContent"));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "subs-board.png"));
+        await ClickAsync(page, "#panel-subs .dock-tools .btn", "지금 전하기");
+        await page.WaitForAsync("document.querySelector('.relay')?.textContent.includes('이 필요함')", "보고 상자", ChatPage.TurnWait);
+        await page.WaitForAsync($"{row}.textContent.includes(' · 전함') && !document.querySelector('#panel-subs .dock-tools .btn')", "전함");
+        Assert.False(await page.EvalAsync<bool>("[...document.querySelectorAll('.msg.user')].some(e => e.textContent.includes('하위 방 보고'))"));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } folder) await page.ScreenshotAsync(Path.Combine(folder, "subs-relay.png"));
+        await ClickAsync(page, $"[data-sub=\"{sub.Id}\"] a");
+        await page.WaitForAsync($"location.pathname === '/v2/room/{sub.Id}' && !document.querySelector('[data-tab=subs]')", "하위 방으로");
         page.AssertNoErrors();
     }
 

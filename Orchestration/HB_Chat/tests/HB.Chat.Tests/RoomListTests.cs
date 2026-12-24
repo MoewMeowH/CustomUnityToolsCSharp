@@ -66,6 +66,24 @@ public sealed class RoomListTests : IDisposable
         Assert.Equal("질문", s.Title); // 이름 없으면 첫 사용자 말
     }
 
+    /// <summary>앱이 전한 다른 방의 글은 목록 미리보기 · 제목 · 검색 · 내보내기에서 사용자 말로 치지 않는다.</summary>
+    [Fact]
+    public void RelayedText_IsNotUsersWords()
+    {
+        var sub = NewRoom() with { Title = "하위", Report = new RoomReport("r", RoomReportKind.Done, "다 했음", T0) };
+        var t = Transcript(E(1, ChatSpeaker.User, RoomRelay.Reports([sub]).Text), E(2, ChatSpeaker.User, RoomRelay.SendText("이어서 해")), E(3, ChatSpeaker.User, "내 말"));
+        Assert.StartsWith("하위 방 보고: 끝 · '하위'", RoomList.Build(NewRoom(), Transcript(t.Entries[0]), RoomActivity.Idle).Preview);
+        Assert.Equal("총괄 방 전달: 이어서 해", RoomList.Build(NewRoom(), Transcript(t.Entries[1]), RoomActivity.Idle).Preview);
+        Assert.Equal("새 방", RoomList.TitleOf(NewRoom(), Transcript(t.Entries[0])));
+        Assert.Equal("내 말", RoomList.TitleOf(NewRoom(), t));
+        Assert.Equal("하위 방 보고", Assert.Single(RoomList.Search([(NewRoom(), t)], "다 했음")).Name);
+        Assert.Null(Assert.Single(RoomList.Search([(NewRoom(), t)], "내 말"), h => h.Line == 3).Name);
+        var md = ChatExport.Markdown(NewRoom(), t, T0);
+        Assert.Contains("### 하위 방 보고 · ", md);
+        Assert.Contains("### 총괄 방 전달 · ", md);
+        Assert.Single(md.Split("### 나 · ").Skip(1));
+    }
+
     [Fact]
     public void Build_PreviewMarksUserAndStoppedTurn()
     {

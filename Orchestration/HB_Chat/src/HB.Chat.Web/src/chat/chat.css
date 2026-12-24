@@ -78,6 +78,8 @@
 /* 도구 칩 · 가운데 줄 */
 .chips, .tools { display: flex; flex-wrap: wrap; gap: 4px; } .chips { margin: 2px 0 5px; } .tools { justify-content: center; }
 .chip { padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-surface); color: var(--text-muted); font-size: 11.5px; }
+.relay { max-height: 380px; padding: 10px 14px; overflow-y: auto; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-secondary); font-size: 12.5px; overflow-wrap: anywhere; }
+.relay .when { float: right; margin-left: 10px; font-size: 11.5px; color: var(--text-muted); } .relay.failed { border-color: var(--rose); }
 .system, .live-line, .bg-wait { text-align: center; font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
 .system .when { margin-left: 6px; font-size: 11.5px; } .system a { margin-left: 6px; }
 .system .body, .system .body > div, .system .body p { display: inline; margin: 0; }

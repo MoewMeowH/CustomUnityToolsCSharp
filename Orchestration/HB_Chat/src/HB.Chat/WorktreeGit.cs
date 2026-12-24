@@ -76,6 +76,13 @@ public sealed class WorktreeGit(string? git = null)
         return status.Ok ? (GitChanges.Parse(status.Output), null) : (null, "git status 실패: " + status.FirstError);
     }
 
+    /// <summary>워크트리 HEAD가 시작 커밋보다 앞선 커밋 수. git이 답하지 않으면 null.</summary>
+    public async Task<int?> AheadAsync(string root, string baseCommit, CancellationToken ct)
+    {
+        var count = await RunAsync(root, ["rev-list", "--count", baseCommit + "..HEAD", "--"], ReadTimeout, ct);
+        return count.Ok && int.TryParse(count.Output.Trim(), out var n) ? n : null;
+    }
+
     /// <summary>
     /// HEAD를 남겨야 하는 까닭: 지금 HEAD와 이 워크트리 HEAD가 지나간 커밋(HEAD 기록 — 워크트리마다 따로) 중 어느 로컬 브랜치에도 없는 것이 있으면
     /// 커밋 ID와 함께 까닭, 없으면 null. 브랜치 이름을 바꿨거나 다른 브랜치로 옮긴 것은 남길 까닭이 아니다.

@@ -193,6 +193,34 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         Assert.Null(app.Store.Get(a.Id)!.DeletedAt);
     }
 
+    /// <summary>하위 방은 작업 폴더가 달라도 총괄 방 아래에. 접어도 기다리는 방 · 지금 방은 남고, 총괄 방이 휴지통에 가면 제자리로.</summary>
+    [ReactFact]
+    public async Task List_NestsSubRoomsUnderLead()
+    {
+        var lead = app.Store.Create("ws", PermissionLevel.Command, "opus", "가족 총괄");
+        Room Sub(string title) => app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", title, shape: r => r with { IsSub = true, Lead = lead.Id });
+        Room one = Sub("가족 하나"), two = Sub("가족 둘");
+        var other = app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", "가족 아님");
+        await using var page = await OpenAsync("/v2/room/" + one.Id);
+        string Row(Room r) => $"document.querySelector('[data-room=\"{r.Id}\"]')";
+        string In(string ws, Room r) => $"!!document.querySelector('[data-ws=\"{ws}\"] [data-room=\"{r.Id}\"]')";
+        await page.WaitForAsync($"{In("ws", one)} && {In("ws", two)} && {In("toolwithcs", other)} && {Row(one)}.classList.contains('sub') && !{Row(other)}.classList.contains('sub')", "총괄 아래로");
+        Assert.True(await page.EvalAsync<bool>($"!!({Row(lead)}.compareDocumentPosition({Row(two)}) & Node.DOCUMENT_POSITION_FOLLOWING)"));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "subs-list.png"));
+
+        await ClickAsync(page, $"[data-subs=\"{lead.Id}\"]");
+        await page.WaitForAsync($"!{Row(two)} && {Row(one)} && {Row(lead)}", "접어도 지금 방은 남음");
+        app.Services.GetRequiredService<RoomHub>().Send(two.Id, "approve please");
+        await page.WaitForAsync($"{Row(two)}?.querySelector('.r-state')?.textContent === '승인 기다림'", "접어도 기다리는 방은 보임", ChatPage.TurnWait);
+        app.Services.GetRequiredService<RoomHub>().Stop(two.Id);
+
+        app.Store.Update(lead.Id, r => r with { DeletedAt = DateTimeOffset.Now });
+        app.Services.GetRequiredService<RoomHub>().Touch(lead.Id);
+        await page.WaitForAsync($"{In("toolwithcs", one)} && {In("toolwithcs", two)} && !{Row(one)}.classList.contains('sub')", "총괄이 없으면 제자리");
+        app.Store.RemoveWhere(r => r.Id == lead.Id || r.Id == one.Id || r.Id == two.Id || r.Id == other.Id);
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task List_ShowsLoadingThenRooms_WithoutWaitingForTimer()
     {

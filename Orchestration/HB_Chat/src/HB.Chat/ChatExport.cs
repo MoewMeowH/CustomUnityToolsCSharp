@@ -48,7 +48,7 @@ public static class ChatExport
                   .Append(" · ").Append(when).Append("\n\n").Append(e.Text.TrimEnd()).Append("\n\n");
                 continue;
             }
-            sb.Append("### ").Append(e.Speaker == ChatSpeaker.User ? "나" : "지휘자").Append(e.Narration ? " (요약)" : "").Append(" · ").Append(when).Append("\n\n");
+            sb.Append("### ").Append(e.Speaker == ChatSpeaker.User ? RoomRelay.Speaker(e.Text) ?? "나" : "지휘자").Append(e.Narration ? " (요약)" : "").Append(" · ").Append(when).Append("\n\n");
             sb.Append(e.Text.TrimEnd()).Append("\n\n");
         }
         AppendPlaced(sb, runs.Trailing, answers.Trailing, notes.Trailing);

@@ -20,11 +20,11 @@ import { Talk, useChat } from "./Talk";
 const dockKey = "hbchat.side"; // 곁칸 열림 — 넓은 창에서만 기억한다 (좁으면 대화를 덮으므로 닫힌 채 시작)
 
 interface RoomProps {
-  room: string; row: RoomRow | undefined; missing: boolean; others: RoomRow[]; reveal: { line: number } | null;
+  room: string; row: RoomRow | undefined; missing: boolean; others: RoomRow[]; subs: RoomRow[]; reveal: { line: number } | null;
   onPick: (id: string | null) => void; onList: () => void; onRooms: () => void; onTheme: () => void;
 }
 
-export function RoomView({ room, row, missing, others, reveal, onPick, onList, onRooms, onTheme }: RoomProps) {
+export function RoomView({ room, row, missing, others, subs, reveal, onPick, onList, onRooms, onTheme }: RoomProps) {
   const [store] = useState(() => new ChatStore(room));
   const [ready, setReady] = useState(false);
   const [cards, dispatch] = useReducer(cardReducer, []);
@@ -161,7 +161,7 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && (
         <InsertContext value={insert}>
-          <Dock room={room} open={dockOpen} refresh={refresh} live={side} peers={peers} askRest={askRest} subscribe={subscribe} onSaved={reloadChat} onClose={closeDock} />
+          <Dock room={room} open={dockOpen} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} onSaved={reloadChat} onClose={closeDock} />
         </InsertContext>
       )}
     </>

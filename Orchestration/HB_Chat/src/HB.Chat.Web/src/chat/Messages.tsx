@@ -3,6 +3,7 @@ import type { ChipJson, MessageJson, PersonJson } from "../api-types";
 import { roomUrl } from "../shared/api";
 import { clock, fullTime } from "../shared/format";
 import { Html } from "./Body";
+import { relayName } from "./live";
 
 export function Avatar({ who }: { who: PersonJson }) {
   return (
@@ -37,6 +38,11 @@ export function Bubble({ cls, who, name, note, at, line, reply, link, children }
     </div>
   );
 }
+
+/** 다른 방의 글을 앱이 전한 것. 첫 줄이 누구의 글인지 말한다. */
+export const Relay = ({ name, cls = "", at, line, children }: { name: string; cls?: string; at?: string | null; line?: number | null; children: ReactNode }) => (
+  <div className={`relay ${cls}`} role="note" aria-label={name} tabIndex={0} data-line={line ?? undefined}>{at && <span className="when">{fullTime(at)}</span>}{children}</div>
+);
 
 export const NarrationNote = () => <span className="detail" title="서버가 요약한 중간 글 — 지휘자가 쓴 원문이 아닙니다">요약</span>;
 
@@ -97,13 +103,16 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
           <Long m={m} label="답" />
         </Bubble>
       );
-    default:
+    default: {
+      const relay = m.kind === "user" && relayName(m.head);
+      if (relay) return <Relay name={relay} at={m.at} line={m.line}><Html className="body" html={m.html ?? ""} /></Relay>;
       return (
         <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply>
           {m.chips && <div className="chips"><Chips chips={m.chips} /></div>}
           <Html className="body" html={m.html ?? ""} />
         </Bubble>
       );
+    }
   }
 });
 

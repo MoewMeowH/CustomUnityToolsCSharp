@@ -47,6 +47,11 @@ button.f-row:hover { border-color: var(--accent); }
 .steps .completed { color: var(--text-muted); } .steps .completed [role=img] { color: var(--sage); } .steps .in_progress { font-weight: 600; } .steps .in_progress [role=img] { color: var(--accent); }
 .rows { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12.5px; }
 .rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.sub-rooms { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+.sub-rooms li { padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); overflow-wrap: anywhere; }
+.sub-top { display: flex; align-items: center; gap: 8px; } .sub-top > span { flex: none; }
+.sub-rooms summary { cursor: pointer; }
+.sub-rooms pre { max-height: 260px; margin: 6px 0 0; padding: 8px 10px; overflow-y: auto; border-radius: var(--radius-sm); background: var(--bg-code); font: 12px/1.5 var(--font); white-space: pre-wrap; }
 .side-form { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
 .side-form label { width: 100%; display: flex; align-items: center; gap: 8px; }
 .side-form label > span { width: 84px; flex: none; color: var(--text-muted); font-size: 12.5px; }

@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { Fragment, useState, type RefObject } from "react";
 import type { LimitsJson, RoomRow, SideJson } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { listTime } from "../shared/format";
@@ -71,31 +71,63 @@ export function RoomList(p: ListProps) {
 
 interface ItemProps { current: string | null; picked: ReadonlySet<string> | null; locked: boolean; onPick: (id: string) => void }
 
-/** 작업 폴더가 둘 이상이면 폴더별 묶음. 접어도 기다리는 방과 지금 방은 남긴다. */
+/** 총괄 방과 그 아래 하위 방들. 총괄 방이 목록에 없으면(휴지통) 하위 방은 제자리에. 차례는 가족 중 가장 최근 것 (받은 목록이 최근 순). */
+function families(rooms: RoomRow[]) {
+  const byId = new Map(rooms.map((r) => [r.id, r]));
+  const tops = new Map<string, { top: RoomRow; subs: RoomRow[] }>();
+  for (const r of rooms) {
+    const lead = r.lead ? byId.get(r.lead) : undefined;
+    const top = lead && !lead.lead ? lead : r;
+    if (!tops.has(top.id)) tops.set(top.id, { top, subs: [] });
+    if (top !== r) tops.get(top.id)!.subs.push(r);
+  }
+  return [...tops.values()];
+}
+
+const flip = (id: string) => (now: ReadonlySet<string>) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; };
+
+/** 작업 폴더가 둘 이상이면 폴더별 묶음 (하위 방은 총괄 방의 폴더에). 접어도 기다리는 방과 지금 방은 남긴다. */
 function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
   const [closed, setClosed] = useStoredSet("hbchat.wsClosed");
-  const groups = new Map<string, RoomRow[]>(); // 받은 목록이 최근 순이라 묶음도 최근 순
-  for (const r of rooms) groups.set(r.workspace.toLowerCase(), [...(groups.get(r.workspace.toLowerCase()) ?? []), r]);
-  if (groups.size <= 1) return rooms.map((r) => <Room key={r.id} r={r} {...item} />);
-  return [...groups].map(([key, list]) => {
+  const [folded, setFolded] = useStoredSet("hbchat.subsClosed"); // 하위 방을 접은 총괄 방
+  const groups = new Map<string, ReturnType<typeof families>>(); // 받은 목록이 최근 순이라 묶음도 최근 순
+  for (const f of families(rooms)) groups.set(f.top.workspace.toLowerCase(), [...(groups.get(f.top.workspace.toLowerCase()) ?? []), f]);
+  const draw = (list: ReturnType<typeof families>, shut: boolean) => list.map(({ top, subs }) => {
+    const closed = folded.has(top.id);
+    const waiting = subs.filter(isWaiting).length;
+    const stays = (r: RoomRow) => isWaiting(r) || r.id === item.current;
+    return (
+      <Fragment key={top.id}>
+        {(!shut || stays(top)) && <Room r={top} {...item} />}
+        {!shut && subs.length > 0 && (
+          <button type="button" className="sub-head" data-subs={top.id} aria-expanded={!closed} onClick={() => setFolded(flip(top.id))}>
+            <span aria-hidden="true">{closed ? "▸" : "▾"}</span>하위 방 {subs.length}{waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
+          </button>
+        )}
+        {subs.filter((r) => !(shut || closed) || stays(r)).map((r) => <Room key={r.id} r={r} sub {...item} />)}
+      </Fragment>
+    );
+  });
+  if (groups.size <= 1) return [...groups.values()].flatMap((list) => draw(list, false));
+  return [...groups].map(([key, fams]) => {
+    const list = fams.flatMap((f) => [f.top, ...f.subs]);
     const shut = closed.has(key);
     const waiting = list.filter(isWaiting).length;
     const unread = list.reduce((n, r) => n + r.unread, 0);
-    const toggle = () => setClosed((now) => { const next = new Set(now); if (shut) next.delete(key); else next.add(key); return next; });
     return (
       <section key={key} className="ws" data-ws={key}>
-        <button type="button" className="ws-head" aria-expanded={!shut} onClick={toggle}>
-          <span aria-hidden="true">{shut ? "▸" : "▾"}</span><span className="cut">{list[0]!.workspace}</span><span className="muted">({list.length})</span>
+        <button type="button" className="ws-head" aria-expanded={!shut} onClick={() => setClosed(flip(key))}>
+          <span aria-hidden="true">{shut ? "▸" : "▾"}</span><span className="cut">{fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
           {waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
           {unread > 0 && <span className="r-badge push" title="안 읽은 지휘자 말">{count(unread)}</span>}
         </button>
-        {list.filter((r) => !shut || isWaiting(r) || r.id === item.current).map((r) => <Room key={r.id} r={r} {...item} />)}
+        {draw(fams, shut)}
       </section>
     );
   });
 }
 
-function Room({ r, current, picked, locked, onPick }: { r: RoomRow } & ItemProps) {
+function Room({ r, sub, current, picked, locked, onPick }: { r: RoomRow; sub?: boolean } & ItemProps) {
   const state = stateText(r);
   const inner = (
     <>
@@ -111,8 +143,9 @@ function Room({ r, current, picked, locked, onPick }: { r: RoomRow } & ItemProps
     </>
   );
   const on = r.id === current;
-  if (picked) return <label className={on ? "room on" : "room"} data-room={r.id}><input type="checkbox" aria-label={`${r.title} 고르기`} checked={picked.has(r.id)} disabled={locked} onChange={() => onPick(r.id)} />{inner}</label>;
-  return <a href={`/v2/room/${r.id}`} className={on ? "room on" : "room"} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>;
+  const cls = `room${sub ? " sub" : ""}${on ? " on" : ""}`;
+  if (picked) return <label className={cls} data-room={r.id}><input type="checkbox" aria-label={`${r.title} 고르기`} checked={picked.has(r.id)} disabled={locked} onChange={() => onPick(r.id)} />{inner}</label>;
+  return <a href={`/v2/room/${r.id}`} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>;
 }
 
 /** 고른 방들을 휴지통으로. 못 넣은 방(실행 중 등)은 까닭과 함께 고른 채로 남긴다. */
