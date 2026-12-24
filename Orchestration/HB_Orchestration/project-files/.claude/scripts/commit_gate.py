@@ -1,6 +1,6 @@
 """PostToolUse · PostToolUseFailure 훅 H14 (Bash · PowerShell, asyncRewake): 방금 만든 커밋의 시험을 뒤에서 돌리고, 실패했을 때만 지휘자에게 알린다. 커밋은 기다리지 않는다.
 
-- 대상: 명령에 git … commit이 있고 그 저장소의 HEAD가 방금 만들어진 커밋일 때 (hook_common.committed_head). 저장소 루트에
+- 대상: 명령에 git … commit이 있고 그 저장소의 HEAD가 방금 만들어진 커밋일 때 (hook_common.committed_head). 그 커밋에
   commit-gate.json이 없으면 아무것도 안 한다. 커밋 뒤 같은 명령의 다른 조각이 실패하면 PostToolUseFailure만 온다 (실측 2026-12-24 claude 2.1.355).
 - commit-gate.json: {"suites": [{"name", "paths": [저장소 루트 기준 접두어…], "run": [[명령, 인자…], …]}]}.
   커밋이 바꾼 파일 중 하나라도 paths로 시작하면 그 스위트의 run을 차례로 돌린다.
@@ -192,13 +192,11 @@ def kill_tree(p: subprocess.Popen) -> None:
     p.wait()
 
 
-def load_suites(top: str) -> dict[str, dict]:
-    """저장소 루트의 commit-gate.json — 스위트 이름 → 설정. 파일이 없으면 빈 것."""
-    try:
-        with open(os.path.join(top, CONFIG), encoding='utf-8-sig') as f:
-            return {s['name']: s for s in json.load(f).get('suites') or []}
-    except FileNotFoundError:
+def load_suites(top: str, commit: str) -> dict[str, dict]:
+    """그 커밋의 commit-gate.json — 스위트 이름 → 설정. 파일이 없으면 빈 것. 작업 트리 것은 보지 않는다 (시험은 커밋의 사본에서 돈다)."""
+    if not git(top, 'ls-tree', '--full-tree', commit, CONFIG):
         return {}
+    return {s['name']: s for s in json.loads(git(top, 'show', f'{commit}:{CONFIG}').removeprefix('\ufeff')).get('suites') or []}
 
 
 def touches(suite: dict, files: list[str]) -> bool:
@@ -225,7 +223,7 @@ def start(data: dict) -> str | None:
     if found is None:
         return None
     top, commit = found
-    suites = load_suites(top)
+    suites = load_suites(top, commit)
     if not suites or load(commit) is not None:
         return None
     files = git(top, 'log', '-1', '--format=', '--name-only', '--no-renames', '--diff-merges=first-parent', commit).splitlines()
@@ -373,13 +371,13 @@ def seen(transcript: str, text: str) -> bool:
 def push_problem(top: str, rng: list[str], session: str) -> str | None:
     """올릴 커밋(git log 범위)에서 스위트마다 가장 새 결과를 보고, 실패 · 끝나지 않음 · 기록 없음이 있으면 알릴 글.
     같은 세션이 같은 상태로 다시 부르면 None."""
-    suites = load_suites(top)
     log = git(top, 'log', '--format=%x00%H', '--name-only', '--no-renames', '--diff-merges=first-parent', *rng)
-    commits = []
+    entries = [[l for l in entry.split('\n') if l] for entry in log.split('\0')[1:]]  # 새 커밋부터
+    if not entries:
+        return None
+    suites = load_suites(top, entries[0][0])
     latest: dict[str, tuple[str, str, str]] = {}
-    for entry in log.split('\0')[1:]:  # 새 커밋부터
-        commit, *files = [l for l in entry.split('\n') if l]
-        commits.append(commit)
+    for commit, *files in entries:
         if (result := load(commit)) is not None:
             stopped = result['state'] == 'cut' or cut_off(result)
             for name, suite in result['suites'].items():
@@ -394,7 +392,7 @@ def push_problem(top: str, rng: list[str], session: str) -> str | None:
     if not bad:
         return None
     path = os.path.join(results_dir(), 'push_asked.json')
-    key = hashlib.sha256(json.dumps([session, commits[0], sorted((n, c, s) for n, (c, s, _) in bad.items())]).encode('utf-8')).hexdigest()[:24]
+    key = hashlib.sha256(json.dumps([session, entries[0][0], sorted((n, c, s) for n, (c, s, _) in bad.items())]).encode('utf-8')).hexdigest()[:24]
     try:
         with open(path, encoding='utf-8') as f:
             asked = json.load(f)

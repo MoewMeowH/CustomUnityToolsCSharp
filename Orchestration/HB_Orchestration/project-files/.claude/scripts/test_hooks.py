@@ -1415,6 +1415,11 @@ try:
     g14('commit', '-q', '--amend', '-m', '메시지만 바꿈')
     c = g14('rev-parse', 'HEAD')
     expect_true('H14 같은 내용은 다시 안 돌림', ended(gate14()) == (0, '') and state14(c) == 'passed' and 'seconds' not in commit_gate.load(c))
+    put14('commit-gate.json', b'{"suites": [{"name": "app", "paths": ["app/"], "run": [["no-such-command"]]}]}')
+    c = commit14('app/other.txt', b'2\n')
+    code, out = ended(gate14())
+    expect_true('H14 커밋하지 않은 commit-gate.json은 보지 않음', (code, out) == (0, '') and state14(c) == 'passed', out)
+    g14('checkout', '--', 'commit-gate.json')
     g14('push', '-q', 'origin', 'main')
 
     # 실패 → 지휘자에게 알림 · 턴 끝 · push
