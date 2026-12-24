@@ -135,6 +135,7 @@ python -I tools\test_add_hooks.py
 | `mode.md` | `/mode <모드> <요청>` | 설계 · 조사 · 크래시 · 성능 등 그 밖의 모드 |
 | `preflight.md` | `/preflight <요청> [첨부]` | 큰 작업의 실행 전 점검. 단계마다 멈추고 `docs/preflight/`에 남깁니다 |
 | `work-order.md` | `/work-order [agent\|human] <요청> [첨부]` | 작업 지시서를 만듭니다. 코드는 고치지 않습니다 |
+| `lead.md` | `/lead <나눌 큰 일>` | 큰 일을 HB_Chat 하위 방 여러 개로 나눠 맡기고 합치는 순서. HB_Chat 방에서만 씁니다 |
 | `unity-test.md` | `/unity-test [EditMode\|PlayMode] [필터]` | Unity CLI로 관련 테스트를 돌립니다 |
 | `image-prep.md` | `/image-prep <제목> <xlsx...>` | 기획서 이미지를 골라 줄여 `images`로 보낼 준비를 합니다 |
 | `record-rules.md` | `/record-rules` | 계획서 · 작업 로그 · 실수 목록을 쓰는 규칙 |
