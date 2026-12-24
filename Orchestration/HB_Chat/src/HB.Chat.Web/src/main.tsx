@@ -8,6 +8,7 @@ import "./chat/chat.css";
 import "./chat/embeds.css";
 import "./cards/cards.css";
 import "./side/side.css";
+import "./pages.css";
 import "./layout.css"; // 좁은 창 규칙이 위 모양을 덮으므로 맨 뒤
 
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

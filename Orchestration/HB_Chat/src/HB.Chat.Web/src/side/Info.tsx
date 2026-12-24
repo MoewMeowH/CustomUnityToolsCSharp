@@ -3,6 +3,7 @@ import type { OptionJson, RoomInfoJson } from "../api-types";
 import { errorText, HttpError, post } from "../shared/api";
 import { longTime, shortTime, tokens } from "../shared/format";
 import type { useRoomJson } from "../shared/useRoomJson";
+import { LevelHelp } from "../shared/rules";
 import type { AskRest } from "./live";
 
 type InfoState = ReturnType<typeof useRoomJson<RoomInfoJson>>;
@@ -100,7 +101,7 @@ function Settings({ room, info, askRest, patch, onSaved }: { room: string; info:
           {info.levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
         </select>
       </label>
-      <p className="muted note">{info.levels.find((l) => l.value === level)?.description}</p>
+      <LevelHelp level={info.levels.find((l) => l.value === level)} />
       <button type="submit" className="btn" disabled={busy || !changed}>설정 바꾸기</button>
       {error && <p className="error-line" role="alert">{error}</p>}
       <p className="muted note">다음 말부터 적용됩니다. 명령 아래로 내리면 실행 중인 턴의 명령도 바로 거절되고, 앱 단계에서 내리면 지금 턴을 멈춥니다.</p>

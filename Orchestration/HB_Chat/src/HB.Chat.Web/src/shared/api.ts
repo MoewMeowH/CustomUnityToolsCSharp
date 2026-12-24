@@ -1,3 +1,5 @@
+import type { PostedJson } from "../api-types";
+
 // 서버와 주고받기. 읽기는 JSON, 쓰기는 지금 화면과 같은 Razor 처리기(폼 + 위조 방지 토큰)를 쓴다.
 
 export const roomUrl = (room: string, handler: string) => `/Room/${room}?handler=${handler}`;
@@ -30,13 +32,22 @@ function getToken(): Promise<string> {
   return token;
 }
 
+/** 보낼 칸들 — 배열은 같은 이름으로 여러 번. */
+export type Fields = Record<string, string | File | string[]>;
+
 /** 방 처리기로 POST. 실패하면 HttpError(서버가 준 글)를 던진다. */
-export async function post(room: string, handler: string, fields: Record<string, string | File>): Promise<Response> {
+export const post = (room: string, handler: string, fields: Fields) => postTo(roomUrl(room, handler), fields);
+
+/** 첫 화면("/") · 설정("/Settings") 처리기로 POST. */
+export const postPage = async (page: "/" | "/Settings", handler: string, fields: Fields = {}) =>
+  (await (await postTo(`${page}?handler=${handler}`, fields)).json()) as PostedJson;
+
+export async function postTo(url: string, fields: Fields): Promise<Response> {
   const send = async () => {
     const body = new FormData();
-    for (const [k, v] of Object.entries(fields)) body.append(k, v);
+    for (const [k, v] of Object.entries(fields)) for (const one of Array.isArray(v) ? v : [v]) body.append(k, one);
     body.append("__RequestVerificationToken", await getToken());
-    return fetch(roomUrl(room, handler), { method: "POST", body });
+    return fetch(url, { method: "POST", body, headers: { Accept: "application/json" } });
   };
   let res = await send();
   let text = res.ok ? "" : await res.text();

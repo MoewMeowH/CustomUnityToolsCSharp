@@ -8,7 +8,7 @@ namespace HB.Chat.Pages;
 /// 설정 화면 (3차 d — 노션 "앱 내 설정탭에 세션 이름 및 경로 추가기능"): 작업 폴더 더하기 · 지우기(앱에서 더한 것만)와 방 이름 바꾸기
 /// (결정 "방의 제목도 변경이 가능했음 좋긴행"). 양식 POST — antiforgery · 같은 출처 검사 아래. 성공하면 다시 이 화면으로(PRG).
 /// </summary>
-public sealed class SettingsModel(
+public sealed partial class SettingsModel(
     RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options,
     ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, CliVersions cliVersions, CliTools cliTools,
     AgyRelay agy, Snippets snippets) : PageModel
@@ -58,9 +58,11 @@ public sealed class SettingsModel(
     {
         string message;
         // 기다리다 페이지를 떠나면 agy를 끝낸다 — 카나리 파일은 RunCanaryAsync가 정리한다
-        try { (_, message) = await agy.RunCanaryAsync(HttpContext.RequestAborted); }
+        bool passed;
+        try { (passed, message) = await agy.RunCanaryAsync(HttpContext.RequestAborted); }
         catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested) { return new EmptyResult(); }
         AgyMessage = message;
+        AgyFailed = !passed;
         Fill();
         return Page();
     }
@@ -83,6 +85,7 @@ public sealed class SettingsModel(
 
     /// <summary>카나리 판정 결과 (그 POST에서 바로 그린다).</summary>
     public string? AgyMessage { get; private set; }
+    public bool AgyFailed { get; private set; }
 
     // ---- Codex: 켤 수 있는 작업 폴더 · 실행 파일 · 이 계정 모델 ----
 
@@ -702,8 +705,16 @@ public sealed class SettingsModel(
 
     private void Fill()
     {
+        Sidebar = new SidebarView(list.All(), null) { TrashCount = store.All().Count(r => r.DeletedAt is not null) };
+        FillWork();
+        FillMcp();
+        FillProfiles();
+    }
+
+    /// <summary>작업 탭: 작업 폴더 · Unity 프로젝트 · 방 이름.</summary>
+    private void FillWork()
+    {
         var all = store.All();
-        Sidebar = new SidebarView(list.All(), null) { TrashCount = all.Count(r => r.DeletedAt is not null) };
         Workspaces =
         [
             .. options.Value.AllWorkspaces.Select(w => new WorkspaceRow(w,
@@ -711,6 +722,20 @@ public sealed class SettingsModel(
                 all.Count(r => string.Equals(r.Workspace, w.Name, StringComparison.OrdinalIgnoreCase)),
                 w.FromConfig || !Directory.Exists(w.Path) ? null : options.Value.AppWorkspaces?.WhyUnsafe(w.Path))),
         ];
+        UnityRows =
+        [
+            .. options.Value.AllUnityProjects.Select(u => new UnityRow(u, Directory.Exists(u.Path),
+                all.Count(r => string.Equals(r.UnityProject, u.Name, StringComparison.OrdinalIgnoreCase)),
+                u.FromConfig || !Directory.Exists(u.Path) ? null : options.Value.AppUnityProjects?.WhyUnusable(u.Path),
+                options.Value.IsMeasureUnity(u.Name))),
+        ];
+        Rooms = [.. all.Where(r => r.DeletedAt is null).OrderByDescending(r => r.LastRunAt ?? r.CreatedAt)
+            .Select(r => (r, RoomList.TitleOf(r, transcripts.Read(r.SessionId))))];
+    }
+
+    private void FillMcp()
+    {
+        var all = store.All();
         McpRows =
         [
             // 켠 방: 휴지통 밖, 작업 폴더에 같은 이름이 없어 이 앱 서버를 실제로 쓰는 방만 (모든 방 기본 켬 포함).
@@ -722,15 +747,10 @@ public sealed class SettingsModel(
                 AppMcpStore.SecretWarnings(s.Entry), options.Value.AppMcp!.IsAlwaysOn(s.Name))),
         ];
         McpImports = AppMcpStore.ReadClaudeJson(AppMcpStore.ClaudeJsonPath());
-        UnityRows =
-        [
-            .. options.Value.AllUnityProjects.Select(u => new UnityRow(u, Directory.Exists(u.Path),
-                all.Count(r => string.Equals(r.UnityProject, u.Name, StringComparison.OrdinalIgnoreCase)),
-                u.FromConfig || !Directory.Exists(u.Path) ? null : options.Value.AppUnityProjects?.WhyUnusable(u.Path),
-                options.Value.IsMeasureUnity(u.Name))),
-        ];
-        Rooms = [.. all.Where(r => r.DeletedAt is null).OrderByDescending(r => r.LastRunAt ?? r.CreatedAt)
-            .Select(r => (r, RoomList.TitleOf(r, transcripts.Read(r.SessionId))))];
+    }
+
+    private void FillProfiles()
+    {
         // 프로필을 둔 이름이 먼저 자리를 잡고(상한에 밀려 고칠 수 없게 되지 않게), 남은 자리를 호출 기록 이름으로 (3차 e /self-review security)
         // 서브에이전트 종류 (sub:종류)도 같은 상한(외부 · 서브 합쳐 MaxAgents)을 쓴다: 남은 자리를 기본 종류 · .claude/agents가 먼저(몇 개뿐),
         // 그다음 호출 기록의 외부 에이전트 이름 — 줄이 보이는데 저장하면 상한 오류가 나지 않게

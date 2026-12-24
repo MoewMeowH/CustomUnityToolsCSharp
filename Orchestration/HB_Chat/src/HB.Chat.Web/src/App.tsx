@@ -1,11 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { RoomView } from "./chat/RoomView";
+import { NewRoom } from "./home/NewRoom";
+import { Trash } from "./home/Trash";
 import { RoomList } from "./rooms/RoomList";
 import { useRooms } from "./rooms/useRooms";
+import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
-import { useLive } from "./shared/useLive";
+import type { Go } from "./shared/nav";
+import { useStoredFlag } from "./shared/stored";
+import { useLive, useMedia } from "./shared/useLive";
 
-const roomInUrl = () => /^\/v2\/room\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
+type Place = { view: "home" | "trash" | "settings"; room: null; hash: string } | { view: "room"; room: string; hash: string };
+
+function placeInUrl(): Place {
+  const room = /^\/v2\/room\/([^/]+)/.exec(location.pathname)?.[1];
+  const { hash } = location;
+  if (room) return { view: "room", room, hash };
+  return { view: location.pathname === "/v2/trash" ? "trash" : location.pathname === "/v2/settings" ? "settings" : "home", room: null, hash };
+}
+
+const oldUrls = { home: "/", trash: "/?trash=1", settings: "/Settings" };
 
 function useTheme() {
   const load = useCallback(() => {
@@ -15,52 +29,77 @@ function useTheme() {
   return load;
 }
 
-/** 회사 모드(표정 · 스티커 · 프로필 그림 숨김)는 브라우저에 저장된다 — 다른 창에서 바꿔도 따라간다. */
-function useCompanyMode() {
-  useEffect(() => {
-    const apply = () => document.documentElement.classList.toggle("company", localStorage.getItem("hbchat.company") === "1");
-    apply();
-    addEventListener("storage", apply);
-    return () => removeEventListener("storage", apply);
-  }, []);
-}
-
 export function App() {
-  const [room, setRoom] = useState(roomInUrl);
-  const { rooms, error, load } = useRooms();
+  const [place, setPlace] = useState(placeInUrl);
+  const { room } = place;
+  const { rooms, error, side, limits, load } = useRooms();
   const loadTheme = useTheme();
-  useCompanyMode();
-  const [listOpen, setListOpen] = useState(false); // 좁은 창에서만 쓴다 — 넓으면 늘 보인다
+  const [company, setCompany] = useStoredFlag("hbchat.company", false); // 표정 · 스티커 · 프로필 그림 숨김
+  useEffect(() => { document.documentElement.classList.toggle("company", company); }, [company]);
+
+  const narrow = useMedia("(max-width: 760px)");
+  const [listOpen, setListOpen] = useState(false); // 좁은 창: 목록이 겹쳐 열린다
+  const [listShown, setListShown] = useStoredFlag("hbchat.rooms", true); // 넓은 창: 접을 수 있다 (Ctrl+B)
+  const search = useRef<HTMLInputElement>(null);
+  const showList = (show: boolean) => {
+    const at = document.activeElement;
+    if (narrow) setListOpen(show); else setListShown(show);
+    // 사라진 단추에 초점이 남지 않게만 옮긴다 — 입력칸에서 Ctrl+B를 누른 경우는 그대로
+    if (at?.closest(".sidebar, .list-btn")) requestAnimationFrame(() => (show ? search.current : document.querySelector<HTMLElement>(".list-btn"))?.focus());
+  };
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.code !== "KeyB" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || narrow) return; // 한글 입력 중에도 되게 code로
+    if (e.target instanceof Element && e.target.closest(".term-host")) return; // 터미널 속 프로그램의 입력
+    e.preventDefault();
+    if (!e.repeat) showList(!listShown);
+  });
   useEffect(() => {
-    const back = () => { setRoom(roomInUrl()); setReveal(null); };
-    addEventListener("popstate", back);
+    const key = (e: KeyboardEvent) => onKey(e);
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
+
+  const [reveal, setReveal] = useState<{ line: number } | null>(null); // 검색에서 고른 말
+  useEffect(() => {
+    const back = () => { setPlace(placeInUrl()); setReveal(null); setListOpen(false); };
+    addEventListener("popstate", back); // 주소의 #만 바뀌어도 온다
     return () => removeEventListener("popstate", back);
   }, []);
-  const [reveal, setReveal] = useState<{ line: number } | null>(null); // 검색에서 고른 말
-  const pick = (id: string | null, line?: number) => {
-    if (id !== room) history.pushState(null, "", id ? `/v2/room/${id}` : "/v2");
-    setRoom(id);
-    setReveal(line === undefined ? null : { line });
+  const go: Go = (url) => {
+    if (url !== location.pathname + location.hash) history.pushState(null, "", url);
+    setPlace(placeInUrl());
+    setReveal(null);
     setListOpen(false);
   };
-  const toggleList = () => setListOpen((o) => !o);
+  const pick = (id: string | null, line?: number) => {
+    go(id ? `/v2/room/${id}` : "/v2");
+    if (line !== undefined) setReveal({ line });
+  };
+  const onList = () => showList(narrow ? !listOpen : true);
+  const page = { onList, onRooms: load, onTheme: loadTheme };
   return (
-    <div className={listOpen ? "app list-open" : "app"}>
-      <RoomList rooms={rooms} error={error} current={room} onPick={pick} />
+    <div className={`app${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}`}>
+      <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room} oldUrl={place.view === "room" ? `/Room/${place.room}` : oldUrls[place.view]}
+        company={company} onCompany={setCompany} search={search} onPick={pick} onHide={() => showList(false)} onReload={load} go={go} />
       {listOpen && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
-      {room
-        ? <RoomView key={room} room={room} row={rooms?.find((r) => r.id === room)} reveal={reveal} missing={!!rooms && !rooms.some((r) => r.id === room)}
-            others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} onPick={pick} onList={toggleList} onRooms={load} onTheme={loadTheme} />
-        : <NoRoom onList={toggleList} onRooms={load} />}
+      {place.view === "room"
+        ? <RoomView key={place.room} room={place.room} row={rooms?.find((r) => r.id === room)} reveal={reveal} missing={!!rooms && !rooms.some((r) => r.id === room)}
+            others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} onPick={pick} onList={onList} onRooms={load} onTheme={loadTheme} />
+        : place.view === "trash" ? <Page title="휴지통" {...page}><Trash count={side?.trash} onPick={pick} onRooms={load} go={go} /></Page>
+        : place.view === "settings" ? <Page title="설정" {...page}><Settings place={place} warn={!!side?.cliBanner} onTheme={loadTheme} go={go} /></Page>
+        : <Page title="새 방" {...page}><NewRoom onPick={pick} go={go} /></Page>}
     </div>
   );
 }
 
-function NoRoom({ onList, onRooms }: { onList: () => void; onRooms: () => void }) {
-  useLive("/events", onRooms);
+/** 방이 아닌 화면의 틀. 방 SSE가 없으니 앱 전체 알림에 붙는다. */
+function Page({ title, onList, onRooms, onTheme, children }: { title: string; onList: () => void; onRooms: () => void; onTheme: () => void; children: ReactNode }) {
+  useLive("/events", (ev) => { onRooms(); if (ev.kind === "hello") onTheme(); });
+  useEffect(() => { document.title = `${title} · HB Chat`; }, [title]);
   return (
     <main className="main">
-      <header className="hdr"><button type="button" className="btn list-btn" onClick={onList}>방 목록</button><div className="hdr-title">방을 고르세요</div></header>
+      <header className="hdr"><button type="button" className="btn list-btn" onClick={onList}>방 목록</button><h1 className="hdr-title">{title}</h1></header>
+      <div className="page"><div className="page-in">{children}</div></div>
     </main>
   );
 }

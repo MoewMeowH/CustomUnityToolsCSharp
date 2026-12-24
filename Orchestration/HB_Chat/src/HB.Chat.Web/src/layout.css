@@ -1,5 +1,17 @@
 .app { display: flex; height: 100dvh; overflow: hidden; position: relative; }
 
+/* 넓은 창: 방 목록을 접을 수 있다 (Ctrl+B) */
+@media (min-width: 761px) {
+  .rooms-hidden .sidebar { display: none; }
+  .rooms-hidden .btn.list-btn { display: inline-flex; }
+}
+/* 셋이 나란한 가장 좁은 창: 대화 칸이 눌리지 않게 곁칸을 줄인다 */
+@media (min-width: 1121px) and (max-width: 1360px) {
+  .dock-host:not(.wide) { width: 340px; }
+  .dock-head { padding-inline: 6px; gap: 4px; }
+  .dock-tabs button { padding: 3px; font-size: 11px; }
+}
+
 /* 좁은 창: 곁칸(1120px) · 방 목록(760px)이 겹쳐 열린다 */
 .shade { display: none; }
 @media (max-width: 1120px) {
@@ -12,6 +24,7 @@
   .list-open .sidebar { display: flex; }
   .shade.list { display: block; }
   .btn.list-btn { display: inline-flex; }
+  .hide-btn { display: none; }
 }
 /* 배지 둘(기다림 · 다른 방)까지 한 줄에 들어가지 않는 너비 — 제목을 윗줄로 */
 @media (max-width: 560px) {

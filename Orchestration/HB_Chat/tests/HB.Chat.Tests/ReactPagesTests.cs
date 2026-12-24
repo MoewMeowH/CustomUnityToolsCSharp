@@ -1,0 +1,440 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json.Nodes;
+using HB.Chat;
+using Microsoft.Extensions.DependencyInjection;
+using static HB.Chat.Tests.ReactScreenTests;
+
+namespace HB.Chat.Tests;
+
+/// <summary>React 첫 화면 · 휴지통 · 설정이 쓰는 주소: 읽기 JSON과 양식 처리기의 JSON 답.</summary>
+public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
+{
+    private readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
+
+    private async Task<JsonNode> GetAsync(string url) => JsonNode.Parse(await _client.GetStringAsync(url))!;
+
+    private async Task<HttpResponseMessage> PostAsync(string url, bool json, params (string Name, string Value)[] fields)
+    {
+        var token = (string)(await GetAsync("/v2/token"))["token"]!;
+        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new FormUrlEncodedContent([.. fields.Select(f => KeyValuePair.Create(f.Name, f.Value)), KeyValuePair.Create("__RequestVerificationToken", token)]),
+        };
+        req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
+        if (json) req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        return await _client.SendAsync(req);
+    }
+
+    [Fact]
+    public async Task Post_JsonGetsResult_FormKeepsRedirect()
+    {
+        var made = await PostAsync("/?handler=Create", true, ("workspace", "ws"), ("level", "Read"), ("engine", "claude"), ("model", "opus"), ("effort", ""), ("title", "JSON으로"), ("worktree", "false"));
+        var id = (string)JsonNode.Parse(await made.Content.ReadAsStringAsync())!["id"]!;
+        Assert.Equal((HttpStatusCode.OK, "JSON으로"), (made.StatusCode, app.Store.Get(id)!.Title));
+
+        var refused = await PostAsync("/?handler=Create", true, ("workspace", "없는폴더"), ("level", "Read"), ("model", "opus"));
+        var why = await refused.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.True(why.Length is > 0 and < 300 && !why.Contains('<'), why); // 화면이 아니라 글 한 줄
+
+        var saved = await PostAsync("/Settings?handler=Theme", true, ("theme", "light"));
+        Assert.Equal("화면 테마를 바꿨습니다.", (string)JsonNode.Parse(await saved.Content.ReadAsStringAsync())!["text"]!);
+        Assert.Equal("light", (string)(await GetAsync("/Settings?handler=GeneralJson"))["theme"]!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Theme", true, ("theme", "없는테마"))).StatusCode);
+
+        // 옛 화면의 양식은 그대로 옮겨 가고, 오류면 화면을 다시 그린다
+        Assert.Equal(HttpStatusCode.Redirect, (await PostAsync("/Settings?handler=Theme", false, ("theme", ProfileStore.ThemeDiscord))).StatusCode);
+        var page = await PostAsync("/Settings?handler=Theme", false, ("theme", "없는테마"));
+        Assert.Equal((HttpStatusCode.OK, "text/html"), (page.StatusCode, page.Content.Headers.ContentType!.MediaType));
+
+        // 돌리기는 했는데 결과가 실패면 200이어도 실패로 알린다 (꺼진 agy의 카나리)
+        var canary = JsonNode.Parse(await (await PostAsync("/Settings?handler=AgyCanary", true)).Content.ReadAsStringAsync())!;
+        Assert.True((bool)canary["failed"]! && ((string)canary["text"]!).Length > 0);
+        // 휴지통을 보는 사이 지워진 방은 되살린 것으로 답하지 않는다
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/?handler=Restore", true, ("id", "0123456789ab"))).StatusCode);
+
+        var zip = await PostAsync("/Settings?handler=Backup", true);
+        Assert.Equal("application/zip", zip.Content.Headers.ContentType!.MediaType);
+    }
+
+    [Fact]
+    public async Task Post_ProfileTooLarge_JsonGetsText()
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=Profile") { Content = new ByteArrayContent(new byte[ProfileStore.MaxImageBytes + 128 * 1024]) };
+        req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        var res = await _client.SendAsync(req);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, res.StatusCode);
+        Assert.Contains("KB까지", await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>MCP 서버의 env · headers 값은 이름까지만 나간다.</summary>
+    [Fact]
+    public async Task ConnectJson_HasNoSecretValues()
+    {
+        const string json = """{"mcpServers":{"local-s":{"command":"npx","args":["x"],"env":{"API_TOKEN":"sk-hidden-1"}},"web-s":{"type":"http","url":"https://example.com/mcp","headers":{"Authorization":"Bearer hidden-2"}}}}""";
+        var added = await PostAsync("/Settings?handler=AddMcpJson", true, ("json", json), ("confirm", "true"));
+        Assert.True(added.IsSuccessStatusCode, await added.Content.ReadAsStringAsync());
+        var text = await _client.GetStringAsync("/Settings?handler=ConnectJson");
+        Assert.Contains("local-s", text);
+        Assert.Contains("API_TOKEN", text);
+        Assert.DoesNotContain("hidden-1", text);
+        Assert.DoesNotContain("hidden-2", text);
+    }
+
+    /// <summary>옛 화면이 보이는 값이 JSON에도 같다 — 두 화면이 같은 계산을 쓴다.</summary>
+    [Fact]
+    public async Task SettingsJson_ValuesAreOnOldPage()
+    {
+        app.Room("옛 화면과 같은 방");
+        var html = WebUtility.HtmlDecode(await _client.GetStringAsync("/Settings"));
+        var general = await GetAsync("/Settings?handler=GeneralJson");
+        var work = await GetAsync("/Settings?handler=WorkJson");
+        var connect = await GetAsync("/Settings?handler=ConnectJson");
+        var decor = await GetAsync("/Settings?handler=DecorJson");
+        var data = await GetAsync("/Settings?handler=DataJson");
+        IEnumerable<string> shown = [
+            .. general["profiles"]!.AsArray().Select(p => (string)p!["label"]!), .. general["themes"]!.AsArray().Select(t => (string)t!["label"]!),
+            .. work["workspaces"]!.AsArray().SelectMany(w => new[] { (string)w!["name"]!, (string)w["path"]! }), .. work["rooms"]!.AsArray().Select(r => (string)r!["shown"]!),
+            .. connect["tools"]!.AsArray().Select(t => (string)t!["label"]!), (string)connect["agy"]!["currentFolder"]!,
+            .. decor["faces"]!.AsArray().Select(f => (string)f!["label"]!), .. decor["tags"]!.AsArray().Select(t => (string)t!)];
+        Assert.All(shown, s => Assert.Contains(s, html));
+        Assert.Matches(@"파일 \d+개", html); // 수는 앱이 도는 동안 늘 수 있어 모양만
+        Assert.True((int)data["files"]! > 0);
+        Assert.Contains(work["rooms"]!.AsArray(), r => (string)r!["shown"]! == "옛 화면과 같은 방");
+    }
+
+    [Fact]
+    public async Task V2Pages_AndLinkFromOldScreen()
+    {
+        var built = ReactBuild.WhyNot is null;
+        foreach (var url in new[] { "/v2", "/v2/trash", "/v2/settings" })
+            Assert.Equal(built ? HttpStatusCode.OK : HttpStatusCode.NotFound, (await _client.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/v2/nothing")).StatusCode);
+        var old = await _client.GetStringAsync(app.RoomUrl(app.Room("링크")));
+        Assert.Equal(built, old.Contains("id=\"v2-link\""));
+    }
+}
+
+/// <summary>방 목록 칸 · 첫 화면 · 휴지통 · 설정을 실제 브라우저로.</summary>
+public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
+{
+    private const string At = "location.pathname + location.hash";
+
+    private async Task<ChatPage> OpenAsync(string path, int width = 1440)
+    {
+        var page = await browser.OpenAsync(new Uri(app.BaseAddress, path), width, 900, ".hdr-title");
+        await page.EvalAsync("(() => { window.asked = []; window.confirm = (t) => { asked.push(t); return true; }; })()");
+        return page;
+    }
+
+    private static Task PickAsync(ChatPage page, string selector, string value) =>
+        page.EvalAsync($"(() => {{ const e = document.querySelector({Js(selector)}); e.value = {Js(value)}; e.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()");
+
+    private static Task CtrlBAsync(ChatPage page, string target = "document.body") =>
+        page.EvalAsync($"{target}.dispatchEvent(new KeyboardEvent('keydown', {{ code: 'KeyB', key: 'ㅠ', ctrlKey: true, bubbles: true, cancelable: true }}))");
+
+    [ReactFact]
+    public async Task NewRoom_CreatesAndOpens_ShowsRefusal()
+    {
+        await using var page = await OpenAsync("/v2");
+        await page.WaitForAsync("document.querySelector('.card-form')", "새 방 양식");
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('[name=engine] [value=codex]').disabled")); // 켠 폴더가 없다
+        await TypeAsync(page, "[name=title]", "새 화면에서 만든 방");
+        await ClickAsync(page, "[name=level][value=Read]");
+        await PickAsync(page, "[name=effort]", "high");
+        await ClickAsync(page, "[name=worktree]"); // 시험 폴더는 저장소가 아니다 → 거절 글, 쓴 것은 그대로
+        await ClickAsync(page, ".card-form .primary");
+        await page.WaitForAsync("document.querySelector('.card-form .error-line')?.textContent", "거절한 까닭");
+        Assert.Equal("새 화면에서 만든 방", await page.EvalAsync<string>("document.querySelector('[name=title]').value"));
+        await ClickAsync(page, "[name=worktree]");
+        await ClickAsync(page, ".card-form .primary");
+        await page.WaitForAsync("location.pathname.startsWith('/v2/room/') && document.querySelector('.hdr-title').textContent === '새 화면에서 만든 방'", "만든 방");
+        var made = Assert.Single(app.Store.All(), r => r.Title == "새 화면에서 만든 방");
+        Assert.Equal((PermissionLevel.Read, "high"), (made.Level, made.Effort));
+        await page.EvalAsync("history.back()");
+        await page.WaitForAsync("location.pathname === '/v2' && document.querySelector('.card-form')", "뒤로 가면 첫 화면");
+    }
+
+    [ReactFact]
+    public async Task List_GroupsFolders_KeepsWaitingAndCurrent_TrashesSeveral()
+    {
+        var a = app.Store.Create("ws", PermissionLevel.Command, "opus", "묶음 가");
+        var b = app.Store.Create("ws", PermissionLevel.Command, "opus", "묶음 나");
+        var c = app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", "묶음 다");
+        await using var page = await OpenAsync("/v2/room/" + a.Id);
+        string Row(Room r) => $"document.querySelector('[data-room=\"{r.Id}\"]')";
+        await page.WaitForAsync($"document.querySelectorAll('.ws').length === 2 && {Row(b)}", "폴더 묶음");
+        Assert.Matches(@"^\d\d:\d\d$", await page.EvalAsync<string>($"{Row(b)}.querySelector('.r-time').textContent"));
+        await ClickAsync(page, "[data-ws=ws] .ws-head");
+        await page.WaitForAsync($"!{Row(b)} && {Row(a)} && {Row(c)}", "접어도 지금 방은 남음");
+        app.Services.GetRequiredService<RoomHub>().Send(b.Id, "approve please");
+        await page.WaitForAsync($"{Row(b)}?.querySelector('.r-state')?.textContent === '승인 기다림'", "접어도 기다리는 방은 보임", ChatPage.TurnWait);
+        await ClickAsync(page, "[data-ws=ws] .ws-head");
+
+        await ClickAsync(page, ".list-tools .link", "고르기");
+        foreach (var r in new[] { a, b, c }) await page.EvalAsync($"{Row(r)}.querySelector('input').click()");
+        await page.WaitForAsync("document.querySelector('.picking .danger').textContent === '휴지통으로 (3)'", "고른 수");
+        Assert.Equal("/v2/room/" + a.Id, await page.EvalAsync<string>(At)); // 고르는 동안 방을 옮기지 않는다
+        await ClickAsync(page, ".picking .danger");
+        await page.WaitForAsync("document.querySelector('.picking .error-line')?.textContent.startsWith('묶음 나: ')", "못 넣은 방과 까닭");
+        await page.WaitForAsync($"!{Row(a)} && !{Row(c)} && {Row(b)}.querySelector('input').checked", "넣은 방은 빠지고 못 넣은 방은 고른 채");
+        await page.WaitForAsync("location.pathname === '/v2'", "보던 방을 넣으면 첫 화면");
+        Assert.NotNull(app.Store.Get(a.Id)!.DeletedAt);
+
+        await ClickAsync(page, ".side-foot a[href='/v2/trash']");
+        await page.WaitForAsync($"document.querySelector('[data-trash=\"{a.Id}\"]')", "휴지통");
+        await ClickAsync(page, $"[data-trash=\"{c.Id}\"] .danger");
+        await page.WaitForAsync($"!document.querySelector('[data-trash=\"{c.Id}\"]')", "지금 지우기");
+        Assert.Null(app.Store.Get(c.Id));
+        await ClickAsync(page, $"[data-trash=\"{a.Id}\"] .btn", "되살리기");
+        await page.WaitForAsync($"location.pathname === '/v2/room/{a.Id}' && {Row(a)}", "되살린 방으로");
+        Assert.Null(app.Store.Get(a.Id)!.DeletedAt);
+    }
+
+    [ReactFact]
+    public async Task List_ShowsLoadingThenRooms_WithoutWaitingForTimer()
+    {
+        app.Room("바로 보이는 방");
+        await using var page = await OpenAsync("/v2");
+        // 새로 연 화면에서 목록 요청이 0.3초 묶음을 기다리지 않는다
+        var delay = await page.EvalAsync<double>("(() => { const at = (n) => performance.getEntriesByType('resource').find(e => e.name.includes(n)).startTime; return at('/api/rooms') - at('/api/appearance'); })()");
+        Assert.True(delay < 200, $"{delay}ms");
+        await page.WaitForAsync("document.querySelector('.room')", "방 목록");
+        Assert.DoesNotContain("받는 중", await page.EvalAsync<string>("document.querySelector('.rooms').textContent"));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task List_CtrlB_HidesAndRemembers()
+    {
+        var room = app.Room("접기");
+        const string shown = "getComputedStyle(document.querySelector('.sidebar')).display !== 'none'";
+        await using var page = await OpenAsync("/v2/room/" + room.Id);
+        await page.WaitForAsync(shown, "목록");
+        await page.EvalAsync("document.querySelector('.hide-btn').focus()");
+        await CtrlBAsync(page, "document.activeElement");
+        await page.WaitForAsync($"!({shown}) && document.activeElement.matches('.list-btn')", "접고 여는 단추로 초점");
+        await using (var again = await OpenAsync("/v2")) Assert.False(await again.EvalAsync<bool>(shown)); // 다음에 열어도 접힌 채
+        await ClickAsync(page, ".list-btn");
+        await page.WaitForAsync(shown + " && document.activeElement.matches('.search')", "펴고 검색칸으로");
+        await page.ResizeAsync(700, 800);
+        await page.WaitForAsync($"innerWidth === 700 && !({shown})", "좁은 창");
+        await page.EvalAsync("requestAnimationFrame(() => requestAnimationFrame(() => { window.settled = true; }))"); // 화면이 너비 바뀜을 받은 뒤에
+        await page.WaitForAsync("window.settled", "너비 바뀜을 받음");
+        await CtrlBAsync(page);
+        Assert.Equal("1", await page.EvalAsync<string>("localStorage.getItem('hbchat.rooms')")); // 좁은 창에서는 듣지 않는다
+        page.AssertNoErrors();
+    }
+
+    /// <summary>주소에 part가 든 요청을 화면에서 늦추거나(ms) 끊는다(null).</summary>
+    private static Task StubAsync(ChatPage page, string part, int? ms) => page.EvalAsync($$"""
+        (() => {
+          const real = window.fetch;
+          window.fetch = (url, init) => !String(url).includes({{Js(part)}}) ? real(url, init)
+            : {{(ms is null ? "Promise.reject(new TypeError('끊김'))" : $"new Promise((r) => setTimeout(r, {ms})).then(() => real(url, init))")}};
+        })()
+        """);
+
+    [ReactFact]
+    public async Task NewRoom_SlowList_NeverSaysMissing_AndDoesNotPullBack()
+    {
+        await using var page = await OpenAsync("/v2");
+        await page.WaitForAsync("document.querySelector('.card-form')", "새 방 양식");
+        await StubAsync(page, "/api/rooms", 1200);
+        await page.EvalAsync("(() => { window.titles = []; new MutationObserver(() => titles.push(document.querySelector('.hdr-title')?.textContent)).observe(document.body, { subtree: true, childList: true, characterData: true }); })()");
+        await TypeAsync(page, "[name=title]", "목록보다 먼저 연 방");
+        await ClickAsync(page, ".card-form .primary");
+        await page.WaitForAsync("document.querySelector('.room.on') && titles.includes('목록보다 먼저 연 방')", "만든 방이 목록에도");
+        Assert.False(await page.EvalAsync<bool>("titles.includes('없는 방')"));
+
+        await ClickAsync(page, ".new-room");
+        await page.WaitForAsync("document.querySelector('.card-form')", "다시 새 방");
+        await StubAsync(page, "handler=Create", 600);
+        await TypeAsync(page, "[name=title]", "만드는 동안 떠난 방");
+        await ClickAsync(page, ".card-form .primary");
+        await ClickAsync(page, ".side-foot a[href='/v2/trash']");
+        await page.WaitForAsync("[...document.querySelectorAll('.r-name')].some(e => e.textContent === '만드는 동안 떠난 방')", "만들어짐");
+        Assert.Equal("/v2/trash", await page.EvalAsync<string>(At));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task List_UpdatesWhileSignalsKeepComing()
+    {
+        var room = app.Room("신호가 이어지는 방");
+        await using var page = await OpenAsync("/v2");
+        await page.WaitForAsync($"document.querySelector('[data-room=\"{room.Id}\"]')", "방 목록");
+        await StubAsync(page, "/api/rooms", 1000); // 답이 다음 요청보다 늦게 온다
+        app.Store.Update(room.Id, r => r with { Title = "바뀐 이름" });
+        using var stop = new CancellationTokenSource();
+        var hub = app.Services.GetRequiredService<RoomHub>();
+        var signals = Task.Run(async () => { while (!stop.IsCancellationRequested) { hub.Touch(room.Id); await Task.Delay(100); } });
+        try { await page.WaitForAsync($"document.querySelector('[data-room=\"{room.Id}\"] .r-name').textContent === '바뀐 이름'", "신호가 이어져도 새 목록"); }
+        finally { await stop.CancelAsync(); await signals; }
+    }
+
+    [ReactFact]
+    public async Task List_TwoWindowsKeepEachOthersFolds_PickingSurvivesSearch()
+    {
+        var a = app.Store.Create("ws", PermissionLevel.Command, "opus", "창 둘 가");
+        app.Store.Create("ToolWithCS", PermissionLevel.Command, "opus", "창 둘 나");
+        await using var one = await OpenAsync("/v2");
+        await using var two = await OpenAsync("/v2");
+        foreach (var p in new[] { one, two }) await p.WaitForAsync("document.querySelectorAll('.ws').length === 2", "폴더 묶음");
+        await ClickAsync(one, "[data-ws=ws] .ws-head");
+        await ClickAsync(two, "[data-ws=toolwithcs] .ws-head");
+        const string both = "document.querySelectorAll('.ws-head[aria-expanded=false]').length === 2";
+        await one.WaitForAsync(both, "다른 창에서 접은 것도");
+        await two.WaitForAsync(both, "서로 덮지 않음");
+        await one.EvalAsync("localStorage.removeItem('hbchat.wsClosed')");
+        await two.WaitForAsync("!document.querySelector('.ws-head[aria-expanded=false]')", "다른 창을 따라 폄");
+
+        await ClickAsync(two, ".list-tools .link", "고르기");
+        await two.EvalAsync($"document.querySelector('[data-room=\"{a.Id}\"] input').click()");
+        await TypeAsync(two, ".search", "창 둘");
+        await two.WaitForAsync("document.querySelector('.picking').offsetParent === null", "검색하는 동안 숨김");
+        await TypeAsync(two, ".search", "");
+        await two.WaitForAsync("document.querySelector('.picking .danger')?.textContent === '휴지통으로 (1)'", "고른 것은 그대로");
+    }
+
+    [ReactFact]
+    public async Task Trash_ShowsWorktreeNotice()
+    {
+        app.Services.GetRequiredService<WorktreeService>().State.AddNotice("wt-notice", "F:/tmp/wt", "남겨 둔 까닭");
+        await using var page = await OpenAsync("/v2/trash");
+        await page.WaitForAsync("document.querySelector('.banner.notice')?.textContent.includes('남겨 둔 까닭')", "워크트리 알림");
+        await ClickAsync(page, ".banner.notice .btn");
+        await page.WaitForAsync("!document.querySelector('.banner.notice')", "닫음");
+    }
+
+    [ReactFact]
+    public async Task Settings_FailedSaveGoesBack_WideningAsks()
+    {
+        await using var page = await OpenAsync("/v2/settings#tab-general");
+        await page.WaitForAsync("document.querySelector('[name=theme]')", "일반 탭");
+        var theme = await page.EvalAsync<string>("document.querySelector('[name=theme]').value");
+        await page.EvalAsync("(() => { window.realFetch = window.fetch; })()");
+        await StubAsync(page, "/Settings", null); // 저장도 다시 받기도 안 되게
+        await page.EvalAsync("document.querySelector('[name=theme]').focus()");
+        await PickAsync(page, "[name=theme]", theme == "light" ? ProfileStore.ThemeDiscord : "light");
+        await page.WaitForAsync($"document.querySelector('.set-box .error-line') && document.querySelector('[name=theme]').value === {Js(theme)}", "실패하면 앞 값으로");
+        Assert.Equal("theme", await page.EvalAsync<string>("document.activeElement.name")); // 초점은 그대로
+        await page.WaitForAsync("[...document.querySelectorAll('#tab-general > .error-line')].some(e => e.textContent.includes('새로 받지 못했습니다'))", "옛 값이라는 알림");
+        await page.EvalAsync("(() => { window.fetch = window.realFetch; window.confirm = (t) => { asked.push(t); return false; }; })()");
+
+        await ClickAsync(page, "#tab-btn-work");
+        await page.WaitForAsync("document.querySelector('[name=mode][value=allow]')", "작업 탭");
+        await ClickAsync(page, "[name=mode][value=allow]");
+        await ClickAsync(page, "#tab-btn-connect");
+        await page.WaitForAsync("document.querySelector('[name=names]')", "연결 탭");
+        await ClickAsync(page, "[name=names]");
+        Assert.Equal(2, await page.EvalAsync<int>("asked.length"));
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('[name=mode][value=ask]').checked && !document.querySelector('[name=names]').checked"));
+
+        // 저장하는 동안 이어 쓴 글은 성공해도 남는다
+        await ClickAsync(page, "#tab-btn-general");
+        await StubAsync(page, "handler=SnippetSave", 500);
+        await TypeAsync(page, "form.add-form [name=name]", "이어쓰기");
+        await TypeAsync(page, "form.add-form [name=text]", "보낸 글");
+        await ClickAsync(page, "form.add-form .primary");
+        await TypeAsync(page, "form.add-form [name=text]", "다음 글");
+        await page.WaitForAsync("document.querySelector('[data-snippet=이어쓰기]')", "더함");
+        Assert.Equal("다음 글", await page.EvalAsync<string>("document.querySelector('form.add-form [name=text]').value"));
+    }
+
+    [ReactFact]
+    public async Task Settings_SavesInPlace_KeepsDrafts_OpensLinkedSection()
+    {
+        var room = app.Room("이름 바꿀 방");
+        await using var page = await OpenAsync("/v2/settings#tab-general");
+        await page.WaitForAsync("document.querySelector('[name=theme]')", "일반 탭");
+        await PickAsync(page, "[name=theme]", "light");
+        await page.WaitForAsync("document.documentElement.dataset.theme === 'light' && document.querySelector('.set-box .ok')", "테마가 바로 바뀜");
+        Assert.Equal("light", app.Services.GetRequiredService<ProfileStore>().Theme());
+
+        await TypeAsync(page, "form.add-form [name=name]", "리뷰");
+        await TypeAsync(page, "form.add-form [name=text]", "/self-review");
+        await ClickAsync(page, "form.add-form .primary");
+        await page.WaitForAsync("document.querySelector('[data-snippet=리뷰]') && document.querySelector('form.add-form [name=name]').value === ''", "상용구 더함");
+        await TypeAsync(page, "[data-snippet=리뷰] [name=text]", "쓰다 만 글");
+
+        await ClickAsync(page, "#tab-btn-work");
+        await page.WaitForAsync($"document.querySelector('[data-title=\"{room.Id}\"]')", "작업 탭");
+        Assert.Equal("/v2/settings#tab-work", await page.EvalAsync<string>(At));
+        Assert.False(await page.EvalAsync<bool>($"!!document.querySelector('[data-title=\"{room.Id}\"] .primary')")); // 바꾼 것이 없으면 저장 단추가 없다
+        await TypeAsync(page, $"[data-title=\"{room.Id}\"] input", "바꾼 이름");
+        await page.WaitForAsync($"document.querySelector('[data-title=\"{room.Id}\"] .primary')", "바꾸기 단추");
+        await ClickAsync(page, $"[data-title=\"{room.Id}\"] .primary");
+        await page.WaitForAsync($"!document.querySelector('[data-title=\"{room.Id}\"] .primary') && document.querySelector('[data-room=\"{room.Id}\"] .r-name').textContent === '바꾼 이름'", "목록에도 새 이름");
+
+        await ClickAsync(page, "#tab-btn-general");
+        Assert.Equal("쓰다 만 글", await page.EvalAsync<string>("document.querySelector('[data-snippet=리뷰] [name=text]').value")); // 탭을 오가도 남는다
+        await ClickAsync(page, "[data-snippet=리뷰] .btn", "지우기");
+        await page.WaitForAsync("!document.querySelector('[data-snippet=리뷰]') && asked.some(t => t.includes('리뷰'))", "묻고 지움");
+
+        await page.EvalAsync("document.querySelector('#tab-btn-general').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))");
+        await page.WaitForAsync("document.activeElement.id === 'tab-btn-data' && document.querySelector('#backup')", "End로 마지막 탭");
+        await page.EvalAsync("(() => { history.pushState(null, '', '/v2/settings#agy'); dispatchEvent(new PopStateEvent('popstate')); })()");
+        await page.WaitForAsync("(() => { const top = document.querySelector('#agy')?.getBoundingClientRect().top; return top > 0 && top < 300; })()", "가리킨 섹션으로");
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Settings_RefusalShows_AndMcpToggleAsks()
+    {
+        await using var page = await OpenAsync("/v2/settings#tab-connect");
+        await page.WaitForAsync("document.querySelector('[data-tool]')", "연결 탭");
+        const string form = "#tab-connect details form";
+        await TypeAsync(page, form + " [name=name]", "mem");
+        await TypeAsync(page, form + " [name=command]", "npx -y server-memory");
+        await page.EvalAsync($"document.querySelector('{form} [name=confirm]').click()");
+        await ClickAsync(page, form + " .primary");
+        await page.WaitForAsync("document.querySelector('[data-mcp=mem]')", "더한 서버");
+        await ClickAsync(page, "[data-mcp=mem] .switch");
+        await page.WaitForAsync("asked.some(t => t.startsWith('모든 방에 기본으로 켤까요?')) && document.querySelector('[data-mcp=mem] .switch').checked", "묻고 켬");
+        await page.WaitForAsync("!document.querySelector('[data-mcp=mem] .btn').disabled", "저장 끝"); // 저장하는 동안은 잠긴다
+        await ClickAsync(page, "[data-mcp=mem] .btn", "빼기");
+        await page.WaitForAsync("!document.querySelector('[data-mcp=mem]')", "뺌");
+
+        await ClickAsync(page, "#tab-btn-work");
+        await page.WaitForAsync("document.querySelector('#tab-work .add-form')", "작업 탭");
+        await TypeAsync(page, "#tab-work .add-form [name=name]", "bad");
+        await TypeAsync(page, "#tab-work .add-form [name=path]", "C:/Windows");
+        await page.EvalAsync("document.querySelector('#tab-work .add-form [name=confirm]').click()");
+        await ClickAsync(page, "#tab-work .add-form .primary");
+        await page.WaitForAsync("document.querySelector('#tab-work .set-box .error-line')?.textContent", "거절한 까닭");
+        Assert.Equal("C:/Windows", await page.EvalAsync<string>("document.querySelector('#tab-work .add-form [name=path]').value")); // 쓴 것은 그대로
+    }
+
+    /// <summary>너비마다 가로로 넘치지 않는다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
+    [ReactTheory]
+    [InlineData("/v2", ".card-form")]
+    [InlineData("/v2/trash", ".trash-list li")]
+    [InlineData("/v2/settings#tab-general", "[data-profile]")]
+    [InlineData("/v2/settings#tab-work", "[data-workspace]")]
+    [InlineData("/v2/settings#tab-connect", "[data-tool]")]
+    [InlineData("/v2/settings#tab-decor", "[data-face]")]
+    [InlineData("/v2/settings#tab-data", "#backup")]
+    public async Task Pages_FitEveryWidth(string path, string ready)
+    {
+        if (app.Store.All().All(r => r.DeletedAt is null))
+            app.Store.Update(app.Room("휴지통에 든 이름이 아주 길어서 좁은 창에서는 줄을 바꿔야 하는 방").Id, r => r with { DeletedAt = DateTimeOffset.Now });
+        await using var page = await OpenAsync(path);
+        await page.WaitForAsync($"document.querySelector({Js(ready)})", path);
+        await page.EvalAsync("document.querySelectorAll('.page details').forEach(d => { d.open = true; })");
+        var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
+        foreach (var width in new[] { 1440, 1000, 760, 380 })
+        {
+            await page.ResizeAsync(width, 900);
+            await page.WaitForAsync($"innerWidth === {width}", $"{width} 배치");
+            var outside = await page.EvalAsync<string>("(() => { const right = document.querySelector('.page').getBoundingClientRect().right; return [...document.querySelectorAll('.page *')]" +
+                ".filter(e => e.offsetParent && !e.closest('.sr-only, .out, .set-tabs') && e.getBoundingClientRect().right > right + 1).slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 40)).join(' | '); })()");
+            Assert.True(outside == "", $"{path} {width}: 넘침 {outside}");
+            if (shots is null) continue;
+            await page.EvalAsync($"document.documentElement.dataset.theme = '{(width is 1000 or 380 ? "light" : "dark")}'");
+            await page.ScreenshotAsync(Path.Combine(shots, $"page-{path.Split('/', '#')[^1]}-{width}.png"));
+        }
+    }
+}

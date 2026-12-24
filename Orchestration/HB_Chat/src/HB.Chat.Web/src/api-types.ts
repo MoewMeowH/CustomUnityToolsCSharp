@@ -1,8 +1,48 @@
 // C# 타입에서 만든 파일 — 손으로 고치지 않는다 (tests/HB.Chat.Tests/ReactTypesTests.cs).
 
+export interface AgyJson {
+  enabled: boolean;
+  telemetryOff: boolean;
+  loadError?: string | null;
+  exe?: string | null;
+  version?: string | null;
+  verified: boolean;
+  verifiedVersion?: string | null;
+  verifiedAt?: string | null;
+  currentFolder: string;
+  relayProblem?: string | null;
+  runModeFolder: string;
+  busy: boolean;
+  archiveCount: number;
+  relaySettings: string;
+  problems: string[];
+  relayText?: string | null;
+  globalSettings: string;
+  warnings: string[];
+  suggestedText: string;
+  openSuggestion: boolean;
+  lastCanary?: string | null;
+}
+
 export interface AnswerJson {
   question: string;
   answer?: string | null;
+}
+
+export interface AppMcpJson {
+  name: string;
+  transport: string;
+  command: string;
+  rooms: number;
+  secrets: string[];
+  alwaysOn: boolean;
+}
+
+export interface AppWritesJson {
+  ask: boolean;
+  loadError?: string | null;
+  warnings: string[];
+  folders: string[];
 }
 
 export interface ApprovalView {
@@ -128,6 +168,73 @@ export interface ChipJson {
   count: number;
 }
 
+export interface CliJson {
+  seen?: string | null;
+  checked?: string | null;
+  checkedAt?: string | null;
+  needsCheck: boolean;
+  running: boolean;
+  lastTest?: CliTestJson | null;
+}
+
+export interface CliStepJson {
+  name: string;
+  state: string;
+  detail?: string | null;
+}
+
+export interface CliTestJson {
+  at: string;
+  version?: string | null;
+  passed: boolean;
+  error?: string | null;
+  steps: CliStepJson[];
+}
+
+export interface CliToolJson {
+  name: string;
+  label: string;
+  exe?: string | null;
+  installed?: string | null;
+  latest?: string | null;
+  canaryAgain: boolean;
+  install: boolean;
+  installText?: string | null;
+  whyNot?: string | null;
+}
+
+export interface CliUpdateJson {
+  label: string;
+  at: string;
+  install: boolean;
+  before?: string | null;
+  after?: string | null;
+  ok: boolean;
+  output: string;
+}
+
+export interface CodexFolderJson {
+  name: string;
+  on: boolean;
+}
+
+export interface ConnectJson {
+  tools: CliToolJson[];
+  toolsBusy: boolean;
+  toolsCheckedAt?: string | null;
+  lastUpdate?: CliUpdateJson | null;
+  cli: CliJson;
+  agy: AgyJson;
+  codexError?: string | null;
+  codexExe?: string | null;
+  codexModels: string[];
+  codexFolders: CodexFolderJson[];
+  mcpError?: string | null;
+  mcpWarnings: string[];
+  mcp: AppMcpJson[];
+  imports: McpImportJson[];
+}
+
 export interface ConnectionJson {
   name: string;
   kind: string;
@@ -153,6 +260,20 @@ export interface ConnectionsJson {
   runsCommands: boolean;
   unity: string;
   unityProjects: OptionJson[];
+}
+
+export interface DataJson {
+  files: number;
+  sessions: number;
+  bytes: number;
+  runningRooms: number;
+}
+
+export interface DecorJson {
+  pack: string;
+  packs: OptionJson[];
+  faces: FaceRowJson[];
+  tags: string[];
 }
 
 export interface DiffComment {
@@ -211,10 +332,86 @@ export interface FaceJson {
   label: string;
 }
 
+export interface FaceRowJson {
+  name: string;
+  label: string;
+  tag?: string | null;
+  defaultTag: string;
+  url?: string | null;
+}
+
+export interface GeneralJson {
+  theme: string;
+  themes: OptionJson[];
+  notifyBody: boolean;
+  profilesError?: string | null;
+  profiles: ProfileRowJson[];
+  maxProfileName: number;
+  maxImageKb: number;
+  snippets: SnippetJson[];
+  maxSnippetName: number;
+  maxSnippetText: number;
+  maxSnippets: number;
+}
+
+export interface HomeJson {
+  loadError?: string | null;
+  listLost: boolean;
+  brokenRooms?: string | null;
+  notices: WorktreeNoticeJson[];
+  workspaces: HomeWorkspaceJson[];
+  levels: LevelJson[];
+  models: OptionJson[];
+  defaultModel: string;
+  efforts: OptionJson[];
+  codexModels: OptionJson[];
+  codexEfforts: OptionJson[];
+  worktreeFolder: string;
+}
+
+export interface HomeWorkspaceJson {
+  name: string;
+  path: string;
+  codex: boolean;
+}
+
 export interface LevelJson {
   value: string;
   label: string;
   description: string;
+}
+
+export interface LimitAlertJson {
+  id: string;
+  title: string;
+  text: string;
+  level?: string | null;
+}
+
+export interface LimitSourceJson {
+  name: string;
+  plan?: string | null;
+  usingOverage: boolean;
+  stale: boolean;
+  missing?: string | null;
+  summary: LimitWindowJson[];
+  windows: LimitWindowJson[];
+  resetCredits?: number | null;
+  at?: string | null;
+  from?: string | null;
+}
+
+export interface LimitWindowJson {
+  label: string;
+  text: string;
+  level?: string | null;
+  percent: number;
+  reset: string;
+}
+
+export interface LimitsJson {
+  sources: LimitSourceJson[];
+  alerts: LimitAlertJson[];
 }
 
 export interface LiveEvent {
@@ -255,6 +452,13 @@ export interface LiveEvent {
   phase?: string | null;
   agents?: string[] | null;
   visits?: VisitView[] | null;
+}
+
+export interface McpImportJson {
+  scope: string;
+  name: string;
+  command: string;
+  added: boolean;
 }
 
 export interface MessageJson {
@@ -360,6 +564,12 @@ export interface PersonJson {
   source?: string | null;
 }
 
+export interface PostedJson {
+  id?: string | null;
+  text?: string | null;
+  failed: boolean;
+}
+
 export interface ProbeJson {
   ok: boolean;
   needsLogin: boolean;
@@ -367,6 +577,16 @@ export interface ProbeJson {
   tools: number;
   millis: number;
   at: string;
+}
+
+export interface ProfileRowJson {
+  key: string;
+  label: string;
+  defaultName: string;
+  name?: string | null;
+  color?: string | null;
+  imageUrl?: string | null;
+  letter: string;
 }
 
 export interface QuestionItem {
@@ -457,12 +677,24 @@ export interface RoomRow {
   preview?: string | null;
   faceUrl?: string | null;
   background: number;
+  steps?: string | null;
+  workspace: string;
+  statusLine?: string | null;
+  needsYou: boolean;
 }
 
 export interface RoomStatus {
   category?: string | null;
   detail?: string | null;
   needsAction?: string | null;
+}
+
+export interface RoomTitleJson {
+  id: string;
+  title?: string | null;
+  shown: string;
+  workspace: string;
+  level: string;
 }
 
 export interface RuleJson {
@@ -495,6 +727,11 @@ export interface ShellView {
   output: string;
 }
 
+export interface SideJson {
+  trash: number;
+  cliBanner?: string | null;
+}
+
 export interface SideRun {
   runId: string;
   mode: string;
@@ -502,6 +739,11 @@ export interface SideRun {
   replies: number;
   errors: number;
   link?: string | null;
+}
+
+export interface SnippetJson {
+  name: string;
+  text: string;
 }
 
 export interface StepItem {
@@ -561,7 +803,59 @@ export interface ToolJson {
   description?: string | null;
 }
 
+export interface TrashJson {
+  rooms: TrashRoomJson[];
+}
+
+export interface TrashRoomJson {
+  id: string;
+  title: string;
+  deletedAt: string;
+  daysLeft: number;
+}
+
+export interface UnityRowJson {
+  name: string;
+  path: string;
+  fromConfig: boolean;
+  exists: boolean;
+  unusable?: string | null;
+  rooms: number;
+  measure: boolean;
+}
+
 export interface VisitView {
   call: string;
   agents: string[];
+}
+
+export interface WorkJson {
+  mcpServer: string;
+  workspacesError?: string | null;
+  workspaceWarnings: string[];
+  workspaces: WorkspaceRowJson[];
+  appWrites?: AppWritesJson | null;
+  chromeBrowser: string;
+  unityCli?: string | null;
+  unityError?: string | null;
+  unityWarnings: string[];
+  unity: UnityRowJson[];
+  rooms: RoomTitleJson[];
+}
+
+export interface WorkspaceRowJson {
+  name: string;
+  path: string;
+  fromConfig: boolean;
+  exists: boolean;
+  unusable?: string | null;
+  mcpCommand?: string | null;
+  hasHooks: boolean;
+  rooms: number;
+}
+
+export interface WorktreeNoticeJson {
+  id: string;
+  path: string;
+  text: string;
 }

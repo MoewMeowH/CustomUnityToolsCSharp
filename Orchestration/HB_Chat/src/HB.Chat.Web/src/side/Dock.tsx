@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { RoomInfoJson } from "../api-types";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Attachments } from "./Attachments";
@@ -11,8 +11,9 @@ import type { AskRest, SideLive, Subscribe } from "./live";
 import { Runs } from "./Runs";
 import { Terminals } from "./Terminals";
 
-const tabNames = { steps: "단계", info: "방 정보", runs: "외부 실행", files: "첨부", docs: "문서", changes: "변경", mcp: "연결", term: "터미널", browser: "브라우저" };
+const tabNames = { steps: "단계", info: "정보", runs: "외부", files: "첨부", docs: "문서", changes: "변경", mcp: "연결", term: "터미널", browser: "브라우저" };
 type Tab = keyof typeof tabNames;
+const fullNames: Partial<Record<Tab, string>> = { info: "방 정보", runs: "외부 실행" }; // 탭 줄이 한 줄에 들어가게 줄인 이름
 const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
@@ -40,6 +41,8 @@ export function Dock({ room, open, refresh, live, peers, askRest, subscribe, onS
     pick(next);
     list.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   };
+  // 한 줄에 다 안 들어가면 탭 줄이 옆으로 구른다 — 고른 탭은 늘 보이게
+  useEffect(() => { if (open) list.current?.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [open, tab]);
   const running = live.terminals.filter((t) => t.running).length;
   const label = (t: Tab) => t === "term" && running ? `터미널 ${running}` : t === "browser" && live.browser?.open ? "브라우저 ●" : tabNames[t];
   const panel = (t: Tab): ReactNode => {
@@ -63,7 +66,7 @@ export function Dock({ room, open, refresh, live, peers, askRest, subscribe, onS
       <div className="dock-head">
         <div className="dock-tabs" role="tablist" aria-label="곁칸 탭" ref={list} onKeyDown={onKeys}>
           {tabs.map((t) => (
-            <button key={t} type="button" role="tab" id={`tab-${t}`} data-tab={t} aria-controls={`panel-${t}`} aria-selected={t === tab} tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>
+            <button key={t} type="button" role="tab" id={`tab-${t}`} data-tab={t} title={fullNames[t]} aria-controls={`panel-${t}`} aria-selected={t === tab} tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>
               {label(t)}
               {t === "changes" && peers.length > 0 && <span className="tab-dot" role="img" title={`같은 저장소에서 작업 중: ${peers.join(", ")}`} aria-label="같은 저장소에서 다른 방이 작업 중" />}
             </button>
