@@ -20,12 +20,12 @@ export const Chips = ({ chips }: { chips: ChipJson[] }) => chips.map((c, i) => (
   <span key={i} className={c.count === 0 ? "chip older-chips" : "chip"}>{c.count > 1 ? `${c.label} ×${c.count}` : c.label}</span>
 ));
 
-interface BubbleProps { cls: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; raw?: string | null; link?: string | null; children: ReactNode }
+interface BubbleProps { cls: string; id?: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; raw?: string | null; link?: string | null; children: ReactNode }
 
-/** 말풍선 틀: 아바타 · 이름 줄 · 내용. data-line은 세션 기록에 자기 줄이 있는 말에만 단다 (검색 결과로 갈 자리). */
-export function Bubble({ cls, who, name, note, at, line, reply, raw, link, children }: BubbleProps) {
+/** 말풍선 틀: 아바타 · 이름 줄 · 내용. data-line은 세션 기록에 자기 줄이 있는 말에만 단다 (검색 결과로 갈 자리). 줄이 없는 질문 답은 id(data-key)로 간다. */
+export function Bubble({ cls, id, who, name, note, at, line, reply, raw, link, children }: BubbleProps) {
   return (
-    <div className={`msg ${cls}`} data-line={line ?? undefined}>
+    <div className={`msg ${cls}`} data-line={line ?? undefined} data-key={id}>
       <Avatar who={who} />
       <div className="bubble">
         <div className="who">
@@ -94,7 +94,7 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
     }
     case "answer":
       return (
-        <Bubble cls="user answer" who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply
+        <Bubble cls="user answer" id={m.key} who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply
           raw={(m.answers ?? []).map((a) => `${a.question}\n${a.answer ?? "(답 글을 읽지 못함)"}`).join("\n\n")}>
           <div className="body"><Answers list={(m.answers ?? []).map((a) => [a.question, a.answer ?? "(답 글을 읽지 못함)"])} /></div>
         </Bubble>

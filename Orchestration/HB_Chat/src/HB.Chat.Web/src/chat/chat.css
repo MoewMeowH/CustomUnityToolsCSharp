@@ -126,5 +126,13 @@
 .cmd-item { display: grid; grid-template-columns: minmax(110px, max-content) auto minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
 .cmd-item:hover, .cmd-item[aria-selected=true] { background: var(--bg-hover); }
 .mode-pick { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; max-height: 60vh; overflow-y: auto; }
+.find { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg-surface); }
+.find-bar { display: flex; align-items: center; gap: 6px; }
+.find-bar .field { flex: 1; min-width: 60px; }
+.find-count { flex: none; min-width: 52px; font-size: 12px; text-align: right; }
+.find-hits { max-height: min(220px, 26vh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.find-hits [aria-current] { background: var(--bg-hover); }
+.find-note { margin: 0; font-size: 11.5px; }
+::highlight(find) { background: var(--accent); color: var(--on-accent); }
 .reach-fail { position: sticky; top: 8px; z-index: 2; }
 .info-fail { margin: 0 16px 8px; }

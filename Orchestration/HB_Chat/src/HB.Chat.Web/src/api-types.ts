@@ -358,6 +358,20 @@ export interface FileRefsJson {
   files: FileRefJson[];
 }
 
+export interface FindHitJson {
+  line?: number | null;
+  key?: string | null;
+  who: string;
+  at?: string | null;
+  snippet: string;
+}
+
+export interface FindJson {
+  hits: FindHitJson[];
+  total: number;
+  max: number;
+}
+
 export interface GeneralJson {
   theme: string;
   themes: OptionJson[];

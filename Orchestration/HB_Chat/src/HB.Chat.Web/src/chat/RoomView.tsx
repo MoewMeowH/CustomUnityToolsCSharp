@@ -14,6 +14,7 @@ import { Banners } from "./Banners";
 import { Composer, type ComposerHandle } from "./Composer";
 import { giveBack } from "./draft";
 import type { FileAt } from "./fileRefs";
+import { Find, type Spot } from "./Find";
 import { Header, MiniHeader } from "./Header";
 import { InsertContext } from "./insert";
 import { ChatStore } from "./store";
@@ -40,6 +41,10 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   const composer = useRef<ComposerHandle>(null);
   const [listeners] = useState(() => new Set<(ev: LiveEvent) => void>());
   const subscribe = useCallback<Subscribe>((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, [listeners]);
+  const [spot, setSpot] = useState<{ from: typeof reveal; to: Spot | null }>({ from: reveal, to: reveal }); // 전체 검색과 방 안 찾기 중 나중에 고른 말
+  if (spot.from !== reveal) setSpot({ from: reveal, to: reveal });
+  const [finding, setFinding] = useState(0); // 0이면 닫힘. Ctrl+F를 누를 때마다 는다
+  const closeFind = () => { setFinding(0); setSpot({ from: reveal, to: null }); composer.current?.focus(); };
   const patchChat = (saved: Partial<ChatJson>) => setChat((c) => c && { ...c, ...saved });
   const reloadChat = () => setRefresh((n) => n + 1);
 
@@ -96,8 +101,14 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
     if (at?.closest(".term-host")) return; // 터미널 속 프로그램의 Esc
     if (narrow || at?.closest(".dock-wrap")) closeDock();
   });
+  const onFindKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.code !== "KeyF" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || gone || document.querySelector("dialog[open]")) return; // 한글 입력 중에도 되게 code로
+    if (e.target instanceof Element && e.target.closest(".term-host, .find")) return; // 터미널 속 프로그램의 입력 · 띠에서 한 번 더 누르면 브라우저 찾기
+    e.preventDefault();
+    if (!e.repeat) setFinding((n) => n + 1);
+  });
   useEffect(() => {
-    const key = (e: KeyboardEvent) => onEscape(e);
+    const key = (e: KeyboardEvent) => { onEscape(e); onFindKey(e); };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, []);
@@ -151,10 +162,11 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}>
         {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
           waiting={waiting.length} onShowCard={showCard} others={othersBadge}
-          dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />}
+          onFind={() => setFinding((n) => n + 1)} dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />}
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
-            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={reveal} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile}>
+            {finding > 0 && <Find room={room} focus={finding} onGo={(to) => setSpot({ from: reveal, to })} onClose={closeFind} />}
+            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile}>
               {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
               {notice && <div className="banner warn" role="status">{notice}</div>}
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}

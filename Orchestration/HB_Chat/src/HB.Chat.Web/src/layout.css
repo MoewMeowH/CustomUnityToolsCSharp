@@ -63,6 +63,7 @@
 /* 입력칸 위에 뜨는 것이 입력칸을 창 밖으로 밀지 않게 */
 .mini .cmd-list, .mini .mode-pick { max-height: min(300px, 40vh); }
 .mini .queue, .mini .attach-chips { max-height: 20vh; overflow-y: auto; } .mini .unsent ul { max-height: 12vh; }
+.mini .find { padding: 6px 8px; } .mini .find-hits { max-height: 20vh; } .mini .find-note { display: none; }
 .mini .menu-items.up { left: auto; right: 0; }
 .mini .island-bar .btn { padding: 5px 7px; }
 .mini .approve-card { padding: 8px 10px; gap: 6px; }

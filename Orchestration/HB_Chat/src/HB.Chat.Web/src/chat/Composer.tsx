@@ -15,6 +15,7 @@ export interface ComposerHandle {
   quote: (q: Quote) => void;
   /** 글을 입력칸 끝에 넣는다 (보내지 않는다). */
   insert: (text: string) => void;
+  focus: () => void;
   upload: (files: File[]) => void;
 }
 
@@ -64,6 +65,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
   useImperativeHandle(ref, () => ({
     quote: (q) => { change(() => ({ quote: q })); box.current?.focus(); },
     insert: (text) => { change((d) => ({ text: [d.text.trimEnd(), text].filter(Boolean).join("\n\n") })); focusEnd(); },
+    focus: () => focusEnd(),
     upload: (files) => void upload(files),
   }));
 
