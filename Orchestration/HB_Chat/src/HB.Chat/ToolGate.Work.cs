@@ -6,10 +6,10 @@ using HB.Orchestration.Shared;
 namespace HB.Chat;
 
 /// <summary>
-/// 작업 모드 (work_main — 외부 에이전트가 방의 실제 작업 폴더에 쓴다): 방 환경 변수 · 승인 카드 · 승인 파일.
+/// 작업 모드 (work_main — 외부 에이전트가 방의 실제 작업 폴더에 쓴다): 승인 카드 · 승인 파일.
 /// 승인 파일은 카드를 건너뛰는 실수 · 경로를 막는 장치다 — 명령 이상 방의 지휘자는 셸로 같은 파일을 쓸 수 있어 보안 경계는 아니다.
 /// </summary>
-public sealed partial class RoomHub
+internal sealed partial class ToolGate
 {
     /// <summary>작업 카드 · 되돌리기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 작업 모드: …").</summary>
     public const string WorkCardTool = "작업 모드", WorkRevertCardTool = "작업 되돌리기";
@@ -17,31 +17,18 @@ public sealed partial class RoomHub
     /// <summary>작업 카드에 보일 input 앞부분 (글자).</summary>
     private const int WorkInputHeadChars = 2000;
 
-    private string WorkApprovalsDir => Path.Combine(options.Value.DataFolder, "work-approvals");
+    public static string WorkApprovalsDir(ChatOptions options) => Path.Combine(options.DataFolder, "work-approvals");
 
     /// <summary>이 방 실행에 붙는 서버 (방에서 켠 것 + 모든 방 기본 켬 앱 서버 — <see cref="AppMcpStore.RoomServers"/>).</summary>
-    private IReadOnlyList<string> RoomServers(Room room) =>
-        AppMcpStore.RoomServers(room, options.Value.AppMcp, options.Value.WorkspacePath(room.Workspace) is { } ws ? McpConfigFile.ServerNames(ws) : []);
+    public static IReadOnlyList<string> RoomServers(ChatOptions options, Room room) =>
+        AppMcpStore.RoomServers(room, options.AppMcp, options.WorkspacePath(room.Workspace) is { } ws ? McpConfigFile.ServerNames(ws) : []);
 
     /// <summary>작업 모드를 쓸 수 있는 방: 명령 이상 · 기본 서버 켬.</summary>
-    private bool WorkRoom(Room? room) => room is not null && ClaudeArgs.RunsCommands(room.Level) && !room.McpOff.Contains(options.Value.McpServer);
-
-    /// <summary>턴 시작에 hb-orchestration env에 넣을 작업 환경. 작업 모드를 쓸 수 없는 방이면 null.</summary>
-    private Dictionary<string, string>? WorkEnv(Room room, string workspace) => WorkRoom(room)
-        ? new Dictionary<string, string>
-        {
-            [ChatContract.WorkRoot] = Path.GetFullPath(workspace), [ChatContract.WorkRoomId] = room.Id, [ChatContract.WorkApprovals] = WorkApprovalsDir,
-        }
-        : null;
-
-    /// <summary>그 방의 쓰이지 않은 승인 파일을 지운다 (턴 시작 · 끝 — 다음 턴으로 넘어가지 않게, env 값이 든 파일이 남지 않게).</summary>
-    private void DeleteWorkApproval(string roomId)
-    {
-        if (RoomStore.IsRoomId(roomId)) McpConfigFile.DeleteWorkApproval(McpConfigFile.WorkApprovalPath(WorkApprovalsDir, roomId));
-    }
+    public static bool WorkRoom(ChatOptions options, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Room? room) =>
+        room is not null && ClaudeArgs.RunsCommands(room.Level) && !room.McpOff.Contains(options.McpServer);
 
     /// <summary>run_mode 입력의 mode. 없으면 null.</summary>
-    private static string? ModeNameOf(string inputJson) => TerminalMcp.ParseString(inputJson, "mode");
+    public static string? ModeNameOf(string inputJson) => TerminalMcp.ParseString(inputJson, "mode");
 
     /// <summary>workdir 비교용 정규형 (서버 WorkPaths.NormalizeWorkdir와 같은 규칙): null · "" · "." · "./"는 "", 구분자 '/', 끝 구분자 없음.</summary>
     internal static string NormalizeWorkdir(string? relative)
@@ -56,15 +43,15 @@ public sealed partial class RoomHub
     /// 작업 모드 run_mode: 조건 검사(방 · followUp · 쓰이지 않은 승인 · 서버 이름 · workdir · 서버 정의) → 작업 카드(늘) →
     /// 허가 뒤 방을 다시 보고(단계 · 서버 · 정의 해시) → 승인 파일을 쓰고 입력 그대로 허용 (교체 · 강도 없음).
     /// </summary>
-    private async Task<string> DecideWorkModeAsync(Room room, Live live, int generation, ToolPermission ask, CancellationToken aborted, string workspace, ModeInfo mode)
+    private async Task<string> DecideWorkModeAsync(ToolPermission ask, CancellationToken aborted, string workspace, ModeInfo mode)
     {
         string Refuse(string why)
         {
-            HostDenied(room, live, generation, WorkCardTool, mode.Name, why, $"작업 모드 {mode.Name}: {why} — 거절");
+            host.Denied(WorkCardTool, mode.Name, why, $"작업 모드 {mode.Name}: {why} — 거절");
             return PermissionDecision.Deny($"{why} — 작업 모드를 부르지 않습니다.");
         }
 
-        if (store.Get(room.Id) is not { } before || !WorkRoom(before))
+        if (host.Store.Get(room.Id) is not { } before || !WorkRoom(host.Options, before))
             return Refuse("작업 모드는 명령 이상 · 기본 서버를 켠 방에서만 됩니다");
         JsonObject input;
         try
@@ -76,7 +63,7 @@ public sealed partial class RoomHub
         if (input["followUp"] is not null) return Refuse("work_main에는 followUp을 쓸 수 없습니다 (더 시킬 일은 새 work_main으로)");
         if (input["agents"] is JsonArray { Count: > 0 } || input["reasoning"] is JsonArray { Count: > 0 })
             return Refuse("work_main은 에이전트 · 추론 강도를 바꾸지 않습니다 (agents · reasoning 없이 다시)");
-        var approvalPath = McpConfigFile.WorkApprovalPath(WorkApprovalsDir, room.Id);
+        var approvalPath = McpConfigFile.WorkApprovalPath(WorkApprovalsDir(host.Options), room.Id);
         if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았습니다 — 한 번에 하나씩");
 
         // work 인자 (없으면 빈 서버 목록 · 방 루트)
@@ -94,9 +81,9 @@ public sealed partial class RoomHub
                     name = name.Trim();
                     if (name.Length == 0) continue;
                     if (!WorkServerRules.IsValidName(name)) return Refuse($"서버 이름 '{name}' 형식이 올바르지 않습니다");
-                    if (WorkServerRules.IsExcluded(name) || string.Equals(name, options.Value.McpServer, StringComparison.OrdinalIgnoreCase))
+                    if (WorkServerRules.IsExcluded(name) || string.Equals(name, host.Options.McpServer, StringComparison.OrdinalIgnoreCase))
                         return Refuse($"'{name}'는 작업 모드에 붙이지 않는 서버입니다");
-                    if (!RoomServers(before).Contains(name)) return Refuse($"'{name}'는 이 방에서 켠 서버가 아닙니다");
+                    if (!RoomServers(host.Options, before).Contains(name)) return Refuse($"'{name}'는 이 방에서 켠 서버가 아닙니다");
                     if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
                 }
             }
@@ -135,13 +122,13 @@ public sealed partial class RoomHub
         var card = new ApprovalRequest(WorkCardTool, summary,
             "외부 에이전트(Codex)가 이 방의 실제 작업 폴더에 씁니다. 셸 허용 (Codex 샌드박스: 쓰기는 작업 폴더 안만 · 네트워크 막힘, 단 %TEMP% 쓰기는 허용 — 스냅샷 · 되돌리기 밖. " +
             "스냅샷 · diff는 방 루트 전체). MCP 서버는 샌드박스 밖, 서버 도구는 묻지 않고 허용. git 밖 폴더면 diff · 되돌리기 없음. 실행 중 그 폴더를 고치지 마세요.");
-        var answer = await RequestApprovalAsync(room.Id, live, generation, card, aborted);
-        if (answer is not { Allow: true }) return (answer ?? new ApprovalAnswer(false, "실행이 이미 끝나 거절했습니다.")).ToDecisionJson(ask.InputJson);
+        var answer = await AskAsync(card, aborted);
+        if (answer is not { Allow: true }) return Reply(answer, ask);
 
         // 허가 뒤 다시: 방 · 단계 · 기본 서버 · 작업 폴더 · 서버 켬 · 다시 푼 정의가 카드 때와 같아야 한다
         const string Changed = "승인 대기 중 방 설정이 바뀌어 거절 — 다시 요청하세요";
-        if (store.Get(room.Id) is not { } now || !WorkRoom(now) || now.Workspace != before.Workspace || now.Level != before.Level
-            || names.Except(RoomServers(now)).Any())
+        if (host.Store.Get(room.Id) is not { } now || !WorkRoom(host.Options, now) || now.Workspace != before.Workspace || now.Level != before.Level
+            || names.Except(RoomServers(host.Options, now)).Any())
             return Refuse(Changed);
         var (again, againError) = ResolveWorkServers(workspace, names);
         if (againError is not null || WorkPlanHash(again!, rel, now.Level) != planHash) return Refuse(Changed);
@@ -159,24 +146,24 @@ public sealed partial class RoomHub
     }
 
     /// <summary>work_revert: 조건 검사 → 되돌리기 카드(늘) → 허가 뒤 방을 다시 보고 → 승인 파일 → 허용.</summary>
-    private async Task<string> DecideWorkRevertAsync(Room room, Live live, int generation, ToolPermission ask, CancellationToken aborted)
+    private async Task<string> DecideWorkRevertAsync(ToolPermission ask, CancellationToken aborted)
     {
         var runId = TerminalMcp.ParseString(ask.InputJson, "runId") ?? "";
         string Refuse(string why)
         {
-            HostDenied(room, live, generation, WorkRevertCardTool, runId, why, $"작업 되돌리기 {runId}: {why} — 거절");
+            host.Denied(WorkRevertCardTool, runId, why, $"작업 되돌리기 {runId}: {why} — 거절");
             return PermissionDecision.Deny($"{why} — 되돌리지 않습니다.");
         }
 
-        if (store.Get(room.Id) is not { } before || !WorkRoom(before)) return Refuse("작업 되돌리기는 명령 이상 · 기본 서버를 켠 방에서만 됩니다");
+        if (host.Store.Get(room.Id) is not { } before || !WorkRoom(host.Options, before)) return Refuse("작업 되돌리기는 명령 이상 · 기본 서버를 켠 방에서만 됩니다");
         if (!IsWorkRunId(runId)) return Refuse("runId는 work_main 결과 첫 줄의 10자 16진수입니다");
-        var approvalPath = McpConfigFile.WorkApprovalPath(WorkApprovalsDir, room.Id);
+        var approvalPath = McpConfigFile.WorkApprovalPath(WorkApprovalsDir(host.Options), room.Id);
         if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았습니다 — 한 번에 하나씩");
         var card = new ApprovalRequest(WorkRevertCardTool, $"runId {runId}",
             "그 work_main 실행이 바꾼 파일을 실행 전으로 되돌립니다. 그 뒤 고친 파일 · 확인할 수 없는 파일은 덮거나 지우지 않고 건너뜁니다. 사용자 인덱스(staged)는 그대로.");
-        var answer = await RequestApprovalAsync(room.Id, live, generation, card, aborted);
-        if (answer is not { Allow: true }) return (answer ?? new ApprovalAnswer(false, "실행이 이미 끝나 거절했습니다.")).ToDecisionJson(ask.InputJson);
-        if (store.Get(room.Id) is not { } now || !WorkRoom(now) || now.Workspace != before.Workspace)
+        var answer = await AskAsync(card, aborted);
+        if (answer is not { Allow: true }) return Reply(answer, ask);
+        if (host.Store.Get(room.Id) is not { } now || !WorkRoom(host.Options, now) || now.Workspace != before.Workspace)
             return Refuse("승인 대기 중 방 설정이 바뀌어 거절 — 다시 요청하세요");
         if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았습니다 — 한 번에 하나씩");
         try
@@ -196,7 +183,7 @@ public sealed partial class RoomHub
     {
         JsonObject picked;
         IReadOnlyList<string> missing;
-        try { (picked, missing) = McpConfigFile.ResolveServers(workspace, names, options.Value.AppMcp is { } app ? app.Get : null); }
+        try { (picked, missing) = McpConfigFile.ResolveServers(workspace, names, host.Options.AppMcp is { } app ? app.Get : null); }
         catch (InvalidOperationException ex) { return (null, ex.Message); }
         if (missing.Count > 0) return (null, $"서버 정의를 찾지 못했습니다: {string.Join(", ", missing)}");
         var (_, error) = WorkServerRules.Validate(picked);

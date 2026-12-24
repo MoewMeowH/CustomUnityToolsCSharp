@@ -373,7 +373,7 @@ public static partial class ClaudeArgs
 
     /// <summary>
     /// 웹 도구 (사용자 결정): WebSearch는 카드 없이(검색어만 Anthropic으로), WebFetch는 공개 사이트면 카드 없이 · 로컬 · 사설망 주소는 거절 —
-    /// 승인 요청은 앱이 답한다 (RoomHub.DecideToolAsync).
+    /// 승인 요청은 앱이 답한다 (ToolGate.DecideAsync).
     /// claude에 내장된 공식 문서 사이트(2.1.312 기준 약 95개 — learn.microsoft.com · docs.python.org …)는 CLI가 묻지 않고 가져와 앱 주소 검사 · 기록을 거치지 않는다
     /// (사용자 실측 2026-10-30, 목록은 판마다 바뀔 수 있음 — 카드 자가 시험의 웹 가져오기 단계가 목록 밖 사이트를 묻는지 본다).
     /// 사용자 · 작업 폴더 설정의 WebFetch(domain:…) 허용 규칙에 든 사이트도 묻지 않아 앱의 주소 검사(로컬 · 사설망)를 거치지 않는다.

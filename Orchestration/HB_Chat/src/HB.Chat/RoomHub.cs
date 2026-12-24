@@ -249,77 +249,6 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Live> _rooms = new();
 
-    /// <summary>터미널 시작 카드 · 기록 줄의 도구 이름 (방 기록 줄: "승인 허용 — 터미널: 명령").</summary>
-    public const string TerminalTool = "터미널";
-
-    /// <summary>지휘자 브라우저 사이트 카드의 도구 이름 (방 기록 줄: "승인 허용 — 브라우저: 주소").</summary>
-    public const string BrowserTool = "브라우저";
-
-    /// <summary>웹 가져오기(WebFetch) 승인 기록의 도구 이름 (승인 기록 줄: "웹 가져오기: 주소").</summary>
-    public const string WebFetchCardTool = "웹 가져오기";
-
-    /// <summary>agy_run 카드의 도구 이름 (방 기록 줄: "승인 허용 — agy: 파일 · 요청").</summary>
-    public const string AgyCardTool = "agy";
-
-    /// <summary>agy_run 카드 본문: 보낼 파일 목록 + 요청 글 (길면 앞부분 — 잘라도 허용을 막지 않게 상한 안으로).</summary>
-    internal static string AgyCardSummary(string request, IReadOnlyList<string> files)
-    {
-        const int head = 4000;
-        var text = request.Length <= head ? request : request[..head] + $"\n… (요청 글 {request.Length:N0}자 중 앞 {head:N0}자)";
-        return $"보낼 파일 {files.Count}개{(files.Count > 0 ? ":\n" + string.Join("\n", files.Select(f => "- " + f)) : "")}\n\n요청 글:\n{text}";
-    }
-
-    /// <summary>SendMessage 카드의 도구 이름 (방 기록 줄: "승인 허용 — 다른 세션에 보내기: 받는 이 · 글").</summary>
-    public const string PeerCardTool = "다른 세션에 보내기";
-
-    /// <summary>
-    /// SendMessage 입력 → (받는 이, 글). to · message가 문자열이 아니면 null. summary · notify_when_idle 같은 다른 키는 돌려주지 않는다 —
-    /// 허용 답은 카드에 보인 값만 다시 담는다 (claude 2.1.332 스키마: to · message 필수, 나머지 선택 — /cross-review d0d314549e self C3).
-    /// </summary>
-    internal static (string To, string Message)? ParsePeerMessage(string inputJson) =>
-        TerminalMcp.ParseString(inputJson, "to") is { } to && TerminalMcp.ParseString(inputJson, "message") is { } message ? (to, message) : null;
-
-    /// <summary>지금 그 방이 다른 세션과 대화를 쓸 수 있는지 (앱 단계 + 스위치 켬) — 카드 앞뒤로 본다.</summary>
-    private bool PeersOn(string roomId) => store.Get(roomId) is { Level: PermissionLevel.App, Peers: true };
-
-    /// <summary>
-    /// Chrome 주소 도구(navigate · browser_batch의 navigate 항목) 입력의 문제 — 없으면 null. 열지 않는 것: 이 앱 · 대시보드 주소(지휘자 브라우저와 같은
-    /// <see cref="AgentBrowser.IsForbidden"/>, 브라우저가 없으면 로컬 전부), http · https 밖 주소. "forward" · "back"(기록 이동)은 받는다.
-    /// 프로토콜 없는 주소는 확장처럼 https로 본다 (2.1.332 스키마 설명).
-    /// </summary>
-    internal string? ChromeAddressProblem(string tool, string inputJson)
-    {
-        JsonNode? input;
-        try { input = JsonNode.Parse(inputJson); }
-        catch (System.Text.Json.JsonException) { return "입력을 읽지 못함"; }
-        var urls = new List<string?>();
-        if (tool == ClaudeArgs.ChromeNavigateTool) urls.Add(TerminalMcp.ParseString(inputJson, "url"));
-        else if (input?["actions"] is JsonArray actions)
-        {
-            foreach (var action in actions)
-                if (action?["name"] is JsonValue name && name.TryGetValue<string>(out var n) && n.EndsWith("navigate", StringComparison.Ordinal))
-                    urls.Add(action["input"]?["url"] is JsonValue u && u.TryGetValue<string>(out var s) ? s : null);
-        }
-        else return "browser_batch 입력에 actions 목록이 없음";
-        foreach (var raw in urls)
-        {
-            var url = raw?.Trim();
-            if (string.IsNullOrEmpty(url)) return "주소가 비었음";
-            if (url.Equals("forward", StringComparison.OrdinalIgnoreCase) || url.Equals("back", StringComparison.OrdinalIgnoreCase)) continue;
-            // 'javascript:' · 'file:' · 'chrome:'처럼 프로토콜만 있는 주소는 거절, 'localhost:5290'처럼 포트가 붙은 이름은 https로
-            if (!url.Contains("://", StringComparison.Ordinal) && ChromeSchemeOnly().IsMatch(url)) return $"http · https 주소가 아님 ({Short(url)})";
-            var full = url.Contains("://", StringComparison.Ordinal) ? url : "https://" + url;
-            if (AgentBrowser.ParseUrl(full) is not { } uri) return $"http · https 주소가 아님 ({Short(url)})";
-            if (_browser?.IsForbidden(uri) ?? AgentBrowser.IsLocalHost(uri.Host)) return $"이 앱 · 대시보드 주소 ({Short(url)})";
-        }
-        return null;
-
-        static string Short(string s) => s.Length > 120 ? s[..120] + "…" : s;
-    }
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*:(?!\d)")]
-    private static partial System.Text.RegularExpressions.Regex ChromeSchemeOnly();
-
     /// <summary>실행 끝에 남은 승인 카드의 기록 · approval-done을 기다리는 상한 — 넘으면 end를 그대로 보낸다.</summary>
     private static readonly TimeSpan ApprovalSettleWait = TimeSpan.FromSeconds(2);
 
@@ -1342,6 +1271,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         // 화면 처리: 쉬는 실행이면 프로세스가 사는 동안(다음 턴 · 자동 턴) 같은 처리를 쓴다
         var state = new RunView(room, live, generation, unityName, stopOnMismatch);
         Action<StreamEvent> view = ev => ShowRunEvent(state, ev);
+        var gate = GateOf(new GateRun(room, generation, workspace, extraServers, unityName, spec.AskWrites, spec.AskRunMode), live);
         Func<ToolPermission, CancellationToken, Task<string>> decide = async (ask, aborted) =>
         {
             // 거절은 같은 오류 반복에 세지 않는다 — 처리 중 예외도 실행기가 거절로 답하므로 같이 뺀다
@@ -1351,7 +1281,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             }
             try
             {
-                var decision = await DecideToolAsync(room, live, generation, ask, aborted, extraServers, unityName, workspace, spec.AskWrites, spec.AskRunMode);
+                var decision = await gate.DecideAsync(ask, aborted);
                 Skip(PermissionDecision.DeniedToolUseId(decision, ask.RequestJson));
                 StartVisit(room, live, generation, ask, decision, workspace);
                 return decision;

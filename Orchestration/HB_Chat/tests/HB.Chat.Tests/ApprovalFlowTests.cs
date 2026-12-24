@@ -480,7 +480,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "terminal please");
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.TerminalTool, card.Tool);
+        Assert.Equal(ToolGate.TerminalTool, card.Tool);
         Assert.Equal("python -m http.server 8000", card.Summary);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
@@ -499,7 +499,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "browse please");
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.BrowserTool, card.Tool);
+        Assert.Equal(ToolGate.BrowserTool, card.Tool);
         Assert.Equal("https://example.com/a", card.Summary);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var seen = await Until(ch, e => e.Kind == "idle");
@@ -517,7 +517,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "peersend please");
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.PeerCardTool, card.Tool);
+        Assert.Equal(ToolGate.PeerCardTool, card.Tool);
         Assert.Equal("받는 이: desk [6e6da5]\n\nhello peer", card.Summary);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
@@ -558,16 +558,16 @@ public sealed class ApprovalFlowTests : IDisposable
         // Chrome 주소 (security C1): 이 앱 · 대시보드 포트(로컬 변형 포함)와 http · https 밖은 거절, 그 밖 · 기록 이동은 받는다
         using var browser = new AgentBrowser(() => _options.DataFolder, () => null, () => [5290, 5280]);
         using var hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options)) { Browser = browser };
-        string? Nav(string url) => hub.ChromeAddressProblem(ClaudeArgs.ChromeNavigateTool, System.Text.Json.JsonSerializer.Serialize(new { url }));
+        string? Nav(string url) => ToolGate.ChromeAddressProblem(browser, ClaudeArgs.ChromeNavigateTool, System.Text.Json.JsonSerializer.Serialize(new { url }));
         foreach (var bad in new[] { "http://localhost:5290/Room/x", "localhost:5290", "http://127.0.0.1:5280/", "http://[::1]:5290", "http://localhost.:5290", "javascript:alert(1)", "file:///C:/x", "chrome://settings", "" })
             Assert.NotNull(Nav(bad));
         foreach (var ok in new[] { "https://example.com", "example.com/a", "http://localhost:3000/", "forward", "back" })
             Assert.Null(Nav(ok));
         // browser_batch: navigate 항목 하나라도 막힌 주소면 거절, 다른 항목은 보지 않는다
-        string? Batch(object actions) => hub.ChromeAddressProblem(ClaudeArgs.ChromeBatchTool, System.Text.Json.JsonSerializer.Serialize(new { actions }));
+        string? Batch(object actions) => ToolGate.ChromeAddressProblem(browser, ClaudeArgs.ChromeBatchTool, System.Text.Json.JsonSerializer.Serialize(new { actions }));
         Assert.NotNull(Batch(new object[] { new { name = "computer", input = new { action = "left_click" } }, new { name = "navigate", input = new { url = "http://localhost:5290" } } }));
         Assert.Null(Batch(new object[] { new { name = "navigate", input = new { url = "https://example.com" } }, new { name = "find", input = new { query = "x" } } }));
-        Assert.NotNull(hub.ChromeAddressProblem(ClaudeArgs.ChromeBatchTool, "{}"));
+        Assert.NotNull(ToolGate.ChromeAddressProblem(browser, ClaudeArgs.ChromeBatchTool, "{}"));
     }
 
     [Fact]
@@ -2047,7 +2047,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "mcpask run_mode " + WorkInput);
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.WorkCardTool, card.Tool);
+        Assert.Equal(ToolGate.WorkCardTool, card.Tool);
         Assert.Null(card.Mode); // 모델 선택 카드가 아니다 — 교체 · 강도 없음
         Assert.Contains("work_main", card.Summary);
         Assert.Contains(Path.Combine(_dir, "ws", "sub"), card.Summary);
@@ -2122,7 +2122,7 @@ public sealed class ApprovalFlowTests : IDisposable
         _hub.Send(room.Id, "mcpask run_mode " + input);
         var first = (await Until(ch, e => e.Kind is "approval" or "idle")).Last();
         Assert.Equal("approval", first.Kind);
-        Assert.Equal(RoomHub.WorkCardTool, first.Approval!.Tool);
+        Assert.Equal(ToolGate.WorkCardTool, first.Approval!.Tool);
         Assert.Contains("붙일 MCP 서버: apptool (node app.js)", first.Approval.Summary);
         Assert.Null(_hub.Decide(room.Id, first.Approval.Id, ApprovalChoice.Deny, null));
         await Until(ch, e => e.Kind == "idle");
@@ -2179,7 +2179,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, """mcpask work_revert {"runId":"abc123def0"}""");
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.WorkRevertCardTool, card.Tool);
+        Assert.Equal(ToolGate.WorkRevertCardTool, card.Tool);
         Assert.Equal("runId abc123def0", card.Summary);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var hold = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;

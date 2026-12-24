@@ -585,7 +585,7 @@ public sealed class AgyTests : IDisposable
         // 허용 답은 카드에 보인 두 키만
         var input = JsonNode.Parse(AgyTools.RunInput("봐줘", ["src/a.cs"]))!.AsObject();
         Assert.Equal(["request", "files"], input.Select(p => p.Key));
-        var summary = RoomHub.AgyCardSummary(new string('가', 5000), ["src/a.cs", "b.cs"]);
+        var summary = ToolGate.AgyCardSummary(new string('가', 5000), ["src/a.cs", "b.cs"]);
         Assert.Contains("보낼 파일 2개", summary);
         Assert.Contains("- src/a.cs", summary);
         Assert.Contains("5,000자 중 앞 4,000자", summary);

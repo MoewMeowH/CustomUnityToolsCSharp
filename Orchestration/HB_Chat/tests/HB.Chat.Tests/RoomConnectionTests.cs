@@ -87,7 +87,7 @@ public sealed class RoomConnectionTests : IDisposable
     [InlineData("Bash", null)]
     [InlineData("mcp__", null)]
     [InlineData("mcp____eval", null)]
-    public void McpServerOf_ReadsServerName(string tool, string? server) => Assert.Equal(server, RoomHub.McpServerOf(tool));
+    public void McpServerOf_ReadsServerName(string tool, string? server) => Assert.Equal(server, ToolGate.McpServerOf(tool));
 
     [Fact]
     public void ServerName_RejectsPathAndDots()
