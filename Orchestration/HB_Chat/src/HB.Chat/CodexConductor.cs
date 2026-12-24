@@ -24,6 +24,12 @@ public interface ICodexTurnHost
     /// </summary>
     (JsonObject? Config, IReadOnlySet<string> Expected, string? Refusal) ShapeConfig(JsonObject effective);
 
+    /// <summary>
+    /// <c>turn/start</c> 응답을 받음 — 말과 규칙이 이 스레드에 들어간 것이 확인됐다. 턴이 끝나기를 기다리지 않고 바로 부른다
+    /// (앱이 꺼지면 그 뒤를 기록할 틈이 없다). 응답을 받지 못한 채 끝나면 부르지 않는다.
+    /// </summary>
+    void OnTurnStarted(string threadId);
+
     /// <summary>알림 하나 (stdout 읽기 작업에서 바로 부른다 — 가벼운 일만).</summary>
     void OnNotification(string method, JsonObject p);
 
@@ -51,7 +57,8 @@ public interface ICodexProcess : IDisposable
 public delegate ICodexProcess CodexProcessStarter(IReadOnlyList<string> args, string workingDirectory, IReadOnlyDictionary<string, string> env);
 
 /// <summary>
-/// 한 턴의 결과. Delivered = <c>turn/start</c> 응답을 받음(입력이 스레드에 들어갔다 — 그 뒤 실패 · 중지여도).
+/// 한 턴의 결과. Delivered = 입력이 스레드에 들어갔거나(<c>turn/start</c> 응답을 받음 — 그 뒤 실패 · 중지여도) 들어갔을 수 있음(보낸 뒤 응답 없이 중지).
+/// 받은 것이 확실한 때는 <see cref="ICodexTurnHost.OnTurnStarted"/>.
 /// ThreadId는 Delivered일 때만 (섞임 검사에 걸린 새 스레드를 방에 남기지 않는다). ResumeError는 <c>thread/resume</c>이 오류로 끝났을 때 그 글.
 /// </summary>
 public sealed record CodexTurnOutcome(RunResult Result, string? ThreadId, bool Delivered, string? ResumeError);
@@ -213,6 +220,7 @@ public static class CodexConductor
                     thread = newThread;
                     delivered = true;
                     session.TurnId = turnId;
+                    host.OnTurnStarted(newThread);
                 }
                 catch (OperationCanceledException) when (!stop.IsCancellationRequested)
                 {

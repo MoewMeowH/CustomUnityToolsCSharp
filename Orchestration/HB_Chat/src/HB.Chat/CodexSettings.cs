@@ -17,25 +17,27 @@ public static class CodexThreads
     /// <summary>
     /// 그 스레드의 세션 기록(rollout-*-&lt;thread&gt;.jsonl)이 Codex 홈에 있는지 — 문구("no rollout found")가 바뀌어도 유실을 알아보려고
     /// (/self-review 9c54e0c54a C1: "연달아 실패"로 보면 계속 나는 설정 오류에도 멀쩡한 대화를 버렸다).
-    /// true 있음 · false 없음(세션 폴더에 없거나, 홈은 읽히는데 세션 폴더가 둘 다 없음 — Codex는 폴더가 없어도 "no rollout found"로만 답한다) ·
-    /// null 알 수 없음(홈이 없음 · 못 읽음 · 세션 폴더 자리에 끊긴 연결 · 파일 · 이상한 스레드 ID).
+    /// true 있음 · false 없음(홈은 읽히는데 있는 세션 폴더 어디에도 없음, 폴더가 아예 없어도 — Codex는 폴더가 없어도 "no rollout found"로만 답한다) ·
+    /// null 알 수 없음(홈이 없음 · 못 읽음 · 찾지 못했는데 세션 폴더 자리 하나가 끊긴 연결 · 파일 · 이상한 스레드 ID).
     /// </summary>
     public static bool? RolloutExists(string codexHome, string thread)
     {
         if (thread.Length is 0 or > 100 || thread.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '-'))) return null;
         try
         {
-            var found = false;
+            var names = Directory.EnumerateFileSystemEntries(codexHome).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var unknown = false;
             foreach (var dir in Folders)
             {
                 var path = Path.Combine(codexHome, dir);
-                if (!Directory.Exists(path)) continue;
-                found = true;
+                if (!Directory.Exists(path))
+                {
+                    unknown |= names.Contains(dir); // 있는데 폴더로 열리지 않는다 — 그 안에 있을 수 있다
+                    continue;
+                }
                 if (Directory.EnumerateFiles(path, "rollout-*" + thread + ".jsonl", SearchOption.AllDirectories).Any()) return true;
             }
-            if (found) return false;
-            return Directory.EnumerateFileSystemEntries(codexHome).Select(Path.GetFileName)
-                .Any(n => n is not null && Folders.Contains(n, StringComparer.OrdinalIgnoreCase)) ? null : false;
+            return unknown ? null : false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
     }

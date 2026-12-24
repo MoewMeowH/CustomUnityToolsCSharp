@@ -120,4 +120,18 @@ public sealed class CodexTests : IDisposable
         if (kind == "broken-link") Directory.Delete(Path.Combine(home, "sessions")); // 연결만 지운다 — 끊긴 연결은 폴더째 지우기가 막힌다
         Assert.Equal(expected, exists);
     }
+
+    /// <summary>한쪽 세션 폴더만 끊겼을 때: 다른 쪽에서 찾으면 있음, 못 찾으면 알 수 없음 (끊긴 쪽에 있을 수 있다).</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, null)]
+    public void RolloutExists_OneFolderBroken_NotFoundIsUnknown(bool inOther, bool? expected)
+    {
+        const string thread = "01a1872c-63ab-74e1-a6c9-d572c3ed738d";
+        var home = Directory.CreateDirectory(Path.Combine(_dir, "home")).FullName;
+        File.WriteAllText(Path.Combine(home, "sessions"), ""); // 폴더가 아닌 것 — 끊긴 연결과 같이 "있는데 폴더로 열리지 않음"
+        var archived = Directory.CreateDirectory(Path.Combine(home, "archived_sessions")).FullName;
+        if (inOther) File.WriteAllText(Path.Combine(archived, $"rollout-2026-10-29T18-40-33-{thread}.jsonl"), "{}\n");
+        Assert.Equal(expected, CodexThreads.RolloutExists(home, thread));
+    }
 }

@@ -29,6 +29,8 @@ public sealed class CodexConductorTests
             return (new JsonObject { ["web_search"] = "live" }, Expected, Refusal);
         }
 
+        public ConcurrentQueue<string> Started { get; } = new();
+        public void OnTurnStarted(string threadId) => Started.Enqueue(threadId);
         public void OnNotification(string method, JsonObject p) => Notes.Enqueue((method, p));
         public Task<JsonNode> OnServerRequestAsync(string method, JsonObject p, CancellationToken ct) => Answer(method, p, ct);
     }
@@ -254,8 +256,10 @@ public sealed class CodexConductorTests
     {
         var (start, server) = Fake(s => s.Hold.Add("turn/start"));
         using var stop = new CancellationTokenSource();
-        var run = CodexConductor.RunAsync(Spec(), new Host(), start, stop.Token);
+        var host = new Host();
+        var run = CodexConductor.RunAsync(Spec(), host, start, stop.Token);
         await server().HeldSeen.Task.WaitAsync(Wait);
+        Assert.Empty(host.Started);
         stop.Cancel();
         await server().ReleaseAsync("turn/start");
         var outcome = await run.WaitAsync(Wait);
@@ -264,6 +268,7 @@ public sealed class CodexConductorTests
         Assert.True(outcome.Delivered);
         Assert.Equal("th-new", outcome.ThreadId);
         Assert.Equal("tu-1", (string?)server().Requests("turn/interrupt").Single()["params"]!["turnId"]);
+        Assert.Equal(["th-new"], host.Started);
     }
 
     /// <summary>끝내 응답이 없으면 전달됐을 수 있는 것으로 보고 스레드를 남긴다. 턴 번호를 몰라 멈춤 요청은 보내지 못한다.</summary>
@@ -274,7 +279,8 @@ public sealed class CodexConductorTests
     {
         var (start, server) = Fake(s => s.Hold.Add("turn/start"));
         using var stop = new CancellationTokenSource();
-        var run = CodexConductor.RunAsync(Spec(), new Host(), start, stop.Token);
+        var host = new Host();
+        var run = CodexConductor.RunAsync(Spec(), host, start, stop.Token);
         await server().HeldSeen.Task.WaitAsync(Wait);
         stop.Cancel();
         if (dies) server().Die();
@@ -284,6 +290,7 @@ public sealed class CodexConductorTests
         Assert.True(outcome.Delivered);
         Assert.Equal("th-new", outcome.ThreadId);
         Assert.Empty(server().Requests("turn/interrupt"));
+        Assert.Empty(host.Started); // 받았는지 모른다
     }
 
     [Fact]

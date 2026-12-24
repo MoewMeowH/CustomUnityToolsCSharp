@@ -102,7 +102,9 @@ public sealed class WorktreeTests : IDisposable
             Worktrees = _service,
             CodexAppServerFactory = (args, _, env) => new FakeAppServer(args, env) { Silent = true },
         };
-        var ch = hub.Subscribe(room!.Id);
+        var cut = DateTimeOffset.Now.AddHours(-1);
+        _store.Update(room!.Id, r => r with { LastError = "앞 실패", RunStartedAt = cut });
+        var ch = hub.Subscribe(room.Id);
         Assert.Null(hub.Send(room.Id, "안녕"));
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         LiveEvent? end = null;
@@ -113,7 +115,10 @@ public sealed class WorktreeTests : IDisposable
             if (ev.Kind == "idle") break;
         }
         Assert.Equal("중지됨", end!.Text);
-        Assert.Null(_store.Get(room.Id)!.LastError);
+        var saved = _store.Get(room.Id)!;
+        Assert.Null(saved.LastError); // 앞 실행의 실패 표시도 걷힌다
+        Assert.NotNull(saved.LastRunAt);
+        Assert.Equal(cut, saved.RunStartedAt); // 앞 실행이 끊긴 것은 아직 알리지 않았다
     }
 
     [Fact]
