@@ -14,6 +14,13 @@
             {
                 <div class="panel" style="padding:10px 14px;border-color:var(--err);margin-bottom:12px">방 색인을 읽지 못했습니다 (덮어쓰지 않음): @Model.LoadError</div>
             }
+            else if (Model.BrokenRooms is not null)
+            {
+                <div class="panel" style="padding:10px 14px;border-color:var(--warn);margin-bottom:12px">
+                    방 목록 파일이 깨져 직전 저장 상태로 되돌렸습니다. 마지막에 만든 방이나 바꾼 설정이 빠졌을 수 있습니다. 깨진 파일: <code>@Model.BrokenRooms</code><br />
+                    확인한 뒤 이 파일을 지우거나 옮기고 앱을 다시 켜면 이 알림이 사라집니다. 그때까지 주인 없는 파일과 워크트리는 자동으로 치우지 않습니다.
+                </div>
+            }
             @if (Model.Error is not null)
             {
                 <div class="panel" style="padding:10px 14px;border-color:var(--warn);margin-bottom:12px">@Model.Error</div>

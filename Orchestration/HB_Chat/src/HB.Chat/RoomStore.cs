@@ -161,8 +161,9 @@ public static class RoomEffort
 public sealed record RoomStatus(string? Category, string? Detail, string? NeedsAction);
 
 /// <summary>
-/// 방 색인 rooms.json. 쓸 때마다 임시 파일 → 바꾸기로 원자적으로 쓴다.
-/// 파일을 읽지 못하면(깨짐) 덮어쓰지 않는다: LoadError를 두고 모든 쓰기를 거절한다 (사람이 고치거나 옮긴 뒤 다시 켠다).
+/// 방 색인 rooms.json. 쓸 때마다 임시 파일 → 바꾸기로 원자적으로 쓰고, 바로 앞 내용을 rooms.json.prev에 남긴다.
+/// 켤 때 파일이 깨졌으면 .prev로 돌아가고 깨진 파일은 rooms.json.broken-시각으로 남긴다. 잠김 · 더 새 판이거나 .prev도 못 쓰면
+/// 덮어쓰지 않는다: LoadError를 두고 모든 쓰기를 거절한다 (사람이 고치거나 옮긴 뒤 다시 켠다).
 /// </summary>
 public sealed class RoomStore
 {
@@ -176,8 +177,21 @@ public sealed class RoomStore
     private readonly string _path;
     private readonly JsonFile<RoomFile> _file;
     private List<Room> _rooms = [];
+    /// <summary>디스크에 있는 rooms.json 내용 — 다음 저장 때 .prev가 된다. 아직 파일이 없으면 null.</summary>
+    private string? _saved;
 
     public string? LoadError { get; }
+
+    /// <summary>
+    /// 되살릴 때 남긴 깨진 파일 (가장 최근 것). 이 파일이 있는 동안은 목록에서 빠진 방이 있을 수 있다 — 사람이 치우고 다시 켜면 null.
+    /// </summary>
+    public string? BrokenCopy { get; }
+
+    /// <summary>목록에 없다는 것만으로 방의 파일 · 워크트리를 지우면 안 되는 까닭 (못 읽었거나 되살린 목록). 지워도 되면 null.</summary>
+    public string? Untrusted =>
+        LoadError is not null ? "방 색인을 읽지 못했습니다"
+        : BrokenCopy is not null ? $"방 색인을 직전 상태로 되살렸습니다 — 깨진 파일({BrokenCopy})을 확인해 치우고 앱을 다시 켜면 이어서 정리합니다"
+        : null;
 
     public RoomStore(string path)
     {
@@ -185,7 +199,35 @@ public sealed class RoomStore
         _file = new(path, Json, version: 1);
         var read = _file.Read(patient: true);
         LoadError = read.Error;
+        if (read.State == JsonState.Broken && Restore() is { } previous) (read, LoadError) = (previous, null);
         _rooms = [.. (read.Value?.Rooms ?? []).Where(r => r is not null).Select(Clean)];
+        if (read.Value is not null) _saved = Serialize();
+        BrokenCopy = LatestBrokenCopy();
+    }
+
+    private string PreviousPath => _path + ".prev";
+
+    /// <summary>
+    /// 깨진 rooms.json 대신 .prev를 쓴다. 깨진 내용을 먼저 복사해 두고 나서 바꾼다 — 중간에 꺼져도 다음 켤 때 처음부터 다시 할 수 있게.
+    /// .prev를 못 읽거나 디스크에 쓰지 못하면 null (저장을 거절하는 쪽으로).
+    /// </summary>
+    private JsonRead<RoomFile>? Restore()
+    {
+        var previous = new JsonFile<RoomFile>(PreviousPath, Json, version: 1).Read(patient: true);
+        if (previous.Value is null) return null;
+        try
+        {
+            File.Copy(_path, $"{_path}.broken-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
+            _file.Write(previous.Value);
+            return previous;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private string? LatestBrokenCopy()
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(_path))!;
+        return Directory.Exists(folder) ? Directory.EnumerateFiles(folder, Path.GetFileName(_path) + ".broken-*").Max(StringComparer.Ordinal) : null;
     }
 
     /// <summary>
@@ -303,7 +345,19 @@ public sealed class RoomStore
         if (LoadError is not null) throw new InvalidOperationException($"방 색인을 읽지 못해 쓰지 않습니다 ({_path}): {LoadError}");
     }
 
-    private void Save() => _file.Write(new RoomFile { Rooms = _rooms });
+    private void Save()
+    {
+        var text = Serialize();
+        if (_saved is not null)
+        {
+            try { AtomicFile.WriteAllText(PreviousPath, _saved); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 직전 내용은 덤 — 본 저장은 한다
+        }
+        AtomicFile.WriteAllText(_path, text);
+        _saved = text;
+    }
+
+    private string Serialize() => _file.Serialize(new RoomFile { Rooms = _rooms });
 
     private sealed class RoomFile
     {

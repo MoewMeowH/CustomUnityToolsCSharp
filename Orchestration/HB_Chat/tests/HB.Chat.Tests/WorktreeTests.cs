@@ -202,6 +202,37 @@ public sealed class WorktreeTests : IDisposable
         Assert.Single(_state.Creates()); // 다음 켤 때 다시 본다
     }
 
+    /// <summary>rooms.json이 깨져 직전 상태로 돌아가면 마지막 방이 목록에서 빠진다 — 그 방의 워크트리를 주인 없는 것으로 보고 지우지 않는다.</summary>
+    [Fact]
+    public async Task RestoredIndex_KeepsWorktreeAndRecords_UntilBrokenCopyIsGone()
+    {
+        _store.Create("sub", PermissionLevel.Command, "opus", "먼저 있던 방");
+        var wt = (await CreateAsync()).Worktree!;
+        var index = Path.Combine(_data, "rooms.json");
+        File.WriteAllText(index, "{ broken");
+        _state.AddCreate(new PendingCreate(wt.Id, wt.Root, wt.Branch, wt.BaseCommit, wt.RepoRoot, wt.RepoCommonDir, DateTimeOffset.Now));
+        _state.AddDeletes([new PendingDelete(wt, DateTimeOffset.Now)]);
+
+        for (var start = 0; start < 2; start++) // 되살린 때 · 그 뒤 다시 켠 때
+        {
+            var store = new RoomStore(index);
+            Assert.DoesNotContain(store.All(), r => r.Worktree?.Id == wt.Id);
+            var service = new WorktreeService(store, Options.Create(_options), _state, new WorktreeOverlay(_data), new WorktreeGit(), _changes);
+            await service.RecoverCreatesAsync(default);
+            var (done, errors) = await service.ProcessDeletesAsync(default);
+            Assert.Equal(0, done);
+            Assert.Contains("되살렸습니다", Assert.Single(errors));
+            Assert.True(Directory.Exists(wt.Root));
+            Assert.Single(_state.Creates());
+            Assert.Single(_state.Deletes());
+        }
+
+        foreach (var broken in Directory.GetFiles(_data, "rooms.json.broken-*")) File.Delete(broken);
+        var after = new WorktreeService(new RoomStore(index), Options.Create(_options), _state, new WorktreeOverlay(_data), new WorktreeGit(), _changes);
+        Assert.Equal(1, (await after.ProcessDeletesAsync(default)).Done);
+        Assert.False(Directory.Exists(wt.Root));
+    }
+
     [Fact]
     public async Task Cleanup_LastRoomDeleted_RemovesWorktree_KeepsBranch()
     {

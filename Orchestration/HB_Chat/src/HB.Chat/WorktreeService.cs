@@ -222,6 +222,8 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
         try
         {
             if (store.All().Any(r => r.Worktree?.Id == wt.Id)) { state.RemoveDelete(wt.Id); return; }
+            // 목록에서 빠진 방이 아직 쓰는 워크트리일 수 있다 — 대기를 남겨 다음 켤 때 다시
+            if (store.Untrusted is { } untrusted) throw new InvalidOperationException(untrusted);
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(wt.Root));
             string? why;
             if (!WorkspaceStore.SameOrInside(root, o.WorktreeFolder) || string.Equals(root, o.WorktreeFolder, StringComparison.OrdinalIgnoreCase))
@@ -250,11 +252,11 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
         await treeGate.WaitAsync();
         try
         {
-            // 방 색인을 못 읽었으면 판단하지 않는다 — 기록은 남아 다음 켤 때 다시
-            if (store.LoadError is not null) return;
             // 저장된 방이 있으면(갈래 · /clear 방만 남았어도) 기록만 지운다
             if (!store.All().Any(r => r.Worktree?.Id == c.Id))
             {
+                // 방 색인을 못 읽었거나 되살린 것이면 판단하지 않는다 — 기록은 남아 다음 켤 때 다시
+                if (store.Untrusted is not null) return;
                 var why = await RemoveWorktreeAsync(wt);
                 if (why is null && Directory.Exists(c.RepoRoot) && await git.BranchExistsAsync(c.RepoRoot, c.Branch, CancellationToken.None) is true)
                 {

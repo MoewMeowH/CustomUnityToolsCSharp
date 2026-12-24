@@ -42,7 +42,9 @@ internal sealed class JsonFile<T>(string path, JsonSerializerOptions json, int? 
     }
 
     /// <summary>저장. 실패하면 예외 그대로 (IOException · UnauthorizedAccessException) — 메모리를 되돌리는 것은 부르는 쪽.</summary>
-    public void Write(T value) => AtomicFile.WriteAllText(path, JsonSerializer.Serialize(value, json));
+    public void Write(T value) => AtomicFile.WriteAllText(path, Serialize(value));
+
+    public string Serialize(T value) => JsonSerializer.Serialize(value, json);
 
     /// <summary>저장하고 오류 문구를 돌려준다 (null이면 저장).</summary>
     public string? TryWrite(T value)

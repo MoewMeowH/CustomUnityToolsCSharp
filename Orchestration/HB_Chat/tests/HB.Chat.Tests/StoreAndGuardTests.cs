@@ -82,6 +82,88 @@ public sealed class StoreAndGuardTests : IDisposable
         Assert.Equal("{ broken", File.ReadAllText(path));
     }
 
+    /// <summary>방 둘을 차례로 만든 rooms.json 자리 — .prev에는 첫 방만 있다.</summary>
+    private (string Path, Room First) TwoRooms()
+    {
+        var path = Path.Combine(_dir, "rooms.json");
+        var store = new RoomStore(path);
+        var first = store.Create("w", PermissionLevel.Read, "opus", "첫 방");
+        store.Create("w", PermissionLevel.App, "opus", "둘째 방");
+        return (path, first);
+    }
+
+    [Theory]
+    [InlineData("{ broken")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("\0\0\0\0")]
+    public void RoomStore_BrokenFile_RestoresPrevious_AndKeepsBrokenCopy(string broken)
+    {
+        var (path, first) = TwoRooms();
+        File.WriteAllText(path, broken);
+
+        var store = new RoomStore(path);
+        Assert.Null(store.LoadError);
+        Assert.Equal([first.Id], store.All().Select(r => r.Id));
+        Assert.Equal(broken, File.ReadAllText(store.BrokenCopy!));
+        Assert.NotNull(store.Untrusted);
+        var third = store.Create("w", PermissionLevel.Read, "opus", null); // 저장도 다시 된다
+
+        // 다시 켜도 깨진 파일을 치울 때까지 그대로
+        var again = new RoomStore(path);
+        Assert.Equal([first.Id, third.Id], again.All().Select(r => r.Id));
+        Assert.Equal(store.BrokenCopy, again.BrokenCopy);
+        Assert.NotNull(again.Untrusted);
+
+        File.Delete(again.BrokenCopy!);
+        var clean = new RoomStore(path);
+        Assert.Null(clean.BrokenCopy);
+        Assert.Null(clean.Untrusted);
+    }
+
+    [Theory]
+    [InlineData("{ broken")]
+    [InlineData("""{"version":2,"rooms":[]}""")]
+    public void RoomStore_PreviousUnusableToo_IsRefused_NothingTouched(string previous)
+    {
+        var (path, _) = TwoRooms();
+        File.WriteAllText(path, "{ broken");
+        File.WriteAllText(path + ".prev", previous);
+
+        var store = new RoomStore(path);
+        Assert.NotNull(store.LoadError);
+        Assert.NotNull(store.Untrusted);
+        Assert.Throws<InvalidOperationException>(() => store.Create("w", PermissionLevel.Read, "opus", null));
+        Assert.Equal("{ broken", File.ReadAllText(path));
+        Assert.Equal(previous, File.ReadAllText(path + ".prev"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.broken-*"));
+    }
+
+    [Fact]
+    public void RoomStore_LockedOrNewerFile_DoesNotRestore()
+    {
+        var (path, _) = TwoRooms();
+        var good = File.ReadAllText(path);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) Assert.NotNull(new RoomStore(path).LoadError);
+        Assert.Equal(good, File.ReadAllText(path));
+
+        const string newer = """{"version":2,"rooms":[]}""";
+        File.WriteAllText(path, newer);
+        Assert.NotNull(new RoomStore(path).LoadError);
+        Assert.Equal(newer, File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(_dir, "*.broken-*"));
+    }
+
+    [Fact]
+    public void RoomStore_PreviousUnwritable_StillSaves()
+    {
+        var (path, _) = TwoRooms();
+        File.Delete(path + ".prev");
+        Directory.CreateDirectory(path + ".prev"); // 파일 자리에 폴더 — 바꾸기가 실패한다
+        var third = new RoomStore(path).Create("w", PermissionLevel.Read, "opus", null);
+        Assert.NotNull(new RoomStore(path).Get(third.Id));
+    }
+
     [Fact]
     public void RoomStore_SaveFailure_LeavesMemoryUnchanged()
     {

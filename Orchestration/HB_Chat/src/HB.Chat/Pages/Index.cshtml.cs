@@ -23,6 +23,8 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
     public SidebarView Sidebar { get; private set; } = new([], null);
     public ChatOptions Options => options.Value;
     public string? LoadError => store.LoadError;
+    /// <summary>방 색인을 되살릴 때 남긴 깨진 파일 — 있는 동안 첫 화면에 알린다.</summary>
+    public string? BrokenRooms => store.BrokenCopy;
     public string? Error { get; private set; }
 
     /// <summary>?trash=1이면 오른쪽에 휴지통.</summary>
