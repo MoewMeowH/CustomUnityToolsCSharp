@@ -46,14 +46,16 @@ class Lexed:
     expanded: 셸이 펼치는 본문(따옴표 없는 heredoc · @"…"@) 원문 — 보이는 글에는 없고 치환만 inner에 있다.
     bodies: 본문 전부 (data + expanded) — 본문을 실행기에 넘기는지 볼 때 쓴다.
     quoted: 따옴표('…' · "…" · $'…') 안 글자 — bash -c "…" · iex "…"처럼 명령 문자열로 넘기는지 볼 때 쓴다.
+    escaped: 그 가운데 셸이 이스케이프를 푸는 것("…" · $'…') — 글자가 바뀌어 넘어가는지 볼 때 쓴다.
     comments: 주석의 (시작, 끝) 위치."""
 
     def __init__(self, visible: str, inner: list[str], data: list[str], cuts: list[tuple[int, int]], expanded: list[str],
-                 quoted: list[str] | None = None, comments: list[tuple[int, int]] | None = None):
+                 quoted: list[str] | None = None, comments: list[tuple[int, int]] | None = None, escaped: list[str] | None = None):
         self.visible, self.inner, self.data, self.cuts, self.expanded = visible, inner, data, cuts, expanded
         self.bodies = data + expanded
         self.quoted = quoted or []
         self.comments = comments or []
+        self.escaped = escaped or []
 
     def unquoted(self, cmd: str) -> str:
         """주석 · 따옴표 heredoc 본문을 빼고 따옴표 · 백틱 글자를 지운 원문 — 겹친 따옴표로 나뉜 명령 문자열(powershell -Command
@@ -79,6 +81,7 @@ class _Lexer:
         self.data: list[str] = []
         self.expanded: list[str] = []
         self.quoted: list[str] = []
+        self.escaped: list[str] = []
         self.comments: list[tuple[int, int]] = []
         self.cuts: list[tuple[int, int]] = []
         self.pending: list[tuple[bool, str, bool]] = []  # 다음 줄바꿈에서 읽을 heredoc (탭 허용, 끝 표시, 따옴표)
@@ -145,6 +148,7 @@ class _Lexer:
             if bash and s.startswith("$'", i):  # ANSI-C 따옴표: 안에서 \가 이스케이프
                 j = self.ansi_end(i + 2)
                 self.quoted.append(s[i + 2:max(j - 1, i + 2)])
+                self.escaped.append(self.quoted[-1])
                 i = j
                 out.append("$''")
                 word_start = False
@@ -313,11 +317,13 @@ class _Lexer:
         return min(j + 1, self.n)
 
     def dq_end(self, j: int) -> int:
-        """큰따옴표 안: 이스케이프 · 명령 치환을 건너 닫는 따옴표 뒤 위치."""
-        s, n = self.s, self.n
+        """큰따옴표 안: 이스케이프 · 명령 치환을 건너 닫는 따옴표 뒤 위치. $( ) 밖 글자는 escaped에 모은다
+        ($( ) 안은 셸이 새로 읽으므로 그 안의 따옴표 · heredoc대로 따로 모은다)."""
+        s, n, kept = self.s, self.n, []
         while j < n:
             c = s[j]
             if c == self.esc and j + 1 < n:
+                kept.append(s[j:j + 2])
                 j += 2
                 continue
             if self.shell == PS and s.startswith('${', j):  # 중괄호 변수 이름 안의 따옴표는 글자
@@ -327,9 +333,13 @@ class _Lexer:
                 if self.shell == PS and j + 1 < n and s[j + 1] in self.dq:  # PowerShell "" 이스케이프
                     j += 2
                     continue
-                return j + 1
-            j = self.substitution(j) or j + 1
-        return n
+                break
+            k = self.substitution(j) or j + 1
+            if not s.startswith('$(', j):
+                kept.append(s[j:k])
+            j = k
+        self.escaped.append(''.join(kept))
+        return min(j + 1, n)
 
     def expansions(self, j: int, end: int) -> None:
         """셸이 펼치는 본문(따옴표 없는 heredoc · @"…"@)에서 명령 치환만 모은다."""
@@ -425,7 +435,7 @@ def join_continuations(cmd: str, shell: str) -> str:
 def lex(cmd: str, shell: str) -> Lexed:
     lx = _Lexer(cmd, shell)
     _, visible = lx.command(0)
-    return Lexed(visible, lx.inner, lx.data, lx.cuts, lx.expanded, lx.quoted, lx.comments)
+    return Lexed(visible, lx.inner, lx.data, lx.cuts, lx.expanded, lx.quoted, lx.comments, lx.escaped)
 
 
 def strip_bodies(cmd: str, shell: str = BASH) -> str:
@@ -627,9 +637,10 @@ NESTED = re.compile(r'[(){}`]')
 READERS = {'grep', 'egrep', 'fgrep', 'rg', 'select-string', 'sls', 'echo', 'printf', 'write-output', 'write-host'}
 # git 읽기 명령도 설정(.git/config의 fsmonitor · diff.external · textconv 등)에 적힌 명령을 실행할 수 있다 — 같은 묶음에 쓰기가 있으면 막는다 (같은 C4)
 GIT_READERS = {'log', 'show', 'diff', 'status'}
+CD_NAMES = {'cd', 'chdir', 'set-location', 'sl', 'pushd', 'push-location'}
 # 본문을 실행하지도 쓰지도 않는 조각 — 'cd 폴더 && cat >> 로그 <<EOF'가 데이터 전용에서 빠지던 오탐 (2026-11-07 집계).
 # 하위 폴더 cd 자체는 H7이 막는다.
-NEUTRAL = {'cd', 'chdir', 'set-location', 'sl', 'pushd', 'push-location', 'popd', 'pop-location', 'mkdir', 'md'}
+NEUTRAL = CD_NAMES | {'popd', 'pop-location', 'mkdir', 'md'}
 
 
 def data_only(stripped: str, inner: list[str], shell: str, readers: bool = False) -> bool:
@@ -690,6 +701,58 @@ def same_or_inside(child: str, parent: str) -> bool:
     return c == p or c.startswith(p + os.sep)
 
 
+def commit_places(cmd: str, shell: str, cwd: str) -> list[str]:
+    """명령을 차례로 읽어 git … commit이 도는 폴더들을 구한다: cd로 옮긴 폴더 · git -C 경로 (같은 명령 앞의 대입 W=… · $w = …은 펼친다)."""
+    names: dict[str, str] = {}
+
+    def move(base: str, path: str) -> str:
+        path = re.sub(r'\$\{?(\w+)\}?', lambda m: names.get(m[1]) or os.environ.get(m[1]) or m[0], path)
+        return os.path.join(base, native_path(path) if shell == BASH else path)
+
+    here, places = cwd, []
+    for seg, _ in segments(strip_bodies(join_continuations(cmd, shell), shell), shell):
+        toks = tokenize(seg.strip(' \t\r\n({&'), shell)
+        while toks and (m := re.fullmatch(r'([A-Za-z_]\w*)=(.*)', toks[0], re.S)) is not None:
+            names[m[1]] = m[2]
+            toks = toks[1:]
+        if shell != BASH and len(toks) == 3 and toks[1] == '=' and toks[0].startswith('$'):
+            names[toks[0][1:]] = toks[2]
+        if not toks:
+            continue
+        name = re.sub(r'(?i)\.exe$', '', toks[0].replace('\\', '/').rsplit('/', 1)[-1]).lower()
+        if name in CD_NAMES and len(toks) > 1:
+            here = move(here, toks[-1])
+        elif name == 'git':
+            at, rest = here, toks[1:]
+            while len(rest) > 1 and rest[0] in ('-C', '-c'):
+                at = move(at, rest[1]) if rest[0] == '-C' else at
+                rest = rest[2:]
+            if rest[:1] == ['commit']:
+                places.append(at)
+    return places
+
+
+def committed_head(data: dict, within: int) -> tuple[str, str] | None:
+    """방금 끝난 셸 명령(PostToolUse · PostToolUseFailure)이 커밋을 만들었으면 (저장소 루트, 커밋 id), 아니면 None.
+    명령에서 찾은 git commit 자리(없거나 저장소가 아니면 셸 현재 폴더)의 HEAD가 within초 안에 만들어졌는지로 본다 —
+    커밋이 실패했으면 HEAD가 오래됐고, 미래 시각의 HEAD(받은 저장소 등)는 방금 커밋이 아니다."""
+    import subprocess  # 셸 명령마다 도는 다른 훅의 시작을 늦추지 않게 여기서만
+    import time
+    tool, cmd = data.get('tool_name') or '', (data.get('tool_input') or {}).get('command') or ''
+    if tool not in ('Bash', 'PowerShell') or not re.search(r'\bgit\b', cmd, re.IGNORECASE) or 'commit' not in cmd:
+        return None
+    cwd = data.get('cwd') or os.getcwd()
+    for place in [*reversed(commit_places(cmd, shell_of(tool), cwd)), cwd]:
+        r = subprocess.run(['git', '-C', place, 'log', '-1', '--format=%H %ct'], capture_output=True, timeout=20)
+        if r.returncode != 0:
+            continue
+        commit, when = r.stdout.decode('ascii').split()
+        if 0 <= time.time() - int(when) <= within:
+            top = subprocess.run(['git', '-C', place, 'rev-parse', '--show-toplevel'], capture_output=True, timeout=20, check=True)
+            return top.stdout.decode('utf-8').strip(), commit
+    return None
+
+
 def state_dir() -> str:
     """경고 기록 · 훅 상태 파일 폴더. 시험은 HB_ORCH_HOOK_STATE_DIR로 바꾼다."""
     return os.environ.get('HB_ORCH_HOOK_STATE_DIR') or os.path.join(
@@ -728,18 +791,18 @@ def session_file(session: str, suffix: str) -> str:
     return os.path.join(state_dir(), 'hook_state', f'{safe}.{suffix}')
 
 
-def add_pending(session: str, text: str) -> None:
-    """다음 턴 끝(Stop 훅)에 지휘자에게 알릴 글을 한 줄 덧붙인다 (SubagentStop처럼 지휘자에게 바로 닿지 않는 사건용).
+def add_pending(session: str, text: str, suffix: str = 'pending.jsonl') -> None:
+    """다음 턴 끝(Stop 훅)에 볼 글을 한 줄 덧붙인다. pending.jsonl은 지휘자에게 알릴 글 (SubagentStop처럼 지휘자에게 바로 닿지 않는 사건용).
     덧붙이기만 하므로 서브에이전트 여럿이 함께 끝나도 줄이 섞이지 않는다 (한 줄 = write 한 번)."""
-    path = session_file(session, 'pending.jsonl')
+    path = session_file(session, suffix)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'a', encoding='utf-8') as f:
         f.write(json.dumps(text, ensure_ascii=False) + '\n')
 
 
-def take_pending(session: str) -> list[str]:
+def take_pending(session: str, suffix: str = 'pending.jsonl') -> list[str]:
     """쌓인 글을 꺼내고 비운다 (이름을 바꾼 뒤 읽어, 읽는 사이 덧붙인 줄은 다음 번에 남는다)."""
-    path = session_file(session, 'pending.jsonl')
+    path = session_file(session, suffix)
     taken = path + f'.{os.getpid()}'
     try:
         os.replace(path, taken)

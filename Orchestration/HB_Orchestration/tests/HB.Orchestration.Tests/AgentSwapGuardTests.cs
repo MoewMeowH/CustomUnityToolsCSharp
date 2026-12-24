@@ -3,7 +3,7 @@ using HB.Orchestration.Tests.Fakes;
 
 namespace HB.Orchestration.Tests;
 
-/// <summary>에이전트 교체 '*=…' 거절 (서로 다른 에이전트를 비교하는 모드) · API 리뷰 결과의 읽은 파일 경로 경고.</summary>
+/// <summary>에이전트 교체 '*=…' 거절 (서로 다른 에이전트를 비교하는 모드) · Codex 리뷰 결과의 읽은 파일 경로 경고.</summary>
 public class AgentSwapGuardTests
 {
     private const string Modes = """

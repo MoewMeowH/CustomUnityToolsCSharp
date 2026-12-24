@@ -70,11 +70,21 @@ public sealed class CommandCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Build_BeforeFirstRun_SkipsFilesHiddenFromUser()
+    {
+        // 첫 실행 전에는 CLI 목록이 없다 — CLI가 빼는 것(user-invocable: false)을 파일에서도 뺀다
+        Write(".claude/commands/steps.md", "---\ndescription: 절차\nuser-invocable: false\n---\n본문");
+        Write(".claude/commands/shown.md", "---\ndescription: 보임\nuser-invocable: true\n---\nuser-invocable: false");
+        Write(".claude/skills/inner/SKILL.md", "---\nname: inner\nuser-invocable: false\n---\n");
+        Assert.Equal(["shown"], CommandCatalog.Build(null, _dir, null).Select(c => c.Name));
+    }
+
+    [Fact]
     public void Frontmatter_DescriptionHintName()
     {
-        Assert.Equal(("x", "한 줄 설명", "<숫자>"), CommandCatalog.Frontmatter("---\nname: x\ndescription: \"한 줄 설명\"\nargument-hint: <숫자>\n---\n본문"));
-        Assert.Equal((null, "여러 줄 이어 붙임", null), CommandCatalog.Frontmatter("---\r\ndescription: >\r\n  여러 줄\r\n  이어 붙임\r\n---\r\n"));
-        Assert.Equal((null, null, null), CommandCatalog.Frontmatter("앞머리 없음\ndescription: x"));
+        Assert.Equal(("x", "한 줄 설명", "<숫자>", false), CommandCatalog.Frontmatter("---\nname: x\ndescription: \"한 줄 설명\"\nargument-hint: <숫자>\n---\n본문"));
+        Assert.Equal((null, "여러 줄 이어 붙임", null, false), CommandCatalog.Frontmatter("---\r\ndescription: >\r\n  여러 줄\r\n  이어 붙임\r\n---\r\n"));
+        Assert.Equal((null, null, null, false), CommandCatalog.Frontmatter("앞머리 없음\ndescription: x"));
         Assert.Equal(CommandCatalog.MaxDescription + 1, CommandCatalog.Frontmatter("---\ndescription: " + new string('가', 300) + "\n---")!.Description!.Length);
     }
 

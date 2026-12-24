@@ -188,7 +188,7 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
             return ProvenanceBuilder.ForRun(
                 plan.Loaded, plan.Guidelines, plan.Steps.Any(p => p.Guidelines.Attached),
                 catalog.SettingsPath, catalog.SettingsBytes, catalog.ReloadError, Options.Records, runner.LogPath,
-                [.. plan.Steps.Where(p => p.Append is not null).Select(p => (p.Append!.Sha256, p.Append.Bytes))]);
+                [.. plan.Steps.SelectMany(p => p.Append?.Parts ?? []).Select(a => (a.Sha256, a.Bytes))]);
         }
         catch (Exception ex)
         {
@@ -202,7 +202,10 @@ public sealed class ModePlanner(ModeStore store, AgentCatalog catalog, AgentRunn
     /// </summary>
     public StepCall NewCall(string runId, string mode, int step, PlannedStep p, string instructions, BuiltPrompt prompt, CallMeta meta) =>
         new(runId, mode, step, p.Def.Role, p.Agent, instructions + (p.Append?.Text ?? ""), prompt.Text,
-            meta with { Provenance = (meta.Provenance ?? new CallProvenance()) with { Guidelines = p.Guidelines, Append = p.Append?.Provenance } })
+            meta with { Provenance = (meta.Provenance ?? new CallProvenance()) with
+            {
+                Guidelines = p.Guidelines, AppendShared = p.Append?.Shared?.Provenance, Append = p.Append?.Role?.Provenance,
+            } })
         {
             Checks = Options.ResponseChecks,
             ContextPrefix = prompt.ContextPrefix,

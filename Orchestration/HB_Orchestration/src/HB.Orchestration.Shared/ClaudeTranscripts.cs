@@ -571,7 +571,7 @@ public static class RunLinker
 
                 var candidates = runs.Where(r =>
                         !confirmed.Contains(r.RunId)
-                        && string.Equals(r.Mode, call.Mode, StringComparison.OrdinalIgnoreCase)
+                        && SameMode(r.Mode, call.Mode)
                         && SamePath(r.ProjectDir, s.Cwd)
                         && InWindow(r.Start, at))
                     .ToList();
@@ -615,6 +615,11 @@ public static class RunLinker
         var delta = start - at; // 두 DateTimeOffset의 차이는 TimeSpan 범위 안이다
         return delta >= -Before && delta <= After;
     }
+
+    /// <summary>합친 모드는 옛 이름으로 불러도 기록에는 지금 이름이 남는다.</summary>
+    private static bool SameMode(string? run, string call) =>
+        string.Equals(run, call, StringComparison.OrdinalIgnoreCase)
+        || (ModeNames.Merged.TryGetValue(call, out var merged) && string.Equals(run, merged.Mode, StringComparison.OrdinalIgnoreCase));
 
     private static bool SamePath(string? a, string? b) =>
         a is not null && b is not null &&

@@ -21,10 +21,10 @@ public class AgentSettingsTests
     }
 
     [Fact]
-    public void Timeout_FallsBackToSdkDefault()
+    public void Timeout_FallsBackToDefault()
     {
-        Assert.Equal(TimeSpan.FromSeconds(100), AgentSettings.ResolveTimeout(new AgentOptions(), new ProviderOptions()));
-        Assert.Equal(TimeSpan.FromSeconds(100), AgentSettings.ResolveTimeout(new AgentOptions(), null));
+        Assert.Equal(TimeSpan.FromMinutes(15), AgentSettings.ResolveTimeout(new AgentOptions(), new ProviderOptions()));
+        Assert.Equal(TimeSpan.FromMinutes(15), AgentSettings.ResolveTimeout(new AgentOptions(), null));
     }
 
     [Theory]

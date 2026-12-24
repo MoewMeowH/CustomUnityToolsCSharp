@@ -28,8 +28,9 @@ MAX_FILES = 20_000
 MAX_TOTAL = 64_000_000
 MAX_FILE = 2_000_000
 
-# 독립성 · 지시: 이름 (대소문자 무시)
-SKIP_NAMES = {'claude.md', 'claude.local.md', 'mistakes.md', 'project.md', 'agents.md', 'agents.override.md'}
+# 독립성 · 지시: 이름 (대소문자 무시). AGENTS.md는 대문자만 — agents.md는 설명서 이름으로도 쓴다 (manual/agents.md)
+SKIP_NAMES = {'claude.md', 'claude.local.md', 'mistakes.md', 'project.md', 'project_direction.md', 'agents.override.md',
+              'rules.src.md'}  # CLAUDE.md · AGENTS.md의 원본
 # 독립성 · 지시: 경로 조각 (폴더 이름)
 SKIP_DIRS = {'.claude', '.codex', '.agents', '.git', 'review_tmp', 'subagent_in'}
 # 계획서 · 작업 로그 · /work-order 지시서 기본 폴더 · /preflight 단계 원문 (docs/plans/… · docs/worklog/… · docs/worklog.md · docs/work-orders/… · docs/preflight/… — 다른 저장소는 추적할 수 있다)
@@ -125,7 +126,7 @@ def is_unity(files):
 def skip_reason(rel, mode, in_diff):
     """이름으로 정하는 빼는 이유 (None이면 넣는다). rel은 '/' 구분 상대 경로."""
     parts = rel.split('/')
-    if parts[-1].lower() in SKIP_NAMES or any(p.lower() in SKIP_DIRS for p in parts[:-1]) or SKIP_DOCS.search(rel):
+    if parts[-1] == 'AGENTS.md' or parts[-1].lower() in SKIP_NAMES or any(p.lower() in SKIP_DIRS for p in parts[:-1]) or SKIP_DOCS.search(rel):
         return '독립성'
     if SECRET.search(rel) or ':' in rel:
         return '비밀 · 이름'
@@ -168,7 +169,8 @@ def in_scope(rel, scopes):
     return not scopes or any(s == '' or rel == s or rel.startswith(s + '/') for s in scopes)
 
 
-def copy(root, out, paths, mode, diff_file):
+def copy_files(root, out, paths, mode, diff_file):
+    """사본을 만들고 (요약 한 줄, diff에 든 파일 중 사본에 없는 것 → 이유)를 돌려준다."""
     root = os.path.abspath(root)
     out = os.path.abspath(out)
     if 'subagent_in' not in out.replace('\\', '/').split('/'):
@@ -188,7 +190,7 @@ def copy(root, out, paths, mode, diff_file):
         mode = 'code' if is_unity(files) else 'text'
     changed = diff_paths(diff_file)
     if len(files) > MAX_FILES:
-        raise SystemExit(f'[실패] 추적 파일 {len(files):,}개 / 상한 {MAX_FILES:,}개 — --path로 대상 폴더를 좁히거나 고른 파일로 리뷰')
+        raise SystemExit(f'[실패] 추적 파일 {len(files):,}개 / 상한 {MAX_FILES:,}개 — 대상 폴더를 좁히거나(--path, review_prep.py는 --copy) 고른 파일로 리뷰')
     counts = {}
     missing = {}  # diff에 든 파일 중 사본에 없는 것 → 이유
     total = copied = 0
@@ -215,7 +217,7 @@ def copy(root, out, paths, mode, diff_file):
             continue
         total += os.path.getsize(full)
         if total > MAX_TOTAL:
-            raise SystemExit(f'[실패] 합계가 상한 {MAX_TOTAL // 1_000_000}MB를 넘음 — --path로 좁히거나 고른 파일로 리뷰')
+            raise SystemExit(f'[실패] 합계가 상한 {MAX_TOTAL // 1_000_000}MB를 넘음 — 대상 폴더를 좁히거나(--path, review_prep.py는 --copy) 고른 파일로 리뷰')
         plan.append((full, os.path.join(out, *rel.split('/'))))
     tracked_set = set(files)
     for rel in changed:
@@ -242,7 +244,12 @@ def copy(root, out, paths, mode, diff_file):
             shutil.rmtree(out, ignore_errors=True)
         raise
     skipped = ' · '.join(f'{k} {v}' for k, v in sorted(counts.items())) or '없음'
-    lines = [f'사본 {copied}개 ({total / 1_000_000:.1f}MB, 모드 {mode}) — 뺀 것: {skipped} → {out}']
+    return f'사본 {copied}개 ({total / 1_000_000:.1f}MB, 모드 {mode}) — 뺀 것: {skipped} → {out}', missing
+
+
+def copy(root, out, paths, mode, diff_file):
+    summary, missing = copy_files(root, out, paths, mode, diff_file)
+    lines = [summary]
     if missing:
         lines.append(f'[주의] diff에 든 파일 {len(missing)}개가 사본에 없음 — 리뷰 대상이면 다른 이름으로 따로 복사한다:')
         lines += [f'  {rel} ({why})' for rel, why in sorted(missing.items())]

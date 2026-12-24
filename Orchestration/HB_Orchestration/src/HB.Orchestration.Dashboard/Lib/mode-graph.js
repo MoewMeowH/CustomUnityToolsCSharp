@@ -272,10 +272,15 @@
   const roleItems = () => data.roles.map((r) => ({ value: r.name, label: r.name }));
   const agentItems = () => data.agents.map((a) => ({ value: a.name, label: a.name + ' · ' + a.model + (a.enabled ? '' : ' (꺼짐)'), disabled: !a.enabled }));
 
-  // 끝 단계: 다른 단계가 기다리지 않는 단계 (반환 범위 Last에서 돌려주는 것)
+  // 끝 단계: 다른 단계가 기다리지 않는 단계 (반환 범위 Last에서 돌려주는 것).
+  // 둘째 단계는 맨 뒤에 모여 있고 second=true일 때만 도므로, 둘째 없이 돌 때의 끝 단계도 넣는다.
   function terminals(def) {
-    const waited = new Set(links(def).flatMap((l) => l.wait));
-    return stepsOf(def).map((_, i) => i).filter((i) => !waited.has(i));
+    const rows = links(def);
+    const ends = (part) => {
+      const waited = new Set(part.flatMap((l) => l.wait));
+      return part.map((_, i) => i).filter((i) => !waited.has(i));
+    };
+    return ends(rows).concat(ends(rows.slice(0, stepsOf(def).filter((s) => !get(s, 'Second')).length)));
   }
 
   function stepNode(index) {
@@ -290,7 +295,7 @@
     else if (get(step, 'Id')) title += ' · ' + get(step, 'Id');
     const badges = [];
     if (flow !== 'Debate' && (same(get(def, 'Return'), 'All') || terminals(def).includes(index))) badges.push('반환');
-    if (get(step, 'FallbackAgent')) badges.push('대체');
+    if (get(step, 'Second')) badges.push('둘째');
     box.append(el('div', { class: 'me-node-title' }, el('span', { text: title }), badges.map((b) => el('span', { class: 'me-chip', text: b }))));
 
     const role = el('select', { title: '역할', onchange: (e) => { set(step, 'Role', e.target.value); markDirty(); renderInspector(); } });
@@ -471,6 +476,42 @@
     renderModePanel(box);
   }
 
+  // 종류(Kinds): run_mode의 kind → 역할. 줄 차례가 list_modes에 보이는 차례다.
+  function kindsField(def) {
+    const rows = Object.entries(get(def, 'Kinds') || {}).map(([kind, role]) => ({ kind, role }));
+    const list = el('div', { class: 'me-checks' });
+    const warn = el('div', { class: 'me-warn' });
+    const write = () => {
+      const kinds = {};
+      let skipped = false;
+      for (const row of rows) {
+        const kind = row.kind.trim();
+        if (!kind || has(kinds, kind)) skipped = true;
+        else kinds[kind] = row.role;
+      }
+      set(def, 'Kinds', Object.keys(kinds).length ? kinds : undefined);
+      warn.textContent = skipped ? '이름이 비었거나 겹친 줄은 저장하지 않습니다.' : '';
+      markDirty();
+    };
+    const draw = () => fill(list, rows.map((row, i) => {
+      const role = el('select', { title: '역할', onchange: (e) => { row.role = e.target.value; write(); } });
+      optionList(role, roleItems(), row.role);
+      return el('div', { class: 'me-row' },
+        textInput(row.kind, (v) => { row.kind = v; write(); }, { class: 'mono', placeholder: '이름', title: '종류 이름 (run_mode의 kind)' }),
+        role,
+        el('button', { type: 'button', class: 'btn', title: '이 종류 지우기', text: '×', onclick: () => { rows.splice(i, 1); draw(); write(); } }));
+    }));
+    draw();
+    // 칸이 여럿이라 label로 감싸지 않는다 — 안내 글을 누르면 첫 칸(없으면 추가 단추)이 눌린다
+    return el('div', { class: 'me-field' }, el('span', { class: 'me-label', text: '종류 (kind)' }), list, warn,
+      el('button', { type: 'button', class: 'btn', text: '종류 추가', onclick: () => {
+        rows.push({ kind: '', role: data.roles[0] ? data.roles[0].name : '' });
+        draw();
+        write();
+      } }),
+      el('span', { class: 'me-hint', text: 'run_mode에서 kind를 고르면 모든 단계의 역할이 그 역할로 바뀝니다. 고르지 않으면 단계에 적은 역할 그대로.' }));
+  }
+
   function renderModePanel(box) {
     const def = state.def;
     const flow = flowOf(def);
@@ -487,8 +528,8 @@
       box.append(field('흐름', el('span', { text: '그래프 — 노드의 점을 끌어 선을 잇고, 선을 누르면 나오는 단추로 지웁니다.' })));
     } else {
       box.append(field('흐름', choice([['Sequential', '순차'], ['Concurrent', '동시'], ['Debate', '토론']], flow, (v) => {
-        if (v === 'Debate' && (stepsOf(def).length < 2 || stepsOf(def).length > 3)) {
-          window.alert('토론은 단계가 2개(토론자 둘) 또는 3개(+판정자)여야 합니다.');
+        if (v === 'Debate' && (stepsOf(def).filter((s) => !get(s, 'Second')).length < 2 || stepsOf(def).length > 3)) {
+          window.alert('토론은 단계가 2개(토론자 둘) 또는 3개(+판정자)여야 하고, 토론자 둘은 둘째 검토자가 아니어야 합니다.');
           return renderInspector();
         }
         set(def, 'Flow', v);
@@ -515,8 +556,8 @@
     }
 
     box.append(
+      kindsField(def),
       field('자체 검토 필수', checkbox(get(def, 'RequireOwnReview'), (v) => { set(def, 'RequireOwnReview', v ? true : undefined); markDirty(); }), 'run_mode의 ownReview가 없으면 거절'),
-      field('프롬프트 캐시', choice([['', '기본 (제공사 설정)'], ['Off', 'Off'], ['Context', 'Context']], get(def, 'PromptCache') || '', (v) => { set(def, 'PromptCache', v || undefined); markDirty(); })),
       field('입력 상한(글자)', numberInput(def, 'MaxInputChars', { min: 1, placeholder: '기본' })));
 
     if (entry) box.append(el('div', { class: 'me-hint', text: '최근 7일 실행 ' + entry.runs7d + '회' }));
@@ -544,11 +585,15 @@
     const agent = el('select', { onchange: (e) => { set(step, 'Agent', e.target.value); again(); } });
     optionList(agent, agentItems(), get(step, 'Agent'));
     box.append(field('에이전트', agent));
+    if (get(step, 'FallbackAgent')) {
+      box.append(field('대체 에이전트', el('span', { class: 'mono', text: get(step, 'FallbackAgent') }),
+        '위 에이전트의 구독 한도가 소진되면 대신 부릅니다. 이 화면에서는 고칠 수 없습니다 (modes.json의 FallbackAgent).'));
+    }
 
-    const fallback = el('select', { onchange: (e) => { set(step, 'FallbackAgent', e.target.value || undefined); again(); } });
-    fallback.append(el('option', { value: '', text: '없음' }));
-    optionList(fallback, agentItems(), get(step, 'FallbackAgent'));
-    box.append(field('대체 에이전트', fallback, '한도 소진으로 실패하면 같은 입력으로 대신 부를 에이전트'));
+    if (flow !== 'Debate' || get(step, 'Second')) {
+      box.append(field('둘째 검토자', checkbox(get(step, 'Second'), (v) => { set(step, 'Second', v ? true : undefined); again(); }),
+        'run_mode의 second=true일 때만 돌립니다. 늘 도는 단계보다 뒤에 두어야 저장됩니다.'));
+    }
 
     if (flow === 'Sequential' && index > 0) {
       box.append(field('보는 내용', choice([['', '기본 (요청 + 앞 단계)'], ['Input', '요청만'], ['Previous', '앞 단계만'], ['InputAndPrevious', '요청 + 앞 단계'], ['All', '요청 + 앞 단계 전부']],

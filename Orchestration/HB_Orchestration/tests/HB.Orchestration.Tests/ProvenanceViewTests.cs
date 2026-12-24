@@ -29,6 +29,21 @@ public sealed class ProvenanceViewTests : IDisposable
     }
 
     [Fact]
+    public async Task Rows_and_allowed_shas_cover_both_append_files()
+    {
+        Directory.CreateDirectory(Path.Combine(_h.Root, "prompts", "R"));
+        File.WriteAllText(Path.Combine(_h.Root, "prompts", "a1.md"), "공용");
+        File.WriteAllText(Path.Combine(_h.Root, "prompts", "R", "a1.md"), "역할별");
+        await _h.Run("seq");
+        var p = _h.Records().Single().Provenance!;
+
+        var rows = ProvenanceView.Rows(p).Where(r => r.Label.StartsWith("모델별 덧붙임", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["모델별 덧붙임 (공용)", "모델별 덧붙임"], rows.Select(r => r.Label));
+        Assert.All(rows, r => Assert.True(r.BlobAvailable));
+        Assert.Superset(rows.Select(r => r.Sha256!).ToHashSet(), ProvenanceView.AllowedShas(p).ToHashSet());
+    }
+
+    [Fact]
     public async Task Rows_BlobMissingOnDisk_NotAvailable()
     {
         await _h.Run("seq");

@@ -18,7 +18,7 @@
   - 위 셋 · direction-reviewer · evidence-collector · harness-editor: .claude/mistakes/<이름>.md에 항목(HTML 주석 밖 '- ' 줄)이
     있으면 폴더에 _SUBAGENT_MISTAKES.md가 있어야 한다.
 - web-searcher 위임 메시지(밖으로 나가는 검색어의 원천)와 모든 SendMessage 글(받는 쪽 종류를 알 수 없음): 비밀 · 개인 값 · 프로젝트 패턴 ·
-  펼친 사용자 폴더 경로가 있으면 막는다 (share_guard.outbound_hits). 다른 서브에이전트의 첫 위임(로컬 작업)은 보지 않는다.
+  펼친 사용자 폴더 경로가 있으면 막는다 (push_guard.outbound_hits). 다른 서브에이전트의 첫 위임(로컬 작업)은 보지 않는다.
 
 입력: stdin JSON {"tool_name": "Agent" | "Task" | "SendMessage", "tool_input": {"prompt" | "message": "...", ...}}.
 exit 2 + stderr면 Claude Code가 이유를 지휘자에게 돌려준다.
@@ -31,7 +31,7 @@ import sys
 
 sys.dont_write_bytecode = True  # 훅 폴더에 __pycache__를 남기지 않는다 (저장소에 섞이지 않게)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I는 스크립트 폴더를 경로에 넣지 않는다
-from share_guard import outbound_hits  # noqa: E402
+from push_guard import outbound_hits  # noqa: E402
 
 INPUT_DIR = 'subagent_in'
 BLOCKED_NAMES = {'claude.md', 'claude.local.md', '.claude'}
@@ -126,13 +126,13 @@ def has_mistakes(root: str, agent: str) -> bool:
 def check_prepared(agent: str, runs: list[str], root: str) -> None:
     """서브에이전트 공통 규칙의 입력 준비물: 리뷰 지침 · 실수 목록 사본."""
     if agent in GUIDELINE_AGENTS and not runs:
-        deny(f"{agent} 위임 메시지에 실제로 있는 {INPUT_DIR}/<날짜>_<주제>/ 폴더가 없다 — 입력을 그 폴더에 복사한 뒤 경로를 넘긴다 (/self-review 서브에이전트 공통 규칙).")
+        deny(f"{agent} 위임 메시지에 실제로 있는 {INPUT_DIR}/<날짜>_<주제>/ 폴더가 없다 — 입력을 명령으로 준비한 뒤 경로를 넘긴다 (review_prep.py · subagent_copy.py — .claude/commands/subagent-rules.md).")
     mistakes = has_mistakes(root, agent)
     for run in runs:
         if agent in GUIDELINE_AGENTS and not os.path.isfile(os.path.join(run, 'REVIEW_GUIDELINES.md')):
-            deny(f"'{run}'에 REVIEW_GUIDELINES.md가 없다 — 리뷰 지침을 명령으로 복사하고 SHA-256을 확인한다 (/self-review 2-2).")
+            deny(f"'{run}'에 REVIEW_GUIDELINES.md가 없다 — review_prep.py <주제> --sub {agent}로 준비하면 함께 들어간다 (.claude/commands/subagent-rules.md).")
         if mistakes and not os.path.isfile(os.path.join(run, MISTAKES_COPY)):
-            deny(f"'{run}'에 {MISTAKES_COPY}가 없다 — .claude/mistakes/{agent}.md에 항목이 있으면 그 이름으로 함께 복사한다 (/self-review 2-2).")
+            deny(f"'{run}'에 {MISTAKES_COPY}가 없다 — .claude/mistakes/{agent}.md에 항목이 있다. review_prep.py --sub {agent} · subagent_copy.py --agent {agent}가 함께 넣는다 (.claude/commands/subagent-rules.md).")
 
 
 def check(data: dict) -> None:

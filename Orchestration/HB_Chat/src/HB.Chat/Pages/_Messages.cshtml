@@ -9,7 +9,7 @@
 @{
     var items = Model.Messages.Items;
 
-    // 외부 에이전트 · API 리뷰 말풍선: 이 방에서 부른 run_mode 실행의 시작 줄과 단계 응답. 시각으로 끼운 자리에 (RoomRuns).
+    // 외부 에이전트 · Codex 리뷰 말풍선: 이 방에서 부른 run_mode 실행의 시작 줄과 단계 응답. 시각으로 끼운 자리에 (RoomRuns).
     // 답장 · data-line은 달지 않는다 (지휘자 · 사용자 말이 아니고, 줄 번호는 다음 말 것이라 쪽 경계를 흐린다).
     // trailing: 마지막 말 뒤 말풍선 — run-trailing 클래스를 달아 새 말 받기 조각이 바꿔 끼운다.
     void RunBubbleList(IReadOnlyList<RunBubble> bubbles, bool trailing = false)

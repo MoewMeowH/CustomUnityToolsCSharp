@@ -67,12 +67,15 @@
         <span class="muted">수정 @snap.LastWriteLocal.ToString("MM-dd HH:mm:ss")</span>
         <a class="btn" href="/Modes">다시 불러오기</a>
     </div>
-    @* 모델별 덧붙임: 있을 때만 한 줄. 편집은 파일에서 직접 — 골든 사례가 있는 역할에만 둔다. *@
-    var appendPairs = HB.Orchestration.Agents.PromptAppendLoader.List(snap.ModesPath);
-    if (appendPairs.Count > 0)
+    @* 모델별 덧붙임: 있을 때만 한 줄. 편집은 파일에서 직접. *@
+    if (snap.AppendFolder.Error is { } appendError)
+    {
+        <div class="notice err">모델별 덧붙임 폴더 오류 — 고칠 때까지 서버가 모든 실행을 거절합니다. @appendError</div>
+    }
+    else if (HB.Orchestration.Agents.PromptAppendLoader.List(snap.AppendFolder.Root!) is { Count: > 0 } appends)
     {
         <div class="filebar">
-            <span class="grow muted">모델별 덧붙임 (<span class="mono">@HB.Orchestration.Agents.PromptAppendLoader.RootFor(snap.ModesPath)</span>): <span class="mono">@string.Join(", ", appendPairs)</span></span>
+            <span class="grow muted">모델별 덧붙임 (<span class="mono">@snap.AppendFolder.Root</span>): <span class="mono">@string.Join(", ", appends)</span></span>
         </div>
     }
 
@@ -116,7 +119,7 @@
         <div class="notice warn">설정 파일에 주석(<span class="mono">//</span>)이 있습니다. 여기서 저장하면 그 파일의 주석은 사라집니다. 설명은 설명서(manual/agents.md · manual/modes.md)에 정리돼 있습니다.</div>
     }
     <div class="notice muted">
-        저장하면 MCP 서버가 다음 호출 때 스스로 다시 읽습니다 — 재시작 불필요. 단, API 키 환경 변수를 바꿨을 때만 PC를 재시작하세요.
+        저장하면 MCP 서버가 다음 호출 때 스스로 다시 읽습니다 — 재시작 불필요.
         서버는 설정 <span class="mono">Orchestration:ModesPath</span> → <span class="mono">HB_MODES_PATH</span> → 세션(Unity 프로젝트) 폴더의 <span class="mono">hb-modes.json</span> → 서버 폴더 <span class="mono">modes.json</span> 순으로 찾습니다. 이 화면은 위 경로의 파일만 고칩니다.
     </div>
 
@@ -163,7 +166,7 @@
                 <div class="table-scroll">
                     <table class="agents edit">
                         <thead>
-                        <tr><th>이름</th><th>제공사</th><th>모델 ID</th><th>출력 상한</th><th title="요청 하나의 네트워크 타임아웃. 비우면 제공사 값 → 100초">타임아웃(초)</th><th title="추론 강도. 비우면 보내지 않음(제공사·모델 기본값). 모델마다 받는 값이 다르다 — 설명서 manual/agents.md. 실행마다 run_mode reasoning으로 덮어쓸 수 있다">추론 강도</th><th>사용</th><th title="이미지 입력을 받는지 (Vision). 표시 전용 — 바꾸려면 appsettings.json을 직접 고친다">이미지</th><th>삭제</th><th>쓰는 모드</th></tr>
+                        <tr><th>이름</th><th>제공사</th><th>모델 ID</th><th>출력 상한</th><th title="호출 하나의 시간 상한. 비우면 제공사 값 → @(HB.Orchestration.Agents.AgentSettings.DefaultTimeout.TotalSeconds)초">타임아웃(초)</th><th title="추론 강도. 비우면 보내지 않음(제공사·모델 기본값). 모델마다 받는 값이 다르다 — 설명서 manual/agents.md. 실행마다 run_mode reasoning으로 덮어쓸 수 있다">추론 강도</th><th>사용</th><th title="이미지 입력을 받는지 (Vision). 표시 전용 — 바꾸려면 appsettings.json을 직접 고친다">이미지</th><th>삭제</th><th>쓰는 모드</th></tr>
                         </thead>
                         <tbody>
                         @foreach (var (i, row) in Model.AgentRows.Index())
@@ -234,11 +237,6 @@
                     <tr><td class="mono">Images.MaxCount</td><td>@(snap.Images.MaxCount > 0 ? $"{snap.Images.MaxCount}장" : "무제한")</td><td class="muted">run_mode 한 번에 보낼 장수</td></tr>
                     <tr><td class="mono">Images.MaxBytes</td><td>@(snap.Images.MaxBytes > 0 ? $"{snap.Images.MaxBytes:N0}바이트" : "무제한")</td><td class="muted">장당 파일 크기</td></tr>
                     <tr><td class="mono">Images.MaxDimension</td><td>@(snap.Images.MaxDimension > 0 ? $"{snap.Images.MaxDimension}px" : "무제한")</td><td class="muted">긴 변. 넘으면 거절 (축소는 image_prep.py shrink)</td></tr>
-                    @foreach (var p in snap.ProviderNames)
-                    {
-                        var detail = snap.ProviderImageDetails.GetValueOrDefault(p);
-                        <tr><td class="mono">Providers.@(p).ImageDetail</td><td>@(string.IsNullOrWhiteSpace(detail) ? "(비움 = 제공사 기본값)" : detail)</td><td class="muted">이미지 부분에 실을 detail</td></tr>
-                    }
                     </tbody>
                 </table>
             </div>

@@ -203,7 +203,7 @@ public sealed class FollowUpRunner(ModeStore store, AgentCatalog catalog, ModePl
             // 시스템 프롬프트를 지금 설정으로 다시 조립했으므로 원래 호출과 다르면 알린다 (역할 프롬프트·지침·모델별 덧붙임이 그 사이 바뀜).
             var rec = CallLog.ReadAll(runner.LogPath).LastOrDefault(r => r.RunId == runId && r.Step == newStep);
             if (original.Provenance?.InstructionsSha256 is { } was && rec?.Provenance?.InstructionsSha256 is { } now && was != now)
-                notes.Add(original.Provenance?.Append?.Sha256 != rec.Provenance?.Append?.Sha256
+                notes.Add(AppendShas(original) != AppendShas(rec)
                     ? "(주의: 시스템 프롬프트가 원래 실행 때와 다르다 — 그 사이 모델별 덧붙임이 바뀌었다)"
                     : "(주의: 시스템 프롬프트가 원래 실행 때와 다르다 — 그 사이 역할 프롬프트·지침이 바뀌었다)");
             return ResultFormatter.Format(runId, [result], returnAll: true, string.Join("\n", notes));
@@ -213,6 +213,8 @@ public sealed class FollowUpRunner(ModeStore store, AgentCatalog catalog, ModePl
             _followUpsInFlight.TryRemove(runId, out _);
         }
     }
+
+    private static (string?, string?) AppendShas(CallRecord r) => (r.Provenance?.AppendShared?.Sha256, r.Provenance?.Append?.Sha256);
 
     /// <summary>진행 중인 followUp의 runId (동시 호출 예약).</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _followUpsInFlight = new(StringComparer.Ordinal);

@@ -14,10 +14,11 @@ public sealed record CallProvenance
 
     public GuidelinesProvenance? Guidelines { get; init; }
 
-    /// <summary>
-    /// 이 단계의 모델별 덧붙임 파일 (prompts/&lt;역할&gt;/&lt;에이전트&gt;.md, 원본 바이트 해시). 붙이지 않았으면 null
-    ///.
-    /// </summary>
+    /// <summary>이 단계의 모델별 덧붙임 중 에이전트 공용 파일 (prompts/&lt;에이전트&gt;.md, 원본 바이트 해시). 붙이지 않았으면 null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FileProvenance? AppendShared { get; init; }
+
+    /// <summary>이 단계의 모델별 덧붙임 중 역할별 파일 (prompts/&lt;역할&gt;/&lt;에이전트&gt;.md, 원본 바이트 해시). 붙이지 않았으면 null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FileProvenance? Append { get; init; }
 

@@ -13,12 +13,13 @@ public sealed class ModeEditorDataTests : IDisposable
           "Roles": {
             "R": { "Prompt": "역할 R </script><b>&", "UseGuidelines": false },
             "Reviewer": { "Output": "findings@1" },
-            "Spare": { "Prompt": "안 쓰는 역할" }
+            "Spare": { "Prompt": "안 쓰는 역할" },
+            "ByKind": { "Prompt": "종류로만 고르는 역할" }
           },
           "Modes": {
             "seq":   { "Description": "순차", "Custom": 7, "Steps": [ { "Role": "R", "Agent": "a1" }, { "Role": "Reviewer", "Agent": "a2" } ] },
             "graph": { "Flow": "Graph", "Steps": [ { "Id": "a", "Role": "R", "Agent": "a1" }, { "Role": "Critic", "Agent": "a1", "From": ["input", "a"] } ] },
-            "bad":   { "Flow": "Graph", "Steps": [ { "Role": "R", "Agent": "a1", "From": ["x"] } ] }
+            "bad":   { "Flow": "Graph", "Kinds": { "k": "ByKind" }, "Steps": [ { "Role": "R", "Agent": "a1", "From": ["x"] } ] }
           }
         }
         """;
@@ -80,7 +81,7 @@ public sealed class ModeEditorDataTests : IDisposable
     {
         var roles = Build().GetProperty("roles");
 
-        Assert.Equal(["R", "Reviewer", "Spare", "Critic"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
+        Assert.Equal(["R", "Reviewer", "Spare", "ByKind", "Critic"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
         var r = Named(roles, "R");
         Assert.False(r.GetProperty("builtIn").GetBoolean());
         Assert.Equal("역할 R </script><b>&", r.GetProperty("def").GetProperty("Prompt").GetString()); // 풀면 원래 글자
@@ -97,6 +98,7 @@ public sealed class ModeEditorDataTests : IDisposable
         Assert.Equal(JsonValueKind.Null, critic.GetProperty("def").ValueKind);
         Assert.Equal(["graph"], critic.GetProperty("usedBy").EnumerateArray().Select(m => m.GetString()));
         Assert.Empty(Named(roles, "Spare").GetProperty("usedBy").EnumerateArray());
+        Assert.Equal(["bad"], Named(roles, "ByKind").GetProperty("usedBy").EnumerateArray().Select(m => m.GetString()));
     }
 
     [Fact]

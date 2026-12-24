@@ -16,7 +16,7 @@ disable-model-invocation: true
 | 상황 | 쓸 것 |
 |---|---|
 | 작은 변경, 한 파일 안의 수정 | `/self-review` (위험 영역이면 `/cross-review`) |
-| 성능만 보고 싶을 때 (핫패스, 할당, 동기화) | `perf_main` (sol, 기본) / `perf_high` (sol · DeepSeek 동시, 중요한 핫패스·다른 회사 시선) |
+| 성능만 보고 싶을 때 (핫패스, 할당, 동기화) | `review_main`(perf) (sol. 중요한 핫패스·다른 회사 시선이면 `second: true` — neon(agy)도 동시) |
 | 설계 방향 하나만 비판받고 싶을 때 | `design_lite` |
 | 여러 파일·구조를 바꾸는 큰 작업, 되돌리기 비싼 작업 | **이 명령** |
 
@@ -25,7 +25,7 @@ disable-model-invocation: true
 
 ## 공통 규칙
 
-- 시작 전에 예상 비용을 사용자에게 알린다: preflight 한 번은 약 $1.1 · 37만 토큰을 쓴다 (2026-10-18 실측). 하루 상한은 없으니 대시보드의 오늘 비용·토큰 칸은 참고로만 본다.
+- 시작 전에 사용자에게 알린다: 단계 다섯에서 외부 호출 아홉 번(sol 5 · neon 4), 약 37만 토큰 (2026-10-18 실측, 그때 모델 기준)이고 구독 한도에서 나간다. neon 단계(P1 B · P2 B · P3 B · P5a)는 agy를 켠 HB_Chat 방에서만 돈다 — 그런 방이 아니면 시작하지 말고 알린다.
 - 모든 `run_mode` 호출에 `reason`을 쓴다. `ownReview`가 필수인 단계(P1, P5)는 결과를 보기 전에 ownReview를 작업 로그에 다 쓴 뒤 호출한다.
 - 모델에게 넘기는 원문은 손으로 옮겨 적지 않는다. 산출물을 파일로 저장하고 `context`에 경로로 붙인다. 에이전트 응답은 `save_result`로 저장한다.
 - 각 단계 산출물은 `docs/preflight/<날짜>_<주제>/` 아래에 `request.md`(요청 원문), `attachments/`, `p1_A.md`, `p1_B.md`, `p1_Perf.md`, `p2_A.md`, `p2_B.md`, `p3_A.md`, `p3_B.md`, `p4_report.md`, `final_code/`, `p5_diff/`, `p5a_check.md`, `p5b_perf.md`로 저장한다.
@@ -45,7 +45,7 @@ disable-model-invocation: true
 - 이미지(도우미가 뽑은 것 포함)·pdf·docx는 지휘자가 직접 읽고, 판단에 필요한 내용만 요약해 `attachments/<파일 이름>_요약.md`로 저장해 붙인다. 열어 보지 못한 것은 못 봤다고 적는다.
   - 이미지를 검토자에게도 직접 보여야 하면 `/image-prep` 절차(collect → 사용자 정리 → shrink → `images`)를 따른다.
 - 첨부 요약 파일은 P1, P3, P5에 붙인다 (요청 원문의 일부로 본다). P3는 최종 수정안을 쓰므로 첨부의 사양을 봐야 한다. P2는 P1 지적을 판정만 하므로 붙이지 않는다.
-- `perf_*` 단독 모드에도 같은 규칙을 쓴다.
+- 성능 리뷰(`review_main`(perf))만 부를 때도 같은 규칙을 쓴다.
 
 ## P0 — 정책 질문 (모드 없음)
 
@@ -87,7 +87,7 @@ disable-model-invocation: true
 - 최종 코드가 컴파일되는지 확인할 수 있으면 확인한다.
 - **대조 단계 (P5 전, 외부 모델 호출 없음):** 최종 코드를 다 쓴 뒤 `p4_report.md`에 대조표를 쓴다. 합치면서 요구사항이 빠지는 것을 막는다.
   - **근거 수집은 `evidence-collector` 서브에이전트(Opus)에 맡긴다** — 자기가 쓴 코드를 자기가 대조하면 놓치기 쉽다.
-    1. `subagent_in/<날짜>_<주제>/`에 `request.md` · `confirmed.md` · `final_code/`를 명령으로 복사하고 SHA-256을 확인한다 (`.claude/mistakes/evidence-collector.md`에 항목이 있으면 `_SUBAGENT_MISTAKES.md`로 함께). P1~P3 원문·p4_report는 넣지 않는다 (서브에이전트는 이 폴더 밖을 읽지 못한다, 훅).
+    1. `.claude/commands/subagent-rules.md`를 읽고, `python -I .claude/scripts/subagent_copy.py --out subagent_in/<날짜>_<주제> --agent evidence-collector <폴더>/request.md <폴더>/confirmed.md <폴더>/final_code`로 복사한다 (폴더 구조 · SHA-256 · 실수 목록까지 한 번에). P1~P3 원문·p4_report는 넣지 않는다 (서브에이전트는 이 폴더 밖을 읽지 못한다, 훅).
     2. 위임 메시지에는 그 폴더 경로와 "확정 사항 전부를 상태 5종(정적 확인 · 실행 확인 필요 · 자료 부족 · 다름 · 못 찾음)으로"만 쓴다.
     3. 결과가 표 형식을 어겼거나 중단됐거나 `## 읽은 파일`에 폴더 밖 경로가 있으면 멈추고 사용자에게 알린다.
     4. 지휘자는 그 표를 바탕으로 아래 대조표를 쓴다. `다름`·`못 찾음`은 코드로 직접 확인해 고치거나 "버린 것"에 이유를 쓴다. `실행 확인 필요`는 테스트로 확인한다. 서브에이전트의 표를 통과 판정으로 쓰지 않는다.
@@ -112,7 +112,7 @@ P5b는 `final_code/`의 파일마다 diff와 전체 중 하나를 고른다. 입
 - 파일별로 무엇을 골랐는지(diff / 전체, 바뀐 줄 비율)를 작업 로그에 적는다.
 - diff에 안 나타나는 누락(확정 사항이 요구하는데 손대지 않은 곳)과 원래 있던 비용은 P5b가 볼 수 없다. 누락은 P4 대조 단계에서 막는다.
 
-### P5a — 전체 최종 검사 (`preflight_check`, carbon)
+### P5a — 전체 최종 검사 (`preflight_check`, neon — agy)
 
 - **첨부는 셋만:** `request.md`(+ 첨부 요약), `confirmed.md`, `final_code/`의 파일 전체(최종 코드 또는 최종 설계안). diff로 줄이지 않는다.
 - PF1 목록도 붙이지 않는다. 성능은 P5b가 본다.
@@ -133,5 +133,5 @@ P5b는 `final_code/`의 파일마다 diff와 전체 중 하나를 고른다. 입
 
 ## 마무리
 
-- 단계별 호출 시각, runId, 비용(대시보드 기준)을 작업 로그에 남긴다.
+- 단계별 호출 시각, runId, 토큰(대시보드 기준)을 작업 로그에 남긴다.
 - 커밋은 사용자가 요청할 때만 한다.
