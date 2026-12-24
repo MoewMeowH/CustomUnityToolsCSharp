@@ -23,11 +23,11 @@ const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
 
-interface DockProps { room: string; open: boolean; narrow: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
+interface DockProps { room: string; open: boolean; narrow: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
 
 /** 곁칸: 본문과 오른쪽 아이콘 줄. 넓은 창에서는 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, open, narrow, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, onSaved, onOpen, onClose }: DockProps) {
-  const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open, refresh);
+export function Dock({ room, open, narrow, busy, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, onSaved, onOpen, onClose }: DockProps) {
+  const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !narrow, refresh); // 브라우저 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받는다
   const [picked, setPicked] = useState(savedTab);
   const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || subs.length > 0));
   const tab = tabs.includes(picked) ? picked : "steps";
@@ -60,11 +60,11 @@ export function Dock({ room, open, narrow, refresh, live, peers, subs, onPick, a
   useEffect(() => { if (open) rail.current?.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: "nearest" }); }, [open, tab]);
   const running = live.terminals.filter((t) => t.running).length;
   const waiting = subs.filter((r) => r.activity === "Approval").length;
-  /** 아이콘 위의 수 · 점과 그 뜻. */
+  /** 아이콘 위의 수 · 점과 그 뜻. 멈춘 턴의 단계는 "하는 중"으로 남아 있어 답하는 동안에만 점을 켠다. */
   const mark = (t: Tab): { text: string; count?: number; dot?: string } | null =>
     t === "subs" && waiting ? { text: `답 기다림 ${waiting}`, count: waiting }
     : t === "term" && running ? { text: `실행 중 ${running}`, count: running }
-    : t === "steps" && live.steps.some((s) => s.status === "in_progress") ? { text: "하는 중", dot: "now" }
+    : t === "steps" && busy && live.steps.some((s) => s.status === "in_progress") ? { text: "하는 중", dot: "now" }
     : t === "changes" && peers.length ? { text: `같은 저장소에서 작업 중: ${peers.join(", ")}`, dot: "warn" }
     : t === "browser" && live.browser?.open ? { text: "열림", dot: "on" } : null;
   const panel = (t: Tab): ReactNode => {
@@ -99,7 +99,7 @@ export function Dock({ room, open, narrow, refresh, live, peers, subs, onPick, a
           const m = mark(t);
           const name = m ? `${tabNames[t]} — ${m.text}` : tabNames[t];
           return (
-            <button key={t} type="button" role="tab" id={`tab-${t}`} data-tab={t} title={name} aria-label={name} aria-controls={`panel-${t}`} aria-selected={open && t === tab} tabIndex={t === tab ? 0 : -1} onClick={() => press(t)}>
+            <button key={t} type="button" role="tab" id={`tab-${t}`} data-tab={t} title={name} aria-label={name} aria-controls={`panel-${t}`} aria-selected={open && t === tab} aria-expanded={t === tab ? open : undefined} tabIndex={t === tab ? 0 : -1} onClick={() => press(t)}>
               <Icon name={t} size={18} />
               {m?.count && <span className="tab-count">{m.count}</span>}
               {m?.dot && <span className={`tab-dot ${m.dot}`} />}
@@ -111,7 +111,7 @@ export function Dock({ room, open, narrow, refresh, live, peers, subs, onPick, a
   );
 }
 
-const stepMarks: Record<string, [ReactNode, string]> = { completed: [<Icon name="check" size={13} />, "끝남"], in_progress: ["▸", "하는 중"] };
+const stepMarks: Record<string, [ReactNode, string]> = { completed: [<Icon name="check" size={13} />, "끝남"], in_progress: [<Icon name="chevronRight" size={13} />, "하는 중"] };
 
 function Steps({ live }: { live: SideLive }) {
   if (live.steps.length === 0) return <div className="scroll"><p className="muted">지휘자가 작업 단계를 만들면 여기에 보여요.</p></div>;

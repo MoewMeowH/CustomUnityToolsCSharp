@@ -508,6 +508,47 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>접은 채 연 방에도 브라우저 아이콘이 처음부터 있어, 펼 때 아이콘이 밀리지 않는다.</summary>
+    [ReactFact]
+    public async Task Rail_FoldedRoomHasEveryIcon()
+    {
+        var room = CommandRoom("접은 방");
+        await using (var first = await OpenAsync(room, "docs"))
+        {
+            await ClickAsync(first, "[data-tab=docs]");
+            await first.WaitForAsync("document.querySelector('.dock-host').hidden", "접힘");
+        }
+        await using var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+        const string icons = "[...document.querySelectorAll('.dock-rail [role=tab]')].map(t => t.dataset.tab).join()";
+        const string expanded = "document.querySelector('[data-tab=mcp]').getAttribute('aria-expanded')";
+        await page.WaitForAsync("document.querySelector('.dock-host').hidden && document.querySelector('[data-tab=browser]')", "접힌 채 브라우저 아이콘");
+        var before = await page.EvalAsync<string>(icons);
+        await ClickAsync(page, "[data-tab=mcp]");
+        await page.WaitForAsync($"!document.querySelector('.dock-host').hidden && {expanded} === 'true'", "펴짐");
+        Assert.Equal(before, await page.EvalAsync<string>(icons));
+        await ClickAsync(page, "[data-tab=mcp]");
+        await page.WaitForAsync($"document.querySelector('.dock-host').hidden && {expanded} === 'false'", "다시 접힘");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>덜 끝난 단계가 남아 있어도 "하는 중" 점은 답하는 동안에만 켜진다.</summary>
+    [ReactFact]
+    public async Task Rail_StepsDotOnlyWhileBusy()
+    {
+        var room = CommandRoom("남은 단계");
+        await using var page = await OpenAsync(room, "steps");
+        Assert.Null(Hub.Send(room.Id, "tasks please"));
+        await page.WaitForAsync("document.querySelector('.steps .in_progress')", "하는 중인 단계", ChatPage.TurnWait);
+        const string dot = "document.querySelector('[data-tab=steps] .tab-dot')";
+        await page.WaitForAsync($"!{dot}", "쉬면 점이 없음", ChatPage.TurnWait);
+        Assert.True(await page.EvalAsync<bool>("!!document.querySelector('.steps .in_progress')"));
+        Assert.Null(Hub.Send(room.Id, "sleep"));
+        await page.WaitForAsync(dot, "답하는 동안 점", ChatPage.TurnWait);
+        Hub.Stop(room.Id);
+        await page.WaitForAsync($"!{dot}", "멈추면 꺼짐", ChatPage.TurnWait);
+        page.AssertNoErrors();
+    }
+
     /// <summary>탭마다 · 너비마다 가로로 넘치지 않고, 곁칸 단추가 창 안에 있다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
     [ReactFact]
     public async Task Layout_EveryTabFits()
