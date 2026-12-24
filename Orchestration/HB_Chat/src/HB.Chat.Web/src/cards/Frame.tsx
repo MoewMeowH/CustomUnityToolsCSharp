@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorText, HttpError, post } from "../shared/api";
+import { useDraft } from "./drafts";
 
 /** 모든 카드의 틀: 제목 · 남은 시간. 답이 필요한 카드는 모양과 단추 말이 같다. */
 export function Frame({ title, expires, id, children }: { title: string; expires: string; id: string; children: ReactNode }) {
@@ -52,8 +53,8 @@ export function useAnswer(room: string, id: string, onClose: (id: string) => voi
 
 export const ErrorLine = ({ text }: { text: string | null }) => (text ? <div className="error-line" role="alert">{text}</div> : null);
 
-export function DenyBox({ locked, onDeny, label = "거절", placeholder = "거절 이유 (선택, 지휘자에게 전해짐)" }: { locked: boolean; onDeny: (reason: string) => void; label?: string; placeholder?: string }) {
-  const [reason, setReason] = useState("");
+export function DenyBox({ id, locked, onDeny, label = "거절", placeholder = "거절 이유 (선택, 지휘자에게 전해짐)" }: { id: string; locked: boolean; onDeny: (reason: string) => void; label?: string; placeholder?: string }) {
+  const [reason, setReason] = useDraft(id, "deny", () => "");
   const enter = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     e.preventDefault();

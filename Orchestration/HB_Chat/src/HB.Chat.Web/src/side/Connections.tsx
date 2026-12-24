@@ -10,19 +10,28 @@ const kindNames: Record<string, string> = { base: "기본", app: "앱", unity: "
 
 export function Connections({ room, shown, refresh, askRest }: TabProps & { askRest: AskRest }) {
   const { data, error, setData, reload } = useRoomJson<ConnectionsJson>(room, "ConnectionsJson", shown, refresh);
-  const [busy, setBusy] = useState<string | null>(null); // 바꾸거나 확인하는 연결 이름 (Unity 고르기는 "")
-  const [failed, setFailed] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [probing, setProbing] = useState<ReadonlySet<string>>(new Set()); // 확인은 30초까지 걸린다 — 그동안 다른 스위치를 잠그지 않는다
+  const [failed, setFailed] = useState<Record<string, string>>({}); // 연결 이름 → 오류
   const run = async (name: string, work: () => Promise<unknown>) => {
-    setBusy(name);
-    setFailed(null);
-    try { await work(); } catch (e) { setFailed(errorText(e)); }
-    setBusy(null);
+    setFailed(({ [name]: _, ...rest }) => rest);
+    try { await work(); } catch (e) { setFailed((f) => ({ ...f, [name]: errorText(e) })); }
     reload();
+  };
+  const save = async (name: string, work: () => Promise<unknown>) => {
+    setSaving(true);
+    await run(name, work);
+    setSaving(false);
+  };
+  const probe = async (name: string) => {
+    setProbing((p) => new Set(p).add(name));
+    await run(name, () => post(room, "McpProbe", { name }));
+    setProbing((p) => new Set([...p].filter((n) => n !== name)));
   };
   const toggle = (c: ConnectionJson) => {
     const endRest = askRest();
     if (!endRest) return;
-    void run(c.name, async () => {
+    void save(c.name, async () => {
       await post(room, "McpToggle", { name: c.name, on: String(!c.on) });
       setData((d) => d && { ...d, connections: d.connections.map((x) => (x.name === c.name ? { ...x, on: !c.on } : x)) }); // 새 목록이 올 때까지 옛 값으로 튀지 않게
       await endRest();
@@ -31,7 +40,7 @@ export function Connections({ room, shown, refresh, askRest }: TabProps & { askR
   const pickUnity = (project: string) => {
     const endRest = askRest();
     if (!endRest) return;
-    void run("", async () => {
+    void save("Unity 프로젝트", async () => {
       await post(room, "Unity", { project });
       setData((d) => d && { ...d, unity: project });
       await endRest();
@@ -41,15 +50,15 @@ export function Connections({ room, shown, refresh, askRest }: TabProps & { askR
     <div className="scroll">
       <p className="muted note">다음 말부터 적용됩니다. 켠 연결의 도구는 지휘자가 <b>묻지 않고</b> 씁니다 — 방 권한 단계와 상관없이 (읽기 방이어도 그 서버의 쓰기 도구는 돕니다). 끄거나 권한을 내리면 실행 중인 턴에서도 바로 막힙니다. 상태는 이 방 마지막 실행 · '확인' 결과입니다.</p>
       {error && <p className="error-line" role="alert">연결을 받지 못했습니다 — {error}</p>}
-      {failed && <p className="error-line" role="alert">{failed}</p>}
+      {Object.entries(failed).map(([name, text]) => <p key={name} className="error-line" role="alert">{name}: {text}</p>)}
       {!data && !error && <p className="muted">받는 중…</p>}
       <ul className="mcp-list">
         {data?.connections.map((c) => (
-          <Connection key={c.name} c={c} statusAt={data.statusAt ?? null} busy={busy !== null} probing={c.probing || busy === c.name}
-            onToggle={() => toggle(c)} onProbe={() => run(c.name, () => post(room, "McpProbe", { name: c.name }))} />
+          <Connection key={c.name} c={c} statusAt={data.statusAt ?? null} busy={saving} probing={c.probing || probing.has(c.name)}
+            onToggle={() => toggle(c)} onProbe={() => void probe(c.name)} />
         ))}
       </ul>
-      {data && <Unity data={data} busy={busy !== null} onPick={pickUnity} />}
+      {data && <Unity data={data} busy={saving} onPick={pickUnity} />}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import type { LiveEvent, RoomRow } from "../api-types";
 import { CardView } from "../cards/ApprovalCard";
 import { cardReducer } from "../cards/cards";
 import { TrustLine } from "../cards/TrustLine";
-import { WaitBar } from "../cards/WaitBar";
+import { useOffscreen, WaitBar } from "../cards/WaitBar";
 import { stateText } from "../rooms/RoomList";
 import { useLive, useMedia } from "../shared/useLive";
 import { Dock } from "../side/Dock";
@@ -43,7 +43,7 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
   const startOpen = () => !narrow && localStorage.getItem(dockKey) !== "0";
   const [dock, setDock] = useState(() => ({ narrow, open: startOpen() }));
   if (dock.narrow !== narrow) setDock({ narrow, open: startOpen() }); // 너비 구간이 바뀌면 그 구간 기본으로
-  const dockOpen = dock.open;
+  const dockOpen = dock.open && !missing;
   const setDockOpen = (open: boolean) => {
     setDock({ narrow, open });
     if (!narrow) localStorage.setItem(dockKey, open ? "1" : "0");
@@ -63,7 +63,8 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
   }, []);
 
   const waiting = cards.filter((c) => !c.done);
-  const showCard = () => document.querySelector(`[data-card="${waiting[0]?.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  const offscreen = useOffscreen(waiting);
+  const showCard = () => document.querySelector(`[data-card="${(offscreen[0] ?? waiting[0])?.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   const title = row?.title ?? (missing ? "없는 방" : "…");
   useEffect(() => { document.title = `${waiting.length ? `(${waiting.length}) ` : ""}${title} · HB Chat`; }, [title, waiting.length]);
   // 카드가 방 목록보다 먼저 온다
@@ -84,7 +85,7 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
             <button type="button" className="wait-badge other" title={others.map((r) => r.title).join(", ")} onClick={() => onPick(others[0]!.id)}>다른 방 {others.length}</button>
           )}
           <a className="btn" href={`/Room/${room}`} title="대화는 지금 화면에서">지금 화면</a>
-          <button type="button" ref={dockButton} className={dockOpen ? "btn on dock-btn" : "btn dock-btn"} aria-expanded={dockOpen} onClick={() => setDockOpen(!dockOpen)}>곁칸</button>
+          {!missing && <button type="button" ref={dockButton} className={dockOpen ? "btn on dock-btn" : "btn dock-btn"} aria-expanded={dockOpen} onClick={() => setDockOpen(!dockOpen)}>곁칸</button>}
         </header>
         <div className="feed">
           {trust && <TrustLine room={room} />}
@@ -92,7 +93,7 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
             : waiting.length === 0 && <p className="empty">기다리는 카드가 없습니다. 승인 요청이나 질문이 오면 여기에 뜹니다.<br />대화는 <a href={`/Room/${room}`}>지금 화면</a>에서 봅니다.</p>}
           {cards.map((c) => <CardView key={c.id} room={room} card={c} onClose={(id) => dispatch({ type: "close", id })} />)}
         </div>
-        <WaitBar waiting={waiting} onShow={showCard} />
+        <WaitBar waiting={waiting} offscreen={offscreen} onShow={showCard} />
       </main>
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!missing && <Dock room={room} open={dockOpen} refresh={refresh} live={side} subscribe={subscribe} onClose={closeDock} />}

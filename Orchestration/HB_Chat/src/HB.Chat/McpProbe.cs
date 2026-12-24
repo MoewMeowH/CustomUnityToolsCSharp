@@ -70,7 +70,7 @@ public sealed partial class McpProbe
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            result = new ProbeResult(false, [], started, Cut($"{ex.GetType().Name}: {ex.Message}", 300), watch.ElapsedMilliseconds);
+            result = new ProbeResult(false, [], started, Cut(Mask($"{ex.GetType().Name}: {ex.Message}", entry), 300), watch.ElapsedMilliseconds);
         }
         finally
         {
@@ -136,6 +136,15 @@ public sealed partial class McpProbe
         for (Exception? e = ex; e is not null; e = e.InnerException)
             if (e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden }) return true;
         return false;
+    }
+
+    /// <summary>오류 글에 섞인 headers · env 값을 가린다 — SDK가 넣지 못한 헤더의 값이나 서버 stderr를 그대로 적기도 한다. 짧은 값(1 · on 등)은 비밀이 아니라 둔다.</summary>
+    private static string Mask(string text, JsonObject entry)
+    {
+        var values = new[] { entry["headers"], entry["env"] }.OfType<JsonObject>()
+            .SelectMany(o => o).Where(p => p.Value is not null).Select(p => Expand(p.Value!.ToString()))
+            .Where(v => v.Length >= 4).OrderByDescending(v => v.Length);
+        return values.Aggregate(text, (t, v) => t.Replace(v, "(가림)", StringComparison.Ordinal));
     }
 
     private static string Key(string roomId, string server) => roomId + "|" + server;

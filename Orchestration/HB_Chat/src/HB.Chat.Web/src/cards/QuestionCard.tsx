@@ -1,5 +1,6 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { QuestionItem, QuestionView } from "../api-types";
+import { useDraft } from "./drafts";
 import { ErrorLine, Frame, useAnswer } from "./Frame";
 
 /** 질문 하나의 답: 고른 선택지 + 직접 쓴 글. 하나 고르기에서는 둘 중 하나만 남는다 — 보이는 선택과 다른 답이 가지 않게. */
@@ -13,8 +14,8 @@ function answerOf(q: QuestionItem, p: Pick): string {
 
 export function QuestionCard({ room, q, onClose }: { room: string; q: QuestionView; onClose: (id: string) => void }) {
   const { locked, error, setError, send } = useAnswer(room, q.id, onClose);
-  const [picks, setPicks] = useState<Pick[]>(() => q.questions.map(() => ({ labels: [], other: "" })));
-  const change = (i: number, pick: Pick) => setPicks((all) => all.map((p, n) => (n === i ? pick : p)));
+  const [picks, setPicks] = useDraft<Pick[]>(q.id, "picks", () => q.questions.map(() => ({ labels: [], other: "" })));
+  const change = (i: number, pick: Pick) => { setError(null); setPicks(picks.map((p, n) => (n === i ? pick : p))); };
   const answer = () => {
     const answers = q.questions.map((item, i) => [item.question, answerOf(item, picks[i]!)] as const);
     if (answers.some(([, a]) => !a)) { setError("모든 질문에 답을 고르거나 써 주세요."); return; }

@@ -6,17 +6,20 @@ import type { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "./live";
 
 type InfoState = ReturnType<typeof useRoomJson<RoomInfoJson>>;
+/** 저장한 값을 먼저 보인다 — 새 정보가 올 때까지 옛 값으로 튀지 않게. */
+type Patch = (saved: Partial<RoomInfoJson>) => void;
 
-export function Info({ room, info: { data, error, reload }, askRest }: { room: string; info: InfoState; askRest: AskRest }) {
+export function Info({ room, info: { data, error, setData, reload }, askRest }: { room: string; info: InfoState; askRest: AskRest }) {
+  const patch: Patch = (saved) => setData((d) => d && { ...d, ...saved });
   return (
     <div className="scroll">
       {error && <p className="error-line" role="alert">방 정보를 받지 못했습니다 — {error}</p>}
       {!data && !error && <p className="muted">받는 중…</p>}
       {data && (
         <>
-          <Rename room={room} info={data} onSaved={reload} />
-          <Settings room={room} info={data} askRest={askRest} onSaved={reload} />
-          <Facts room={room} info={data} onSaved={reload} />
+          <Rename room={room} info={data} patch={patch} onSaved={reload} />
+          <Settings room={room} info={data} askRest={askRest} patch={patch} onSaved={reload} />
+          <Facts room={room} info={data} patch={patch} onSaved={reload} />
           {data.memo && data.memoAt && (
             <div className="memo">
               <p className="muted">방 메모 — 지휘자가 적음 · {shortTime(data.memoAt)}</p>
@@ -49,13 +52,18 @@ function useSave(onSaved: () => void) {
   return { busy, error, save };
 }
 
-function Rename({ room, info, onSaved }: { room: string; info: RoomInfoJson; onSaved: () => void }) {
+function Rename({ room, info, patch, onSaved }: { room: string; info: RoomInfoJson; patch: Patch; onSaved: () => void }) {
   const [title, setTitle] = useState<string | null>(null); // 고치는 중인 글
   const { busy, error, save } = useSave(onSaved);
-  const submit = () => save(async () => { await post(room, "Rename", { title: title ?? "" }); setTitle(null); });
+  const submit = () => save(async () => {
+    const next = title ?? "";
+    await post(room, "Rename", { title: next });
+    patch({ title: next.trim() || null });
+    setTitle(null);
+  });
   return (
     <form className="side-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <label><span>제목</span><input className="field" name="title" maxLength={200} value={title ?? info.title ?? ""} placeholder={`비우면 첫 말 (${info.firstWords})`} onChange={(e) => setTitle(e.target.value)} /></label>
+      <label><span>제목</span><input className="field" name="title" maxLength={200} readOnly={busy} value={title ?? info.title ?? ""} placeholder={`비우면 첫 말 (${info.firstWords})`} onChange={(e) => setTitle(e.target.value)} /></label>
       <button type="submit" className="btn" disabled={busy || title === null}>제목 바꾸기</button>
       {error && <p className="error-line" role="alert">{error}</p>}
     </form>
@@ -65,7 +73,7 @@ function Rename({ room, info, onSaved }: { room: string; info: RoomInfoJson; onS
 const Options = ({ list }: { list: OptionJson[] }) => list.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>);
 
 /** 모델 · 강도 · 권한. 고르기만 한 값은 정보를 다시 받아도 남는다 — 단 권한은 그사이 다른 곳에서 바뀌었으면 버린다 (방금 내린 단계를 모르고 올리지 않게). */
-function Settings({ room, info, askRest, onSaved }: { room: string; info: RoomInfoJson; askRest: AskRest; onSaved: () => void }) {
+function Settings({ room, info, askRest, patch, onSaved }: { room: string; info: RoomInfoJson; askRest: AskRest; patch: Patch; onSaved: () => void }) {
   const [draft, setDraft] = useState<{ model?: string; effort?: string; level?: string; from?: string }>({});
   const { busy, error, save } = useSave(onSaved);
   const model = draft.model ?? info.model;
@@ -77,16 +85,18 @@ function Settings({ room, info, askRest, onSaved }: { room: string; info: RoomIn
     if (!endRest) { setDraft((d) => ({ ...d, level: undefined })); return; } // 취소 — 적용된 것처럼 보이지 않게
     void save(async () => {
       await post(room, "Settings", { model, effort, level, expectedLevel: info.level });
+      patch({ model, effort, level });
       setDraft({});
+      onSaved(); // 아래가 실패해도 설정은 이미 바뀌었다
       await endRest();
     });
   };
   return (
     <form className="side-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <label><span>모델</span><select className="field" name="model" value={model} onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}><Options list={info.models} /></select></label>
-      <label><span>추론 강도</span><select className="field" name="effort" value={effort} onChange={(e) => setDraft((d) => ({ ...d, effort: e.target.value }))}><Options list={info.efforts} /></select></label>
+      <label><span>모델</span><select className="field" name="model" value={model} disabled={busy} onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}><Options list={info.models} /></select></label>
+      <label><span>추론 강도</span><select className="field" name="effort" value={effort} disabled={busy} onChange={(e) => setDraft((d) => ({ ...d, effort: e.target.value }))}><Options list={info.efforts} /></select></label>
       <label><span>권한</span>
-        <select className="field" name="level" value={level} onChange={(e) => setDraft((d) => ({ ...d, level: e.target.value, from: info.level }))}>
+        <select className="field" name="level" value={level} disabled={busy} onChange={(e) => setDraft((d) => ({ ...d, level: e.target.value, from: info.level }))}>
           {info.levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
         </select>
       </label>
@@ -98,7 +108,7 @@ function Settings({ room, info, askRest, onSaved }: { room: string; info: RoomIn
   );
 }
 
-function Facts({ room, info, onSaved }: { room: string; info: RoomInfoJson; onSaved: () => void }) {
+function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJson; patch: Patch; onSaved: () => void }) {
   const { busy, error, save } = useSave(onSaved);
   return (
     <dl className="facts">
@@ -120,7 +130,7 @@ function Facts({ room, info, onSaved }: { room: string; info: RoomInfoJson; onSa
       <Fact name="마지막 실행">{info.lastRunAt ? longTime(info.lastRunAt) : "—"}</Fact>
       {info.packs.length > 0 && (
         <Fact name="스티커 팩">
-          <select className="field" name="pack" aria-label="스티커 팩" value={info.pack} disabled={busy} onChange={(e) => { const pack = e.target.value; void save(() => post(room, "StickerPack", { pack })); }}><Options list={info.packs} /></select>
+          <select className="field" name="pack" aria-label="스티커 팩" value={info.pack} disabled={busy} onChange={(e) => { const pack = e.target.value; void save(async () => { await post(room, "StickerPack", { pack }); patch({ pack }); }); }}><Options list={info.packs} /></select>
           {error && <p className="error-line" role="alert">{error}</p>}
         </Fact>
       )}

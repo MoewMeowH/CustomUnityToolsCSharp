@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import type { ApprovalView } from "../api-types";
 import type { Card } from "./cards";
+import { forgetDraft } from "./drafts";
 import { DenyBox, ErrorLine, Frame, useAnswer } from "./Frame";
 import { ModeCardView } from "./ModeCard";
 import { QuestionCard } from "./QuestionCard";
@@ -18,6 +20,7 @@ export function CardView({ room, card, onClose }: { room: string; card: Card; on
 
 function DoneCard({ card }: { card: Card }) {
   const { ok, text, answers } = card.done!;
+  useEffect(() => forgetDraft(card.id), [card.id]);
   return (
     <div className={ok ? "done-line" : "done-line denied"}>
       {text}
@@ -55,7 +58,7 @@ function CommandCard({ room, a, onClose }: CardProps) {
             {a.alwaysFolder && <button type="button" className="btn" disabled={locked} onClick={() => allow("folder")}>이 폴더 늘 허용</button>}
           </>
         )}
-        <DenyBox locked={locked} onDeny={deny} />
+        <DenyBox id={a.id} locked={locked} onDeny={deny} />
       </div>
     </Frame>
   );
@@ -72,7 +75,7 @@ function PlanCard({ room, a, onClose }: CardProps) {
       <ErrorLine text={error} />
       <div className="acts">
         <button type="button" className="btn primary" disabled={locked} onClick={() => allow()}>승인하고 진행</button>
-        <DenyBox locked={locked} label="고쳐 달라고 거절" placeholder="고칠 점 (지휘자가 계획을 고쳐 다시 묻습니다)" onDeny={deny} />
+        <DenyBox id={a.id} locked={locked} label="고쳐 달라고 거절" placeholder="고칠 점 (지휘자가 계획을 고쳐 다시 묻습니다)" onDeny={deny} />
       </div>
     </Frame>
   );

@@ -112,5 +112,8 @@ function decode(text: string): string {
 function docTarget(base: string, href: string): string | null {
   const path = href.split(/[?#]/)[0]!;
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || !/\.md$/i.test(path)) return null;
-  return decode(new URL(path, `http://docs/${base}`).pathname.slice(1));
+  try {
+    // 폴더 이름의 # · ? · %가 주소 기호로 읽히지 않게
+    return decode(new URL(path, `http://docs/${base.split("/").map(encodeURIComponent).join("/")}`).pathname.slice(1));
+  } catch { return null; }
 }

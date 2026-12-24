@@ -8,10 +8,10 @@ import type { TabProps } from "./Runs";
 export function BrowserTab({ room, shown, refresh, view, subscribe }: TabProps & { view: BrowserView | null; subscribe: Subscribe }) {
   const [src, setSrc] = useState<string | null>(null);
   const open = !!view?.open;
+  if (!open && src !== null) setSrc(null); // 열려 있는 동안은 새 화면이 올 때까지 앞 화면을 둔다
   useEffect(() => {
     if (!shown || !open) return;
     const abort = new AbortController();
-    let blobUrl: string | null = null;
     let live = false;
     const stop = subscribe((ev) => {
       if (ev.kind !== "browser-frame" || !ev.data) return;
@@ -22,14 +22,11 @@ export function BrowserTab({ room, shown, refresh, view, subscribe }: TabProps &
       .then(async (res) => (res.status === 200 ? res.blob() : null))
       .then((blob) => {
         if (!blob || live || abort.signal.aborted) return;
-        blobUrl = URL.createObjectURL(blob);
-        setSrc(blobUrl);
+        setSrc(URL.createObjectURL(blob));
       }, () => { /* 다음 실시간 화면이 온다 */ });
     return () => {
       stop();
       abort.abort();
-      setSrc(null);
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
   }, [room, shown, open, refresh, subscribe]);
   return (
@@ -38,7 +35,7 @@ export function BrowserTab({ room, shown, refresh, view, subscribe }: TabProps &
         {open ? `${view.url || "빈 화면"}${view.title ? ` — ${view.title}` : ""}` : "지휘자 브라우저가 닫혀 있습니다 — 지휘자가 웹 페이지를 열면 여기에 실시간으로 보입니다 (보기만)."}
       </p>
       {open && view.blocked && <p className="warn-line">막은 이동: {view.blocked} (허용되지 않은 사이트)</p>}
-      {open && src && <img className="browser-frame" src={src} alt="지휘자 브라우저 화면" />}
+      {open && src && <img className="browser-frame" src={src} alt="지휘자 브라우저 화면" onLoad={() => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); }} />}
     </div>
   );
 }

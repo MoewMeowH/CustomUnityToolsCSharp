@@ -352,6 +352,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await page.WaitForAsync($"document.querySelector('[data-room=\"{other.Id}\"]')", "방 목록");
         await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '없는 방' && document.querySelector('.feed').textContent.includes('방을 찾지 못했습니다')", "없는 방 안내");
         await page.WaitForAsync("!document.querySelector('.hdr-sub').textContent.includes('연결 끊김')", "끊김으로 보이지 않음");
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.dock-btn, .shade.dock')")); // 열 곁칸이 없다
         var late = app.Room("나중 방");
         Hub.Send(late.Id, "hello"); // 목록 신호는 계속 받는다
         await page.WaitForAsync($"document.querySelector('[data-room=\"{late.Id}\"]')", "나중에 생긴 방");

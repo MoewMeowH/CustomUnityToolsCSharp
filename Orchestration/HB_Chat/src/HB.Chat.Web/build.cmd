@@ -16,7 +16,8 @@ if errorlevel 1 (
 fc /b package-lock.json node_modules\.hb-lock >nul 2>nul
 if not errorlevel 1 goto :build
 echo [Build] new screen: installing packages...
-call npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+rem --include=dev: vite and typescript are dev packages, and NODE_ENV=production would skip them.
+call npm ci --include=dev --ignore-scripts --no-audit --no-fund --loglevel=error
 if errorlevel 1 goto :fail
 copy /y package-lock.json node_modules\.hb-lock >nul
 
@@ -27,5 +28,7 @@ if errorlevel 1 goto :fail
 exit /b 0
 
 :fail
+rem Forget the installed mark, so the next run installs again in case node_modules is broken.
+del node_modules\.hb-lock >nul 2>nul
 echo [WARN] The new screen ^(/v2^) was not built - see the messages above. The app itself still works.
 exit /b 1

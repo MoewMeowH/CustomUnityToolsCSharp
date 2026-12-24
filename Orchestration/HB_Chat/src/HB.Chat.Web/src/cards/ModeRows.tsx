@@ -13,11 +13,11 @@ export const firstValue = (rows: ModeCardRow[], call: ModeCall): ModeValue => ({
 /** 이번에 도는 줄 — 둘째 검토자 줄은 켰을 때만. */
 const running = (c: ModeChoices, v: ModeValue) => c.rows.filter((r) => !r.second || v.second);
 
-/** 서버에 보낼 칸. 고를 것이 없는 모드에는 종류 · 둘째 검토자를 보내지 않는다 (서버가 거절한다). */
+/** 서버에 보낼 칸. 고를 것이 없는 모드에는 종류 · 둘째 검토자를 보내지 않는다 (서버가 거절한다). 종류를 고르는 칸이 없으면 지휘자가 넣은 종류는 뺀다. */
 export function modeFields(c: ModeChoices, v: ModeValue): Record<string, string> {
   return {
     picks: JSON.stringify(Object.fromEntries(running(c, v).map((r) => [r.agent, v.rows[r.agent]]))),
-    ...(c.kinds.length || c.hasSecond ? { kind: v.kind, second: String(v.second) } : {}),
+    ...(c.kinds.length || c.hasSecond ? { kind: c.kinds.length ? v.kind : "", second: String(v.second) } : {}),
   };
 }
 

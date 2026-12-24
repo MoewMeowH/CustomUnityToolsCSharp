@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { RoomOpenCard } from "../api-types";
+import { useDraft } from "./drafts";
 import { DenyBox, ErrorLine, Frame, useAnswer } from "./Frame";
 
 const levelNames: Record<string, string> = { read: "읽기", command: "명령", app: "앱" };
@@ -8,8 +9,8 @@ const levelName = (level: string) => levelNames[level] ?? level;
 /** 지휘자가 새 방을 열겠다는 요청. 값을 고쳐 허용할 수 있고, 이 방보다 넓은 권한이면 경고한다. */
 export function RoomOpenCardView({ room, id, expires, r, onClose }: { room: string; id: string; expires: string; r: RoomOpenCard; onClose: (id: string) => void }) {
   const { locked, error, allow, deny } = useAnswer(room, id, onClose);
-  const [v, setV] = useState({ workspace: r.workspace, level: r.level, model: r.model, title: r.title ?? "", prompt: r.prompt });
-  const change = (part: Partial<typeof v>) => setV((old) => ({ ...old, ...part }));
+  const [v, setV] = useDraft(id, "room", () => ({ workspace: r.workspace, level: r.level, model: r.model, title: r.title ?? "", prompt: r.prompt }));
+  const change = (part: Partial<typeof v>) => setV({ ...v, ...part });
   const lines = v.prompt.split("\n").length;
   const long = lines > 30 || v.prompt.length > 3000;
   return (
@@ -33,7 +34,7 @@ export function RoomOpenCardView({ room, id, expires, r, onClose }: { room: stri
       <ErrorLine text={error} />
       <div className="acts">
         <button type="button" className="btn primary" disabled={locked} onClick={() => allow("allow", { room: JSON.stringify({ ...v, title: v.title.trim() || null }) })}>허용</button>
-        <DenyBox locked={locked} onDeny={deny} />
+        <DenyBox id={id} locked={locked} onDeny={deny} />
       </div>
     </Frame>
   );

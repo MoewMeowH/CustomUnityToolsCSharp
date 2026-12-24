@@ -56,6 +56,8 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         await Click(page, ".question:nth-of-type(1) .opt");
         await Click(page, ".acts .btn", "답하기");
         await page.WaitForAsync("document.querySelector('.approve-card .error-line')?.textContent.includes('모든 질문')", "덜 답함");
+        await page.EvalAsync("document.querySelectorAll('.question:nth-of-type(1) .opt input')[1].click()");
+        await page.WaitForAsync("!document.querySelector('.approve-card .error-line')", "답을 바꾸면 오류가 사라짐");
 
         // 하나 고르기: 직접 쓰면 고른 것이 풀리고, 다시 고르면 쓴 글이 비워진다
         await Type(page, ".question:nth-of-type(1) .other", "Green");
@@ -130,6 +132,75 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'echo hold'", "다음 카드", ChatPage.TurnWait);
         await Click(page, ".acts .btn", "허용");
         Assert.Equal("nope", (string)(await AllowedInput(events))["mode"]!);
+        page.AssertNoErrors();
+    }
+
+    /// <summary>종류를 받지 않는 모드에 지휘자가 종류를 넣었으면 빼고 허용한다 — 고칠 칸이 없으므로.</summary>
+    [ReactFact]
+    public async Task Mode_WithoutKinds_DropsGivenKind()
+    {
+        var room = ModeRoom("종류 없는 모드");
+        File.WriteAllText(Path.Combine(app.Dir, "srv", "modes.json"), """
+            { "Modes": { "second_main": { "Description": "둘째만", "Flow": "Concurrent",
+              "Steps": [ { "Role": "Reviewer", "Agent": "codex_cli_sol" }, { "Role": "Reviewer", "Agent": "gemini_main_flash", "Second": true } ] } } }
+            """);
+        var events = Hub.Subscribe(room.Id);
+        await using var page = await OpenAsync(room);
+        Hub.Send(room.Id, """mcpask run_mode {"mode":"second_main","input":"look","kind":"perf"}""");
+        await page.WaitForAsync("document.querySelector('.mode-row input[type=checkbox]') && !document.querySelector('select[aria-label=종류]')", "둘째만 고름", ChatPage.TurnWait);
+        await Click(page, ".acts .btn", "허용");
+        await page.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'echo hold'", "다음 카드", ChatPage.TurnWait);
+        await Click(page, ".acts .btn", "허용");
+        Assert.Null((await AllowedInput(events))["kind"]);
+        page.AssertNoErrors();
+    }
+
+    /// <summary>카드가 여럿이면 하나라도 화면 밖일 때 띠가 뜨고, 누르면 안 보이는 첫 카드로 간다. 답한 뒤 남은 카드를 다시 알리지 않는다.</summary>
+    [ReactFact]
+    public async Task WaitBar_SeveralCards_ShowsFirstHidden_AnnouncesOnlyNew()
+    {
+        var room = CommandRoom("카드 셋");
+        await using var page = await OpenAsync(room);
+        Hub.Send(room.Id, "approve please");
+        await page.WaitForAsync("document.querySelector('.approve-card')", "첫 카드", ChatPage.TurnWait);
+        _ = Hub.RequestApprovalAsync(room.Id, new ApprovalRequest("Bash", "echo two", null), default);
+        _ = Hub.RequestApprovalAsync(room.Id, new ApprovalRequest("Bash", "echo three", null), default);
+        await page.WaitForAsync("document.querySelectorAll('.approve-card').length === 3", "카드 셋");
+        await page.EvalAsync("(() => { const s = document.createElement('div'); s.style.cssText = 'height:3000px;flex:none'; document.querySelector('.approve-card').after(s); document.querySelector('.feed').scrollTop = 0; })()");
+        await page.WaitForAsync("document.querySelector('.wait-bar')?.textContent.includes('echo two') && document.querySelector('.wait-bar').textContent.includes('2개')", "첫 카드가 보여도 띠");
+        await Click(page, ".wait-bar");
+        await page.WaitForAsync("document.querySelector('.wait-bar')?.textContent.includes('git status')", "이제 첫 카드가 화면 밖");
+
+        const string said = "document.querySelector('[role=alert].sr-only').textContent";
+        Assert.Contains("echo three", await page.EvalAsync<string>(said));
+        await page.EvalAsync("(() => { document.querySelector('[role=alert].sr-only span').mark = 1; [...document.querySelectorAll('.approve-card:last-child .btn')].find(b => b.textContent === '거절').click(); })()");
+        await page.WaitForAsync("document.querySelectorAll('.approve-card').length === 2", "마지막 카드 답함");
+        Assert.True(await page.EvalAsync<bool>($"document.querySelector('[role=alert].sr-only span').mark === 1 && {said}.includes('echo three')"));
+        Hub.Stop(room.Id);
+        page.AssertNoErrors();
+    }
+
+    /// <summary>쓰던 거절 이유 · 고른 답은 다른 방에 다녀와도 남는다.</summary>
+    [ReactFact]
+    public async Task Drafts_SurviveRoomSwitch()
+    {
+        var command = CommandRoom("명령 카드");
+        var ask = CommandRoom("질문 카드");
+        await using var page = await OpenAsync(command);
+        Hub.Send(command.Id, "approve please");
+        Hub.Send(ask.Id, "ask");
+        await page.WaitForAsync("document.querySelector('.reason')", "명령 카드", ChatPage.TurnWait);
+        await Type(page, ".reason", "쓰던 이유");
+        await Click(page, $"[data-room=\"{ask.Id}\"]");
+        await page.WaitForAsync("document.querySelectorAll('.question').length === 2", "질문 카드", ChatPage.TurnWait);
+        await Click(page, ".question:nth-of-type(1) .opt");
+        await Type(page, ".question:nth-of-type(2) .other", "Rice");
+        await Click(page, $"[data-room=\"{command.Id}\"]");
+        await page.WaitForAsync("document.querySelector('.reason')?.value === '쓰던 이유'", "거절 이유");
+        await Click(page, $"[data-room=\"{ask.Id}\"]");
+        await page.WaitForAsync("document.querySelector('.question:nth-of-type(1) :checked') && document.querySelector('.question:nth-of-type(2) .other').value === 'Rice'", "고른 답");
+        Hub.Stop(command.Id);
+        Hub.Stop(ask.Id);
         page.AssertNoErrors();
     }
 

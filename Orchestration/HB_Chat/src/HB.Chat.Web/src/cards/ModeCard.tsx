@@ -1,5 +1,5 @@
-import { useState } from "react";
 import type { ModeCard } from "../api-types";
+import { useDraft } from "./drafts";
 import { DenyBox, ErrorLine, Frame, useAnswer } from "./Frame";
 import { firstValue, modeFields, ModeRows } from "./ModeRows";
 
@@ -8,7 +8,7 @@ const MaxFiles = 12;
 /** 지휘자의 외부 에이전트 요청. 모드 · 요청 글은 바꾸지 않는다 — 지휘자가 준비한 입력과 어긋나지 않게. */
 export function ModeCardView({ room, id, expires, m, onClose }: { room: string; id: string; expires: string; m: ModeCard; onClose: (id: string) => void }) {
   const { locked, error, allow, deny } = useAnswer(room, id, onClose);
-  const [value, setValue] = useState(() => firstValue(m.rows, m.call));
+  const [value, setValue] = useDraft(id, "mode", () => firstValue(m.rows, m.call));
   const more = m.files.length - MaxFiles;
   return (
     <Frame id={id} title={`외부 에이전트 요청 · ${m.mode}`} expires={expires}>
@@ -27,7 +27,7 @@ export function ModeCardView({ room, id, expires, m, onClose }: { room: string; 
       <ErrorLine text={error} />
       <div className="acts">
         <button type="button" className="btn primary" disabled={locked} onClick={() => allow("allow", m.rows.length > 0 ? modeFields(m, value) : {})}>허용</button>
-        <DenyBox locked={locked} onDeny={deny} />
+        <DenyBox id={id} locked={locked} onDeny={deny} />
       </div>
     </Frame>
   );

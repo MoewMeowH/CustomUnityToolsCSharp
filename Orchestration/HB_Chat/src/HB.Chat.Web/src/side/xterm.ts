@@ -4,9 +4,10 @@ import { errorText, post, roomJson } from "../shared/api";
 
 interface XTerm {
   cols: number; rows: number;
+  options: { disableStdin?: boolean; cursorBlink?: boolean };
   loadAddon(addon: object): void;
   open(box: HTMLElement): void;
-  write(data: string | Uint8Array): void;
+  write(data: string | Uint8Array, done?: () => void): void;
   focus(): void;
   dispose(): void;
   onData(listener: (data: string) => void): void;
@@ -54,19 +55,22 @@ export class TermScreen {
   private pending: { offset: number; bytes: Uint8Array }[] = []; // 버퍼를 받는 동안 온 조각
   private busy = false;
   private again = false;
+  private replaying = 0; // 아직 다 그리지 않은 지난 버퍼 수
+  private accepts = false;
+  private lost = false; // 입력을 보내지 못했다고 알려 둔 상태
   private typed = "";
   private sending = false;
   private size = "";
   private sizeTimer: ReturnType<typeof setTimeout> | undefined;
   private gone = false;
 
-  /** shell이 아니면(지휘자가 띄운 것) 읽기 전용. onError(null)은 앞 오류가 풀렸다는 뜻. */
+  /** 처음에는 읽기 전용 — accept(true)로 입력을 켠다. 만든 뒤 load()를 부른다. onError(null)은 앞 오류가 풀렸다는 뜻. */
   constructor(box: HTMLElement, room: string, id: string, shell: boolean, onError: (text: string | null) => void) {
     this.room = room;
     this.id = id;
     this.onError = onError;
     this.term = new window.Terminal!({
-      fontSize: 13, fontFamily: "Consolas, 'Cascadia Mono', monospace", scrollback: 5000, disableStdin: !shell, cursorBlink: shell,
+      fontSize: 13, fontFamily: "Consolas, 'Cascadia Mono', monospace", scrollback: 5000, disableStdin: true,
       theme: { background: "#1e1e1e", foreground: "#e6e6e6", cursor: "#e6e6e6" },
     });
     this.term.loadAddon(this.fitter);
@@ -83,10 +87,18 @@ export class TermScreen {
       }
       return !(e.code === "KeyV" && shell);
     });
-    if (shell) this.term.onData((d) => { this.typed += d; void this.send(); });
+    // 지난 출력 속 물음(ESC[c · ESC[6n · 초점 알림)에 xterm.js가 하는 대답은 이미 끝난 일이라 보내지 않는다
+    this.term.onData((d) => { if (this.replaying > 0 || !this.accepts) return; this.typed += d; void this.send(); });
     this.sizes = new ResizeObserver(() => this.fit());
     this.sizes.observe(box); // 숨었다 보일 때도 온다
-    void this.load();
+  }
+
+  /** 입력을 받을지. 끝난 셸 · 지휘자가 띄운 것은 받지 않는다. */
+  accept(on: boolean) {
+    this.accepts = on;
+    this.term.options.disableStdin = !on;
+    this.term.options.cursorBlink = on;
+    if (!on) this.typed = "";
   }
 
   focus() { this.term.focus(); }
@@ -107,8 +119,10 @@ export class TermScreen {
       const r = await roomJson<{ data: string; end: number }>(this.room, `Terminal&term=${encodeURIComponent(this.id)}`);
       if (this.gone) return;
       this.term.write("\x1bc"); // 지우기도 앞서 쓴 조각과 같은 줄에 세운다 (reset()은 바로 지워 뒤에 옛 조각이 붙는다)
-      this.term.write(fromBase64(r.data));
+      this.replaying++;
+      this.term.write(fromBase64(r.data), () => { this.replaying--; });
       this.end = r.end;
+      this.lost = false;
       this.onError(null);
     } catch (e) {
       if (this.gone) return;
@@ -147,10 +161,13 @@ export class TermScreen {
         this.typed = this.typed.slice(n);
         // base64로 — 폼 글로 보내면 서버가 공백만 있는 글(Enter · 스페이스)을 버린다
         await post(this.room, "TerminalInput", { term: this.id, b64: btoa(String.fromCharCode(...new TextEncoder().encode(part))) });
+        if (this.lost) { this.lost = false; this.onError(null); }
       }
     } catch (e) {
       this.typed = ""; // 가운데가 빠진 채 뒤만 들어가지 않게
-      if (!this.gone) this.onError(`입력을 보내지 못했습니다 — ${errorText(e)}`);
+      if (this.gone || !this.accepts) return; // 그사이 끝난 셸
+      this.lost = true;
+      this.onError(`입력을 보내지 못했습니다 — ${errorText(e)}`);
     } finally {
       this.sending = false;
     }
