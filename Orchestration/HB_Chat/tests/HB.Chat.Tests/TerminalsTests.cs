@@ -155,6 +155,31 @@ public sealed class TerminalsTests : IDisposable
     }
 
     [Fact]
+    public async Task Agent_EndsWithHeldBytes_NotLost()
+    {
+        // 위와 같은 바이트로 줄바꿈 없이 끝난 지휘자 터미널
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        File.WriteAllBytes(Path.Combine(_dir, "tail.txt"), [.. Utf8("ok "), 0xE8, 0xB0]);
+        var s = await Ended(Agent("r1", "tail", "type tail.txt"));
+        Assert.Equal("ok " + Terminals.AnsiEncoding.GetString([0xE8, 0xB0]), Terminals.ReadText(s, 5));
+    }
+
+    [Fact]
+    public void Decoder_HalfAnsiCharBeforeNewline_KeepsNewline()
+    {
+        // 반쪽 cp949 글자(B0) 바로 뒤의 줄바꿈이 그 글자의 둘째 바이트로 먹히면 안 된다
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        byte[] bytes = [0xB0, 0xA1, 0xB0, 0x0A, 0x41];
+        var whole = new ShellCommands.ShellStream();
+        var lines = (whole.Feed(bytes) + whole.Finish()).Split('\n');
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith("가", lines[0]);
+        Assert.Equal("A", lines[1]);
+        var split = new ShellCommands.ShellStream();
+        Assert.Equal(lines, (string.Concat(bytes.Select(b => split.Feed([b]))) + split.Finish()).Split('\n'));
+    }
+
+    [Fact]
     public void Decoder_ShortAnsiLineThatIsAlsoUtf8_OnlyThatLine()
     {
         // cp949 바이트가 우연히 바른 UTF-8이면 가릴 길이 없다 — 그 줄만 다르게 보이고 다음 줄은 제대로
@@ -175,6 +200,17 @@ public sealed class TerminalsTests : IDisposable
         _terminals.Remove("r1", one.Id);
         Assert.Equal("명령 프롬프트 1", Shell("r1").Name);
         Assert.Equal("명령 프롬프트 3", Shell("r1").Name);
+    }
+
+    [Fact]
+    public async Task Shell_EndedButNotClosed_KeepsItsTabAndName()
+    {
+        // 끝난 셸의 탭은 닫을 때까지 출력을 볼 수 있어야 한다 — 새 셸이 그 이름을 쓰면 목록에서 밀려났다
+        var one = Shell("r1");
+        Assert.Null(_terminals.Stop("r1", one.Id, "사용자"));
+        await Ended(one);
+        Assert.Equal("명령 프롬프트 2", Shell("r1").Name);
+        Assert.NotNull(_terminals.Get("r1", one.Id));
     }
 
     [Fact]

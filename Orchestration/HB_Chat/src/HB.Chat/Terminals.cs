@@ -119,7 +119,14 @@ public sealed class TerminalSession
     /// </summary>
     internal byte[] Normalize(int stream, byte[] chunk)
     {
-        var text = _decoders[stream].Feed(chunk);
+        return Screen(_decoders[stream].Feed(chunk));
+    }
+
+    /// <summary>그 스트림이 끝난 뒤 디코더가 들고 있던 글자 (없으면 빈 배열).</summary>
+    internal byte[] NormalizeEnd(int stream) => Screen(_decoders[stream].Finish());
+
+    private byte[] Screen(string text)
+    {
         var sb = new StringBuilder(text.Length + 16);
         foreach (var ch in text)
         {
@@ -238,9 +245,10 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
         session = null;
         if (!Shells.TryGetValue(shell, out var label)) return "모르는 셸입니다.";
         var commandLine = ShellCommandLine(shell, Environment.GetFolderPath(Environment.SpecialFolder.System));
-        // 도는 셸이 쓰지 않는 가장 작은 번호 — 개수로 세면 앞의 것을 닫은 뒤 이름이 겹쳐 열리지 않았다
+        // 목록의 셸이 쓰지 않는 가장 작은 번호 — 개수로 세면 앞의 것을 닫은 뒤 이름이 겹쳐 열리지 않았다.
+        // 끝났지만 닫지 않은 셸의 이름도 피한다 (Launch가 같은 이름의 끝난 것을 새것으로 바꿔 그 탭의 출력이 사라진다)
         string FreeName(List<TerminalSession> list) => Enumerable.Range(1, list.Count + 1).Select(n => $"{label} {n}")
-            .First(name => !list.Any(s => s.Running && s.Kind == TerminalKind.Shell && s.Name == name));
+            .First(name => !list.Any(s => s.Kind == TerminalKind.Shell && s.Name == name));
         return Launch(roomId, TerminalKind.Shell, FreeName, shell, workingDirectory,
             () => PseudoConsole.Start(commandLine, workingDirectory, DefaultCols, DefaultRows), out session);
     }
@@ -318,6 +326,9 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
             await Task.WhenAny(reading, Task.Delay(300));
             process.Finish();
             await Task.WhenAny(reading, Task.Delay(2000));
+            // 읽기가 끝났을 때만 — 아직 도는 읽기와 디코더를 함께 만지지 않는다
+            if (process is PipedProcess && reading.IsCompleted)
+                foreach (var stream in new[] { 0, 1 }) Emit(s.NormalizeEnd(stream));
         }
         finally
         {

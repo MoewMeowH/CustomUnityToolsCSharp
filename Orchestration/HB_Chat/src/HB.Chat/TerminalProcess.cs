@@ -142,7 +142,14 @@ public sealed class PipedProcess : ITerminalProcess
                 throw;
             }
             var job = ProcessJob.Turn.Attach(process); // 넣지 못하면 null — 트리 종료만 남음
-            ResumeThread(info.Thread);
+            if (ResumeThread(info.Thread) == uint.MaxValue)
+            {
+                var error = Win32("ResumeThread");
+                TerminateProcess(info.Process, 1); // 멈춘 채 남지 않게
+                job?.Dispose();
+                process.Dispose();
+                throw error;
+            }
             var result = new PipedProcess(process, job, new SafeFileHandle(outputRead, ownsHandle: true), new SafeFileHandle(errorRead, ownsHandle: true));
             outputRead = errorRead = IntPtr.Zero;
             return result;
