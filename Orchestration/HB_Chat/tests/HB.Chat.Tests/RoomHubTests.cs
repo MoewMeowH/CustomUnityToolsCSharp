@@ -55,6 +55,9 @@ public sealed class RoomHubTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>가짜 CLI는 interrupt에 답하지 않는다 — 기본 15초를 다 기다리면 바쁜 컴퓨터에서 시험 한도를 넘는다.</summary>
+    private static ClaudeSession.SessionTimings QuickControl => ClaudeSession.DefaultTimings with { ControlTimeout = TimeSpan.FromSeconds(2) };
+
     private Room NewRoom() => _store.Create("ws", PermissionLevel.Read, "opus", null);
 
     private static async Task<List<string>> Collect(Channel<string> ch, int count)
@@ -263,6 +266,7 @@ public sealed class RoomHubTests : IDisposable
     [Fact]
     public async Task Interrupt_StopsCurrent_RunsFirst_KeepsQueue()
     {
+        _hub.SessionTimings = QuickControl;
         var room = NewRoom();
         var ch = _hub.Subscribe(room.Id);
         Assert.Null(_hub.Send(room.Id, "sleep please"));
@@ -284,6 +288,7 @@ public sealed class RoomHubTests : IDisposable
     [Fact]
     public async Task SendNow_MovesThatMessageFirst_AndCutsCurrentTurn()
     {
+        _hub.SessionTimings = QuickControl;
         // 기다리는 말의 "지금" (3차 b): 그 말이 먼저, 다른 기다리는 말은 남아 뒤에 돈다
         var room = NewRoom();
         var ch = _hub.Subscribe(room.Id);
@@ -364,6 +369,7 @@ public sealed class RoomHubTests : IDisposable
     [Fact]
     public async Task Interrupt_EndTextSaysInterrupted()
     {
+        _hub.SessionTimings = QuickControl;
         var room = NewRoom();
         var ch = _hub.Subscribe(room.Id);
         Assert.Null(_hub.Send(room.Id, "sleep please"));
