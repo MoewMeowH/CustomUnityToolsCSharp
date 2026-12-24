@@ -111,6 +111,9 @@ public sealed class ClaudeSession
     private volatile bool _handling; // 줄 하나를 처리하는 중 — 오래 걸려도 조용한 것이 아니다
     private string? _readError;
 
+    /// <summary>트리를 끝내는 중에 Process를 정리하지 않게 — claude가 먼저 죽어 끝 처리가 정리하면 자식을 찾던 Kill이 그만둬 띄운 프로그램이 남는다.</summary>
+    private readonly Lock _killGate = new();
+
     private ClaudeSession(Process proc, Action<StreamEvent> onEvent, Func<ToolPermission, CancellationToken, Task<string>>? onPermission, SessionTimings timings)
     {
         _t = timings;
@@ -307,7 +310,7 @@ public sealed class ClaudeSession
             }
             if (_state != SessionState.Responding) _state = SessionState.Closing;
         }
-        ClaudeRunner.Kill(_proc);
+        KillTree();
     }
 
     private bool Close(string by, bool onlyIdle)
@@ -347,7 +350,7 @@ public sealed class ClaudeSession
         try
         {
             await Task.Delay(_t.CloseGrace, _life.Token);
-            ClaudeRunner.Kill(_proc);
+            KillTree();
         }
         catch (OperationCanceledException) { } // 그 전에 끝남
     }
@@ -386,10 +389,15 @@ public sealed class ClaudeSession
         var write = _input.WriteAsync(line);
         if (await Task.WhenAny(write, Task.Delay(_t.WriteTimeout)).ConfigureAwait(false) != write)
         {
-            ClaudeRunner.Kill(_proc);
+            KillTree();
             return false;
         }
         return await write;
+    }
+
+    private void KillTree()
+    {
+        lock (_killGate) ClaudeRunner.Kill(_proc);
     }
 
     private void Emit(StreamEvent ev)
@@ -407,7 +415,7 @@ public sealed class ClaudeSession
                 if (line.Length > ClaudeRunner.MaxLineChars)
                 {
                     _readError = "출력 한 줄이 너무 길어 실행을 끝냈습니다.";
-                    ClaudeRunner.Kill(_proc);
+                    KillTree();
                     return;
                 }
                 var ev = StreamParser.Parse(line);
@@ -430,7 +438,7 @@ public sealed class ClaudeSession
         catch (Exception ex)
         {
             _readError ??= $"출력 읽기 실패: {ex.Message}";
-            ClaudeRunner.Kill(_proc);
+            KillTree();
         }
     }
 
@@ -477,7 +485,7 @@ public sealed class ClaudeSession
             try { ask.Cancel(); } catch (ObjectDisposedException) { }
         int? code = null;
         try { code = _proc.ExitCode; } catch (InvalidOperationException) { }
-        _proc.Dispose();
+        lock (_killGate) _proc.Dispose();
         _exit.TrySetResult(new SessionExit(code, error, string.IsNullOrWhiteSpace(stderr) ? null : stderr, cut, by, left));
     }
 

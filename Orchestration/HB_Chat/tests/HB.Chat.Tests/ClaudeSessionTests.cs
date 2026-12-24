@@ -318,6 +318,20 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal((true, 3, null), (exit.Cut, exit.ExitCode, exit.ClosedBy));
     }
 
+    /// <summary>
+    /// [중지]는 claude가 띄운 프로그램도 끝낸다 — 출력을 물려받지 않은 프로그램이면 끝 처리가 곧바로 Process를 정리해, 자식을 찾던 Kill이
+    /// 조용히 그만두고 프로그램이 남았다 (가끔은 NullReferenceException).
+    /// </summary>
+    [Fact]
+    public async Task Stop_EndsProgramsThatDoNotHoldOurOutput()
+    {
+        var session = await Start("child");
+        using var child = System.Diagnostics.Process.GetProcessById(int.Parse((await Next<TurnEndedEvent>()).Result.Text!));
+        session.Stop();
+        Assert.Equal("stop", (await Exit(15)).ClosedBy);
+        Assert.True(child.WaitForExit(5000), "띄운 프로그램이 남았다");
+    }
+
     /// <summary>끝난 뒤 줄 하나의 처리가 오래 걸려도 뒤에 남은 답을 잃지 않는다.</summary>
     [Fact]
     public async Task SlowHandling_AfterExit_KeepsTheAnswer()

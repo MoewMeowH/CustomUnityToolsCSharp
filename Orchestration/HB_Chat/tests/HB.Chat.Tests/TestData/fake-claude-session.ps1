@@ -20,6 +20,7 @@
 #   leavedie              leave the orphan, write to stderr, then exit 3 in the middle of the turn
 #   leavejson             leave an orphan that keeps writing JSON lines to our stdout, then exit 3 in the middle of the turn
 #   leavefg <ms>          leave the orphan, then a turn that takes <ms>
+#   child                 start a program that does not hold our output (ends by itself in about 20 seconds) and answer its process id
 #   sayquit <text>        answer <text> and exit at once
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
@@ -116,6 +117,7 @@ function StartUserTurn {
         'leave' { LeaveOrphan; $script:turn.Text = ($body.Trim().Substring(5)).Trim() }
         'leavedie' { LeaveOrphan; [Console]::Error.WriteLine('fake died'); exit 3 }
         'leavejson' { LeaveJsonOrphan; exit 3 }
+        'child' { $script:turn.Text = [string](Start-Process ping.exe -ArgumentList '-n','20','127.0.0.1' -WindowStyle Hidden -PassThru).Id }
         'sayquit' { Result ($body.Trim().Substring(7)).Trim(); exit 0 }
         'leavefg' { LeaveOrphan; $script:turn.End = (Now) + [int]$words[1]; $script:turn.Text = 'fg done' }
         'odd' {
