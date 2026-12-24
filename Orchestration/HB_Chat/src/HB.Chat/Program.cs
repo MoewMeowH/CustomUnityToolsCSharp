@@ -257,7 +257,7 @@ void SweepOrphans()
     try
     {
         var swept = RoomFiles.Sweep(app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, app.Services.GetRequiredService<RoomStore>(), DateTimeOffset.Now);
-        if (swept > 0) app.Logger.LogInformation("주인 없는 파일 · 폴더 {Count}개를 지웠습니다 (방 목록에 없고 하루 넘은 것)", swept);
+        if (swept > 0) app.Logger.LogWarning("주인 없는 파일 · 폴더 {Count}개를 지웠습니다 (방 목록에 없고 하루 넘은 것)", swept);
     }
     catch (Exception ex)
     {
@@ -266,7 +266,7 @@ void SweepOrphans()
 }
 PurgeTrash();
 if (RoomFiles.SweepServerConfigs(app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, DateTimeOffset.Now) is > 0 and var configs)
-    app.Logger.LogInformation("30일 넘은 MCP 설정 파일 {Count}개를 지웠습니다 (필요하면 다음 실행이 다시 만듭니다)", configs);
+    app.Logger.LogWarning("30일 넘은 MCP 설정 파일 {Count}개를 지웠습니다 (필요하면 다음 실행이 다시 만듭니다)", configs);
 _ = Task.Run(() =>
 {
     CleanAttachments();
