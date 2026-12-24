@@ -50,4 +50,18 @@ public sealed record AnswerPlacement(IReadOnlyDictionary<ChatEntry, IReadOnlyLis
             else yield return (null, answers[j++]);
         }
     }
+
+    /// <summary>위 차례에 방 기록 줄까지 — 그 항목보다 늦지 않은 기록 줄이 먼저 온다.</summary>
+    public static IEnumerable<(RunBubble? Run, ChatAnswer? Answer, RoomNote? Note)> Merge(
+        IReadOnlyList<RunBubble> runs, IReadOnlyList<ChatAnswer> answers, IReadOnlyList<RoomNote> notes)
+    {
+        var next = 0;
+        foreach (var (run, answer) in Merge(runs, answers))
+        {
+            var at = run?.At ?? answer!.Timestamp;
+            while (next < notes.Count && at is { } t && notes[next].At <= t) yield return (null, null, notes[next++]);
+            yield return (run, answer, null);
+        }
+        while (next < notes.Count) yield return (null, null, notes[next++]);
+    }
 }

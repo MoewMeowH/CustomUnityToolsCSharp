@@ -1,0 +1,178 @@
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode, type RefObject } from "react";
+import type { ChatJson, MessageJson } from "../api-types";
+import type { Card } from "../cards/cards";
+import { TrustLine } from "../cards/TrustLine";
+import { post } from "../shared/api";
+import { copyCode } from "../shared/copyCode";
+import { Shot } from "../shared/Shot";
+import type { Quote } from "./draft";
+import { BackgroundLine, Item, LiveItems, type People } from "./LiveItems";
+import { Message } from "./Messages";
+import type { ChatState, ChatStore, Kept } from "./store";
+
+const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300;
+
+/** 대화 상태의 한 칸만 본다 — 글이 흐르는 동안 그 칸이 그대로면 다시 그리지 않는다. */
+export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
+  return useSyncExternalStore(store.subscribe, () => pick(store.snapshot()));
+}
+
+interface TalkProps {
+  store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: { line: number } | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
+  onClose: (id: string) => void; onQuote: (q: Quote) => void; onPick: (id: string) => void;
+}
+
+/** 대화 칸: 기록 → 진행 중인 턴. 맨 아래를 보고 있으면 따라 내려가고, 위로 올리면 앞 말을 이어 받는다. */
+export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onPick }: TalkProps) {
+  const s = useSyncExternalStore(store.subscribe, store.snapshot);
+  const inner = useRef<HTMLDivElement>(null);
+  const stick = useRef(true); // 맨 아래를 보고 있다
+  const hold = useRef<{ el: Element; top: number } | null>(null); // 앞 말을 붙이기 전에 보던 말과 그 자리
+  const [target, setTarget] = useState<number | null>(null);
+  const [missed, setMissed] = useState(false); // 검색 결과의 말까지 가지 못했다
+  const [shot, setShot] = useState<{ src: string; label: string } | null>(null);
+
+  useEffect(() => {
+    store.onPrepend = () => {
+      const box = feed.current!;
+      const top = box.getBoundingClientRect().top;
+      const el = [...box.querySelectorAll(".history > *")].find((e) => e.getBoundingClientRect().bottom > top);
+      if (!el) return;
+      box.style.overflowAnchor = "none"; // 브라우저도 자리를 맞추면 두 번 움직인다
+      hold.current = { el, top: el.getBoundingClientRect().top };
+    };
+    return () => { store.onPrepend = () => {}; };
+  }, [store, feed]);
+  useLayoutEffect(() => {
+    const box = feed.current!;
+    const held = hold.current;
+    if (held) {
+      hold.current = null;
+      if (held.el.isConnected) box.scrollTop += held.el.getBoundingClientRect().top - held.top;
+      requestAnimationFrame(() => { box.style.overflowAnchor = ""; });
+    } else if (stick.current) box.scrollTop = box.scrollHeight;
+  }, [s.items, feed]);
+  useEffect(() => { // 칸이 다 차지 않으면 스크롤이 없어 위로 올릴 수 없다 — 찰 때까지 이어 받는다
+    const box = feed.current!;
+    if (s.hasMore && box.clientHeight > 0 && box.scrollHeight <= box.clientHeight + NearTop) void store.loadOlder();
+  }, [s.items, s.hasMore, store, feed]);
+  useEffect(() => { // 글 · 그림 · 위젯이 늘어나거나 창 크기가 바뀌어도 맨 아래를 지킨다
+    const box = feed.current!;
+    const watch = new ResizeObserver(() => { if (stick.current) box.scrollTop = box.scrollHeight; });
+    watch.observe(box);
+    watch.observe(inner.current!);
+    return () => watch.disconnect();
+  }, [feed]);
+
+  // ---- 읽음 표시: 맨 아래를 보고 있고 창이 보일 때 마지막 줄을 보낸다 (앞으로만) ----
+  const readUpTo = chat?.readUpTo;
+  const sent = useRef(-1);
+  const readTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const markRead = useCallback(() => {
+    const line = store.snapshot().lastLine;
+    if (readUpTo === undefined || document.hidden || !stick.current || line <= Math.max(sent.current, readUpTo)) return;
+    const before = sent.current;
+    sent.current = line;
+    post(room, "MarkRead", { line: String(line) }).catch(() => { if (sent.current === line) sent.current = before; }); // 다음 기회에 다시
+  }, [store, room, readUpTo]);
+  useEffect(() => {
+    document.addEventListener("visibilitychange", markRead);
+    return () => { document.removeEventListener("visibilitychange", markRead); clearTimeout(readTimer.current); };
+  }, [markRead]);
+  useEffect(markRead, [markRead, s.lastLine]);
+  const onScroll = () => {
+    const box = feed.current!;
+    stick.current = box.scrollTop + box.clientHeight >= box.scrollHeight - NearBottom;
+    if (box.scrollTop < NearTop && s.hasMore) void store.loadOlder();
+    clearTimeout(readTimer.current);
+    readTimer.current = setTimeout(markRead, 300);
+  };
+
+  // ---- 검색 결과로 가기 ----
+  useEffect(() => {
+    if (!reveal || !s.loaded) return;
+    let gone = false;
+    setMissed(false);
+    void store.reach(reveal.line).then((ok) => {
+      if (gone) return;
+      if (ok) setTarget(reveal.line);
+      else setMissed(true);
+    });
+    return () => { gone = true; };
+  }, [reveal, s.loaded, store]);
+  const showTarget = useEffectEvent(() => {
+    const el = target === null ? null : inner.current!.querySelector(`[data-line="${target}"]`);
+    if (!el) return;
+    setTarget(null);
+    stick.current = false;
+    el.scrollIntoView({ block: "center" });
+    el.classList.add("hit");
+    setTimeout(() => el.classList.remove("hit"), HitMs);
+  });
+  useEffect(() => showTarget(), [target, s.items]);
+
+  const onClick = (e: MouseEvent) => {
+    const at = e.target as Element;
+    if (copyCode(at)) return;
+    const reply = at.closest(".reply")?.closest(".msg");
+    if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
+    const link = at.closest("a");
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return; // 새 탭으로 열기는 그대로
+    const href = link.getAttribute("href") ?? "";
+    const image = link.matches(".note-shot, .attach") ? link.querySelector("img") : null;
+    if (link.dataset.open) onPick(link.dataset.open);
+    else if (image) setShot({ src: link.href, label: image.alt || "첨부 그림" });
+    else if (href.startsWith("#md-")) link.closest(".body")?.querySelector(`#${CSS.escape(href.slice(1))}`)?.scrollIntoView({ block: "start" }); // 다른 말풍선의 같은 제목으로 가지 않게
+    else return;
+    e.preventDefault();
+  };
+
+  const people: People = chat;
+  const last = s.live.at(-1);
+  const typing = s.busy && !cards.some((c) => !c.done) && !(last?.kind === "talk" && last.text);
+  const blank = s.loaded && !s.busy && s.items.length + s.trailing.length + s.live.length + s.kept.length === 0;
+  return (
+    <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick}>
+      <div className="feed-in" ref={inner}>
+        {missed && <div className="banner warn reach-fail" role="alert">찾은 말까지 가지 못했습니다 — 검색 결과를 다시 누르세요. <button type="button" className="btn" onClick={() => setMissed(false)}>닫기</button></div>}
+        {children}
+        {s.error && <div className="banner err" role="alert">{s.error} <button type="button" className="btn" onClick={store.refresh}>다시 받기</button></div>}
+        {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했습니다 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 됨)"}</button>}
+        {blank && cards.length === 0 && <p className="empty">아직 대화가 없습니다. 아래에 첫 말을 쓰세요.</p>}
+        <History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} />
+        <LiveItems room={room} items={s.live} cards={cards} people={people} typing={typing} onClose={onClose} />
+        {trust && <TrustLine room={room} />}
+        {s.background && <BackgroundLine room={room} bg={s.background} />}
+      </div>
+      {shot && <Shot src={shot.src} label={shot.label} onClose={() => setShot(null)} />}
+    </div>
+  );
+}
+
+/** 세션 기록 + 기록에 없는 말(그때 자리에). 글이 흐르는 동안에는 다시 그리지 않는다. */
+const History = memo(function History({ items, trailing, kept, room, people }: { items: MessageJson[]; trailing: MessageJson[]; kept: Kept[]; room: string; people: People }) {
+  const left = [...kept];
+  const rows: ReactNode[] = [];
+  const put = (k: Kept) => rows.push(<Item key={k.item.key} i={k.item} room={room} people={people} />);
+  for (const m of items) {
+    while (left[0] && (m.line ?? -1) > left[0].after) put(left.shift()!);
+    rows.push(<Message key={m.key} m={m} room={room} />);
+  }
+  trailing.forEach((m) => rows.push(<Message key={m.key} m={m} room={room} />));
+  left.forEach(put);
+  return <div className="history">{rows}</div>;
+});
+
+/** 답장할 말. 이름은 프로필이 아니라 고정 — 인용은 지휘자에게 가는 글이다. */
+function quoteOf(msg: Element): Quote | null {
+  const body = msg.querySelector<HTMLElement>(".body");
+  if (!body) return null;
+  const folded = [...body.querySelectorAll<HTMLDetailsElement>("details.widget-code:not([open])")]; // 접힌 위젯 원문도 읽게 잠깐 편다
+  folded.forEach((d) => { d.open = true; });
+  const text = body.innerText.trim();
+  folded.forEach((d) => { d.open = false; });
+  return {
+    who: msg.classList.contains("user") ? "나" : "지휘자", when: (msg.querySelector(".who .when")?.textContent ?? "").slice(0, 11),
+    text: text.length > QuoteChars ? `${text.slice(0, QuoteChars)}…` : text,
+  };
+}

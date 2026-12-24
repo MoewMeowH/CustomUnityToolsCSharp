@@ -1,0 +1,689 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using HB.Chat;
+using HB.Orchestration.Shared;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using static HB.Chat.Tests.ReactScreenTests;
+
+namespace HB.Chat.Tests;
+
+/// <summary>기록 줄 · 호출 기록 만들기 (대화 JSON · 화면 시험이 같이 쓴다).</summary>
+internal static class ChatLines
+{
+    public static string Agent(string id, string type, string desc, int second) =>
+        ChatApp.Tool("Agent", new JsonObject { ["subagent_type"] = type, ["description"] = desc, ["prompt"] = "p" }, second).Replace($"\"id\":\"t{second}\"", $"\"id\":\"{id}\"");
+
+    public static string Result(string id, string text, int second, JsonObject? extra = null, bool error = false)
+    {
+        var line = JsonNode.Parse(ChatApp.User("", second))!.AsObject();
+        line["message"]!["content"] = new JsonArray(new JsonObject { ["type"] = "tool_result", ["tool_use_id"] = id, ["content"] = text, ["is_error"] = error });
+        if (extra is not null) line["toolUseResult"] = extra;
+        return line.ToJsonString();
+    }
+
+    public static string Ask(string question, int second) =>
+        ChatApp.Tool("AskUserQuestion", new JsonObject { ["questions"] = new JsonArray(new JsonObject { ["question"] = question, ["header"] = "h" }) }, second);
+
+    public static JsonObject Answers(string question, string answer) => new()
+    {
+        ["questions"] = new JsonArray(new JsonObject { ["question"] = question, ["header"] = "h" }), ["answers"] = new JsonObject { [question] = answer },
+    };
+
+    public static Task RunRecordAsync(ChatApp app, string runId, string response, DateTimeOffset at) => CallLog.AppendAsync(new CallRecord
+    {
+        Id = "c-" + runId, Timestamp = at, Tool = "run_mode", Mode = "review_main", Model = "gpt-6.1-sol", Agent = "codex_cli_sol",
+        Prompt = "p", RunId = runId, Step = 1, Success = true, Response = response, Reason = "r", ElapsedMs = 100,
+    }, Path.Combine(app.Dir, "calls.jsonl"));
+
+    public static void Note(ChatApp app, Room room, string text) =>
+        new ApprovalLog(() => app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder).Note(room.Id, RoomNotes.BackgroundTool, text);
+}
+
+/// <summary>대화 칸이 쓰는 JSON 주소 (/v2).</summary>
+public sealed partial class ReactChatApiTests(ChatApp app) : IClassFixture<ChatApp>
+{
+    private async Task<JsonNode> GetAsync(string path)
+    {
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        var res = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.True(res.Headers.CacheControl!.NoStore, path);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
+    }
+
+    private Task<JsonNode> MessagesAsync(Room room, string query = "") => GetAsync($"/Room/{room.Id}?handler=MessagesJson{query}");
+    private static string[] Kinds(JsonNode list) => [.. list.AsArray().Select(m => (string)m!["kind"]!)];
+
+    [GeneratedRegex("<div class=\"(msg|system|tools)([^\"]*)\"")]
+    private static partial Regex OldLines();
+
+    /// <summary>갖가지 줄이 든 방: 두 화면이 같은 말풍선을 같은 차례로 보인다.</summary>
+    [Fact]
+    public async Task Messages_SameLinesAndOrderAsOldScreen()
+    {
+        var room = app.Room("갖가지", ChatApp.User("q", 0), ChatApp.Tool("Read", new() { ["file_path"] = "a.txt" }, 1), ChatApp.Conductor("답 **굵게**", 2),
+            ChatLines.Ask("어느 쪽?", 3), ChatLines.Result("t3", "ok", 4, ChatLines.Answers("어느 쪽?", "파랑")), ChatApp.Conductor("파랑으로", 5),
+            ChatLines.Ask("또?", 6), ChatLines.Result("t6", "답하지 않음", 7, error: true),
+            ChatLines.Agent("fg", "Explore", "find files", 8), ChatLines.Result("fg", "[Subagent hand-back] x. The report follows:\n  찾은 파일 둘\nagentId: a1\n<usage>u</usage>", 9),
+            ChatApp.Tool("Read", new() { ["file_path"] = "b.txt" }, 10), ChatApp.Conductor("No response requested.", 11), ChatApp.User("끝 말", 12));
+        ChatLines.Note(app, room, "맨 뒤 줄");
+        var page = await MessagesAsync(room);
+        var all = page["items"]!.AsArray().Concat(page["trailing"]!.AsArray()).Select(n => n!).ToList();
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        var old = OldLines().Matches(await client.GetStringAsync($"/Room/{room.Id}?handler=Messages")).Select(m =>
+        {
+            var c = (m.Groups[1].Value + m.Groups[2].Value).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return c[0] == "tools" ? "tools" : c[0] == "system" ? c.Contains("note") ? "note" : "system" : c.Contains("answer") ? "answer" : c[1];
+        }).ToArray();
+        Assert.Equal(old, all.Select(m => (string)m["kind"]! is "declined" or "stopped" ? "system" : (string)m["kind"]!).ToArray());
+        foreach (var kind in new[] { "user", "conductor", "answer", "declined", "subagent", "stopped", "note" }) Assert.Contains(all, m => (string)m["kind"]! == kind);
+        Assert.Equal(all.Count, all.Select(m => (string)m["key"]!).Distinct().Count()); // 화면은 key로 앞 말풍선을 알아본다
+
+        var said = all.First(m => (string)m["kind"]! == "conductor");
+        Assert.Contains("<strong>굵게</strong>", (string)said["html"]!);
+        Assert.Contains("a.txt", (string)said["chips"]![0]!["label"]!);
+        Assert.Equal("파랑", (string)all.First(m => (string)m["kind"]! == "answer")["answers"]![0]!["answer"]!);
+        var sub = all.First(m => (string)m["kind"]! == "subagent");
+        Assert.Equal(("Explore", "find files"), ((string)sub["who"]!["name"]!, (string)sub["detail"]!));
+        Assert.Equal(["note"], Kinds(page["trailing"]!));
+    }
+
+    /// <summary>Head는 이모지 가운데를 자르지 않고, Codex 방의 중지 표시는 흐르던 글에 없으니 뺀다 (보이는 글에는 남는다).</summary>
+    [Fact]
+    public async Task Messages_Head_WholeEmoji_WithoutCodexStoppedMark()
+    {
+        var emoji = await MessagesAsync(app.Room("이모지", ChatApp.User(new string('a', 79) + "😀끝", 0)));
+        Assert.Equal(new string('a', 79), (string)emoji["items"]![0]!["head"]!);
+
+        var room = app.Store.Create("ws", PermissionLevel.Read, "", "코덱스", shape: r => r with { Engine = RoomEngines.Codex });
+        var log = new CodexChatLog(() => app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder);
+        Assert.Null(log.Append(room.SessionId, CodexChatLog.User, "q"));
+        Assert.Null(log.Append(room.SessionId, CodexChatLog.Partial, "쓰던 글"));
+        var said = (await MessagesAsync(room))["items"]!.AsArray()[^1]!;
+        Assert.Equal(("쓰던 글", 4), ((string)said["head"]!, (int)said["chars"]!));
+        Assert.Contains("(중지됨)", (string)said["html"]!);
+    }
+
+    [Fact]
+    public async Task Messages_BeforeAfterReset_NotFound()
+    {
+        var room = app.Room("쪽", [.. Enumerable.Range(0, 120).Select(i => i % 2 == 0 ? ChatApp.User($"u{i}", i) : ChatApp.Conductor($"c{i}", i))]);
+        ChatLines.Note(app, room, "뒤");
+        var last = await MessagesAsync(room);
+        Assert.Equal((RoomList.PageSize, true, false), (last["items"]!.AsArray().Count, (bool)last["hasMore"]!, (bool)last["reset"]!));
+        var first = (int)last["items"]![0]!["line"]!;
+        var before = await MessagesAsync(room, $"&before={first}");
+        Assert.Equal(first - 1, (int)before["items"]!.AsArray()[^1]!["line"]!);
+        Assert.Empty(before["trailing"]!.AsArray()); // 앞 쪽에는 맨 뒤 줄이 없다
+        var end = (int)last["lastLine"]!;
+        var after = await MessagesAsync(room, $"&after={end - 2}");
+        Assert.Equal([end - 1, end], after["items"]!.AsArray().Select(m => (int)m!["line"]!));
+        Assert.Single(after["trailing"]!.AsArray());
+        Assert.True((bool)(await MessagesAsync(room, "&after=5"))["reset"]!); // 새 말이 한 쪽을 넘으면 통째로
+
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        foreach (var handler in new[] { "MessagesJson", "RunsJson&after=0", "ChatJson" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/Room/000000000000?handler={handler}")).StatusCode);
+    }
+
+    /// <summary>기록을 못 읽으면 빈 대화가 아니라 오류로 답한다 — 화면이 보던 말을 지우지 않게.</summary>
+    [Fact]
+    public async Task Messages_UnreadableRecord_Is503WithReason()
+    {
+        var room = app.Room("잠김", ChatApp.User("q", 0));
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        using (new FileStream(app.TranscriptPath(room.SessionId), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var res = await client.GetAsync($"/Room/{room.Id}?handler=MessagesJson");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+            Assert.StartsWith("세션 기록을 읽지 못했습니다", await res.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(["user"], Kinds((await MessagesAsync(room))["items"]!));
+    }
+
+    [Fact]
+    public async Task Chat_SwitchesFollowLevelAndTrash()
+    {
+        async Task<string> Switches(Room room)
+        {
+            var chat = await GetAsync($"/Room/{room.Id}?handler=ChatJson");
+            return string.Join(",", new[] { "planNext", "askRunMode", "chrome", "peers" }.Where(k => chat[k] is not null));
+        }
+        var command = app.Store.Create("ws", PermissionLevel.Command, "opus", "명령");
+        var full = app.Store.Create("ws", PermissionLevel.App, "opus", "앱");
+        Assert.DoesNotContain("chrome", await Switches(command));
+        Assert.Contains("planNext", await Switches(command));
+        Assert.Contains("chrome,peers", await Switches(full));
+        app.Store.Update(full.Id, r => r with { DeletedAt = DateTimeOffset.Now });
+        Assert.Equal("", await Switches(full));
+        Assert.InRange((int)(await GetAsync($"/Room/{full.Id}?handler=ChatJson"))["trashDays"]!, 29, 30);
+    }
+}
+
+/// <summary>방 · 대화 검색 JSON (다른 시험의 방과 섞이지 않게 앱을 따로 띄운다).</summary>
+public sealed class ReactSearchApiTests(ChatApp app) : IClassFixture<ChatApp>
+{
+    [Fact]
+    public async Task Search_WordsTitlesAndCap()
+    {
+        var room = app.Room("사과 방", ChatApp.User("바나나 하나", 0), ChatApp.Conductor("바나나 둘", 1));
+        app.Room("많음", [.. Enumerable.Range(0, RoomList.SearchMax + 5).Select(i => ChatApp.User($"포도 {i}", i))]);
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        async Task<JsonNode> Find(string q) => JsonNode.Parse(await client.GetStringAsync("/?handler=SearchJson&q=" + Uri.EscapeDataString(q)))!;
+        var words = (await Find("바나나"))["hits"]!.AsArray();
+        Assert.Equal([(room.Id, 2, "지휘자"), (room.Id, 1, "나")], words.Select(h => ((string)h!["roomId"]!, (int)h["line"]!, (string)h["who"]!)));
+        Assert.Null(Assert.Single((await Find("사과"))["hits"]!.AsArray())!["line"]); // 방 이름
+        var many = await Find("포도");
+        Assert.Equal((RoomList.SearchMax, RoomList.SearchMax), (many["hits"]!.AsArray().Count, (int)many["max"]!));
+        Assert.Empty((await Find(" "))["hits"]!.AsArray());
+    }
+}
+
+/// <summary>대화 칸의 모양과 턴의 흐름 (실제 브라우저 + 가짜 claude).</summary>
+public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
+{
+    private const string Ready = ".history .msg, .history .system, .empty";
+    private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
+    private Room CommandRoom(string title) => app.Store.Create("ws", PermissionLevel.Command, "opus", title);
+    private Task<ChatPage> OpenAsync(Room room, string ready = Ready, int width = 1440) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), width, 900, ready);
+
+    /// <summary>입력칸에 쓰고 보내기 단추로 보낸다.</summary>
+    private static async Task SendAsync(ChatPage page, string text)
+    {
+        await TypeAsync(page, "#text", text);
+        await ClickAsync(page, ".island-acts .btn", "보내기");
+    }
+
+    /// <summary>그 칸들의 본문 글 (진행 칸 포함, 보이는 차례).</summary>
+    private static async Task<string[]> TextsAsync(ChatPage page, string selector) =>
+        [.. (await page.EvalAsync($"[...document.querySelectorAll({Js(selector)})].map(e => e.textContent.trim())"))!.AsArray().Select(n => (string)n!)];
+
+    private const string Said = ".history .msg.conductor .body";
+    private static string Has(string selector, string text) => $"[...document.querySelectorAll({Js(selector)})].some(e => e.textContent.trim() === {Js(text)})";
+    private static string Count(string selector, int n) => $"document.querySelectorAll({Js(selector)}).length === {n}";
+    private const string TurnOver = "!document.querySelector('.island-acts .danger') && !document.querySelector('.feed-in > .msg.pending')";
+    private static Task OverAsync(ChatPage page) => page.WaitForAsync(TurnOver, "턴 끝", ChatPage.TurnWait);
+
+    private static Task KeyAsync(ChatPage page, string key, string init = "") =>
+        page.EvalAsync($"document.querySelector('#text').dispatchEvent(new KeyboardEvent('keydown', {{ key: {Js(key)}, bubbles: true, cancelable: true{init} }}))");
+
+    // ---- 보내기 ----
+
+    [ReactFact]
+    public async Task Enter_SendsOnce_NotWhileComposingOrShift_DraftKept()
+    {
+        var room = app.Room("엔터", ChatApp.User("q", 0));
+        var other = app.Room("옆", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync("document.querySelector('.room.on')", "방 목록");
+        await TypeAsync(page, "#text", "say 1");
+        await KeyAsync(page, "Enter", ", isComposing: true");
+        await KeyAsync(page, "Enter", ", shiftKey: true");
+        await page.EvalAsync("new Promise(r => setTimeout(r, 100))");
+        Assert.Equal(("say 1", false), (await page.EvalAsync<string>("document.querySelector('#text').value"), Hub.IsBusy(room.Id)));
+
+        // 쓰던 글은 방을 옮겨도 그 방에 남는다
+        await ClickAsync(page, $"[data-room=\"{other.Id}\"]");
+        await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '옆' && document.querySelector('#text').value === ''", "옆 방");
+        await ClickAsync(page, $"[data-room=\"{room.Id}\"]");
+        await page.WaitForAsync("document.querySelector('#text').value === 'say 1'", "돌아온 초안");
+        await page.WaitForAsync("document.querySelector('.history .msg')", "기록");
+        await KeyAsync(page, "Enter");
+        await page.WaitForAsync(Has(Said, "say-1"), "답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["q", "say 1"], await TextsAsync(page, ".msg.user .body"));
+        Assert.Equal("", await page.EvalAsync<string>("document.querySelector('#text').value"));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Quote_GoesWithNextMessage()
+    {
+        var room = app.Room("인용", ChatApp.User("q", 0), ChatApp.Conductor("고를 답", 1));
+        await using var page = await OpenAsync(room);
+        await ClickAsync(page, ".history .msg.conductor .reply");
+        await page.WaitForAsync("document.querySelector('.tag')?.textContent.includes('고를 답')", "인용 칩");
+        // 보내기 전에 서버로 가는 글을 본다
+        await page.EvalAsync("(() => { const real = fetch; window.fetch = (u, o) => { if (String(u).includes('handler=Send')) window.sent = o.body.get('text'); return real(u, o); }; })()");
+        await SendAsync(page, "이건?");
+        await page.WaitForAsync("window.sent", "보낸 글");
+        Assert.Matches(@"\A> 지휘자 \(.+\):\n> 고를 답\n\n이건\?\z", await page.EvalAsync<string>("window.sent"));
+        await page.WaitForAsync("!document.querySelector('.tag')", "칩 비움");
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Attach_UploadSendAndOpenImage()
+    {
+        var room = app.Room("첨부", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync("document.querySelector('.island .menu')", "+ 단추"); // 방 값을 받은 뒤
+        await page.EvalAsync("(() => { const c = document.createElement('canvas'); c.width = c.height = 4; c.getContext('2d').fillRect(0, 0, 4, 4); c.toBlob(b => { const d = new DataTransfer(); " +
+            "d.items.add(new File([b], 'pic.png', { type: 'image/png' })); document.querySelector('.main').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }); })()");
+        await page.WaitForAsync("document.querySelector('.attach-chip img')", "올린 첨부");
+        await SendAsync(page, "say 1");
+        await page.WaitForAsync("document.querySelector('.history .msg.user a.attach img')", "기록의 첨부 그림", ChatPage.TurnWait);
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.attach-chip')"));
+        await ClickAsync(page, ".history a.attach img");
+        await page.WaitForAsync("document.querySelector('dialog.shot[open] img')", "크게 보기");
+        await ClickAsync(page, ".shot-x");
+        await page.WaitForAsync("!document.querySelector('dialog.shot')", "닫힘");
+        Assert.EndsWith(room.Id, await page.EvalAsync<string>("location.pathname"));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task CommandList_PicksCommandAndSnippet()
+    {
+        Assert.Null(app.Services.GetRequiredService<Snippets>().Save(null, "인사", "안녕하세요"));
+        var folder = Directory.CreateDirectory(Path.Combine(app.Dir, "ws", ".claude", "commands")).FullName;
+        File.WriteAllText(Path.Combine(folder, "zz-demo.md"), "시험 명령\n");
+        await using var page = await OpenAsync(app.Room("목록", ChatApp.User("q", 0)));
+        await TypeAsync(page, "#text", "/zz");
+        await page.WaitForAsync("document.querySelector('.cmd-item')?.textContent.startsWith('/zz-demo')", "명령 목록");
+        await KeyAsync(page, "Enter");
+        await page.WaitForAsync("document.querySelector('#text').value === '/zz-demo ' && !document.querySelector('.cmd-item')", "고른 명령은 넣기만");
+        await TypeAsync(page, "#text", ";인");
+        await page.WaitForAsync("document.querySelector('.cmd-item')", "상용구");
+        await KeyAsync(page, "Tab");
+        await page.WaitForAsync("document.querySelector('#text').value === '안녕하세요'", "상용구 글");
+        await TypeAsync(page, "#text", "/c/Users/x");
+        await page.EvalAsync("new Promise(r => setTimeout(r, 100))");
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.cmd-item')")); // 경로는 명령이 아니다
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task SlashModelAndClear_BadValueReturnsText()
+    {
+        var room = app.Room("기본 명령", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "/model 없는모델");
+        await page.WaitForAsync("document.querySelector('.island .error-line') && document.querySelector('#text').value === '/model 없는모델'", "까닭 + 되돌린 글");
+        await SendAsync(page, "/model sonnet");
+        await page.WaitForAsync("document.querySelector('.hdr-facts').textContent.includes('sonnet')", "머리의 모델");
+        await SendAsync(page, "/clear");
+        await page.WaitForAsync($"!location.pathname.endsWith({Js(room.Id)}) && document.querySelector('.empty')", "새 방");
+        Assert.Contains("sonnet", app.Store.Get((await page.EvalAsync<string>("location.pathname"))["/v2/room/".Length..])!.Model);
+        Assert.All(page.Errors, e => Assert.Contains("400", e)); // 틀린 값의 400만
+    }
+
+    [ReactFact]
+    public async Task ShellCommand_ShowsOutputLine()
+    {
+        await using var page = await OpenAsync(CommandRoom("명령"));
+        await SendAsync(page, "! echo shell-hello");
+        await page.WaitForAsync("document.querySelector('.shell-run')?.textContent.includes('shell-hello')", "명령 칸", ChatPage.TurnWait);
+        // 끝난 결과는 지휘자에게 말로 간다
+        await page.WaitForAsync("[...document.querySelectorAll('.msg.user')].some(m => m.textContent.includes('! echo shell-hello'))", "보낸 말", ChatPage.TurnWait);
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Queue_CancelAndSendNow_InterruptStops()
+    {
+        var room = app.Room("큐", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "sleep");
+        await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
+        await SendAsync(page, "say 7");
+        await SendAsync(page, "say 1");
+        await page.WaitForAsync(Count(".queued", 2), "기다리는 말 둘");
+        await page.EvalAsync("[...document.querySelectorAll('.queued')].find(q => q.textContent.includes('say 7')).querySelector('.chip-x').click()");
+        await page.WaitForAsync(Count(".queued", 1), "취소");
+        await ClickAsync(page, ".queued .link", "지금");
+        await page.WaitForAsync(Has(Said, "say-1"), "지금 보낸 말의 답", ChatPage.TurnWait);
+        await OverAsync(page);
+        // 멈춘 턴의 말과 글은 그 자리에 남고, 취소한 말은 없다
+        Assert.Equal(["q", "sleep", "say 1"], await TextsAsync(page, ".msg.user .body"));
+        Assert.Equal(["wait", "say-1"], await TextsAsync(page, ".msg.conductor .body"));
+        Assert.True(await page.EvalAsync<bool>("!!document.querySelector('.msg.unsaved')?.textContent.includes('기록에 없음')"));
+
+        await SendAsync(page, "sleep");
+        await page.WaitForAsync("document.querySelector('.island-acts .danger')", "도는 중", ChatPage.TurnWait);
+        await TypeAsync(page, "#text", "say 2");
+        await ClickAsync(page, ".island-acts .btn", "끼어들기");
+        await page.WaitForAsync(Has(Said, "say-2"), "끼어든 말의 답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["q", "sleep", "say 1", "sleep", "say 2"], await TextsAsync(page, ".msg.user .body"));
+        page.AssertNoErrors();
+    }
+
+    // ---- 턴 끝 ----
+
+    [ReactFact]
+    public async Task TurnEnd_KeepsOldBubbles_AndRepeatsSameWords()
+    {
+        var room = app.Room("이어", ChatApp.User("q", 0), ChatApp.Conductor("first", 1));
+        ChatLines.Note(app, room, "맨 뒤 줄");
+        await using var page = await OpenAsync(room);
+        await page.EvalAsync("document.querySelector('.history .msg.conductor').dataset.mark = 'kept'");
+        await SendAsync(page, "say 3");
+        await SendAsync(page, "say 1");
+        await SendAsync(page, "say 1"); // 같은 말 두 번 — 하나로 합치거나 겹치지 않는다
+        await page.WaitForAsync($"[...document.querySelectorAll({Js(Said)})].filter(b => b.textContent.trim() === 'say-1').length === 3", "세 턴의 답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["first", "say-1", "say-2", "say-3", "say-1", "say-1"], await TextsAsync(page, ".msg.conductor .body"));
+        Assert.Equal(["q", "say 3", "say 1", "say 1"], await TextsAsync(page, ".msg.user .body"));
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('.history .msg.conductor').dataset.mark === 'kept'"));
+        // 맨 뒤 줄은 새 말 앞 제자리로 옮겨 하나만
+        Assert.True(await page.EvalAsync<bool>("(() => { const n = document.querySelectorAll('.system.note'); return n.length === 1 && n[0].previousElementSibling.dataset.mark === 'kept'; })()"));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task TurnEnd_MoreThanAPage_AndShorterRecord()
+    {
+        var room = app.Room("쪽 넘음", ChatApp.User("q", 0), ChatApp.Conductor("first", 1));
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "say 60");
+        await page.WaitForAsync(Has(Said, "say-60"), "새 말", ChatPage.TurnWait);
+        await OverAsync(page);
+        var said = await TextsAsync(page, Said);
+        Assert.Equal(said.Distinct(), said);
+        Assert.Equal("say-60", said[^1]);
+
+        var shrink = app.Room("줄어듦", ChatApp.User("q", 0), ChatApp.Conductor("old-1", 1), ChatApp.User("q2", 2), ChatApp.Conductor("old-2", 3));
+        await using var second = await OpenAsync(shrink);
+        await SendAsync(second, "shrink");
+        await second.WaitForAsync(Has(Said, "shrunk"), "다시 쓴 기록", ChatPage.TurnWait);
+        await OverAsync(second);
+        Assert.Equal(["shrunk"], await TextsAsync(second, ".msg.conductor .body"));
+        Assert.Equal(["q", "shrink"], await TextsAsync(second, ".msg.user .body"));
+        page.AssertNoErrors();
+        second.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Stop_KeepsMyWordsAndUnsavedText_UntilReopened()
+    {
+        var room = app.Room("중지", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "sleep");
+        await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
+        await ClickAsync(page, ".island-acts .btn", "중지");
+        await page.WaitForAsync("document.querySelector('.msg.unsaved')", "남긴 글", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["q", "sleep"], await TextsAsync(page, ".msg.user .body"));
+        await SendAsync(page, "say 1"); // 다음 턴은 그 아래
+        await page.WaitForAsync(Has(Said, "say-1"), "다음 답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["q", "sleep", "wait", "say 1", "say-1"], await TextsAsync(page, ".msg .body"));
+        page.AssertNoErrors();
+        await using var again = await OpenAsync(room);
+        Assert.Equal(["q", "say 1", "say-1"], await TextsAsync(again, ".msg .body"));
+    }
+
+    /// <summary>SSE가 끊긴 사이 끝난 턴 · 새로 시작한 턴이 다시 붙은 뒤 한 번씩만 보인다.</summary>
+    [ReactFact]
+    public async Task Reconnect_CatchesUpWithoutDuplicates()
+    {
+        var room = app.Room("다시 붙기", ChatApp.User("q", 0));
+        await using var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2"), 1440, 900, $"[data-room=\"{room.Id}\"]");
+        await page.EvalAsync("(() => { const Real = EventSource; window.EventSource = class extends Real { constructor(u) { super(u); window.es = this; } }; })()");
+        await ClickAsync(page, $"[data-room=\"{room.Id}\"]");
+        await page.WaitForAsync("document.querySelector('.history .msg') && window.es?.readyState === 1 && window.es.url.includes('/events/')", "붙음");
+        async Task Drop()
+        {
+            await page.EvalAsync("(() => { es.close(); es.onerror(); })()");
+            await page.WaitForAsync("document.querySelector('.hdr-sub.err')", "끊김 표시");
+        }
+        await Drop();
+        Assert.Null(Hub.Send(room.Id, "say 2"));
+        await page.WaitForAsync(Has(Said, "say-2"), "그 사이 끝난 턴", ChatPage.TurnWait);
+        Assert.Null(Hub.Send(room.Id, "sleep"));
+        await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "도는 턴", ChatPage.TurnWait);
+        await Drop();
+        await page.WaitForAsync("!document.querySelector('.hdr-sub.err')", "다시 붙음");
+        await page.EvalAsync("new Promise(r => setTimeout(r, 300))");
+        Assert.Equal(["q", "say 2", "say-1", "say-2", "sleep", "wait"], await TextsAsync(page, ".msg .body"));
+        Hub.Stop(room.Id);
+        await OverAsync(page);
+        Assert.Equal(["q", "say 2", "say-1", "say-2", "sleep", "wait"], await TextsAsync(page, ".msg .body"));
+        page.AssertNoErrors();
+    }
+
+    // ---- 진행 칸 ----
+
+    [ReactFact]
+    public async Task Live_BlocksNarrationAndAnswerOrder()
+    {
+        await using var ask = await OpenAsync(CommandRoom("질문 뒤 글"));
+        await SendAsync(ask, "asktext");
+        await ask.WaitForAsync("document.querySelector('.approve-card input, .approve-card [role=radio], .ask-card, [data-card]')", "질문", ChatPage.TurnWait);
+        var card = await ask.EvalAsync<string>("document.querySelector('[data-card]').dataset.card");
+        Assert.Null(Hub.Answer(app.Store.All().First(r => r.Title == "질문 뒤 글").Id, card, new Dictionary<string, string> { ["Which color?"] = "Blue" }));
+        await ask.WaitForAsync("[...document.querySelectorAll('.msg .body')].some(b => b.textContent === 'after')", "답 뒤의 글", ChatPage.TurnWait);
+        Assert.Equal(["asktext", "before", "Which color?Blue", "after"], await TextsAsync(ask, ".msg .body"));
+
+        await using var blocks = await OpenAsync(CommandRoom("글 블록"));
+        await SendAsync(blocks, "commit");
+        await blocks.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+        Assert.Equal("one\n\ntwo", await blocks.EvalAsync<string>("document.querySelector('.msg.conductor .body').textContent"));
+
+        await using var narrate = await OpenAsync(CommandRoom("요약"));
+        await SendAsync(narrate, "narrate");
+        await narrate.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+        Assert.Equal("middle summary", await narrate.EvalAsync<string>("document.querySelector('.msg.narration .body').textContent.trim()"));
+        Assert.Contains("요약", await narrate.EvalAsync<string>("document.querySelector('.msg.narration .who').textContent"));
+        foreach (var page in new[] { ask, blocks, narrate }) page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task ExternalRun_ShownMidTurnThenOnceInPlace_AndLateRecord()
+    {
+        await ChatLines.RunRecordAsync(app, "0a1b2c3d4e", "live external reply", DateTimeOffset.UtcNow.AddSeconds(5));
+        await using var page = await OpenAsync(CommandRoom("외부"));
+        await SendAsync(page, "runbubble");
+        await page.WaitForAsync(Has(".feed-in > .msg.external .body", "live external reply"), "진행 칸의 외부 응답", ChatPage.TurnWait);
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync(Has(".history .msg.external .body", "live external reply"), "기록의 외부 응답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Single(await TextsAsync(page, ".msg.external .body"));
+
+        await using var late = await OpenAsync(CommandRoom("늦은 외부"));
+        await SendAsync(late, "runlate");
+        await late.WaitForAsync(Has(Said, "after review"), "턴 끝", ChatPage.TurnWait);
+        await ChatLines.RunRecordAsync(app, "0f0e0d0c0b", "late external reply", DateTimeOffset.UtcNow.AddSeconds(-30));
+        await late.WaitForAsync(Has(".history .msg.external .body", "late external reply"), "늦게 온 응답", ChatPage.TurnWait);
+        Assert.Equal(["late external reply", "runlate", "after review"], await TextsAsync(late, ".msg .body")); // 시각으로 제자리에
+        page.AssertNoErrors();
+        late.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Subagent_LiveWordsThenFinal_SameAfterReopen()
+    {
+        var room = CommandRoom("서브");
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "subsay please");
+        await page.WaitForAsync("document.querySelector('.approve-card')", "서브에이전트 카드", ChatPage.TurnWait);
+        Assert.Equal(["apples are red"], await TextsAsync(page, ".live-sub .sub-line"));
+        await using var again = await OpenAsync(room, ".live-sub .sub-line");
+        Assert.Equal(["apples are red"], await TextsAsync(again, ".live-sub .sub-line"));
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync("document.querySelector('.live-sub.sub-done .body')?.textContent === 'FINAL apples'", "최종 답", ChatPage.TurnWait);
+        await page.WaitForAsync("document.querySelector('.approve-card')", "지휘자 카드", ChatPage.TurnWait);
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync("!document.querySelector('.live-sub')", "진행 칸 정리", ChatPage.TurnWait);
+        page.AssertNoErrors();
+        again.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task BackgroundJob_LineWhileRunning_ThenAutomaticTurn()
+    {
+        var room = CommandRoom("백그라운드");
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "bgbash");
+        await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync("document.querySelector('.bg-wait')?.textContent.includes('Run job')", "도는 작업 줄", ChatPage.TurnWait);
+        await page.WaitForAsync("!document.querySelector('.bg-wait')", "끝난 뒤 줄 사라짐", ChatPage.TurnWait);
+        await OverAsync(page);
+        page.AssertNoErrors();
+    }
+
+    // ---- 기록 ----
+
+    [ReactFact]
+    public async Task Record_AnchorsHeadingsNotesSubagents()
+    {
+        var opened = app.Store.Create("ws", PermissionLevel.Read, "opus", "열린 방");
+        var room = app.Room("기록", ChatApp.User("q", 0), ChatApp.Conductor("# text\n\n위 말풍선", 1), ChatApp.User("q2", 2),
+            ChatApp.Conductor("# text\n\n[제목으로](#text) [없는 곳](#nowhere)", 3), ChatLines.Agent("fg", "Explore", "find files", 4),
+            ChatLines.Result("fg", "[Subagent hand-back] x. The report follows:\n  찾은 파일 둘\nagentId: a1\n<usage>u</usage>", 5));
+        Hub.NoteRoomOpened(room.Id, opened.Id, "열린 방");
+        await using var page = await OpenAsync(room);
+        Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('#text').length")); // 답의 '# text' 제목이 입력칸을 가리지 않는다
+        await page.EvalAsync("window.into = []; Element.prototype.scrollIntoView = function () { window.into.push(this); }");
+        await ClickAsync(page, ".history a[href=\"#md-text\"]");
+        await ClickAsync(page, ".history a[href=\"#md-nowhere\"]");
+        Assert.True(await page.EvalAsync<bool>("window.into.length === 1 && window.into[0].closest('.msg') === document.querySelector('a[href=\"#md-text\"]').closest('.msg') && location.hash === ''"));
+        Assert.Equal(["Explore"], await TextsAsync(page, ".msg.subagent .who b"));
+        Assert.Contains("새 방 '열린 방'을 열었습니다", await page.EvalAsync<string>("document.querySelector('.system.note').textContent"));
+        await ClickAsync(page, ".note-room");
+        await page.WaitForAsync($"location.pathname === '/v2/room/{opened.Id}' && document.querySelector('.hdr-title').textContent === '열린 방'", "열린 방으로");
+        page.AssertNoErrors();
+    }
+
+    [ReactTheory]
+    [InlineData(1440)]
+    [InlineData(480)]
+    public async Task Embeds_OnlyInConductorBubbles_LikeOldScreen(int width)
+    {
+        static string Block(string kind, string text) => $"```{kind}\n{text}\n```";
+        var room = app.Room("꾸미기 " + width, ChatApp.User(Block("widget", "<b>from user</b>"), 0), ChatApp.Conductor(Block("widget", "<div style=\"height:300px\"></div>"), 1),
+            ChatApp.Conductor(Block("mermaid", "flowchart LR\n  A[시작] --> B[끝]"), 2), ChatApp.Conductor(Block("mermaid", "flowchart LR\n  A -->"), 3),
+            ChatApp.Conductor(Block("slides", "{\"title\":\"Deck\",\"slides\":[{\"title\":\"One\",\"body\":\"hello\"}]}"), 4),
+            ChatApp.Conductor(Block("chart", "{\"type\":\"bar\",\"data\":{\"labels\":[\"a\"],\"datasets\":[{\"label\":\"n\",\"data\":[1]}]}}"), 5));
+        await using var page = await OpenAsync(room, width: width);
+        await page.WaitForAsync("document.querySelector('iframe.slides-frame') && document.querySelector('iframe.mermaid-frame') && document.querySelector('.widget.mermaid .widget-note')", "틀");
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.msg.user .widget, .msg.user iframe')"));
+        Assert.Equal("", await page.EvalAsync<string>("document.querySelector('iframe.widget-frame').getAttribute('sandbox')")); // 누르기 전에는 스크립트 없음
+        await page.EvalAsync("(() => { const b = document.querySelector('.widget-run'); b.scrollIntoView(); b.click(); })()");
+        Assert.Equal("allow-scripts", await page.EvalAsync<string>("document.querySelector('iframe.widget-frame').getAttribute('sandbox')"));
+        await page.WaitForAsync("document.querySelector('iframe.widget-frame').style.height === '316px'", "위젯 높이");
+        // 턴이 끝나 기록을 다시 받아도 돌던 위젯은 그대로다
+        await page.EvalAsync("document.querySelector('iframe.widget-frame').dataset.mark = 'kept'");
+        await SendAsync(page, "say 1");
+        await page.WaitForAsync(Has(Said, "say-1"), "새 말", ChatPage.TurnWait);
+        Assert.True(await page.EvalAsync<bool>("(() => { const f = document.querySelector('iframe.widget-frame'); return f.dataset.mark === 'kept' && f.getAttribute('sandbox') === 'allow-scripts'; })()"));
+        Assert.True(await page.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>위로 올리면 앞 쪽을 이어 받고 보던 말이 그 자리에 있다. 검색 결과를 누르면 멀리 있는 말까지 받아 보인다.</summary>
+    [ReactFact]
+    public async Task OlderPages_KeepPlace_SearchJumpsToLine()
+    {
+        var room = app.Room("긴 방", [.. Enumerable.Range(0, 200).Select(i => i % 2 == 0 ? ChatApp.User($"물음 {i}", i) : ChatApp.Conductor(i == 21 ? "찾을낱말 여기" : $"답 {i}", i))]);
+        await using var page = await OpenAsync(room);
+        Assert.True(await page.EvalAsync<bool>("(() => { const f = document.querySelector('.feed'); return f.scrollTop + f.clientHeight >= f.scrollHeight - 2; })()")); // 맨 아래에서 연다
+        await page.EvalAsync("(() => { const f = document.querySelector('.feed'); f.scrollTop = 200; const top = f.getBoundingClientRect().top; " +
+            "window.seen = [...document.querySelectorAll('.history > *')].find(e => e.getBoundingClientRect().bottom > top); window.at = seen.getBoundingClientRect().top; })()");
+        await page.WaitForAsync("document.querySelectorAll('.history .msg').length >= 100", "앞 쪽");
+        Assert.InRange(await page.EvalAsync<double>("Math.abs(seen.getBoundingClientRect().top - at)"), 0, 2);
+
+        await TypeAsync(page, ".search", "찾을낱말");
+        await page.WaitForAsync(Count(".hit-row", 1), "검색 결과");
+        await ClickAsync(page, ".hit-row");
+        await page.WaitForAsync("document.querySelector('.hit')?.textContent.includes('찾을낱말 여기')", "그 말 표시");
+        Assert.True(await page.EvalAsync<bool>("(() => { const r = document.querySelector('.hit').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; })()"));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Read_MarksLastLineWhenAtBottom()
+    {
+        var room = app.Room("읽음", ChatApp.User("q", 0), ChatApp.Conductor("a", 1));
+        app.Store.Update(room.Id, r => r with { ReadUpTo = 0 });
+        await using var page = await OpenAsync(room);
+        for (var i = 0; i < 100 && app.Store.Get(room.Id)!.ReadUpTo != 2; i++) await Task.Delay(50);
+        Assert.Equal(2, app.Store.Get(room.Id)!.ReadUpTo);
+        page.AssertNoErrors();
+    }
+
+    /// <summary>갖가지 말풍선 · 입력칸이 어느 너비에서도 가로로 넘치지 않는다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
+    [ReactFact]
+    public async Task Layout_FitsEveryWidth()
+    {
+        var room = app.Room("대화 모양 보기", ChatApp.User("목록이랑 표로 정리해 줘", 0), ChatApp.Tool("Read", new() { ["file_path"] = "src/very/long/path/to/some/File.cs" }, 1),
+            ChatApp.Conductor("## 정리\n\n**세 가지**입니다.\n\n- 하나 `code`\n- 둘\n\n| 이름 | 값 | 설명 |\n|---|---|---|\n| a | 1 | " + string.Concat(Enumerable.Repeat("긴 설명 ", 30)) + "|\n\n```cs\nvar text = \"" + new string('x', 200) + "\";\n```", 2),
+            ChatLines.Ask("어느 쪽?", 3), ChatLines.Result("t3", "ok", 4, ChatLines.Answers("어느 쪽?", "파랑")), ChatApp.Conductor("파랑으로 합니다. " + new string('y', 300), 5),
+            ChatLines.Agent("fg", "Explore", "find files", 6), ChatLines.Result("fg", "[Subagent hand-back] x. The report follows:\n  찾은 파일 둘\nagentId: a1\n<usage>u</usage>", 7));
+        ChatLines.Note(app, room, "백그라운드 작업 1개를 정리했습니다");
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "sleep");
+        await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
+        await SendAsync(page, "다음에 할 말");
+        await page.WaitForAsync(Count(".queued", 1), "기다리는 말");
+        await ClickAsync(page, ".history .msg.conductor .reply");
+        await TypeAsync(page, "#text", "쓰는 중인 글\n둘째 줄");
+        var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
+        foreach (var width in new[] { 1440, 1000, 380 })
+        {
+            await page.ResizeAsync(width, 900);
+            await page.WaitForAsync($"innerWidth === {width}", "너비");
+            var outside = await page.EvalAsync<string>("[...document.querySelectorAll('.feed .bubble, .system, .island, .island-acts .btn, .queue, .tag')].filter(e => { const r = e.getBoundingClientRect(); " +
+                "const m = document.querySelector('.main').getBoundingClientRect(); return r.width && (r.left < m.left || r.right > m.right + 1); }).map(e => e.className + ' ' + e.textContent.slice(0, 40)).join('|')");
+            Assert.True(outside == "", $"{width}: 대화 칸 밖 {outside}");
+            Assert.True(await page.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.feed').scrollWidth <= document.querySelector('.feed').clientWidth"), $"{width}: 가로로 넘침");
+            if (shots is null) continue;
+            await page.ScreenshotAsync(Path.Combine(shots, $"chat-{width}.png"));
+            await page.EvalAsync("document.querySelector('.feed').scrollTop = 0");
+            await page.ScreenshotAsync(Path.Combine(shots, $"chat-top-{width}.png"));
+        }
+        Hub.Stop(room.Id);
+        page.AssertNoErrors();
+    }
+
+    // ---- 머리 ----
+
+    [ReactFact]
+    public async Task Header_RenameForkTrashRestoreAndSwitch()
+    {
+        var room = app.Store.Create("ws", PermissionLevel.App, "opus", "옛 이름");
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync("document.querySelector('.hdr .menu')", "방 메뉴");
+        await page.EvalAsync("window.confirm = () => true");
+        await page.EvalAsync("document.querySelector('.hdr-title').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+        await page.WaitForAsync("document.activeElement?.matches('.rename')", "이름 칸");
+        await TypeAsync(page, ".rename", "새 이름");
+        await page.EvalAsync("document.querySelector('.rename').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
+        await page.WaitForAsync("document.querySelector('.hdr-title')?.textContent === '새 이름' && document.querySelector('.room.on .r-name')?.textContent === '새 이름'", "바뀐 이름");
+
+        await ClickAsync(page, ".switch-chip", "계획 먼저");
+        await page.WaitForAsync("[...document.querySelectorAll('.switch-chip')].find(b => b.textContent === '계획 먼저').getAttribute('aria-checked') === 'true'", "켜짐");
+        for (var i = 0; i < 100 && !app.Store.Get(room.Id)!.PlanNext; i++) await Task.Delay(50);
+        Assert.True(app.Store.Get(room.Id)!.PlanNext);
+
+        async Task Menu(string item)
+        {
+            await ClickAsync(page, ".hdr .menu > .btn");
+            await page.WaitForAsync("document.querySelector('.hdr .menu-items')", "메뉴");
+            await ClickAsync(page, ".hdr .menu-items button", item);
+        }
+        await Menu("휴지통으로");
+        await page.WaitForAsync("location.pathname === '/v2'", "방을 나옴");
+        Assert.NotNull(app.Store.Get(room.Id)!.DeletedAt);
+        await page.EvalAsync("history.back()");
+        await page.WaitForAsync("document.querySelector('.banner.warn')?.textContent.includes('휴지통에 있는 방')", "휴지통 안내");
+        await ClickAsync(page, ".banner .btn", "되살리기");
+        await page.WaitForAsync("!document.querySelector('.banner.warn')", "되살림");
+        Assert.Null(app.Store.Get(room.Id)!.DeletedAt);
+        page.AssertNoErrors();
+
+        var source = app.Room("갈래 원본", ChatApp.User("q", 0), ChatApp.Conductor("a", 1));
+        await using var second = await OpenAsync(source);
+        await second.WaitForAsync("document.querySelector('.hdr .menu')", "방 메뉴");
+        await second.EvalAsync("window.confirm = () => true");
+        await ClickAsync(second, ".hdr .menu > .btn");
+        await second.WaitForAsync("document.querySelector('.hdr .menu-items')", "메뉴");
+        await ClickAsync(second, ".hdr .menu-items button", "방 복제 (갈래)");
+        await second.WaitForAsync("document.querySelector('.banner')?.textContent.includes('갈래 방')", "갈래 안내");
+        second.AssertNoErrors();
+    }
+}

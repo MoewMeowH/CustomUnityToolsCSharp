@@ -1,8 +1,15 @@
+using System.Text.Json;
+using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat.Pages;
+
+/// <summary>검색 결과 하나 (JSON). Line · Who가 없으면 방 이름에서 찾은 것.</summary>
+public sealed record SearchHitJson(string RoomId, string Title, int? Line, string? Who, DateTimeOffset? At, string Snippet);
+
+public sealed record SearchJson(IReadOnlyList<SearchHitJson> Hits, int Max, int MaxQuery);
 
 /// <summary>
 /// 방을 고르지 않은 첫 화면: 왼쪽 방 목록 + 오른쪽 새 방 만들기.
@@ -70,6 +77,19 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
     {
         Response.Headers.CacheControl = "no-store";
         return Partial("_SearchResults", list.Search(q ?? ""));
+    }
+
+    /// <summary>검색 (React 화면, JSON). 찾는 규칙은 위와 같다.</summary>
+    public IActionResult OnGetSearchJson(string? q, [FromServices] ProfileView profiles)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return new JsonResult(new SearchJson([.. list.Search(q ?? "").Select(h => new SearchHitJson(h.RoomId, h.Title, h.Line, h.Line is null ? null : h.Speaker switch
+        {
+            ChatSpeaker.Subagent => profiles.SubName(h.Name),
+            ChatSpeaker.User => profiles.UserName,
+            ChatSpeaker.Conductor => profiles.ConductorName,
+            _ => "안내",
+        }, h.At, h.Snippet))], RoomList.SearchMax, RoomList.QueryMax), JsonSerializerOptions.Web);
     }
 
     /// <summary>휴지통에서 되살리기 (휴지통 화면의 단추, 양식 POST).</summary>

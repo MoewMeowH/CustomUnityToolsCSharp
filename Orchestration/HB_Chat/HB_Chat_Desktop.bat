@@ -42,7 +42,7 @@ if not errorlevel 1 (
 )
 
 :build
-call :build_if_free "%CHAT_PORT%" "%CHAT_PROJ%" "chat server"
+call :build_if_free "%CHAT_PORT%" "%CHAT_PROJ%" "chat server" "%~dp0src\HB.Chat.Web\build.cmd"
 if errorlevel 1 goto :fail
 call :build_if_free "%DASH_PORT%" "%DASH_PROJ%" "dashboard"
 if errorlevel 1 goto :fail
@@ -88,7 +88,8 @@ rem Both ports: a server still closing would look "in use" and not be rebuilt.
 powershell -NoProfile -Command "for ($i = 0; $i -lt 20 -and (Get-NetTCPConnection -State Listen -LocalPort %CHAT_PORT%,%DASH_PORT% -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }" >nul 2>nul
 goto :build
 
-rem %1 = port, %2 = project, %3 = name. Skips the build when something already listens on the port.
+rem %1 = port, %2 = project, %3 = name, %4 = screen build (optional, a failure only warns).
+rem Skips the build when something already listens on the port.
 :build_if_free
 powershell -NoProfile -Command "if (Get-NetTCPConnection -State Listen -LocalPort %~1 -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >nul 2>nul
 if not errorlevel 1 (
@@ -99,6 +100,7 @@ if not exist "%~2" (
     echo [ERROR] Project not found: %~2
     exit /b 1
 )
+if not "%~4"=="" call "%~4"
 echo [Build] %~3...
 dotnet build "%~2" -c %CONFIGURATION% --nologo -v q
 exit /b %errorlevel%

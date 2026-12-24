@@ -1,0 +1,114 @@
+import { memo, type ReactNode } from "react";
+import type { ChipJson, MessageJson, PersonJson } from "../api-types";
+import { roomUrl } from "../shared/api";
+import { clock, fullTime } from "../shared/format";
+import { Html } from "./Body";
+
+export function Avatar({ who }: { who: PersonJson }) {
+  return (
+    <span className="avatar" title={who.source ?? undefined} style={who.color && !who.image ? { background: who.color } : undefined}>
+      {who.image && <img src={who.image} alt="" />}
+      <span className="avatar-letter">{who.letter}</span>
+    </span>
+  );
+}
+
+export const Chips = ({ chips }: { chips: ChipJson[] }) => chips.map((c, i) => (
+  <span key={i} className={c.count === 0 ? "chip older-chips" : "chip"}>{c.count > 1 ? `${c.label} ×${c.count}` : c.label}</span>
+));
+
+interface BubbleProps { cls: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; link?: string | null; children: ReactNode }
+
+/** 말풍선 틀: 아바타 · 이름 줄 · 내용. data-line은 세션 기록에 자기 줄이 있는 말에만 단다 (검색 결과로 갈 자리). */
+export function Bubble({ cls, who, name, note, at, line, reply, link, children }: BubbleProps) {
+  return (
+    <div className={`msg ${cls}`} data-line={line ?? undefined}>
+      <Avatar who={who} />
+      <div className="bubble">
+        <div className="who">
+          <b title={who.source ?? undefined}>{name ?? who.name}</b>
+          {note}
+          {at && <span className="when">{fullTime(at)}</span>}
+          {link && <a href={link} target="_blank" rel="noopener" title="호출 상세 (대시보드)">호출 상세</a>}
+          {reply && <button type="button" className="reply" title="이 말에 답장 (인용)">답장</button>}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export const NarrationNote = () => <span className="detail" title="서버가 요약한 중간 글 — 지휘자가 쓴 원문이 아닙니다">요약</span>;
+
+/** 가운데 작은 줄. */
+function Line({ m, cls = "", children }: { m: MessageJson; cls?: string; children: ReactNode }) {
+  return <div className={`system ${cls}`}>{children}{m.at && <span className="when">{clock(m.at)}</span>}</div>;
+}
+
+const Long = ({ m, label }: { m: MessageJson; label: string }) => m.fold
+  ? <details className="long"><summary>{label} 펼치기 ({m.chars.toLocaleString()}자)</summary><Html className="body" html={m.html ?? ""} /></details>
+  : <Html className="body" html={m.html ?? ""} />;
+
+/** 세션 기록의 한 줄. 누르기(답장 · 복사 · 그림 · 방 열기)는 대화 칸이 한곳에서 받는다. */
+export const Message = memo(function Message({ m, room }: { m: MessageJson; room: string }) {
+  switch (m.kind) {
+    case "tools": return <div className="tools"><Chips chips={m.chips ?? []} /></div>;
+    case "stopped": return <div className="system" data-line={m.line}><span>중지된 턴</span>{m.at && <span className="when">{clock(m.at)}</span>}</div>;
+    case "system": return <div className="system" data-line={m.line}><Html className="body" html={m.html ?? ""} />{m.at && <span className="when">{clock(m.at)}</span>}</div>;
+    case "run-start":
+      return (
+        <Line m={m} cls="run-start">
+          <Html className="body" html={m.html ?? ""} /><span>{m.detail}</span>
+          {m.link && <a href={m.link} target="_blank" rel="noopener">호출 상세</a>}
+        </Line>
+      );
+    case "declined": return <Line m={m}><span title={m.detail ?? undefined}>질문에 답하지 않음 — {m.text}</span></Line>;
+    case "note": {
+      const shot = m.shot && roomUrl(room, `Shot&name=${encodeURIComponent(m.shot)}`);
+      return (
+        <Line m={m} cls={m.failed ? "note denied" : "note"}>
+          <span className="body">{m.text}</span>
+          {m.room && <OpenRoom id={m.room} />}
+          {shot && <a className="note-shot" href={shot}><img src={shot} alt="지휘자 브라우저 스크린샷" loading="lazy" /></a>}
+        </Line>
+      );
+    }
+    case "answer":
+      return (
+        <Bubble cls="user answer" who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply>
+          <div className="body"><Answers list={(m.answers ?? []).map((a) => [a.question, a.answer ?? "(답 글을 읽지 못함)"])} /></div>
+        </Bubble>
+      );
+    case "run":
+      return (
+        <Bubble cls={`${m.class}${m.failed ? " error" : ""}`} who={m.who!} note={<span className="detail">{m.detail}</span>} at={m.at} link={m.link}>
+          <Long m={m} label="응답" />
+          {m.sticker && <Html className="sticker-box" html={m.sticker} />}
+        </Bubble>
+      );
+    case "subagent":
+      return (
+        <Bubble cls={m.interim ? "subagent interim" : "subagent"} who={m.who!} at={m.at} line={m.line} note={
+          <>
+            <span className="detail">{m.detail}</span>
+            {m.interim && <span className="detail" title="서브에이전트가 자기 백그라운드 작업을 남기고 멈춰 낸 보고 — 그 작업이 끝나면 다시 보고할 수 있습니다">중간 보고</span>}
+          </>
+        }>
+          <Long m={m} label="답" />
+        </Bubble>
+      );
+    default:
+      return (
+        <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply>
+          {m.chips && <div className="chips"><Chips chips={m.chips} /></div>}
+          <Html className="body" html={m.html ?? ""} />
+        </Bubble>
+      );
+  }
+});
+
+export const Answers = ({ list }: { list: [string, string | undefined][] }) => list.map(([q, a]) => (
+  <div key={q}><div className="answer-q">{q}</div><div className="answer-a">{a}</div></div>
+));
+
+export const OpenRoom = ({ id }: { id: string }) => <a className="note-room" href={`/v2/room/${encodeURIComponent(id)}`} data-open={id}>열기</a>;

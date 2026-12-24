@@ -1,0 +1,32 @@
+/* 승인 카드 */
+.approve-card { border: 1px solid var(--border-strong); border-left: 3px solid var(--ochre); border-radius: var(--radius-md); background: var(--bg-surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.approve-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 13px; font-weight: 700; color: var(--ochre); }
+.left { font-weight: 500; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.approve-cmd, .plan-text { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-code); border: 1px solid var(--border); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approve-cmd { font-family: var(--mono); font-size: 12px; max-height: 240px; }
+.plan-text { max-height: 50vh; }
+.desc { font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.warn-line { font-size: 12.5px; color: var(--ochre); overflow-wrap: anywhere; }
+.warn-line ul { margin: 4px 0 0; padding-left: 18px; }
+.error-line { font-size: 12.5px; color: var(--rose); overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.deny-box { flex: 1 1 260px; display: flex; gap: 6px; }
+.reason { flex: 1; }
+.trust-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 14px; border-radius: var(--radius-sm); background: var(--ochre-soft); }
+.done-line { font-size: 12.5px; color: var(--sage); padding: 2px 14px; overflow-wrap: anywhere; }
+.done-line.denied { color: var(--text-muted); }
+.approve-card fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.approve-card summary { cursor: pointer; font-size: 12.5px; }
+.question { display: flex; flex-direction: column; gap: 4px; }
+.question legend { padding: 0; margin-bottom: 4px; font-weight: 600; overflow-wrap: anywhere; }
+.opt { display: flex; align-items: baseline; gap: 8px; font-size: 13px; cursor: pointer; }
+.question .opt { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elevated); overflow-wrap: anywhere; }
+.question .opt:hover { background: var(--bg-hover); }
+.question .opt:has(:checked) { border-color: var(--accent); }
+.mode-rows, .room-fields { display: flex; flex-direction: column; gap: 6px; }
+.mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mode-roles { min-width: 90px; font-size: 12.5px; font-weight: 600; }
+.room-field { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.room-field textarea { max-height: 260px; resize: vertical; }
+.wait-bar { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 18px; border: 0; border-top: 1px solid var(--ochre); background: var(--ochre-soft); color: var(--ochre); font-size: 12.5px; text-align: left; cursor: pointer; }
+.wait-bar span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

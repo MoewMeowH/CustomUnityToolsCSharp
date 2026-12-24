@@ -296,6 +296,17 @@ public sealed class RoomConnectionTests : IDisposable
         Assert.Null(probe.Last(Room, "x"));
     }
 
+    /// <summary>오류 글에 헤더 · 환경 변수 값이 그대로 나오지 않는다 (SDK는 넣지 못한 헤더의 값을 적는다).</summary>
+    [Fact]
+    public async Task Probe_ErrorHidesSecretValues()
+    {
+        var entry = new JsonObject { ["url"] = "http://127.0.0.1:9/mcp", ["headers"] = new JsonObject { ["bad name"] = "Bearer SECRET-TOKEN" } };
+        var result = await new McpProbe().ProbeAsync(Room, "x", entry, Ws, CancellationToken.None);
+        Assert.Contains("bad name", result!.Error); // 까닭은 남는다
+        Assert.Contains("(가림)", result.Error);
+        Assert.DoesNotContain("SECRET", result.Error);
+    }
+
     [Fact]
     public async Task Probe_Unauthorized_IsLoginNotFailure()
     {

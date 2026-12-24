@@ -1,0 +1,30 @@
+.app { display: flex; height: 100dvh; overflow: hidden; position: relative; }
+
+/* 좁은 창: 곁칸(1120px) · 방 목록(760px)이 겹쳐 열린다 */
+.shade { display: none; }
+@media (max-width: 1120px) {
+  .dock-host, .dock-host.wide { position: absolute; inset: 0 0 0 auto; width: min(560px, 100%); z-index: 3; box-shadow: -8px 0 24px rgba(0, 0, 0, .3); }
+  .shade.dock { display: block; }
+  .shade { position: absolute; inset: 0; z-index: 2; border: 0; padding: 0; background: rgba(0, 0, 0, .45); }
+}
+@media (max-width: 760px) {
+  .sidebar { position: absolute; inset: 0 auto 0 0; width: min(300px, 86%); z-index: 3; display: none; }
+  .list-open .sidebar { display: flex; }
+  .shade.list { display: block; }
+  .btn.list-btn { display: inline-flex; }
+}
+/* 배지 둘(기다림 · 다른 방)까지 한 줄에 들어가지 않는 너비 — 제목을 윗줄로 */
+@media (max-width: 560px) {
+  .hdr { flex-wrap: wrap; }
+  .hdr-text { flex-basis: 100%; order: -1; }
+  .hdr > .avatar { display: none; }
+}
+@media (max-width: 420px) {
+  .hdr { padding: 6px 10px; gap: 5px; }
+  .hdr .btn { padding: 5px 8px; }
+  .feed { padding: 10px; }
+}
+/* 머리의 모델 · 컨텍스트는 자리가 있을 때만 (곁칸 방 정보에도 있다) */
+.hdr { container-type: inline-size; position: relative; z-index: 2; }
+@container (max-width: 900px) { .hdr-facts > :not(.badge) { display: none; } }
+@container (max-width: 620px) { .hdr-facts { display: none; } }

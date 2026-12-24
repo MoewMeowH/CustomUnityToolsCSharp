@@ -74,15 +74,12 @@
     // 같은 말 앞(· 맨 뒤)의 외부 실행 말풍선 · 질문 답 · 방 기록 줄(승인 결과 · 정리 표시)을 시각 차례로
     void Placed(IReadOnlyList<RunBubble> runs, IReadOnlyList<ChatAnswer> answers, IReadOnlyList<RoomNote> notes, bool trailing = false)
     {
-        var waiting = new Queue<RoomNote>(notes);
-        foreach (var (run, answer) in AnswerPlacement.Merge(runs, answers))
+        foreach (var (run, answer, note) in AnswerPlacement.Merge(runs, answers, notes))
         {
-            var at = run?.At ?? answer!.Timestamp;
-            while (waiting.Count > 0 && at is { } t && waiting.Peek().At <= t) NoteLine(waiting.Dequeue(), trailing);
             if (run is not null) RunBubbleList([run], trailing);
-            else AnswerList([answer!], trailing);
+            else if (answer is not null) AnswerList([answer], trailing);
+            else NoteLine(note!, trailing);
         }
-        while (waiting.Count > 0) NoteLine(waiting.Dequeue(), trailing);
     }
 
     // 방 기록 줄: 가운데 작은 줄. trailing은 다른 맨 뒤 항목처럼 run-trailing — 새 말 받기 조각이 바꿔 끼운다

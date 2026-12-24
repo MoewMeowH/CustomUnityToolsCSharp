@@ -40,6 +40,9 @@ if not exist "%PROJ_DIR%\HB.Chat.csproj" (
     exit /b 1
 )
 
+rem The new screen is optional for now: a missing Node or a failed build only warns.
+call "%~dp0src\HB.Chat.Web\build.cmd"
+
 echo [Build] HB Chat...
 dotnet build "%PROJ_DIR%\HB.Chat.csproj" -c %CONFIGURATION% --nologo -v q
 if errorlevel 1 (
