@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -6,14 +7,33 @@ namespace HB.Chat;
 /// <summary>shell-start · snapshot: 사용자가 '!'로 직접 돌리는 명령 (화면 말풍선, Output = 지금까지 보낸 출력).</summary>
 public sealed record ShellView(string Command, DateTimeOffset StartedAt, string Output);
 
+/// <summary>'!' 명령이 방에 바라는 것 (<see cref="RoomHub"/>가 준다).</summary>
+internal interface IShellRooms
+{
+    /// <summary>이 방에서 명령을 돌릴 수 없는 까닭. 돌릴 수 있으면 null.</summary>
+    string? WhyNoShell(string roomId);
+
+    /// <summary>방 잠금 안에서 상태를 바꾸고 그 알림을 화면에 보낸다 — snapshot과 어긋나지 않게.</summary>
+    void InRoom(string roomId, Func<LiveEvent> change);
+
+    /// <summary>결과를 지휘자에게 보낸다 (답하는 중이면 기다리는 말로). 오류 문구(null이면 받음).</summary>
+    string? Send(string roomId, string text);
+
+    void Notice(string roomId, string text);
+}
+
 /// <summary>
 /// 채팅창 '!' 명령 (결정 "출력을 전부 지휘자에게 바로 보내줘 … Claude terminal 처럼"): 사용자가 친 명령을 앱이 방 작업 폴더에서 cmd로 돌리고,
 /// 끝나면 결과를 CLI bash 모드와 같은 꼴(&lt;bash-input&gt; · &lt;bash-stdout&gt;)의 사용자 말 하나로 지휘자에게 보낸다.
 /// stream-json에는 bash 모드가 없다 — '!…' 말은 그대로 모델에게 간다 (CLI 2.1.316 실측 2026-11-04).
 /// 사람이 친 명령이라 승인 카드는 없다 (결정 "모든 단계"). 받는 길은 화면 처리기(OnPostShell)뿐 — room_open 글은 여기로 오지 않는다.
 /// </summary>
-public sealed partial class RoomHub
+internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?> log) : IDisposable
 {
+    /// <summary>도는 명령 (방마다 하나). 없애기는 방 잠금 안에서 — 알림과 같은 때.</summary>
+    private readonly ConcurrentDictionary<string, ShellRun> _runs = new(StringComparer.Ordinal);
+    private volatile bool _disposed;
+
     /// <summary>승인 기록의 도구 이름 (감사용 — 기록 화면에는 결과 말로 보인다).</summary>
     public const string ShellTool = "! 명령";
 
@@ -190,56 +210,59 @@ public sealed partial class RoomHub
     /// '!' 명령 시작 (화면 처리기에서만). 방마다 하나씩 — 도는 중(띄우는 중 포함)이면 거절. Claude가 답하는 중이어도 돌고, 결과 말은 큐에 들어간다.
     /// 자리만 잠금 안에서 잡고 프로세스는 잠금 밖에서 띄운다 (C7).
     /// </summary>
-    public string? RunShell(string roomId, string command, string workspace)
+    public string? Run(string roomId, string command, string workspace)
     {
         if (Terminals.WhyBadCommand(command) is { } bad) return bad;
         if (_disposed) return "앱이 끝나는 중입니다."; // C6
-        if (store.Get(roomId) is not { } room) return "없는 방입니다.";
-        if (room.DeletedAt is not null) return "휴지통에 있는 방입니다.";
+        if (rooms.WhyNoShell(roomId) is { } why) return why;
         if (!Directory.Exists(workspace)) return "작업 폴더가 없습니다.";
-        var live = _rooms.GetOrAdd(roomId, id => new Live(id));
         var run = new ShellRun(command);
-        lock (live.Gate)
-        {
-            if (live.Shell is not null) return "앞 '!' 명령이 아직 돕니다 — 끝나거나 [중지]한 뒤 보내세요.";
-            live.Shell = run;
-        }
+        if (!_runs.TryAdd(roomId, run)) return "앞 '!' 명령이 아직 돕니다 — 끝나거나 [중지]한 뒤 보내세요.";
         PipedProcess process;
         try { process = PipedProcess.Start(command, workspace, ShellEnv); }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
-            lock (live.Gate) if (live.Shell == run) live.Shell = null;
+            _runs.TryRemove(roomId, out _);
             return $"명령을 띄우지 못했습니다: {ex.Message}";
         }
         lock (run.Sync) run.Process = process;
         // 띄우는 사이 중지 · 앱 종료면 바로 끈다 (결과는 그대로 따라간다)
         if (run.Stopped || _disposed) process.Kill();
-        lock (live.Gate) Broadcast(live, new LiveEvent("shell-start") { Shell = new ShellView(command, run.StartedAt, "") });
-        _ = Task.Run(() => FollowShellAsync(roomId, live, run, process));
+        rooms.InRoom(roomId, () => new LiveEvent("shell-start") { Shell = new ShellView(command, run.StartedAt, "") });
+        _ = Task.Run(() => FollowAsync(roomId, run, process));
         return null;
     }
 
     /// <summary>[중지]: 도는 '!' 명령을 프로세스 트리째 끈다. 결과(지금까지 출력 + 중지)는 그대로 지휘자에게 간다.</summary>
-    public bool StopShell(string roomId)
+    public bool Stop(string roomId)
     {
-        if (!_rooms.TryGetValue(roomId, out var live)) return false;
-        ShellRun? run;
-        lock (live.Gate) run = live.Shell;
-        if (run is null) return false;
-        run.Stopped = true;
-        PipedProcess? process;
-        lock (run.Sync) process = run.Process;
-        process?.Kill(); // 띄우는 중이면 RunShell이 Stopped를 보고 끈다
+        if (!_runs.TryGetValue(roomId, out var run)) return false;
+        Stop(run);
         return true;
     }
 
-    private async Task FollowShellAsync(string roomId, Live live, ShellRun run, PipedProcess process)
+    private static void Stop(ShellRun run)
+    {
+        run.Stopped = true;
+        PipedProcess? process;
+        lock (run.Sync) process = run.Process;
+        process?.Kill(); // 띄우는 중이면 Run이 Stopped를 보고 끈다
+    }
+
+    /// <summary>앱을 끌 때: 도는 명령을 모두 끈다.</summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        foreach (var run in _runs.Values) Stop(run);
+    }
+
+    private async Task FollowAsync(string roomId, ShellRun run, PipedProcess process)
     {
         void Flush()
         {
             string chunk;
             lock (run.Sync) chunk = run.TakeUnsent();
-            if (chunk.Length > 0) Post(roomId, () => new LiveEvent("shell-output") { Text = chunk });
+            if (chunk.Length > 0) rooms.InRoom(roomId, () => new LiveEvent("shell-output") { Text = chunk });
         }
 
         var pump = process.PumpAsync((index, bytes) =>
@@ -288,23 +311,23 @@ public sealed partial class RoomHub
             : code is 0 ? null
             : code is { } c ? $"종료 코드 {c}" : "종료 코드 모름";
         var state = $"{ending ?? "종료 0"}, {took.TotalSeconds:0.0}초";
-        lock (live.Gate)
+        rooms.InRoom(roomId, () =>
         {
-            if (live.Shell == run) live.Shell = null;
-            Broadcast(live, new LiveEvent("shell-end") { Text = $"! {run.Command} ({state})", Detail = state, Ok = ending is null });
-        }
+            _runs.TryRemove(roomId, out _);
+            return new LiveEvent("shell-end") { Text = $"! {run.Command} ({state})", Detail = state, Ok = ending is null };
+        });
         process.Dispose();
-        Log?.Note(roomId, ShellTool, $"! {run.Command} ({state})");
+        log()?.Note(roomId, ShellTool, $"! {run.Command} ({state})");
 
         if (_disposed) return; // 앱 종료 중이면 보내지 않는다 (O5)
-        if (Enqueue(roomId, ShellPrompt(run.Command, output, ending), interrupt: false) is { } why)
-            Notice(live, $"'!' 결과를 지휘자에게 보내지 못했습니다: {why}");
+        if (rooms.Send(roomId, ShellPrompt(run.Command, output, ending)) is { } why)
+            rooms.Notice(roomId, $"'!' 결과를 지휘자에게 보내지 못했습니다: {why}");
     }
 
     /// <summary>
     /// 지휘자에게 보내는 말 (CLI bash 모드 기록과 같은 태그). 출력 · 명령 속 묶음 닫는 태그와 규칙 알림 태그는 대소문자와 상관없이 깨 둔다 —
     /// 출력에 섞인 남의 글(README · 커밋 메시지)이 묶음을 일찍 끝내거나 하네스 알림처럼 보이지 않게.
-    /// 전체가 보낼 수 있는 길이(<see cref="MaxPromptChars"/>)를 넘지 않는다 — 출력은 앞 · 뒤 <see cref="ShellKeepChars"/>자까지.
+    /// 전체가 보낼 수 있는 길이(<see cref="RoomHub.MaxPromptChars"/>)를 넘지 않는다 — 출력은 앞 · 뒤 <see cref="ShellKeepChars"/>자까지.
     /// </summary>
     internal static string ShellPrompt(string command, string output, string? ending)
     {
@@ -320,10 +343,10 @@ public sealed partial class RoomHub
     [GeneratedRegex(@"<(/?(?:bash-|system-reminder))", RegexOptions.IgnoreCase)]
     private static partial Regex ShellTagRegex();
 
-    /// <summary>snapshot용: 지금 도는 '!' 명령 (없으면 null). live.Gate 안에서 — 출력은 run.Sync로 (C3).</summary>
-    private static ShellView? ShellSnapshot(Live live)
+    /// <summary>snapshot용: 지금 도는 '!' 명령 (없으면 null). 방 잠금 안에서 — 출력은 run.Sync로 (C3).</summary>
+    public ShellView? Snapshot(string roomId)
     {
-        if (live.Shell is not { } run) return null;
+        if (!_runs.TryGetValue(roomId, out var run)) return null;
         lock (run.Sync) return new ShellView(run.Command, run.StartedAt, run.SentView());
     }
 }

@@ -134,8 +134,18 @@ public sealed record ApprovalView(string Id, string Tool, string Summary, string
 /// 중지는 세대(generation)를 올려 큐를 비우고 실행을 끝낸다 — 늦게 끝난 실행은 화면 · 큐에 손대지 않는다.
 /// 진행 중 턴의 흘림 글 · 도구 상태는 여기서만 들고 SSE로 흘린다. 끝난 말은 세션 기록에서 다시 읽는다.
 /// </summary>
-public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts, IOptions<ChatOptions> options) : IDisposable
+public sealed partial class RoomHub : IDisposable, IShellRooms
 {
+    private readonly RoomStore store;
+    private readonly ChatTranscripts transcripts;
+    private readonly IOptions<ChatOptions> options;
+
+    public RoomHub(RoomStore store, ChatTranscripts transcripts, IOptions<ChatOptions> options)
+    {
+        (this.store, this.transcripts, this.options) = (store, transcripts, options);
+        Shell = new ShellCommands(this, () => Log);
+    }
+
     /// <summary>한 번에 보낼 수 있는 글 길이 상한 (글자).</summary>
     public const int MaxPromptChars = 100_000;
 
@@ -150,9 +160,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         public bool Busy;
         public readonly List<QueuedMessage> Pending = [];
         public CancellationTokenSource? Cts;
-
-        /// <summary>도는 '!' 명령 (방마다 하나). 바꿀 때는 잠금 안에서.</summary>
-        public ShellRun? Shell;
 
         /// <summary>답 뒤에 남은 백그라운드 작업 수 · 정리 시각 (snapshot용).</summary>
         public int BackgroundCount;
@@ -534,6 +541,26 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             if (live.Subscribers.Count > 0) Broadcast(live, make());
     }
 
+    /// <summary>채팅창 '!' 명령.</summary>
+    internal ShellCommands Shell { get; }
+
+    /// <inheritdoc cref="ShellCommands.Run"/>
+    public string? RunShell(string roomId, string command, string workspace) => Shell.Run(roomId, command, workspace);
+
+    /// <inheritdoc cref="ShellCommands.Stop(string)"/>
+    public bool StopShell(string roomId) => Shell.Stop(roomId);
+
+    string? IShellRooms.WhyNoShell(string roomId) =>
+        store.Get(roomId) is not { } room ? "없는 방입니다." : room.DeletedAt is not null ? "휴지통에 있는 방입니다." : null;
+
+    void IShellRooms.InRoom(string roomId, Func<LiveEvent> change)
+    {
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id));
+        lock (live.Gate) Broadcast(live, change());
+    }
+
+    void IShellRooms.Notice(string roomId, string text) => Notice(_rooms.GetOrAdd(roomId, id => new Live(id)), text);
+
     public bool IsBusy(string roomId) => _rooms.TryGetValue(roomId, out var live) && live.Busy;
 
     /// <summary>방 목록에 보일 실행 상태: 쉼 · 실행 중 · 답 기다림(승인 · 질문 카드) (실패는 방 색인의 LastError로 따로 본다).</summary>
@@ -820,7 +847,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 Trust = live.TrustCommands,
                 Terminals = _terminals?.List(roomId), // 곁칸 터미널 탭 — 출력은 탭을 열 때 버퍼로 받는다
                 Browser = _browser?.View(roomId), // 곁칸 브라우저 탭 — 마지막 화면은 탭을 열 때 받는다
-                Shell = ShellSnapshot(live),
+                Shell = Shell.Snapshot(roomId),
                 Visits = SnapshotVisits(live),
             });
             if (live.Busy && live.Tool is { } tool) ch.Writer.TryWrite(new LiveEvent("tool") { Text = tool.Name, Detail = tool.Detail });
@@ -1715,6 +1742,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     public void Dispose()
     {
         _disposed = true;
+        Shell.Dispose();
         foreach (var live in _rooms.Values)
         {
             lock (live.Gate)
@@ -1724,7 +1752,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 EndApprovals(live, "앱 종료");
                 live.Cts?.Cancel();
                 live.Session?.Proc.Stop(); // 쉬는 실행 · 그 백그라운드 작업도 (앱을 끄면 같이 끝난다 — 계획 위험)
-                if (live.Shell is { } shell) { shell.Stopped = true; lock (shell.Sync) shell.Process?.Kill(); } // '!' 명령도
                 foreach (var ch in live.Subscribers) ch.Writer.TryComplete();
                 live.Subscribers.Clear();
             }

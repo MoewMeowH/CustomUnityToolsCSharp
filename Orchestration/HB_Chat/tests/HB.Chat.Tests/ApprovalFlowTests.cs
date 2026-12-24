@@ -1233,7 +1233,7 @@ public sealed class ApprovalFlowTests : IDisposable
         return (room, ch, (await Until(ch, e => e.Kind == "approval")).Last().Approval!);
     }
 
-    private static string?[] Prompts(IEnumerable<LiveEvent> seen) => [.. seen.Where(e => e.Kind == "start").Select(e => e.Prompt)];
+    private static string[] Prompts(IEnumerable<LiveEvent> seen) => [.. seen.Where(e => e.Kind == "start").Select(e => e.Prompt ?? "(자동 턴)")];
 
     /// <summary>중지는 기다리던 말까지 지우고 카드를 끝낸다 — 늦은 답은 받지 않고, 중지 직후에 보낸 말은 돈다.</summary>
     [Fact]

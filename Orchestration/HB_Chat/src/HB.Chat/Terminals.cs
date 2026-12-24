@@ -131,7 +131,7 @@ public sealed class TerminalSession
             var decoder = _decoders[stream];
             var chars = new char[decoder.GetCharCount(chunk, 0, chunk.Length, flush: false)];
             text = new string(chars, 0, decoder.GetChars(chunk, 0, chunk.Length, chars, 0, flush: false));
-            if (!_ansi[stream]) _held[stream] = chunk[^RoomHub.ShellStream.IncompleteUtf8Tail(chunk)..];
+            if (!_ansi[stream]) _held[stream] = chunk[^ShellCommands.ShellStream.IncompleteUtf8Tail(chunk)..];
         }
         catch (DecoderFallbackException) when (!_ansi[stream])
         {
