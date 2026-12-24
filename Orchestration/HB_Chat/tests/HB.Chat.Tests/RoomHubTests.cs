@@ -674,6 +674,30 @@ public sealed class RoomHubTests : IDisposable
 
     // ---- 방별 연결 ----
 
+    /// <summary>한 턴에 경고가 둘이면 둘 다 보인다 — 도는 중에 방을 새로 연 화면에도. 다음 턴에는 지난 경고가 남지 않는다.</summary>
+    [Fact]
+    public async Task TwoNoticesInOneTurn_BothShown()
+    {
+        var room = _store.Create("ws", PermissionLevel.Read, "opus", null);
+        var transcript = Path.Combine(_dir, "projects", "F--ws", room.SessionId + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+        File.WriteAllText(transcript, "{\"type\":\"user\"}\n");
+        _store.Update(room.Id, r => r with { KnownSize = 1, McpExtra = ["gone"] });
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "sleep now");
+        var last = (await Until(ch, e => e.Kind == "delta")).Last(e => e.Kind == "notice").Text!;
+        Assert.Contains("이 앱 밖에서", last);
+        Assert.Contains("gone", last);
+        var opened = _hub.Subscribe(room.Id);
+        Assert.Equal(last, (await Until(opened, e => e.Kind == "notice")).Last().Text);
+        _hub.Stop(room.Id);
+        await Until(ch, e => e.Kind == "idle");
+
+        _store.Update(room.Id, r => r with { KnownSize = new FileInfo(transcript).Length });
+        _hub.Send(room.Id, "hello");
+        Assert.DoesNotContain("이 앱 밖에서", (await Until(ch, e => e.Kind == "idle")).Last(e => e.Kind == "notice").Text);
+    }
+
     [Fact]
     public async Task RoomExtraServer_WritesRoomConfig_AllowsIt_AndDeletesAfterRun()
     {

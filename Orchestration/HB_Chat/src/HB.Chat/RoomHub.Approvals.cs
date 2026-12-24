@@ -123,13 +123,6 @@ public sealed partial class RoomHub
         lock (live.Gate) live.Cards.SetTrust(false);
     }
 
-    /// <summary>지금 "이 턴 동안 묻지 않기"가 켜져 있는지.</summary>
-    public bool TurnTrusted(string roomId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var live)) return false;
-        lock (live.Gate) return live.Cards.Trusted;
-    }
-
     /// <summary>
     /// 작업 폴더 · 사용자 설정이 이미 미리 허용한 명령 규칙 (Bash · PowerShell). 명령 방에서는 이 규칙과 맞는 명령이 카드 없이 실행되므로
     /// 방 화면에 보인다 (/self-review ab79e61df5 C3 — 프로젝트 훅이 필요해 설정 출처를 줄이지는 않는다). 읽지 못한 파일은 건너뛴다.

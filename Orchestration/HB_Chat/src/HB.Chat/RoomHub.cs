@@ -183,6 +183,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public int PartialLogged;
         public bool TurnLogged;
         public ToolUse? Tool;
+        /// <summary>이 턴의 경고 — 여럿이면 줄바꿈으로 이어 다 보인다 (화면 칸은 하나).</summary>
         public string? Notice;
         public readonly List<Channel<LiveEvent>> Subscribers = [];
 
@@ -992,14 +993,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             // 앞 실행이 끝을 남기지 못했으면(앱 종료) 그 실행이 쓴 것이다. 아니면 다른 곳(Claude 앱 · CLI)에서
             // 같은 세션을 이어 쓴 것으로 보인다 — 갈래가 생겼을 수 있다.
-            var notice = room.RunStartedAt is not null
+            Notice(live, room.RunStartedAt is not null
                 ? "앞 실행이 앱 종료로 끊겼습니다 — 그 턴의 답은 없거나 일부만 남았을 수 있습니다."
-                : $"세션 기록이 이 앱 밖에서 바뀌었습니다 ({known:N0} → {size:N0}바이트). 다른 곳에서 이 세션을 이어 쓰면 대화가 갈라질 수 있습니다.";
-            lock (live.Gate)
-            {
-                live.Notice = notice;
-                Broadcast(live, new LiveEvent("notice") { Text = notice });
-            }
+                : $"세션 기록이 이 앱 밖에서 바뀌었습니다 ({known:N0} → {size:N0}바이트). 다른 곳에서 이 세션을 이어 쓰면 대화가 갈라질 수 있습니다.");
         }
 
         // 쉬는 실행: 첨부 폴더를 미리 만든다 — 쉬는 동안 첫 첨부로 폴더가 생기면 인자(--add-dir)가 달라져 작업을 끝내야 했다
@@ -1170,13 +1166,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     private bool AgyOn(Room room, bool terminal) =>
         Agy?.Enabled == true && terminal && ClaudeArgs.RunsCommands(room.Level);
 
-    /// <summary>방 칸 알림 한 줄 (잠금 안에서 보낸다).</summary>
+    /// <summary>방 칸 알림 한 줄 (잠금 안에서 보낸다). 이 턴에 앞서 낸 알림이 있으면 그 아래에 더한다.</summary>
     private void Notice(Live live, string text)
     {
         lock (live.Gate)
         {
-            live.Notice = text;
-            Broadcast(live, new LiveEvent("notice") { Text = text });
+            if (live.Notice is null) live.Notice = text;
+            else if (!live.Notice.Contains(text, StringComparison.Ordinal)) live.Notice += "\n" + text;
+            Broadcast(live, new LiveEvent("notice") { Text = live.Notice });
         }
     }
 
@@ -1189,12 +1186,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         string? attachDir = null;
         var folder = Attachments.Folder(o.DataFolder, room.Id);
         if (Attachments.WhyNotOpen(folder) is not { } why) attachDir = folder;
-        else if (why != "없음")
-            lock (live.Gate)
-            {
-                live.Notice = why;
-                Broadcast(live, new LiveEvent("notice") { Text = why });
-            }
+        else if (why != "없음") Notice(live, why);
         // 갈래 방: 이어받은 방들의 첨부 폴더도 읽기로 (편집 금지는 ClaudeArgs가 같이 단다). 열 수 없는 · 없는 폴더는 조용히 뺀다 (원래 방이 지워졌을 수 있음)
         IReadOnlyList<string> inheritedDirs = [.. room.AttachFrom.Where(RoomStore.IsRoomId).Select(id => Attachments.Folder(o.DataFolder, id)).Where(f => Attachments.WhyNotOpen(f) is null)];
         // 명령 방: 편집 금지 규칙에 쓸 수 없는 글자가 든 경로면 그 첨부 폴더는 열지 않는다 — 금지가 안 걸린 채 열리는 것보다 닫는 쪽
@@ -1392,6 +1384,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         // 잦은 stream_event(글 · 도구 입력 · 생각 조각)에서는 읽지 않고, 300ms 안에 다시 읽지 않는다 — 마지막 상태는 턴 끝 읽기가 맞춘다.
         var fragment = ev is DeltaEvent or TextBlockStartEvent || (ev is OtherEvent other && other.Type.StartsWith("stream_event", StringComparison.Ordinal));
         var steps = fragment ? null : RefreshSteps(room, live, generation);
+        IReadOnlyList<ToolUse> called = [];
         lock (live.Gate)
         {
             if (live.Generation != generation) return;
@@ -1409,15 +1402,17 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 live.TurnLogged = true;
             }
             if (ev is UsageEvent u)
+            {
+                called = u.Tools;
                 foreach (var tool in u.Tools)
                 {
                     Broadcast(live, SetTool(live, tool));
-                    LogAppCall(room, tool);
                     if (tool.Name is "TaskCreate" or "TaskUpdate") live.StepsWatch = true; // 목록을 바꾸는 도구만
                 }
+            }
             if (ev is SubagentToolsEvent subagent)
             {
-                foreach (var tool in subagent.Tools) LogAppCall(room, tool);
+                called = subagent.Tools;
                 SubagentSaidLines(live, subagent);
             }
             if (ev is TaskEvent task) TrackSubagent(live, task);
@@ -1435,6 +1430,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             };
             if (shown is not null) Broadcast(live, shown);
         }
+        foreach (var tool in called) LogAppCall(room, tool); // 파일 쓰기 — 잠금 밖에서
     }
 
     /// <summary>Claude 실행 이벤트를 같은 오류 세기에 넣는다 (잠금 안에서). 이 이벤트로 문턱에 닿은 범위들, 없으면 null.</summary>

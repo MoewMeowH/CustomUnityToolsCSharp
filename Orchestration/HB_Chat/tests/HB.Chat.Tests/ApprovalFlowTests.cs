@@ -64,6 +64,16 @@ public sealed class ApprovalFlowTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>방을 새로 연 화면이 받는 "이 턴 동안 묻지 않기" 표시.</summary>
+    private bool ShownTrust(string roomId)
+    {
+        var ch = _hub.Subscribe(roomId);
+        _hub.Unsubscribe(roomId, ch);
+        Assert.True(ch.Reader.TryRead(out var snapshot));
+        Assert.Equal("snapshot", snapshot.Kind);
+        return snapshot.Trust == true;
+    }
+
     private static async Task<List<LiveEvent>> Until(Channel<LiveEvent> ch, Func<LiveEvent, bool> last)
     {
         var seen = new List<LiveEvent>();
@@ -863,14 +873,14 @@ public sealed class ApprovalFlowTests : IDisposable
         var push = seen.Last().Approval!;
         Assert.Equal("git push", push.Summary);
         Assert.False(push.TurnAllow);
-        Assert.True(_hub.TurnTrusted(room.Id));
+        Assert.True(ShownTrust(room.Id));
         Assert.NotNull(_hub.Decide(room.Id, push.Id, ApprovalChoice.AllowTurn, null));
         Assert.Null(_hub.Decide(room.Id, push.Id, ApprovalChoice.Allow, null));
 
         var end = await Until(ch, e => e.Kind == "idle");
         Assert.True(end.Single(e => e.Kind == "end").Ok);
         Assert.False(end.Single(e => e.Kind == "trust").Trust);
-        Assert.False(_hub.TurnTrusted(room.Id));
+        Assert.False(ShownTrust(room.Id));
         var log = Log();
         Assert.Contains("echo two", log);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(log, "\"decision\":\"" + RoomCards.TurnAllowLabel + "\""));
@@ -894,7 +904,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Null(_hub.Decide(room.Id, first.Id, ApprovalChoice.AllowTurn, null));
         await Until(ch, e => e.Kind == "approval");
         _hub.EndTurnTrust(room.Id);
-        Assert.False(_hub.TurnTrusted(room.Id));
+        Assert.False(ShownTrust(room.Id));
         Assert.False((await Until(ch, e => e.Kind == "trust")).Last().Trust);
         _hub.Stop(room.Id);
         await Until(ch, e => e.Kind == "idle");
@@ -903,9 +913,9 @@ public sealed class ApprovalFlowTests : IDisposable
         first = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
         Assert.Null(_hub.Decide(room.Id, first.Id, ApprovalChoice.AllowTurn, null));
         await Until(ch, e => e.Kind == "approval");
-        Assert.True(_hub.TurnTrusted(room.Id));
+        Assert.True(ShownTrust(room.Id));
         _hub.Stop(room.Id);
-        Assert.False(_hub.TurnTrusted(room.Id));
+        Assert.False(ShownTrust(room.Id));
         await Until(ch, e => e.Kind == "idle");
     }
 
@@ -1087,7 +1097,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Contains("echo auto", Log());
 
         _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
-        Assert.True(_hub.TurnTrusted(room.Id));
+        Assert.True(ShownTrust(room.Id));
         var late = _hub.RequestApprovalAsync(room.Id, new ApprovalRequest("Bash", "echo late", null), default);
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
         Assert.Equal("echo late", card.Summary);
