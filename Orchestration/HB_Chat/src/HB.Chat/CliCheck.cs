@@ -39,25 +39,33 @@ public sealed partial class CliVersions(Func<string> dataFolder)
         lock (_gate) return Target().Read().Value ?? new State();
     }
 
-    /// <summary>본 판을 적는다 — 확인한 판이 아직 없으면(이 기능 전) 그 판을 확인한 것으로 (결정 "지금 판을 확인함으로"). 바뀌었으면 true.</summary>
+    /// <summary>
+    /// 본 판을 적는다 — 처음 쓰는 것이면 그 판을 확인한 것으로 (결정 "지금 판을 확인함으로"). 바뀌었으면 true.
+    /// 기록이 깨졌으면 확인한 판을 모르는 채로 두어 띠가 뜨고(자가 시험이 풀어 준다), 잠겨서 못 읽었으면 쓰지 않는다.
+    /// </summary>
     public bool Note(string? version)
     {
         if (Clean(version) is not { } v) return false;
         lock (_gate)
         {
-            var now = Read();
-            if (now.Seen == v && now.Checked is not null) return false;
-            Write(now with { Seen = v, Checked = now.Checked ?? v, CheckedAt = now.Checked is null ? DateTimeOffset.Now : now.CheckedAt });
-            return now.Seen != v;
+            var read = Target().Read();
+            if (read.State == JsonState.Unreadable) return false;
+            var now = read.Value ?? new State();
+            if (now.Seen == v) return false;
+            var first = read.State != JsonState.Broken && now is { Seen: null, Checked: null };
+            Write(first ? now with { Seen = v, Checked = v, CheckedAt = DateTimeOffset.Now } : now with { Seen = v });
+            return true;
         }
     }
 
-    /// <summary>자가 시험 결과를 남긴다 — 통과면 그 판을 확인한 판으로.</summary>
+    /// <summary>자가 시험 결과를 남긴다 — 통과면 그 판을 확인한 판으로. 기록이 잠겨 못 읽었으면 통과만 남긴다 (실패를 쓰면 확인한 판을 잃는다).</summary>
     public void Save(TestResult result)
     {
         lock (_gate)
         {
-            var now = Read();
+            var read = Target().Read();
+            if (read.State == JsonState.Unreadable && !result.Passed) return;
+            var now = read.Value ?? new State();
             var seen = Clean(result.Version) ?? now.Seen;
             Write(result.Passed && seen is not null
                 ? now with { Seen = seen, Checked = seen, CheckedAt = result.At, LastTest = result }
