@@ -23,6 +23,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | 웹 앱 | `HB_Chat.bat` — Release로 빌드해 따로 창에서 띄우고 브라우저를 연다 (기본 http://localhost:5290). 이미 떠 있으면 브라우저만 |
 | 데스크톱 앱 | `HB_Chat_Desktop.bat` — 채팅 서버 · 대시보드 · 데스크톱 앱을 빌드하고 띄운다. 앱이 띄운 서버는 앱을 끌 때 같이 끈다. 코드를 고친 뒤에는 트레이 메뉴 **다시 빌드하고 켜기**나 `HB_Chat_Desktop.bat --rebuild`(떠 있는 앱을 끄고 빌드한 뒤 다시 켬) — 채팅 안 `!` 명령으로 부르면 서버와 함께 꺼지므로 트레이나 탐색기에서 쓴다 |
 | 빌드 · 시험 | `dotnet build HB_Chat.slnx` · `dotnet test HB_Chat.slnx` |
+| 새 화면 시험판 (React, `/v2`) | Node 24가 있으면 `src/HB.Chat.Web`에서 `npm install --ignore-scripts` · `npm run build` → 앱을 켠 채 `/v2/room/<방>`. 승인 카드와 변경 탭만 있고 대화는 지금 화면에서. 빌드하지 않아도 앱은 그대로 돈다 (`/v2`만 404). C# 형식을 바꾸면 `HB_WRITE_TS=1`로 `ReactTypes` 시험을 돌려 `api-types.ts`를 다시 만든다 |
 
 설정은 켤 때 한 번만 읽습니다 — 바꾸면 앱을 다시 켭니다.
 

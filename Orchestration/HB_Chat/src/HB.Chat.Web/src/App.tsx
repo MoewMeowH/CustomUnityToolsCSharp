@@ -104,7 +104,8 @@ function RoomView({ room, row, missing, onList, onRooms, onTheme }: RoomProps) {
   const showCard = () => document.querySelector(`[data-card="${waiting[0]?.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   const title = row?.title ?? (missing ? "없는 방" : "…");
   useEffect(() => { document.title = `${waiting.length ? `(${waiting.length}) ` : ""}${title} · HB Chat`; }, [title, waiting.length]);
-  const state = row ? stateText(row) : "";
+  // 카드가 방 목록보다 먼저 온다
+  const state = waiting[0] ? (waiting[0].question ? "답 기다림" : "승인 기다림") : row ? stateText(row) : "";
   return (
     <>
       <main className="main">
@@ -112,7 +113,7 @@ function RoomView({ room, row, missing, onList, onRooms, onTheme }: RoomProps) {
           <button type="button" className="btn list-btn" onClick={onList}>방 목록</button>
           <div className="hdr-text">
             <h1 className="hdr-title" title={title}>{title}</h1>
-            <div className={connection === "lost" ? "hdr-sub err" : row?.activity === "Approval" ? "hdr-sub warn" : "hdr-sub"} role="status">
+            <div className={connection === "lost" ? "hdr-sub err" : waiting.length ? "hdr-sub warn" : "hdr-sub"} role="status">
               {connection === "lost" ? "연결 끊김 · 다시 시도 중" : state || "쉬는 중"}
             </div>
           </div>

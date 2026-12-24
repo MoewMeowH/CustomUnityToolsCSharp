@@ -228,6 +228,7 @@ export interface RoomRow {
   lastAt: string;
   preview?: string | null;
   faceUrl?: string | null;
+  background: number;
 }
 
 export interface RoomStatus {

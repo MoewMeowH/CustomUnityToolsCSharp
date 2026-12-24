@@ -87,6 +87,15 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
 
     private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
     private Room CommandRoom(string title) => app.Store.Create("ws", PermissionLevel.Command, "opus", title);
+
+    /// <summary>계획 카드는 '계획 먼저'를 켠 방에서만 뜬다.</summary>
+    private Room PlanRoom(string title)
+    {
+        var room = CommandRoom(title);
+        app.Store.Update(room.Id, r => r with { PlanNext = true });
+        return room;
+    }
+
     private Task<ChatPage> OpenAsync(Room room) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
 
     private static string Js(string? text) => JsonSerializer.Serialize(text);
@@ -136,9 +145,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         Assert.Contains("지금은 안 돼", ev.Text);
 
         // 다른 곳에서 답한 카드는 여기서도 닫힌다
-        var other = CommandRoom("다른 곳");
+        var other = PlanRoom("다른 곳");
         await using var second = await OpenAsync(other);
-        Hub.Send(other.Id, "plan please");
+        Hub.Send(other.Id, "plan default");
         await second.WaitForAsync("document.querySelector('.plan-text')", "계획 카드", ChatPage.TurnWait);
         var card = await second.EvalAsync<string>("document.querySelector('[data-card]').dataset.card");
         Assert.Null(Hub.Decide(other.Id, card, ApprovalChoice.Allow, null));
@@ -153,7 +162,8 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         if (!await ReadyAsync()) return;
         var room = CommandRoom("폴더 밖");
         var events = Hub.Subscribe(room.Id);
-        var outside = Path.Combine(app.Dir, "elsewhere", "note.txt");
+        // 시험 앱 폴더 안은 (가짜) claude 자리라 카드 없이 거절된다. 가짜 claude는 실제로 쓰지 않는다
+        var outside = Path.Combine(app.Dir + "-elsewhere", "note.txt");
         Hub.Send(room.Id, "writeto " + outside);
         using var cancel = new CancellationTokenSource(ChatPage.TurnWait);
         while ((await events.Reader.ReadAsync(cancel.Token)).Kind != "approval") { }
@@ -163,9 +173,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await ClickAsync(page, ".acts .btn", "허용");
         await page.WaitForAsync("document.querySelector('.done-line')", "끝난 줄");
 
-        var plan = CommandRoom("계획");
+        var plan = PlanRoom("계획");
         await using var second = await OpenAsync(plan);
-        Hub.Send(plan.Id, "plan please");
+        Hub.Send(plan.Id, "plan default");
         await second.WaitForAsync("document.querySelector('.plan-text')", "계획 카드", ChatPage.TurnWait);
         await ClickAsync(second, ".acts .btn", "승인하고 진행");
         await second.WaitForAsync("document.querySelector('.done-line')?.textContent.includes('계획 승인')", "계획 승인 줄");
@@ -235,6 +245,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
                 ".filter(e => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight; }).map(e => e.textContent).join('|')");
             Assert.True(outside == "", $"{width}: 창 밖 {outside}");
             Assert.True(await page.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"{width}: 가로로 넘침");
+            Assert.Equal(width <= 760, await page.EvalAsync<bool>("!!document.querySelector('.list-btn').offsetParent")); // 방 목록이 접힌 너비에서만
             if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"card-{width}.png"));
             if (width > 1120) continue;
             await ClickAsync(page, ".hdr .btn", "변경"); // 좁으면 겹쳐 열린다

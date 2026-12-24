@@ -73,7 +73,7 @@ a { color: var(--accent); }
 .hdr-title { margin: 0; font-weight: 700; font-size: 14.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr-sub { font-size: 11.5px; line-height: 1.3; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr-sub.warn { color: var(--ochre); } .hdr-sub.err { color: var(--rose); }
-.list-btn { display: none; }
+.btn.list-btn { display: none; }
 .wait-badge { flex: none; padding: 4px 10px; border-radius: var(--radius-pill); border: 1px solid var(--ochre); background: var(--ochre-soft); color: var(--ochre); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .feed { flex: 1; min-height: 0; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
 .feed > * { width: 100%; max-width: 860px; margin-inline: auto; flex: none; }
@@ -154,7 +154,7 @@ button.f-row:hover { border-color: var(--accent); }
 @media (max-width: 760px) {
   .sidebar { position: absolute; inset: 0 auto 0 0; width: min(300px, 86%); z-index: 3; display: none; }
   .list-open .sidebar { display: flex; }
-  .list-btn { display: inline-flex; }
+  .btn.list-btn { display: inline-flex; }
 }
 @media (max-width: 420px) {
   .hdr { padding: 6px 10px; gap: 5px; }
