@@ -183,6 +183,16 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         page.EvalAsync($"(() => {{ const e = document.querySelector({Js(selector)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, {Js(text)}); " +
                        "e.dispatchEvent(new Event('input', { bubbles: true })); })()");
 
+    /// <summary>코드 블록 속 code가 그 pre의 글꼴 · 크기 · 줄 간격을 그대로 쓰는지.</summary>
+    internal static async Task AssertCodeFontAsync(ChatPage page, string box)
+    {
+        await page.WaitForAsync($"document.querySelector('{box} pre code')", "코드 블록");
+        const string font = "(e => { const s = getComputedStyle(e); return [s.fontFamily, s.fontSize, s.lineHeight].join(' / '); })";
+        var pre = await page.EvalAsync<string>($"{font}(document.querySelector('{box} pre code').closest('pre'))");
+        Assert.Contains("JetBrains Mono", pre);
+        Assert.Equal(pre, await page.EvalAsync<string>($"{font}(document.querySelector('{box} pre code'))"));
+    }
+
     /// <summary>곁칸 탭 고르기 (고른 탭은 브라우저가 기억해 다른 시험에서도 이어진다).</summary>
     internal static async Task TabAsync(ChatPage page, string tab)
     {

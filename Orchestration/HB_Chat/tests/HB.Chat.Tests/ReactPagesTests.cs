@@ -199,6 +199,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         app.Room("바로 보이는 방");
         await using var page = await OpenAsync("/v2");
         // 새로 연 화면에서 목록 요청이 0.3초 묶음을 기다리지 않는다
+        await page.WaitForAsync("['/api/rooms', '/api/appearance'].every(n => performance.getEntriesByType('resource').some(e => e.name.includes(n)))", "두 요청의 기록 (답이 온 뒤에 생김)");
         var delay = await page.EvalAsync<double>("(() => { const at = (n) => performance.getEntriesByType('resource').find(e => e.name.includes(n)).startTime; return at('/api/rooms') - at('/api/appearance'); })()");
         Assert.True(delay < 200, $"{delay}ms");
         await page.WaitForAsync("document.querySelector('.room')", "방 목록");

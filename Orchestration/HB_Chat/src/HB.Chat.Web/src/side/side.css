@@ -55,7 +55,7 @@ button.f-row:hover { border-color: var(--accent); }
 .facts { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 5px 8px; margin: 0 0 12px; font-size: 12.5px; }
 .facts dt { color: var(--text-muted); } .facts dd { margin: 0; overflow-wrap: anywhere; }
 .memo pre, .md pre { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-code); font: 11.5px/1.5 var(--mono); }
-.memo pre { white-space: pre-wrap; overflow-wrap: anywhere; } .md pre { overflow-x: auto; }
+.memo pre { white-space: pre-wrap; overflow-wrap: anywhere; } .md pre { overflow-x: auto; } .md pre code { font: inherit; }
 
 .side-h { margin: 10px 0 4px; font-size: 13px; font-weight: 700; } summary.side-h { cursor: pointer; }
 .docs-group { margin-bottom: 10px; }
