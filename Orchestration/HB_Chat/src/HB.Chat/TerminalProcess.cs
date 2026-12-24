@@ -1,6 +1,10 @@
 using System.Collections;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
+using static HB.Chat.PseudoConsole;
 
 namespace HB.Chat;
 
@@ -52,20 +56,23 @@ public static class TerminalEnvironment
 /// 지휘자 프로세스 (결정 3 "나눠서 둘 다"): ConPTY가 아니라 파이프로 띄운다 — ConPTY 출력은 화면 다시 그리기(커서 이동 · 지우기)라
 /// 줄로 쌓을 수 없어 terminal_read가 앞 출력을 잃었다 (사용자 방 지휘자 보고). stdout · stderr를 섞어 읽고, 입력은 바로 닫는다(EOF).
 /// 끝내기는 프로세스별 Job째(<see cref="ProcessJob.Turn"/> — 중간 부모가 먼저 끝난 손자도) + 프로세스 트리째, 앱이 끝나면 앱 Job이 모두 끝낸다.
+/// 멈춘 채 띄워 Job에 넣은 뒤 깨운다 — Process.Start는 바로 돌기 시작해, 넣기 전에 생긴 자손이 Job 밖에 남을 수 있었다.
 /// 파이프면 파이썬이 출력을 모아 두므로 PYTHONUNBUFFERED · PYTHONIOENCODING을 넣는다.
 /// </summary>
 public sealed class PipedProcess : ITerminalProcess
 {
     private readonly Process _process;
     private readonly ProcessJob.Turn? _job;
+    private readonly FileStream[] _outputs; // stdout · stderr
     // 끝내기 · 해제는 한 잠금으로 — Process는 스레드 안전하지 않다 (중지의 Kill과 읽기 끝의 Dispose가 겹칠 수 있음)
     private readonly Lock _gate = new();
     private bool _disposed;
 
-    private PipedProcess(Process process, ProcessJob.Turn? job)
+    private PipedProcess(Process process, ProcessJob.Turn? job, SafeFileHandle output, SafeFileHandle error)
     {
         _process = process;
         _job = job;
+        _outputs = [new(output, FileAccess.Read, 1), new(error, FileAccess.Read, 1)];
     }
 
     /// <param name="extraEnv">더 넣을 환경 변수 (앱 기본 위에 덮어씀).</param>
@@ -74,28 +81,98 @@ public sealed class PipedProcess : ITerminalProcess
         // ComSpec이 없으면 시스템 폴더의 cmd — 작업 폴더 · PATH의 같은 이름이 대신 뜨지 않게 (OpenShell과 같음)
         var shell = Environment.GetEnvironmentVariable("ComSpec") is { } c && !string.IsNullOrWhiteSpace(c)
             ? c : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
-        var info = new ProcessStartInfo(shell)
-        {
-            // /s: 바깥 따옴표 한 쌍만 벗긴다 — 명령 안의 따옴표는 그대로
-            Arguments = $"/d /s /c \"{command}\"",
-            WorkingDirectory = workingDirectory,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        info.Environment.Clear();
         var extra = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["PYTHONUNBUFFERED"] = "1", ["PYTHONIOENCODING"] = "utf-8" };
         foreach (var (k, v) in extraEnv ?? new Dictionary<string, string>()) extra[k] = v;
-        foreach (var (k, v) in TerminalEnvironment.Current(extra))
-            info.Environment[k] = v;
-        var process = Process.Start(info) ?? throw new InvalidOperationException("프로세스를 띄우지 못했습니다.");
-        // 띄운 직후 Job에 — 그 뒤 셸이 띄우는 자손은 Job을 물려받는다 (넣지 못하면 null — 트리 종료만 남음)
-        var job = ProcessJob.Turn.Attach(process);
-        try { process.StandardInput.Close(); } catch (IOException) { }
-        return new PipedProcess(process, job);
+        // /s: 바깥 따옴표 한 쌍만 벗긴다 — 명령 안의 따옴표는 그대로
+        return StartSuspended($"\"{shell.Trim().Trim('"')}\" /d /s /c \"{command}\"", workingDirectory, TerminalEnvironment.Block(TerminalEnvironment.Current(extra)));
     }
+
+    private static PipedProcess StartSuspended(string commandLine, string workingDirectory, string environment)
+    {
+        var environmentBlock = Marshal.StringToHGlobalUni(environment);
+        IntPtr inputRead = IntPtr.Zero, inputWrite = IntPtr.Zero, outputRead = IntPtr.Zero, outputWrite = IntPtr.Zero, errorRead = IntPtr.Zero, errorWrite = IntPtr.Zero;
+        IntPtr attributes = IntPtr.Zero, inherited = IntPtr.Zero;
+        var info = default(ProcessInformation);
+        try
+        {
+            if (!CreatePipe(out inputRead, out inputWrite, IntPtr.Zero, 0) || !CreatePipe(out outputRead, out outputWrite, IntPtr.Zero, 0) ||
+                !CreatePipe(out errorRead, out errorWrite, IntPtr.Zero, 0))
+                throw Win32("CreatePipe");
+
+            // 자식 쪽 끝 셋만 물려준다 (목록) — 앱이 들고 있는 다른 핸들은 이 자식에게 가지 않는다
+            IntPtr[] child = [inputRead, outputWrite, errorWrite];
+            var size = IntPtr.Zero;
+            InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+            var list = Marshal.AllocHGlobal(size);
+            if (!InitializeProcThreadAttributeList(list, 1, 0, ref size))
+            {
+                Marshal.FreeHGlobal(list);
+                throw Win32("InitializeProcThreadAttributeList");
+            }
+            attributes = list;
+            inherited = Marshal.AllocHGlobal(IntPtr.Size * child.Length);
+            Marshal.Copy(child, 0, inherited, child.Length);
+            if (!UpdateProcThreadAttribute(attributes, 0, ProcThreadAttributeHandleList, inherited, IntPtr.Size * child.Length, IntPtr.Zero, IntPtr.Zero))
+                throw Win32("UpdateProcThreadAttribute");
+
+            var startup = new StartupInfoEx { AttributeList = attributes };
+            startup.StartupInfo.cb = Marshal.SizeOf<StartupInfoEx>();
+            startup.StartupInfo.Flags = StartfUseStdHandles;
+            (startup.StartupInfo.StdInput, startup.StartupInfo.StdOutput, startup.StartupInfo.StdError) = (inputRead, outputWrite, errorWrite);
+            // 상속은 띄우기 바로 앞에서 켜고 띄운 뒤 바로 닫는다 — 그 사이 다른 곳의 Process.Start가 띄운 자식이 물려받는 틈을 짧게
+            foreach (var h in child)
+                if (!SetHandleInformation(h, HandleFlagInherit, HandleFlagInherit)) throw Win32("SetHandleInformation");
+            if (!CreateProcess(null, commandLine, IntPtr.Zero, IntPtr.Zero, true,
+                    ExtendedStartupInfoPresent | CreateSuspended | CreateUnicodeEnvironment | CreateNoWindow, environmentBlock, workingDirectory, ref startup, out info))
+                throw Win32("CreateProcess");
+            Close(ref inputRead);
+            Close(ref outputWrite);
+            Close(ref errorWrite);
+            Close(ref inputWrite); // 입력은 바로 끝(EOF)
+
+            Process process;
+            try
+            {
+                process = Process.GetProcessById(info.ProcessId);
+                _ = process.SafeHandle; // 깨우기 전에 잡아 둔다 — 끝난 뒤에도 종료 코드를 읽게
+            }
+            catch
+            {
+                TerminateProcess(info.Process, 1); // 멈춘 채 남지 않게
+                throw;
+            }
+            var job = ProcessJob.Turn.Attach(process); // 넣지 못하면 null — 트리 종료만 남음
+            ResumeThread(info.Thread);
+            var result = new PipedProcess(process, job, new SafeFileHandle(outputRead, ownsHandle: true), new SafeFileHandle(errorRead, ownsHandle: true));
+            outputRead = errorRead = IntPtr.Zero;
+            return result;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(environmentBlock);
+            if (attributes != IntPtr.Zero)
+            {
+                DeleteProcThreadAttributeList(attributes);
+                Marshal.FreeHGlobal(attributes);
+            }
+            Marshal.FreeHGlobal(inherited);
+            foreach (var h in new[] { inputRead, inputWrite, outputRead, outputWrite, errorRead, errorWrite, info.Process, info.Thread })
+                if (h != IntPtr.Zero) CloseHandle(h);
+        }
+    }
+
+    private static void Close(ref IntPtr handle)
+    {
+        CloseHandle(handle);
+        handle = IntPtr.Zero;
+    }
+
+    private const uint CreateNoWindow = 0x08000000;
+    private const uint HandleFlagInherit = 1;
+    private static readonly IntPtr ProcThreadAttributeHandleList = 0x00020002;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
 
     /// <summary>stdout · stderr 바이트를 섞어 넘긴다 — 글로 읽을 때는 스트림마다 디코더를 두는 <see cref="PumpAsync(Action{int, byte[]})"/>를 쓴다.</summary>
     public Task PumpAsync(Action<byte[]> onChunk) => PumpAsync((_, chunk) => onChunk(chunk));
@@ -114,7 +191,7 @@ public sealed class PipedProcess : ITerminalProcess
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         }
-        return Task.WhenAll(Read(_process.StandardOutput.BaseStream, 0), Read(_process.StandardError.BaseStream, 1));
+        return Task.WhenAll(Read(_outputs[0], 0), Read(_outputs[1], 1));
     }
 
     public async Task<int> WaitForExitAsync()
@@ -138,13 +215,13 @@ public sealed class PipedProcess : ITerminalProcess
     public void Finish() => Kill(); // 셸이 끝나도 자손(분리된 자식)이 파이프를 잡고 있을 수 있다
 
     /// <summary>
-    /// 트리째 먼저(Job에 넣기 전에 생긴 자손은 살아 있는 부모로만 찾는다 — /self-review feb02b1439 C1), 그다음 Job째(부모가 끝난 손자까지).
+    /// 트리째 먼저(Job에 넣지 못했을 때도 끝나게), 그다음 Job째(부모가 끝난 손자까지).
     /// 트리 일부를 못 끝내면 AggregateException이 온다.
     /// </summary>
     private void KillLocked()
     {
         try { _process.Kill(entireProcessTree: true); }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException) { }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException or AggregateException) { }
         _job?.Terminate();
     }
 
@@ -155,12 +232,7 @@ public sealed class PipedProcess : ITerminalProcess
             if (_disposed) return;
             _disposed = true;
             KillLocked();
-            // Process.Close()는 한 번이라도 접근한 표준 스트림을 닫지 않는다 — 읽기 핸들이 GC 때까지 남지 않게 직접 닫는다
-            foreach (var close in new Action[] { () => _process.StandardOutput.Dispose(), () => _process.StandardError.Dispose() })
-            {
-                try { close(); }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
-            }
+            foreach (var output in _outputs) output.Dispose();
             _process.Dispose();
             _job?.Dispose();
         }

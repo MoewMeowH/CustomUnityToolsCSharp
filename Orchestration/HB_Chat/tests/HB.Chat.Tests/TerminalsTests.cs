@@ -198,6 +198,69 @@ public sealed class TerminalsTests : IDisposable
         Assert.NotNull(s.EndedAt);
     }
 
+    /// <summary>끝까지 돌려 (stdout, stderr, 종료 코드)를 준다.</summary>
+    private async Task<(string Out, string Err, int Code)> Run(string command, IReadOnlyDictionary<string, string>? env = null)
+    {
+        using var p = PipedProcess.Start(command, _dir, env);
+        var bytes = new[] { new MemoryStream(), new MemoryStream() };
+        var pump = p.PumpAsync((stream, chunk) => bytes[stream].Write(chunk));
+        var code = await p.WaitForExitAsync().WaitAsync(Wait);
+        await pump.WaitAsync(Wait); // 자식이 끝나면 파이프도 끝난다 (쓰는 쪽을 앱이 들고 있지 않다)
+        return (Terminals.AnsiEncoding.GetString(bytes[0].ToArray()), Terminals.AnsiEncoding.GetString(bytes[1].ToArray()), code);
+    }
+
+    [Fact]
+    public async Task Piped_OutputErrorExitCode_WorkingDirectory()
+    {
+        var r = await Run("echo out& echo err>&2& cd& exit /b 7");
+        Assert.Equal("out\r\n" + _dir + "\r\n", r.Out);
+        Assert.Equal("err\r\n", r.Err);
+        Assert.Equal(7, r.Code);
+        Assert.Equal(-1073741510, (await Run("exit /b -1073741510")).Code); // 음수 (0xC000013A)
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage == 949) Assert.Equal("한글 \"따옴표 글\" ^&\r\n", (await Run("echo 한글 \"따옴표 글\" ^^^&")).Out);
+    }
+
+    [Fact]
+    public async Task Piped_LongOutput_AllArrives()
+    {
+        // 파이프 버퍼(4KB) · 읽기 조각(16KB)보다 훨씬 큰 출력
+        var line = new string('x', 990);
+        File.WriteAllLines(Path.Combine(_dir, "long.txt"), Enumerable.Range(0, 3000).Select(i => $"{i:0000} {line}"));
+        var r = await Run("type long.txt");
+        Assert.Equal(3000 * 997, r.Out.Length);
+        Assert.StartsWith("0000 ", r.Out);
+        Assert.EndsWith("2999 " + line + "\r\n", r.Out);
+    }
+
+    [Fact]
+    public async Task Piped_InputIsClosed_NotWaiting()
+    {
+        // 입력을 읽는 명령은 바로 EOF를 받는다 — 기다리지 않는다
+        var r = await Run("sort& echo done");
+        Assert.Equal("done\r\n", r.Out);
+    }
+
+    [Fact]
+    public async Task Piped_Environment_ExtraAndPython()
+    {
+        var r = await Run("echo %HBCHAT_X%/%PYTHONUNBUFFERED%/%PYTHONIOENCODING%/%SystemRoot%",
+            new Dictionary<string, string> { ["HBCHAT_X"] = "값=1", ["PYTHONIOENCODING"] = "cp949" });
+        Assert.Equal($"값=1/1/cp949/{Environment.GetEnvironmentVariable("SystemRoot")}\r\n", r.Out);
+    }
+
+    [Fact]
+    public async Task Piped_ManyTogether_OutputsStaySeparate()
+    {
+        // 동시에 띄워도 서로의 파이프를 잡고 있지 않다 — 먼저 끝난 것의 읽기가 뒤의 것을 기다리지 않는다
+        using var slow = PipedProcess.Start("ping -n 60 127.0.0.1 >nul", _dir);
+        var runs = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Task.Run(() => Run($"echo {i}"))));
+        Assert.Equal(Enumerable.Range(0, 12).Select(i => $"{i}\r\n"), runs.Select(r => r.Out));
+    }
+
+    [Fact]
+    public void Piped_BadFolder_Win32Exception() =>
+        Assert.Throws<System.ComponentModel.Win32Exception>(() => PipedProcess.Start("echo x", Path.Combine(_dir, "none")));
+
     [Fact]
     public async Task Piped_KillAndDisposeTogether_NoThrow_DisposeTwice()
     {
