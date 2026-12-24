@@ -83,10 +83,10 @@ public sealed class RoomMemoryTests : IDisposable
     {
         var context = new DefaultHttpContext();
         if (token is not null) context.Request.Headers[TerminalMcp.TokenHeader] = token;
-        return new MemoryTools(_terminals, _store, _transcripts, _memos, new FixedContext(context));
+        return new MemoryTools(_terminals.Tokens, _store, _transcripts, _memos, new FixedContext(context));
     }
 
-    private MemoryTools ToolsFor(Room room) => Tools(_terminals.Issue(room.Id));
+    private MemoryTools ToolsFor(Room room) => Tools(_terminals.Tokens.Issue(room.Id));
 
     private sealed class FixedContext(HttpContext context) : IHttpContextAccessor
     {
@@ -169,8 +169,8 @@ public sealed class RoomMemoryTests : IDisposable
         Assert.StartsWith("[거절]", Tools(null).Search("말"));
         Assert.StartsWith("[거절]", Tools(new string('a', 48)).MemoRead());
 
-        var token = _terminals.Issue(room.Id);
-        _terminals.Revoke(token); // 끝난 실행
+        var token = _terminals.Tokens.Issue(room.Id);
+        _terminals.Tokens.Revoke(token); // 끝난 실행
         Assert.StartsWith("[거절]", Tools(token).Read(1));
 
         Assert.StartsWith("[없음]", ToolsFor(Room()).Search("말")); // 첫 말 전 — 기록 없음

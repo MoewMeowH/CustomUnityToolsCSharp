@@ -333,23 +333,33 @@ public sealed class TerminalsTests : IDisposable
     [Fact]
     public void Tokens_AndApprovalTickets()
     {
-        var token = _terminals.Issue("r1");
-        Assert.Equal("r1", _terminals.RoomFor(token));
-        Assert.Null(_terminals.RoomFor(token[..^1] + (token[^1] == '0' ? '1' : '0')));
-        Assert.Null(_terminals.RoomFor(null));
-        Assert.Null(_terminals.RoomFor("short"));
+        var token = _terminals.Tokens.Issue("r1");
+        Assert.Equal("r1", _terminals.Tokens.RoomFor(token));
+        Assert.Null(_terminals.Tokens.RoomFor(token[..^1] + (token[^1] == '0' ? '1' : '0')));
+        Assert.Null(_terminals.Tokens.RoomFor(null));
+        Assert.Null(_terminals.Tokens.RoomFor("short"));
 
-        _terminals.Approve("r1", "web", "npm run dev");
-        Assert.False(_terminals.TakeApproval("r2", "web", "npm run dev"));
-        Assert.False(_terminals.TakeApproval("r1", "web", "npm run dev --x"));
-        Assert.True(_terminals.TakeApproval("r1", "web", "npm run dev"));
-        Assert.False(_terminals.TakeApproval("r1", "web", "npm run dev"));
+        _terminals.Tokens.Approve("r1", "web", "npm run dev");
+        Assert.False(_terminals.Tokens.TakeApproval("r2", "web", "npm run dev"));
+        Assert.False(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev --x"));
+        Assert.True(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev"));
+        Assert.False(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev"));
 
         // 실행이 끝나 토큰을 거두면 쓰지 않은 표도 버린다 (/self-review 57b59ef134 C10)
-        _terminals.Approve("r1", "web", "npm run dev");
-        _terminals.Revoke(token);
-        Assert.Null(_terminals.RoomFor(token));
-        Assert.False(_terminals.TakeApproval("r1", "web", "npm run dev"));
+        _terminals.Tokens.Approve("r1", "web", "npm run dev");
+        _terminals.Tokens.Revoke(token);
+        Assert.Null(_terminals.Tokens.RoomFor(token));
+        Assert.False(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev"));
+
+        // 허용하고 5분이 지나도 버린다
+        var now = DateTimeOffset.Now;
+        _terminals.Tokens.Clock = () => now;
+        _terminals.Tokens.Approve("r1", "web", "npm run dev");
+        _terminals.Tokens.Approve("r1", "web2", "npm run dev");
+        now += TimeSpan.FromMinutes(5);
+        Assert.True(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev"));
+        now += TimeSpan.FromSeconds(1);
+        Assert.False(_terminals.Tokens.TakeApproval("r1", "web2", "npm run dev"));
     }
 
     [Fact]
@@ -389,13 +399,13 @@ public sealed class TerminalsTests : IDisposable
         var tools = new TerminalTools(_terminals, store, options, new HttpContextAccessor { HttpContext = ctx });
 
         Assert.StartsWith("[거절]", tools.List()); // 토큰 없음
-        Assert.False(TerminalMcp.TokenOk(_terminals, ctx.Request));
-        var token = _terminals.Issue(room.Id);
+        Assert.False(TerminalMcp.TokenOk(_terminals.Tokens, ctx.Request));
+        var token = _terminals.Tokens.Issue(room.Id);
         ctx.Request.Headers[TerminalMcp.TokenHeader] = token;
-        Assert.True(TerminalMcp.TokenOk(_terminals, ctx.Request));
+        Assert.True(TerminalMcp.TokenOk(_terminals.Tokens, ctx.Request));
 
         Assert.StartsWith("[거절]", tools.Start("web", "ping -n 60 127.0.0.1")); // 카드 표 없음
-        _terminals.Approve(room.Id, "web", "ping -n 60 127.0.0.1");
+        _terminals.Tokens.Approve(room.Id, "web", "ping -n 60 127.0.0.1");
         Assert.StartsWith("시작함", tools.Start("web", "ping -n 60 127.0.0.1"));
         Assert.StartsWith("[거절]", tools.Start("web", "ping -n 60 127.0.0.1")); // 표는 한 번
         Shell(room.Id);

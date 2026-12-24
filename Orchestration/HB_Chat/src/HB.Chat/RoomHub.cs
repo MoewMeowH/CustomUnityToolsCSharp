@@ -377,7 +377,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             if (value is null) return;
             value.Output += (s, data, offset) => Post(s.RoomId, () => new LiveEvent("term-out") { TermId = s.Id, Data = Convert.ToBase64String(data), Offset = offset });
             value.Changed += roomId => Post(roomId, () => new LiveEvent("terminals") { Terminals = value.List(roomId) });
-            value.Revoked += ForgetRoomOpen; // 새 방 표도 실행 수명 (터미널 표와 같게 — /self-review 4f5fd81b8e C1)
+            value.Tokens.Revoked += ForgetRoomOpen; // 새 방 표도 실행 수명 (터미널 표와 같게 — /self-review 4f5fd81b8e C1)
             // 방 기록 줄은 지휘자 프로세스만 — 내 셸은 사용자가 직접 연 것이라 남기지 않는다
             value.Started += s =>
             {
@@ -920,7 +920,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             var resources = new RunResources(_terminals);
             if (_terminals is not null && !room.McpOff.Contains(TerminalMcp.Server) && SelfUrl?.Invoke() is { } self)
             {
-                resources.TerminalToken = _terminals.Issue(room.Id);
+                resources.TerminalToken = _terminals.Tokens.Issue(room.Id);
                 try
                 {
                     resources.TerminalConfig = TerminalMcp.Write(options.Value.DataFolder, room.Id, self, resources.TerminalToken);

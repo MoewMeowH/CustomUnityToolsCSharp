@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -135,10 +134,18 @@ public sealed class TerminalSession
 /// <summary>
 /// 방마다 터미널: 앱이 띄우고 붙잡는다 — 턴이 끝나도 살아 있고 앱이 끝나면 앱 Job으로 함께 끝난다.
 /// 지휘자 프로세스는 앱 MCP 도구(terminal_start)가 승인 카드를 거친 뒤 띄우고, 내 셸은 사용자가 곁칸 "+"로 연다.
-/// 실행마다 토큰을 내준다 — 앱 MCP는 이 토큰으로 어느 방 실행의 호출인지 가린다(없거나 지난 토큰은 거절).
+/// 실행 토큰 · 시작 승인 표는 <see cref="RunTokens"/>.
 /// </summary>
-public sealed partial class Terminals : IDisposable
+public sealed partial class Terminals(RunTokens tokens) : IDisposable
 {
+    public Terminals() : this(new RunTokens()) { }
+
+    /// <summary>실행 토큰 · 터미널 시작 승인 표.</summary>
+    public RunTokens Tokens { get; } = tokens;
+
+    /// <inheritdoc cref="RunTokens.RoomFor"/>
+    public string? RoomFor(string? token) => Tokens.RoomFor(token);
+
     public const int MaxPerRoom = 4;
     public const int BufferBytes = 1 << 20;
     public const int MaxCommandChars = 2000;
@@ -157,7 +164,6 @@ public sealed partial class Terminals : IDisposable
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, List<TerminalSession>> _byRoom = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _tokens = new(StringComparer.Ordinal);
     private bool _disposed;
 
     /// <summary>출력 조각 (세션, 조각, 시작 오프셋). 읽기 스레드에서 부른다.</summary>
@@ -165,9 +171,6 @@ public sealed partial class Terminals : IDisposable
 
     /// <summary>시작 · 끝 등 목록이 바뀜 (방 ID).</summary>
     public event Action<string>? Changed;
-
-    /// <summary>실행 토큰을 거둠 (방 id, 잠금 밖) — 그 방에 쓰지 않은 다른 승인 표(새 방 열기)도 버리게.</summary>
-    public event Action<string>? Revoked;
 
     /// <summary>시작됨 · 끝남 (방 기록 줄용).</summary>
     public event Action<TerminalSession>? Started;
@@ -189,64 +192,6 @@ public sealed partial class Terminals : IDisposable
             if (char.IsControl(ch) || CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.Format)
                 return $"명령에 보이지 않는 제어 · 서식 문자(U+{(int)ch:X4})가 있습니다 — 카드에 보이는 글과 실행되는 글이 달라질 수 있어 받지 않습니다.";
         return null;
-    }
-
-    // ---- 실행 토큰 ----
-
-    /// <summary>그 방 실행 하나의 토큰을 낸다 — 실행이 끝나면 <see cref="Revoke"/>.</summary>
-    public string Issue(string roomId)
-    {
-        var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-        lock (_gate) _tokens[token] = roomId;
-        return token;
-    }
-
-    /// <summary>토큰을 거두고, 그 방에 쓰지 않은 승인 표도 버린다 — 카드를 허용한 뒤 실행이 끝나면 다음 실행이 카드 없이 띄우지 못하게.</summary>
-    public void Revoke(string token)
-    {
-        string? revoked;
-        lock (_gate)
-        {
-            if (!_tokens.Remove(token, out var room)) return;
-            _approved.RemoveAll(a => a.Room == room);
-            revoked = room;
-        }
-        Revoked?.Invoke(revoked);
-    }
-
-    /// <summary>토큰의 방 (없거나 지난 토큰이면 null). 길이가 다른 값은 바로 거절.</summary>
-    public string? RoomFor(string? token)
-    {
-        if (string.IsNullOrEmpty(token) || token.Length != 48) return null;
-        lock (_gate) return _tokens.TryGetValue(token, out var room) ? room : null;
-    }
-
-    // ---- 승인 표 ----
-
-    private readonly List<(string Room, string Name, string Command, DateTimeOffset At)> _approved = [];
-
-    /// <summary>
-    /// 승인 카드에서 허용한 시작 하나를 적어 둔다 — terminal_start는 같은 방 · 이름 · 명령의 표를 하나 써야 띄운다.
-    /// 토큰이 새어도 카드 없이는 띄울 수 없게 (카드는 CLI 승인 요청 → 앱 호스트에서만 뜬다). 5분 · 그 실행이 끝나면 버린다.
-    /// </summary>
-    public void Approve(string roomId, string name, string command)
-    {
-        lock (_gate)
-        {
-            _approved.RemoveAll(a => DateTimeOffset.Now - a.At > TimeSpan.FromMinutes(5));
-            _approved.Add((roomId, name, command, DateTimeOffset.Now));
-        }
-    }
-
-    internal bool TakeApproval(string roomId, string name, string command)
-    {
-        lock (_gate)
-        {
-            var i = _approved.FindIndex(a => a.Room == roomId && a.Name == name && a.Command == command && DateTimeOffset.Now - a.At <= TimeSpan.FromMinutes(5));
-            if (i < 0) return false;
-            _approved.RemoveAt(i);
-            return true;
-        }
     }
 
     // ---- 터미널 ----

@@ -495,8 +495,8 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
         Assert.True(end.Ok, end.Text);
-        Assert.True(_terminals.TakeApproval(room.Id, "web", "python -m http.server 8000"));
-        Assert.False(_terminals.TakeApproval(room.Id, "web", "python -m http.server 8000")); // 한 번만
+        Assert.True(_terminals.Tokens.TakeApproval(room.Id, "web", "python -m http.server 8000"));
+        Assert.False(_terminals.Tokens.TakeApproval(room.Id, "web", "python -m http.server 8000")); // 한 번만
         Assert.Contains("\"tool\":\"터미널\"", Log());
     }
 
@@ -630,7 +630,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
         Assert.False((await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end").Ok);
-        Assert.False(_terminals.TakeApproval(room.Id, "web", "python -m http.server 8000"));
+        Assert.False(_terminals.Tokens.TakeApproval(room.Id, "web", "python -m http.server 8000"));
     }
 
     [Fact]
