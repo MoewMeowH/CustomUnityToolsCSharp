@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace HB.Chat.Tests;
 
-/// <summary>앱에서 방을 완전히 지울 때(휴지통 화면 · 30일 정리) 파일과 함께 메모리 · 프로세스로 쥔 것도 놓는지.</summary>
+/// <summary>앱에서 방을 완전히 지울 때(휴지통 화면 · 30일 정리) 파일과 함께 메모리 · 프로세스로 쥔 것도 놓는지, 갈래가 설정을 한 번에 이어받는지.</summary>
 public sealed class RoomRemoverTests(ChatApp app) : IClassFixture<ChatApp>
 {
     private string Data => Path.Combine(app.Dir, "data");
@@ -32,20 +32,43 @@ public sealed class RoomRemoverTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.True(File.Exists(app.TranscriptPath(was.Room.SessionId))); // Claude 세션 기록은 남긴다
     }
 
+    private async Task<HttpStatusCode> Post(string url, params KeyValuePair<string, string>[] form)
+    {
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
+        var token = Regex.Match(await client.GetStringAsync("/?trash=1"), "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
+        using var post = new HttpRequestMessage(HttpMethod.Post, url) { Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token), .. form]) };
+        post.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
+        using var res = await client.SendAsync(post);
+        return res.StatusCode;
+    }
+
     [Fact]
     public async Task TrashPage_DeletesRoomInUse()
     {
         var room = RoomInUse(TimeSpan.Zero);
-        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
-        var token = Regex.Match(await client.GetStringAsync("/?trash=1"), "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
-        using var post = new HttpRequestMessage(HttpMethod.Post, "/?handler=DeleteTrash")
-        {
-            Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("id", room.Room.Id)]),
-        };
-        post.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        using var res = await client.SendAsync(post);
-        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, await Post("/?handler=DeleteTrash", new KeyValuePair<string, string>("id", room.Room.Id)));
         AssertGone(room);
+    }
+
+    [Fact]
+    public async Task Fork_CarriesSettings_InOneSave()
+    {
+        var source = app.Room("원래 방", ChatApp.User("안녕", 1));
+        app.Store.Update(source.Id, r => r with
+        {
+            StickerPack = "pack", Effort = "high", McpExtra = ["aimem"], McpOff = ["hb-chat"], UnityProject = "6.3", AttachFrom = ["0123456789ab"],
+            AskRunMode = true, Chrome = true, Peers = true,
+        });
+        Assert.Equal(HttpStatusCode.OK, await Post($"/Room/{source.Id}?handler=Fork"));
+
+        var fork = Assert.Single(app.Store.All(), r => r.ForkOf == source.SessionId);
+        Assert.Equal(("pack", "high", "6.3", true), (fork.StickerPack, fork.Effort, fork.UnityProject, fork.AskRunMode));
+        Assert.Equal(["aimem"], fork.McpExtra);
+        Assert.Equal(["hb-chat"], fork.McpOff);
+        Assert.Equal(["0123456789ab", source.Id], fork.AttachFrom);
+        Assert.False(fork.Chrome || fork.Peers); // 이어받지 않는다
+        // 저장 한 번: 바로 앞 저장 상태에는 갈래가 없다 (설정이 빠진 갈래가 디스크에 있던 때가 없다)
+        Assert.DoesNotContain(fork.Id, File.ReadAllText(Path.Combine(Data, "rooms.json.prev")));
     }
 
     [Fact]
