@@ -53,6 +53,42 @@ public sealed class ReactMiniTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>입력칸 위에 뜨는 것(기다리는 말 · 명령 목록 · 외부 요청 고르기)이 입력칸을 창 밖으로 밀지 않고, + 메뉴가 잘리지 않는다.</summary>
+    [ReactTheory]
+    [InlineData(364, 491)]
+    [InlineData(284, 251)]
+    public async Task PopUps_StayInWindow(int width, int height)
+    {
+        const string inWindow = "(s => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight ? '' : `${s} ${JSON.stringify(r)}`; })";
+        var room = CommandRoom("뜨는 것");
+        for (var i = 0; i < 8; i++) app.Services.GetRequiredService<Snippets>().Save(null, $"상용구 {i}", "시험 글"); // '/' 명령과 같은 목록
+        await using var page = await OpenAsync(room, width, height);
+        try
+        {
+            Hub.Send(room.Id, "approve please");
+            await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+            for (var i = 1; i <= 8; i++) Hub.Send(room.Id, $"{i}번째로 기다리는 꽤 긴 말이에요. 한 줄을 다 차지해요");
+            await page.WaitForAsync("document.querySelectorAll('.queued').length === 8", "기다리는 말");
+            Assert.Equal("", await page.EvalAsync<string>(inWindow + "('#text')"));
+
+            await TypeAsync(page, "#text", ";");
+            await page.WaitForAsync("document.querySelectorAll('.cmd-item').length === 8", "목록");
+            foreach (var part in new[] { "#text", ".cmd-list", ".queue", ".island-acts" })
+                Assert.Equal("", await page.EvalAsync<string>($"{inWindow}('{part}')"));
+            await TypeAsync(page, "#text", "");
+
+            await ClickAsync(page, ".island .menu > button");
+            await page.WaitForAsync("document.querySelector('.menu-items.up')", "+ 메뉴");
+            Assert.Equal("", await page.EvalAsync<string>(inWindow + "('.menu-items.up')"));
+            await ClickAsync(page, ".menu-items.up button", "외부 에이전트 요청");
+            await page.WaitForAsync("document.querySelector('.mode-pick')", "외부 요청 고르기");
+            foreach (var part in new[] { "#text", ".mode-pick" })
+                Assert.Equal("", await page.EvalAsync<string>($"{inWindow}('{part}')"));
+            page.AssertNoErrors();
+        }
+        finally { Hub.Stop(room.Id); } // 남으면 다른 시험의 '다른 방' 배지에 센다
+    }
+
     /// <summary>방을 옮겨도 view=mini가 남는다 — 빠지면 데스크톱이 화면을 다시 연다. 목록 · 곁칸은 만들지 않는다.</summary>
     [ReactFact]
     public async Task MovesBetweenRooms_KeepsMini_AndBuildsNoPanels()

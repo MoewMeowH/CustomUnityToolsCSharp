@@ -1,6 +1,8 @@
 using System.Net;
 using HB.Chat;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat.Tests;
@@ -44,6 +46,40 @@ public sealed class ReactAddressTests(ChatApp app) : IClassFixture<ChatApp>
             Assert.Equal((path, (HttpStatusCode.OK, false)), (path, await OpenAsync(path)));
         app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.Screen = "OLD";
         Assert.False((await OpenAsync("/")).React);
+    }
+
+    /// <summary>테마는 화면 파일에 적혀 온다 — 스크립트가 물어 온 뒤에 칠하면 밝은 테마에서 어두운 화면이 먼저 보인다.</summary>
+    [ReactFact]
+    public async Task Html_CarriesTheme()
+    {
+        app.NewUrl("/");
+        var profiles = app.Services.GetRequiredService<ProfileStore>();
+        try
+        {
+            foreach (var theme in ProfileStore.Themes)
+            {
+                Assert.Null(profiles.SetTheme(theme));
+                Assert.Contains($"<html lang=\"ko\" data-theme=\"{theme}\">", await _client.GetStringAsync("/"));
+            }
+        }
+        finally { profiles.SetTheme(ProfileStore.DefaultTheme); }
+    }
+
+    /// <summary>React 화면을 빌드하지 않았으면 설정과 상관없이 옛 화면.</summary>
+    [Fact]
+    public async Task NotBuilt_GivesRazor()
+    {
+        var room = app.Room("빌드 없음");
+        app.NewUrl("/");
+        var env = app.Services.GetRequiredService<IWebHostEnvironment>();
+        var files = env.WebRootFileProvider;
+        env.WebRootFileProvider = new NullFileProvider();
+        try
+        {
+            foreach (var path in new[] { "/", "/Settings", $"/Room/{room.Id}" })
+                Assert.Equal((path, (HttpStatusCode.OK, false)), (path, await OpenAsync(path)));
+        }
+        finally { env.WebRootFileProvider = files; }
     }
 
     /// <summary>시험판 때 저장한 주소는 새 주소로.</summary>

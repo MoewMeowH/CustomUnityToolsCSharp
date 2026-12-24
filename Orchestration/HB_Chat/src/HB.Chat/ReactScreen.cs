@@ -27,7 +27,11 @@ public static class ReactScreen
             ctx.Response.StatusCode = StatusCodes.Status404NotFound;
         ctx.Response.ContentType = "text/html; charset=utf-8";
         ctx.Response.Headers.CacheControl = "no-cache"; // 빌드할 때마다 스크립트 이름이 바뀐다
-        if (get) await ctx.Response.SendFileAsync(index);
+        if (!get) return;
+        // 테마를 심어 보낸다 — 스크립트가 물어 온 뒤에 칠하면 밝은 테마에서 어두운 화면이 먼저 보인다
+        using var html = new StreamReader(index.CreateReadStream());
+        var theme = ctx.RequestServices.GetRequiredService<ProfileStore>().Theme();
+        await ctx.Response.WriteAsync((await html.ReadToEndAsync()).Replace("<html lang=\"ko\">", $"<html lang=\"ko\" data-theme=\"{theme}\">"));
     });
 
     public static void MapReactScreen(this WebApplication app)
