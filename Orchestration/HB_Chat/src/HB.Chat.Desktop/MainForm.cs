@@ -377,9 +377,34 @@ public sealed class MainForm : Form
         // 그 방을 열면(방 전환은 pushState라 SourceChanged로 온다) 안 본 실패 표시를 지운다
         // 설정 화면에 들어가고 나오면 탭 줄의 눌린 단추도 바꾼다 (4차 B1)
         if (tab == AppTab.Chat) core.SourceChanged += (_, _) => { UpdateTray(); UpdateTabs(); };
-        core.ProcessFailed += (_, e) => BeginInvoke(() => SetStatus(e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited
-            ? "화면 엔진이 끝났습니다 — 앱을 다시 켜세요" // 브라우저 프로세스는 새로 고침으로 돌아오지 않는다
-            : $"화면 프로세스 오류({e.ProcessFailedKind}) — F5로 새로 고침"));
+        var reloads = new ReloadLimit();
+        core.ProcessFailed += (_, e) =>
+        {
+            var kind = e.ProcessFailedKind;
+            BeginInvoke(() =>
+            {
+                if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                {
+                    SetStatus("화면 엔진이 끝났습니다 — 앱을 다시 켜세요"); // 브라우저 프로세스는 새로 고침으로 돌아오지 않는다
+                    return;
+                }
+                if (_closing || !ReloadLimit.BreaksPage(kind) || !reloads.Take(DateTimeOffset.Now))
+                {
+                    SetStatus($"화면 프로세스 오류({kind}) — F5로 새로 고침");
+                    return;
+                }
+                Trace($"{tab} 화면 프로세스 오류({kind}) — 새로 고침");
+                try
+                {
+                    core.Reload();
+                    SetStatus($"화면 프로세스 오류({kind}) — 새로 고쳤습니다");
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or COMException)
+                {
+                    SetStatus($"화면 프로세스 오류({kind}) — F5로 새로 고침"); // 그 사이 화면이 닫혔거나 엔진이 끝남
+                }
+            });
+        };
     }
 
     private void Route(NavDecision d)
