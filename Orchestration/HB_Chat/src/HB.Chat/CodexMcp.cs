@@ -101,7 +101,7 @@ public static partial class CodexMcp
 
     /// <summary>API 키를 부르지만 받지 못하는 서버의 알림 문구 (Claude 방도 같이 쓴다).</summary>
     internal static string UnfilledKeys(IReadOnlyList<string> names) =>
-        $"API 키는 지휘자에 넘기지 않아 {string.Join(", ", names)} 값이 빈 채로 돕니다.";
+        $"API 키는 지휘자에 넘기지 않아 {string.Join(", ", names)} 값을 받지 못합니다 — 그 서버의 인증이 안 될 수 있습니다.";
 
     /// <summary>mcp__서버__도구 → 도구.</summary>
     private static string BareTool(string tool) => tool[(tool.IndexOf("__", 5, StringComparison.Ordinal) + 2)..];
