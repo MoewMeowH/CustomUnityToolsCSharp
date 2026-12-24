@@ -340,9 +340,18 @@ public sealed class WorktreeTests : IDisposable
             Assert.Contains(manifest, ex.Message);
             Trash(room);
             var (done, errors) = await service.ProcessDeletesAsync(CancellationToken.None);
-            Assert.Equal(0, done);
-            Assert.Contains(manifest, Assert.Single(errors));
-            Assert.True(_state.IsPendingDelete(room.Worktree.Id));
+            if (broken) // 다시 해도 같으므로 화면 알림을 남기고 끝낸다
+            {
+                Assert.Equal(1, done);
+                Assert.Contains(manifest, Assert.Single(_state.Notices()).Text);
+                Assert.Empty(_state.Deletes());
+            }
+            else
+            {
+                Assert.Equal(0, done);
+                Assert.Contains(manifest, Assert.Single(errors));
+                Assert.True(_state.IsPendingDelete(room.Worktree.Id));
+            }
         }
         Assert.Equal(broken ? "{ broken" : good, File.ReadAllText(manifest));
         Assert.Equal("root rules\n", File.ReadAllText(Path.Combine(room.Worktree.Root, "CLAUDE.md")));
@@ -350,6 +359,20 @@ public sealed class WorktreeTests : IDisposable
         if (broken) return;
         Assert.Equal(1, (await service.ProcessDeletesAsync(CancellationToken.None)).Done); // 풀리면 이어서 정리한다
         Assert.False(Directory.Exists(room.Worktree.Root));
+    }
+
+    [Fact]
+    public async Task Rollback_BrokenManifest_LeavesNotice()
+    {
+        var wt = (await CreateAsync()).Worktree!;
+        _store.RemoveWhere(_ => true);
+        _state.AddCreate(new PendingCreate(wt.Id, wt.Root, wt.Branch, wt.BaseCommit, wt.RepoRoot, wt.RepoCommonDir, DateTimeOffset.Now));
+        var manifest = Path.Combine(_data, "worktrees", $"overlay-{wt.Id}.json");
+        File.WriteAllText(manifest, "{ broken");
+        await _service.RecoverCreatesAsync(default);
+        Assert.Contains(manifest, Assert.Single(_state.Notices()).Text);
+        Assert.Empty(_state.Creates());
+        Assert.True(Directory.Exists(wt.Root));
     }
 
     [Fact]

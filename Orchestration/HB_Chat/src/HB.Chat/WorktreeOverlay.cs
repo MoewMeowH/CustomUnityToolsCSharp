@@ -163,7 +163,9 @@ public sealed class WorktreeOverlay(string dataFolder)
     /// </summary>
     public (string? Why, IReadOnlyList<string> Untouched) Classify(string worktreeId, string root, IReadOnlyList<GitEntry> entries)
     {
-        var manifest = Load(worktreeId);
+        Dictionary<string, string> manifest;
+        try { manifest = Load(worktreeId); }
+        catch (BrokenManifestException ex) { return (ex.Message, []); } // 다시 해도 같다 — 남기고 알린다
         var untouched = new List<string>();
         var other = new List<string>();
         foreach (var e in entries)
@@ -379,10 +381,17 @@ public sealed class WorktreeOverlay(string dataFolder)
     {
         var read = new JsonFile<Dictionary<string, string>>(ManifestPath(id), JsonSerializerOptions.Default).Read();
         if (read.Error is not null)
-            throw new IOException($"사본 기록을 읽지 못했습니다 ({ManifestPath(id)}): {read.Error}"
-                + (read.State == JsonState.Broken ? " — 이 파일을 다른 곳으로 옮기면 지금 워크트리의 사본은 그대로 두고 이어 갑니다." : ""));
+        {
+            var why = $"사본 기록을 읽지 못했습니다 ({ManifestPath(id)}): {read.Error}";
+            throw read.State == JsonState.Broken
+                ? new BrokenManifestException(why + " — 이 파일을 다른 곳으로 옮기면 지금 워크트리의 사본은 그대로 두고 이어 갑니다.")
+                : new IOException(why);
+        }
         return new(read.Value ?? [], StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>사본 기록이 깨졌다 — 잠김과 달리 사람이 고치기 전에는 다시 읽어도 같다.</summary>
+    private sealed class BrokenManifestException(string message) : IOException(message);
 
     private void Save(string id, Dictionary<string, string> manifest)
     {
