@@ -1025,7 +1025,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         // agy를 켜고 카나리를 통과한 방: 기본 서버에 agy 설정 파일 · run_mode 폴더 · 카나리로 확인한 실행 파일 · 판을 env로 —
         // run_mode의 agy_cli_* 단계가 이 샌드박스로 agy -p를 띄우고, 실행마다 판을 대조한다 (방별 파일). 턴 시작에는 agy를 띄우지 않는다
         (string, IReadOnlyDictionary<string, string>)? agyEnv =
-            baseOn && AgyOn(room, terminalConfig is not null) && Agy is { } agyRelay && agyRelay.RunModeGate() is var (agyExe, agyVersion)
+            baseOn && settings.Agy && terminalConfig is not null && Agy is { } agyRelay && agyRelay.RunModeGate() is var (agyExe, agyVersion)
                 ? (o.McpServer, new Dictionary<string, string>
                 {
                     [ChatContract.AgySettings] = agyRelay.RelaySettingsPath, [ChatContract.AgyWorkDir] = agyRelay.RunModeFolder,
@@ -1162,7 +1162,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         }
     }
 
-    /// <summary>이 실행에 agy(도구 · 안내 · run_mode env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방.</summary>
+    /// <summary>이 Codex 실행에 agy(도구 · 안내 · run_mode env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방. claude 실행은 이어 쓰기 열쇠와 같은 값(<see cref="RunSettings.Agy"/>)을 쓴다.</summary>
     private bool AgyOn(Room room, bool terminal) =>
         Agy?.Enabled == true && terminal && ClaudeArgs.RunsCommands(room.Level);
 
@@ -1201,7 +1201,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
         // 규칙 재료는 쉬는 실행이 이어 쓰는 턴에서도 같은 규칙을 만들게 남긴다 (RulesFor — 기본 서버 · 스티커 포함)
         // agy 중계: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방 — 규칙 글과 도구 허용이 같은 값
-        var agy = AgyOn(room, terminalConfig is not null);
+        var agy = settings.Agy && terminalConfig is not null;
         var setup = new RunSetup(Terminal: terminalConfig is not null, Unity: unityName, Extras: extraServers, McpOn: mcpConfig is not null,
             AskWrites: settings.AskWrites, Agy: agy, Chrome: settings.Chrome, Peers: settings.Peers);
         var rules = RulesFor(room, setup);
