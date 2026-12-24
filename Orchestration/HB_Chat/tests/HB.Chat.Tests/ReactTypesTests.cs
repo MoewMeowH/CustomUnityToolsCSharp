@@ -20,7 +20,7 @@ public sealed class ReactTypesTests
         var want = TsTypes.Write(typeof(LiveEvent), typeof(RoomRow), typeof(ChangesJson), typeof(ChangeDiffJson),
             typeof(RoomInfoJson), typeof(RoomModel.SideRun), typeof(AttachmentsJson), typeof(ConnectionsJson), typeof(DocsJson), typeof(SubRoomsJson),
             typeof(MessagesJson), typeof(RunsJson), typeof(ChatJson), typeof(SearchJson), typeof(FindJson), typeof(FileRefsJson), typeof(FileJson),
-            typeof(PostedJson), typeof(SideJson), typeof(LimitsJson), typeof(HomeJson), typeof(TrashJson),
+            typeof(PostedJson), typeof(SideJson), typeof(LimitsJson), typeof(SharesJson), typeof(HomeJson), typeof(TrashJson),
             typeof(GeneralJson), typeof(WorkJson), typeof(ConnectJson), typeof(DecorJson), typeof(DataJson));
         if (Environment.GetEnvironmentVariable("HB_WRITE_TS") == "1")
         {

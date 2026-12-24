@@ -50,6 +50,7 @@ public sealed class ChatApp : IDisposable
             b.UseSetting("Urls", "http://127.0.0.1:0");
             b.UseSetting("Chat:DataDir", Path.Combine(Dir, "data"));
             b.UseSetting("Chat:ClaudeProjectsDir", Path.Combine(Dir, "projects"));
+            b.UseSetting("Chat:CodexHome", Path.Combine(Dir, "codex"));
             b.UseSetting("Chat:Workspaces:ws", Path.Combine(Dir, "ws"));
             b.UseSetting("Chat:Workspaces:ToolWithCS", Path.Combine(Dir, "ws"));
             b.UseSetting("Chat:StickerSettingsDir", "");

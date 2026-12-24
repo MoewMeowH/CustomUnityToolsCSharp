@@ -762,6 +762,23 @@ export interface SearchJson {
   maxQuery: number;
 }
 
+export interface ShareRowJson {
+  room?: string | null;
+  title: string;
+  percent: number;
+  subPercent: number;
+}
+
+export interface ShareTableJson {
+  source: string;
+  hours: number;
+  rows: ShareRowJson[];
+}
+
+export interface SharesJson {
+  tables: ShareTableJson[];
+}
+
 export interface ShellView {
   command: string;
   startedAt: string;

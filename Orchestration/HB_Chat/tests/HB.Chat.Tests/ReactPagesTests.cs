@@ -124,6 +124,32 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     private static Task CtrlBAsync(ChatPage page, string target = "document.body") =>
         page.EvalAsync($"{target}.dispatchEvent(new KeyboardEvent('keydown', {{ code: 'KeyB', key: 'ㅠ', ctrlKey: true, bubbles: true, cancelable: true }}))");
 
+    /// <summary>한도 칸을 펴면 방마다 쓴 몫을 센다. 아홉째 방부터와 방이 아닌 세션은 묶고, 방 이름을 누르면 그 방이 열린다.</summary>
+    [ReactFact]
+    public async Task Shares_CountWhenOpened_GroupRest()
+    {
+        var now = DateTimeOffset.Now;
+        var rooms = Enumerable.Range(1, 10).Select(i => app.Room($"몫 {i}", ChatApp.User("q", 0), UsageSharesTests.Said($"share-{i}", now, input: 1100 - i * 100).TrimEnd())).ToList(); // 1000 … 100
+        File.WriteAllText(app.TranscriptPath("11111111-2222-3333-4444-555555555555"), UsageSharesTests.Said("share-out", now, input: 4500));
+        Directory.CreateDirectory(Path.Combine(app.Dir, "projects", "F--ws", rooms[0].SessionId, "subagents"));
+        File.WriteAllText(Path.Combine(app.Dir, "projects", "F--ws", rooms[0].SessionId, "subagents", "agent-a.jsonl"), UsageSharesTests.Said("share-sub", now.AddDays(-1), input: 1000));
+        await using var page = await OpenAsync("/");
+        await page.WaitForAsync("document.querySelector('.limits')", "한도 칸");
+        Assert.True(await page.EvalAsync<bool>("!document.querySelector('.shares')"));
+        await ClickAsync(page, ".limits summary");
+        await page.WaitForAsync("document.querySelectorAll('.share-row').length === 10", "8개와 묶은 둘");
+        const string Lines = "[...document.querySelectorAll('.share-row')].map(e => e.innerText.replace(/\\s+/g, ' ').trim()).join('|')";
+        var five = (await page.EvalAsync<string>(Lines)).Split('|');
+        Assert.Equal(("몫 1 10%", "몫 8 3%", "그 밖의 방 2개 3%", "방이 아닌 세션 45%"), (five[0], five[7], five[8], five[9]));
+        await page.EvalAsync("document.querySelector('.shares').scrollIntoView()");
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "shares.png"));
+        await ClickAsync(page, ".shares-head [aria-pressed=false]");
+        Assert.Equal("몫 1 18% 그중 서브에이전트 50%", (await page.EvalAsync<string>(Lines)).Split('|')[0]); // 2000 / 11000
+        await ClickAsync(page, ".share-row .link");
+        await page.WaitForAsync($"location.pathname === '/Room/{rooms[0].Id}'", "그 방");
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task NewRoom_CreatesAndOpens_ShowsRefusal()
     {

@@ -70,6 +70,9 @@ builder.Services.AddSingleton(sp =>
         Alerts = new LimitAlerts(() => Opts().DataFolder), // 7일 창 80 · 95% 문턱
     };
 });
+// 방마다 쓴 한도 어림 (한도 칸을 폈을 때만 센다)
+builder.Services.AddSingleton(sp => new UsageShares(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.ProjectsRoot,
+    () => sp.GetRequiredService<IOptions<ChatOptions>>().Value.CodexHomeDir()));
 // 방이 쓰기 도구로 부른 파일 (곁칸 변경 탭 출처 · 같은 저장소 경고) · git 변경 읽기
 builder.Services.AddSingleton(sp => new RoomEdits(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 builder.Services.AddSingleton(sp => new DiffComments(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
