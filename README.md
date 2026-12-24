@@ -11,8 +11,8 @@ AI 에 익숙해지고 익숙해지는 김에 평소 필요하다 느꼈던 툴�
 | [`EString/`](EString/README.md) | Roslyn 소스 생성기 | `[E2String]`이 붙은 enum에 박싱·할당 없는 문자열/정수 변환 확장 메서드를 생성 | Unity (dll 복사) |
 | [`UnityTestFrameWorkChecker/`](UnityTestFrameWorkChecker/README.md) | Roslyn 분석기 + 코드 수정 | `[NeedSlotNullCheck]` 슬롯 필드의 타입과 `[SerializeField]` 누락을 컴파일 단계에서 검사 | Unity (dll 복사) / Rider |
 | [`HB_Lint/`](HB_Lint/README.md) | Roslyn 분석기 + 규칙 생성기 + Unity 패키지 | 노드 그래프로 조립한 팀 규칙(`*.hblint.json`, 예: Unity 오브젝트에 `?.` 금지)을 컴파일 경고 · 에러로 강제. 생성기 CLI `hblint-gen` | Unity (UPM git URL) / .NET |
-| [`Orchestration/HB_Orchestration/`](Orchestration/HB_Orchestration/README.md) | MCP 서버 + 대시보드 | Claude Code를 지휘자로 두고 GPT · Gemini · DeepSeek · Codex를 모드 단위로 호출 (리뷰 · 설계 검토 · 조사) | Claude Code (Unity 프로젝트에서 실행) |
-| [`Orchestration/HB_Chat/`](Orchestration/HB_Chat/README.md) | 웹 채팅 앱 + 데스크톱 앱 | Claude Code를 브라우저 · 데스크톱 창에서 방 단위로 쓰는 채팅 화면 (단톡방 · 승인 카드 · 곁칸) | 로컬 PC |
+| [`Orchestration/HB_Orchestration/`](Orchestration/HB_Orchestration/README.md) | MCP 서버 + 대시보드 | Claude Code를 지휘자로 두고 GPT · Gemini를 구독 CLI(Codex · Antigravity)로, 모드 단위로 호출 (리뷰 · 설계 검토 · 조사) | Claude Code (Unity 프로젝트에서 실행) |
+| [`Orchestration/HB_Chat/`](Orchestration/HB_Chat/README.md) | 웹 채팅 앱 + 데스크톱 앱 | Claude Code를 브라우저 · 데스크톱 창에서 방 단위로 쓰는 채팅 화면 (승인 카드 · 곁칸 · 워크트리 방) | 로컬 PC |
 
 ## 구조
 
@@ -85,4 +85,4 @@ Orchestration/Publish_Output/               ← publish 결과
 - 커밋할 dll을 새로 추가하거나 이름을 바꾸면 `.gitignore`의 `!` 예외 줄도 같이 고쳐야 합니다.
 - HB_Lint 패키지의 분석기 dll(`HB_Lint/unity/com.hb.lint/Analyzers/HBLint.Analyzers.dll`)은 `bin/` 밖이라 예외 없이 커밋됩니다. 분석기 소스를 고치면 `HB_Lint/tools/Build-UnityPackage.ps1`로 다시 넣고 같이 커밋합니다. 그 옆 `.meta`(라벨 `RoslynAnalyzer` · 모든 플랫폼 끔)는 Unity가 만든 것을 그대로 둡니다.
 - Orchestration은 빌드 산출물을 커밋하지 않습니다. `Publish_Output/`은 배치가 매번 다시 만듭니다.
-- API 키는 어떤 파일에도 넣지 않습니다. 시스템 환경 변수로만 둡니다 (`OPENAI_API_KEY` · `GEMINI_API_KEY` · `FIREWORKS_API_KEY` — [에이전트 설정](Orchestration/HB_Orchestration/manual/agents.md)).
+- 오케스트레이션은 API 키를 쓰지 않습니다 — 외부 에이전트는 로그인한 구독 CLI로 부릅니다 ([에이전트 설정](Orchestration/HB_Orchestration/manual/agents.md)). 다른 키가 생겨도 파일에는 넣지 않습니다.

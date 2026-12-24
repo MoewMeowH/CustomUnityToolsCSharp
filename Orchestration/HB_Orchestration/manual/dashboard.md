@@ -266,7 +266,7 @@ Claude Code 세션 기록(`~/.claude/projects/<경로 인코딩>/<sessionId>.jso
 
 검토형 서브에이전트가 넘긴 원문과 서버 기록 여부를 보는 화면입니다.
 
-**왜 있나**: `/cross-review` · `perf_*`에서 서브에이전트 결과는 `run_mode`의 `ownReview`로만 남습니다. 외부 호출이 실행되지 않으면(안전 필터 · 실패) 결과가 어디에도 안 남습니다.
+**왜 있나**: `/cross-review`와 성능 리뷰(`review_main` + `kind=perf`)에서 서브에이전트 결과는 `run_mode`의 `ownReview`로만 남습니다. 외부 호출이 실행되지 않으면(안전 필터 · 실패) 결과가 어디에도 안 남습니다.
 
 그래서 Claude Code가 남기는 서브에이전트 기록에서 **원문을 그대로 복사**해 데이터 폴더 `subagents/`에 보관합니다.
 

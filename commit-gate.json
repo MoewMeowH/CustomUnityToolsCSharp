@@ -16,10 +16,11 @@
     },
     {
       "name": "sync",
-      "paths": ["Orchestration/HB_Orchestration/tools/", "Orchestration/HB_Orchestration/project-files/"],
+      "paths": ["Orchestration/HB_Orchestration/tools/", "Orchestration/HB_Orchestration/project-files/", "Orchestration/HB_Orchestration/manual/project-setup.md"],
       "run": [
         ["python", "-I", "Orchestration/HB_Orchestration/tools/test_add_hooks.py"],
         ["python", "-I", "Orchestration/HB_Orchestration/tools/test_build_rules.py"],
+        ["python", "-I", "Orchestration/HB_Orchestration/tools/test_manual_hooks.py"],
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "Orchestration/HB_Orchestration/tools/Test-SyncProjectFiles.ps1"]
       ]
     },

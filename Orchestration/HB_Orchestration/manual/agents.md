@@ -2,608 +2,241 @@
 
 [← README](../README.md)
 
-## 에이전트 — `appsettings.json` ("누가")
+에이전트 하나 = 제공사 + 모델 + 시간 · 재시도 설정입니다. 모드가 이 이름으로 부릅니다 ([modes.md](modes.md)).
 
-에이전트 하나 = 제공사 + 모델 + 출력 상한입니다.
+## 지금 있는 에이전트
 
-- 이름은 자유입니다 (영문 · 숫자 · `_` · `-`).
-- 등급별로 나눠 두면 모드에서 고르기 쉽습니다.
-
-원본 `src/HB.Orchestration.Mcp/appsettings.json`의 에이전트 (이름 = `{회사}_{등급}_{모델 별칭}`):
+모두 구독 CLI입니다. API로 부르는 제공사는 없습니다.
 
 | 이름 | 제공사 | 모델 | 쓰는 곳 |
 |---|---|---|---|
-| `codex_cli_sol` | codex | gpt-6.1-sol | 기본 모드의 sol 자리 전부 — 리뷰 · 검토형 리뷰 · 반박 · 판정 · 성능 · preflight A · 탐색 · 실효성 · 지시서 검토 (ChatGPT 구독, [codex-cli 제공사](#codex-cli-제공사-sol-자리)) |
-| `codex_cli_sol62` | codex | gpt-6.2-sol | 교체용 (기본 모드에는 없음) |
-| `codex_cli_astra62` | codex | gpt-6.2-astra | 교체용 (기본 모드에는 없음) |
-| `codex_cli_astra63` | codex | gpt-6.3-astra | 교체용 (기본 모드에는 없음, codex-cli 0.177.3 이상) |
-| `codex_cli_work` | codex | gpt-6.1-sol | `work_main` 전용 — HB_Chat 방의 실제 작업 폴더에 씀 (`Work`, 780초, 1회, [작업 모드](#작업-모드-work)) |
-| `agy_cli_neon` | agy | gemini-4-neon-high | `review_main`의 둘째 검토자(`second=true`) · crash 분류 · preflight B · preflight_check (Google 구독, `Vision: false`) |
-| `agy_cli_helium` | agy | gemini-helium-medium | 논리 검증 · 토론 상대 · 지시서 검토 (Google 구독, `Vision: false`) |
-| `agy_cli_carbon` | agy | gemini-4-carbon-high | 교체용 (기본 모드에는 없음) |
+| `codex_cli_sol` | codex | gpt-6.1-sol | 기본 모드의 sol 자리 전부 |
+| `codex_cli_sol62` · `codex_cli_astra62` · `codex_cli_astra63` | codex | gpt-6.2-sol · gpt-6.2-astra · gpt-6.3-astra | 교체용 (astra63은 codex-cli 0.177.3 이상) |
+| `codex_cli_work` | codex | gpt-6.1-sol | `work_main` 전용 ([작업 모드](#작업-모드-work)) |
+| `agy_cli_neon` | agy | gemini-4-neon-high | `review_main` 둘째 검토자 · `crash_main` · preflight B · `preflight_check` |
+| `agy_cli_helium` | agy | gemini-helium-medium | `design_main` · `design_high` · `work_order_main` |
+| `agy_cli_carbon` | agy | gemini-4-carbon-high | 교체용 |
 
-agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서만 돕니다 (밖이면 바로 실패, agy가 스스로 올라가면 카나리를 다시 돌릴 때까지 실패). 강도는 모델 이름 끝에 붙습니다 (`agy models`).
+- codex는 ChatGPT 구독, agy는 Google 구독의 한도를 씁니다. 다 차면 대체 없이 실패합니다. codex는 `[실패] Quota`, agy는 `[실패] Client`("agy가 실패했습니다")로 보입니다.
+- agy는 HB_Chat에서 agy를 켜고 카나리(격리 확인)를 통과한 방에서만 돕니다. 이미지를 받지 못합니다. agy 판이 올라가면 카나리를 다시 돌릴 때까지 실패합니다.
+- 실제로 쓰는 값은 publish 폴더의 appsettings.json입니다. 이번 설정으로 무엇이 켜졌는지는 `list_modes` 끝의 `에이전트:` 줄에 보입니다.
 
-제공사는 둘입니다. 모두 구독 CLI입니다. API로 부르던 제공사(`openai-compatible` · `claude-cli` · `openai-responses`)는 코드까지 지웠습니다 — 설정에 남아 있으면 그 에이전트만 `(사용불가)`가 되고 나머지는 그대로 돕니다. 예전 호출 기록은 대시보드에서 그대로 보입니다.
+## appsettings.json
 
-| 제공사 | Type |
-|---|---|
-| `codex` | `codex-cli` |
-| `agy` | `agy-cli` |
+모든 칸은 `Orchestration` 아래에 있습니다. 주석 없는 JSON으로 두고, 대시보드 **모드** 화면에서도 에이전트를 고칠 수 있습니다 (이름을 바꾸면 modes.json 단계도 같이 바뀝니다).
 
-실제로 쓰는 값은 publish 폴더의 appsettings.json입니다. `list_modes` 마지막의 `에이전트:` 줄에 보입니다.
-
-알아 둘 것:
-
-- **`MaxOutputTokens`는 넉넉하게** (1만 이상 권장). 응답 상한인데, **추론 모델은 생각 토큰도 포함**됩니다. 낮게 잡으면 답변 없이 끝나고, 서버가 `[빈 응답]` 실패로 기록합니다. 폭주 방지용으로만 씁니다.
-- 설정이 틀린 에이전트는 그것만 건너뜁니다. 서버는 정상 시작하고, `list_modes`에 `(사용불가)`로 표시됩니다.
-- **저장하면 바로 반영됩니다.** 서버가 호출 때마다 파일 수정 시각을 보고, 바뀌었으면 설정 · 에이전트를 다시 읽습니다. 재시작은 필요 없습니다.
-  - JSON이 깨졌으면 이전 설정으로 계속 동작하고, `list_modes` · `server_info`에 경고가 뜹니다.
-- 대시보드 **모드** 화면에서 추가 · 수정 · 삭제할 수 있습니다 ([대시보드](dashboard.md)). **이름을 바꾸면 그 이름을 쓰는 modes.json 단계도 같이 바뀝니다.**
-- appsettings.json도 주석 없는 순수 JSON으로 둡니다. 필드 설명은 아래 표에 있습니다.
-
-## appsettings.json 필드 (`Orchestration` 섹션)
+- 저장하면 다음 호출부터 반영됩니다. JSON이 깨졌으면 앞 설정으로 계속 돌고 `list_modes` · `server_info`에 경고가 뜹니다.
+- 설정이 틀린 에이전트는 그것만 `(사용불가)`가 됩니다.
 
 ### 경로
 
-| 키 | 비우면 | 의미 |
-|---|---|---|
-| `ModesPath` | [modes.md](modes.md)의 찾는 순서 | modes.json 위치를 직접 지정 |
-| `GuidelinesPath` | `REVIEW_GUIDELINES_PATH` 환경 변수 → Unity 프로젝트 루트의 `REVIEW_GUIDELINES.md` | 리뷰 지침 파일 |
-| `PromptsPath` | modes.json 옆 `prompts/` | 모델별 덧붙임(외부 에이전트 실수 목록) 폴더. 원본은 `project-files/prompts`. 상대 경로는 서버 폴더 기준 |
-
-- `GuidelinesPath`: 직접 지정한 경로(이 설정 또는 환경 변수)에 파일이 없으면, 다음 후보로 넘어가지 않고 run_mode가 `[리뷰 지침 경로 없음]`으로 거절합니다. modes.json 지정 경로와 같은 규칙입니다.
-- `PromptsPath`: 지정했는데 폴더가 없으면 `[모델별 덧붙임 폴더 오류]`로 거절합니다 ([modes.md](modes.md) "모델별 덧붙임").
-
-### 제공사 (`Providers.<이름>.*`)
-
-| 키 | 생략하면 | 의미 |
-|---|---|---|
-| `Type` | — | `codex-cli` ([codex-cli 제공사](#codex-cli-제공사-sol-자리)) · `agy-cli` |
-| `ExecutablePath` | npm 전역 설치 → PATH | `codex-cli` 전용. 실행 파일 절대 경로 |
-| `TimeoutSeconds` | 15분 | 호출 하나의 시간 상한(초). 에이전트에 값이 없을 때 적용 |
-| `MaxAttempts` | 2 | 한 단계의 최대 시도 횟수 (첫 시도 포함). 에이전트에 값이 없을 때 적용 |
-| `StructuredOutput` | `Prompt` | 구조화 출력 요청 방식. 아래 [구조화 출력](#구조화-출력-structuredoutput) |
-| `MonthlyCreditUsd` · `CreditResetDay` | 없음 · 1일 | 대시보드 첫 화면 플랫폼 표에 지난 갱신일(매달 1~28)부터의 사용량을 크레딧 대비로 보입니다. 호출 기록으로 센 값이고 서버 동작에는 쓰지 않습니다 |
-
-`Endpoint` · `ApiKeyEnv`는 예전 설정을 대시보드가 읽을 때 쓰는 칸입니다. 서버는 `codex-cli` 제공사에 `ApiKeyEnv`가 있으면 그 에이전트를 막을 때만 봅니다.
-
-### 에이전트 (`Agents[].*`)
-
-| 키 | 생략하면 | 의미 |
-|---|---|---|
-| `Name` | — | 에이전트 이름 (영문 · 숫자 · `_` · `-`, 64자 이내). modes.json의 `Agent`가 이 이름을 가리킵니다 |
-| `Provider` | — | 위 `Providers`의 이름 |
-| `Model` | — | 제공사의 모델 ID |
-| `MaxOutputTokens` | 제한 없음 | 응답 상한 |
-| `TimeoutSeconds` | 제공사 값 → 15분 | 호출 하나의 시간 상한(초). 긴 응답을 쓰는 모델(sol 등)만 길게 잡을 때 씁니다. 대시보드 에이전트 표의 "타임아웃(초)" 칸 |
-| `MaxAttempts` | 제공사 값 → 2 (= 최대 1회 재시도) | 한 단계의 최대 시도 횟수 (첫 시도 포함, 1~5). 아래 [재시도](#재시도) |
-| `Enabled` | 켬 | `false`면 끕니다 |
-| `Vision` | `true` | 이미지 입력을 받는 모델인지. `false`인 에이전트가 낀 모드에 `images`가 오면 실행 전에 거절합니다 |
-| `StructuredOutput` | 제공사 값 → `Prompt` | 아래 [구조화 출력](#구조화-출력-structuredoutput) |
-| `ReasoningEffort` | 보내지 않음 | 추론 강도. 아래 [추론 강도](#추론-강도-reasoningeffort) |
-| `Work` | 끔 | `true`면 작업 모드(`Work` 모드, `work_main`) 전용 에이전트 — codex 제공사만, 시도는 1회로 고정. Work 에이전트는 작업 모드에서만, 작업 모드는 Work 에이전트만 씁니다 (교체 `agents`도 같은 규칙). 아래 [작업 모드](#작업-모드-work) |
-
-### 구조화 출력 (`StructuredOutput`)
-
-역할에 `Output`이 있을 때 구조화 출력을 어떻게 요청할지 정합니다. 순서는 **에이전트 → 제공사 → `Prompt`** 입니다.
-
-| 값 | 동작 |
+| 키 | 비우면 |
 |---|---|
-| `Prompt` | 시스템 프롬프트에만 JSON 형식을 적습니다 |
-| `Schema` | 거기에 JSON 스키마까지 넘겨 강제합니다 (codex-cli의 `--output-schema`) |
+| `ModesPath` | [modes.json을 찾는 순서](modes.md#modesjson) |
+| `GuidelinesPath` | 환경 변수 `REVIEW_GUIDELINES_PATH` → 프로젝트 루트의 `REVIEW_GUIDELINES.md` |
+| `PromptsPath` | 쓰는 modes.json 옆 `prompts/` |
 
-- `Schema`가 거절되면 그 단계가 실패합니다. 자동으로 `Prompt`로 다시 보내지 않습니다.
-- 기본 설정: 에이전트 단위로 `codex_cli_*`가 `Schema`, `agy_cli_*`는 `Prompt`입니다 ([modes.md](modes.md) "구조화 출력").
+상대 경로는 서버 폴더 기준입니다. 지정한 곳에 파일이나 폴더가 없으면 다음 후보로 넘어가지 않고 거절합니다.
+
+### 제공사 (`Providers.<이름>`)
+
+| 키 | 기본 | 의미 |
+|---|---|---|
+| `Type` | — | `codex-cli` · `agy-cli` |
+| `ExecutablePath` | npm 전역 설치 → PATH | codex 실행 파일의 절대 경로 |
+| `TimeoutSeconds` · `MaxAttempts` · `StructuredOutput` | 15분 · 2 · `Prompt` | 에이전트에 값이 없을 때 쓰는 값 |
+| `CodexEvidenceTools` | `false` (원본 설정은 `true`) | [자료 도구](#자료-도구-hb_evidence)를 붙일지. 끄면 빈 폴더 단계는 돌지 않습니다 |
+| `CodexEvidenceOriginalRoot` | `false` (원본 설정은 `true`) | 자료 도구가 사본 대신 원본 프로젝트를 읽을지 |
+
+### 에이전트 (`Agents[]`)
+
+| 키 | 기본 | 의미 |
+|---|---|---|
+| `Name` | — | 영문 · 숫자 · `_` · `-`, 64자 이내 |
+| `Provider` · `Model` | — | 제공사 이름 · 모델 ID |
+| `Enabled` | `true` | 켜고 끄기 |
+| `TimeoutSeconds` | 제공사 값 → 15분 | 호출 하나의 시간 상한 |
+| `MaxAttempts` | 제공사 값 → 2 | 첫 시도를 포함한 시도 횟수 (1~5). codex만 씁니다 ([재시도](#재시도)) |
+| `MaxOutputTokens` | 제한 없음 | 답 길이 상한. codex · agy에는 보내지 않아 효과가 없으니 비워 둡니다 |
+| `Vision` | `true` | 이미지를 받는지. `false`인 에이전트가 낀 모드에 `images`를 주면 거절합니다 |
+| `StructuredOutput` | 제공사 값 → `Prompt` | [구조화 출력](modes.md#구조화-출력-역할-output)을 요청하는 법. `Prompt` 글로만 · `Schema` JSON 스키마로 강제 (codex) |
+| `ReasoningEffort` | 보내지 않음 | [추론 강도](#추론-강도-reasoningeffort) |
+| `Work` | `false` | 작업 모드 전용 (codex만, 시도 1회) |
 
 ### 추론 강도 (`ReasoningEffort`)
 
-값: `none` · `low` · `medium` · `high` · `xhigh` · `max` (대소문자 무시).
+`low` · `medium` · `high` · `xhigh` · `max`. 비우면 모델 기본값입니다.
 
-- **에이전트 전용**입니다. 같은 제공사라도 모델마다 받는 값이 달라 제공사 기본값은 없습니다.
-- 비우면 보내지 않는다 = 제공사 · 모델 기본값.
-- 목록에 없는 값이면 그 에이전트를 건너뜁니다.
-- `max`는 codex-cli 에이전트만 받습니다. 그 밖의 제공사에 주면 설정은 그 에이전트를 건너뛰고, `run_mode` 덮어쓰기 · 대시보드 저장은 오류로 돌려줍니다.
+- codex만 씁니다. agy는 강도가 모델 이름 끝(`-high` 등)에 들어 있어 이 칸을 쓰지 않습니다.
+- 이번 실행만 바꾸려면 `run_mode`의 `reasoning`, 골든은 `--reasoning`을 씁니다. followUp은 원래 값을 따릅니다.
+- 실제로 보낸 값은 호출 기록 `ReasoningEffort`에 남습니다.
 
-덮어쓰기:
+### 상한 · 첨부 · 기록
 
-- 실행마다 `run_mode`의 `reasoning`으로 덮어씁니다 (`"에이전트=강도"` · `"*=강도"`, 에이전트는 `agents` 교체 뒤 이름).
-- 골든은 `--reasoning`으로 덮어씁니다.
-- followUp은 원래 호출 값을 그대로 씁니다.
-
-**주의**: 추론 토큰도 `MaxOutputTokens` 안에 들어갑니다. 강도를 올리면 상한에 닿아 본문 없이 끝날 수 있습니다.
-
-어디서 보나:
-
-- 호출 기록 `ReasoningEffort`에 실제로 보낸 값이 남습니다.
-- `list_modes` 에이전트 줄에 설정 값이 보입니다.
-- 대시보드 에이전트 편집에서도 고칩니다.
-
-모델이 받는 값: codex-cli gpt-6.3-astra는 low~max (none은 서버가 먼저 막음, 기본 medium). agy는 강도가 모델 이름에 들어 있습니다.
-
-### 예산 · 첨부 · 이미지
-
-| 키 | 기본값 | 의미 |
+| 키 | 기본 | 의미 |
 |---|---|---|
-| `Budget.FreeProviders` | `local` | 대시보드 오늘 토큰에서 뺄 제공사 |
-| `Budget.MaxInputChars` | 350,000 | `run_mode` 입력 최대 글자 수 (input + `context` 첨부 합계) |
-| `Context.MaxRanges` | 30 | `context` 범위 개수 상한 |
-| `Context.MaxFileBytes` | 2,000,000바이트 | 읽기 전에 확인하는 파일 크기 상한 |
-| `Context.DenyPatterns` | (내장 목록) | 외부로 보내지 않을 파일 glob **추가분** |
-| `Context.WriteDenyPatterns` | (내장 목록) | save_result가 쓰지 않을 파일 glob **추가분** (쓰기에만 적용) |
-| `Context.ExtraRoots` | 비어 있음 | 프로젝트 루트 밖에서 `context`로 **읽을** 수 있는 추가 루트 (`이름 → 절대 경로`). [modes.md](modes.md) "추가 루트" |
-| `Images.MaxCount` | 20 | `run_mode` `images` 장수 상한 |
-| `Images.MaxBytes` | 2,000,000 | 장당 바이트 상한 |
-| `Images.MaxDimension` | 1024 | 긴 변 px 상한 |
+| `Budget.MaxInputChars` | 350,000 | `input` + 첨부 글자 상한. 모드의 `MaxInputChars`가 우선 |
+| `Budget.FreeProviders` | `local` + 설정 값 | 사용량 집계에서 뺄 제공사 (원본 설정은 codex · agy) |
+| `Context.MaxRanges` · `MaxFileBytes` | 30 · 2,000,000 | `context` 범위 수 · 파일 크기 상한 |
+| `Context.DenyPatterns` | 내장 목록 | 밖으로 보내지 않을 파일의 **추가분** |
+| `Context.WriteDenyPatterns` | 내장 목록 | [save_result](modes.md#save_result--응답-원문을-파일로)가 쓰지 않을 파일의 **추가분** |
+| `Context.ExtraRoots` | 없음 | [추가 루트](modes.md#첨부-context--images) (`이름 → 절대 경로`) |
+| `Images.MaxCount` · `MaxBytes` · `MaxDimension` | 20 · 2,000,000 · 1024 | 장수 · 장당 바이트 · 긴 변(px). 서버는 줄이지 않고 거절합니다 |
+| `ResponseChecks.ExpectedLanguage` | `ko` | [응답 검사기](#응답-검사기)의 언어. `""`이면 끔 |
+| `ResponseChecks.ForeignScriptRatio` | 0.02 | 가나 · 한자 비율이 이 값 이상이면 경고 |
+| `Records.MaxReasonChars` · `MaxOwnReviewChars` | 500 · 30,000 | 넘으면 거절 (0 = 무제한) |
+| `Records.BlobFolder` | `calls.jsonl` 옆 `blobs/` | 원문 저장 폴더 |
+| `Records.StoreSettingsText` | `false` | 설정 원문도 저장할지. 키처럼 보이는 값이 있으면 저장하지 않습니다 |
+| `WorkOrders.Folder` | 없음 → `docs/work-orders/` | `/work-order`가 지시서를 둘 폴더 (프로젝트 기준 상대 경로) |
+| `Debug.DumpToolResults` | `false` | `run_mode` 결과를 `dumps/`에 남길지 (조사용) |
 
-- `Budget.FreeProviders`: 설정 값은 기본값 뒤에 **덧붙습니다**. 그래서 `local`은 항상 빠집니다 (`[]`로 써도 마찬가지).
-  - 지금 설정에 `local` 제공사는 없습니다. 예전 호출 기록을 집계에서 빼려고 기본값에 남겨 두었습니다.
-  - 예전 키 `DailyTokenLimit` · `DailyCostLimitUsd`(하루 토큰 · 비용 상한)는 없어졌습니다. 남아 있어도 무시합니다.
-- `Budget.MaxInputChars`: Debate는 토론자가 매 턴 요청 전체를 받으므로 비용이 턴 수만큼 곱해집니다.
-- `Context.DenyPatterns`의 내장 목록은 항상 적용됩니다:
-  ```
-  .env  .env.*  *.pem  *.key  *.p8  *.p12  *.pfx  *.keystore  *.jks
-  *.mobileprovision  *.provisionprofile  credentials*  secrets*  .git/**  **/.git/**
-  ```
-- `Context.WriteDenyPatterns`: 내장 쓰기 금지 목록(실행 · 설정 파일, [modes.md](modes.md) save_result 절)과 `DenyPatterns`는 항상 적용됩니다.
-- 이미지:
-  - 서버는 이미지를 줄이지 않습니다. 상한을 넘으면 거절합니다. 축소는 `image_prep.py shrink`로 합니다.
-  - 이미지는 `MaxInputChars`에 들어가지 않습니다. 토큰은 실제 사용량으로 비용에 잡힙니다.
-
-### 응답 검사 · 기록 · 기타
-
-| 키 | 기본값 | 의미 |
-|---|---|---|
-| `ResponseChecks.ExpectedLanguage` | `ko` (검사 켬) | 기대하는 응답 언어. 지금은 `ko`만 지원. `""`이면 끕니다. 아래 [응답 검사기](#응답-검사기) |
-| `ResponseChecks.ForeignScriptRatio` | 0.02 (2%) | 코드 블록을 뺀 본문에서 일본어 가나 비율, 또는 한자 비율(중국어)이 이 값 이상이면 경고 |
-| `Debug.DumpToolResults` | `false` | `true`면 `run_mode`가 반환하는 문자열을 그대로 `%LOCALAPPDATA%/HB_Orchestration/dumps/`에 남깁니다 |
-| `Records.BlobFolder` | `calls.jsonl` 옆 `blobs/` | 원문 저장 폴더. 상대 경로면 `calls.jsonl` 폴더 기준. 아래 [Provenance](#호출-기록의-지침--설정-해시-provenance) |
-| `Records.MaxReasonChars` | 500 | `run_mode`의 `reason` 글자 수 상한 (0 = 무제한) |
-| `Records.MaxOwnReviewChars` | 30,000 | `run_mode`의 `ownReview` 글자 수 상한 (0 = 무제한) |
-| `Records.StoreSettingsText` | `false` | 서버 설정(`appsettings.json`) 원문도 저장할지. `false`면 해시와 키 패턴 검사 결과만 |
-| `WorkOrders.Folder` | (비움) | `/work-order`가 지시서를 남길 폴더 (프로젝트 루트 기준 상대 경로) |
-| `Pricing.KrwPerUsd` | (비움) | 1달러당 원. 비우면 대시보드는 달러만 표시 |
-| `Pricing.Models.<모델 ID>` | — | 모델 단가. 아래 [단가](#단가-pricing) |
-
-- `Debug.DumpToolResults`: 조사용입니다. 결과가 Claude에게 가는 동안 바뀌는지 가를 때 쓰고, 끝나면 끕니다.
-- `Records.BlobFolder`에 저장하는 원문: 시스템 프롬프트 · 지침 · modes.json · 설정 · 4,096바이트 이상 프롬프트.
-- `Records.MaxReasonChars` · `MaxOwnReviewChars`: 넘으면 잘라 쓰지 않고 거절합니다 (실행 횟수 차감 없음).
-- `Records.StoreSettingsText`: `true`여도 키 패턴이 보이면 저장하지 않습니다.
-- `WorkOrders.Folder`:
-  - 값이 있으면 `list_modes` 끝에 `지시서 폴더: …` 줄이 붙습니다.
-  - 비우면 줄이 없고, 명령은 `docs/work-orders/`를 씁니다.
-  - 절대 경로 · `..` · `@이름`은 `[주의]`로만 표시합니다.
-  - **서버는 이 폴더에 쓰지 않습니다** (지휘자가 직접 씁니다).
+`DenyPatterns` 내장 목록: `.env` · `.env.*` · `*.pem` · `*.key` · `*.p8` · `*.p12` · `*.pfx` · `*.keystore` · `*.jks` · `*.mobileprovision` · `*.provisionprofile` · `credentials*` · `secrets*` · `.git/`.
 
 ### 단가 (`Pricing`)
 
-`Pricing.Models.<모델 ID>`의 칸 (USD / 1M 토큰):
-
-| 칸 | 비우면 | 뜻 |
-|---|---|---|
-| `InputPerMillion` | — | 입력 |
-| `CachedInputPerMillion` | 입력과 같음 | 캐시 읽기 |
-| `CacheWritePerMillion` | 입력과 같음 | 캐시 쓰기. OpenAI GPT-5.6 이후는 입력의 1.25배. 쓰기 토큰은 호출 기록 `CacheWriteTokens` |
-| `OutputPerMillion` | — | 출력 |
-| `WebSearchPerThousand` | — | 예전 웹검색 기록의 비용 계산용. 1,000회당 USD |
-
-- 키는 에이전트 이름이 아니라 **모델 ID**(기록에 남는 값)입니다.
-- 단가는 **실효 단가**(할인 후 실제로 내는 값)로 둡니다.
-  - 예: `gemini-4-argon`은 $2 / 캐시 $0.10 / $10 (11-30까지 소개 가격, 12-01부터 $4 / $20).
-  - Gemini 콘솔 SKU 금액은 정가($4 / $20)로 집계되고, 50% 할인은 '절감'에서 상계됩니다. 그래서 청구 대조는 SKU 금액이 아니라 할인 후 금액이나 크레딧 사용분과 합니다.
-
-**단가가 바뀌면** 위 칸(처음 단가)을 고치지 말고 `Changes[]`에 항목을 더합니다. 계산하는 시각의 단가가 적용됩니다.
-
-```json
-"Changes": [
-  { "From": "yyyy-MM-dd", "<바뀌는 칸>": …, "Note": "…" }
-]
-```
-
-- `From`은 UTC 0시부터입니다. 바뀌는 칸만 넣습니다.
-- 날짜 형식 오류 · 같은 날짜 중복 · 단가 칸 없음 · 음수는, 서버가 설정을 읽을 때 경고만 합니다.
-- 단가는 모두 파일에서 직접 고칩니다.
-
-누가 쓰나: 서버는 비용 계산에 쓰지 않습니다 (설정을 읽을 때 `Changes` 문제만 경고). 대시보드도 비용을 보이지 않습니다. 골든 실행 전 비용 추정이 씁니다.
+API로 부르던 때의 단가 · 환율 설정입니다. 지금은 이 값으로 비용을 보이는 화면이 없어 고칠 일이 없습니다.
 
 ## `sub_main` (검토형 리뷰)
 
-검토형 서브에이전트(self-reviewer 등)와 같은 검토를 `codex_cli_sol`(Codex 구독)로 돌립니다. 한도 소진이면 대체 없이 실패합니다.
+지휘자 쪽 검토(`/self-review`의 기본)를 Codex로 돌리는 모드입니다. 종류마다 같은 이름의 검토형 서브에이전트와 같은 글을 역할로 씁니다.
 
-| 항목 | 값 |
-|---|---|
-| 종류 (`kind`) | `self`(기본) · `perf` · `security` · `direction` |
-| 역할 | 종류 차례로 `SubSelf` · `SubPerf` · `SubSecurity` · `SubDirection` = 각 검토형 서브에이전트 정의 본문 (읽는 것만 작업 폴더 기준) |
-| 자료 | 넷 모두 `CodexMaterial: Repository` — [작업 폴더](#작업-폴더-reviewworkfolder) |
+| `kind` | 역할 | 짝이 되는 서브에이전트 |
+|---|---|---|
+| `self` (기본) | `SubSelf` | self-reviewer |
+| `perf` | `SubPerf` | perf-reviewer |
+| `security` | `SubSecurity` | security-reviewer |
+| `direction` | `SubDirection` | direction-reviewer |
 
-`sub_main`은 `/self-review`의 기본입니다. `/cross-review` 2단계와 성능 리뷰의 ownReview는 외부 쪽 sol도 Codex라 기본이 서브에이전트입니다. 서브에이전트는 `/self-review sub …`로 고르거나 한도가 소진됐을 때도 씁니다.
-
-ownReview로 쓸 때 (`/cross-review` 2단계 · 성능 리뷰):
-
-- 응답 본문(`## 지적`부터)만 넣습니다.
-- reason 태그는 `[ownReview:sub_self]` · `[ownReview:sub_perf]` · `[ownReview:sub_self+sub_security]`.
-- H4 훅이 읽은 파일을 작업 폴더 기준 상대 경로로 검사합니다.
+- `context`가 꼭 있어야 하고, 저장소 사본에서 읽습니다.
+- 서브에이전트로 하려면 `/self-review sub …`를 고릅니다. `/cross-review`는 외부 쪽 sol도 Codex라 지휘자 쪽을 서브에이전트로 합니다.
+- 결과를 다른 모드의 `ownReview`로 쓸 때는 답 본문(`## 지적`부터)만 넣고, `reason`에 `[ownReview:sub_main:self]`처럼 종류를 적습니다. 둘을 합쳤으면 `[ownReview:sub_main:self+sub_main:security]`입니다.
 
 ## codex-cli 제공사 (sol 자리)
 
-외부 에이전트의 sol 자리를 OpenAI API 대신 **Codex CLI + ChatGPT 구독 로그인**으로 돌립니다 (2026-11-21부터 — 처음은 `review_main`만). 코드 리뷰 단계는 리뷰어가 저장소 사본에서 정의 · 호출부를 직접 찾아 읽습니다 (지휘자가 고른 첨부에 갇히지 않게). 판정 · 설계 단계는 첨부 본문을 받습니다 — 아래 "자료 방식".
+`codex exec`를 읽기 전용 샌드박스에서 한 번 돌립니다. 정확한 인자는 `CodexArguments.cs`에 있습니다.
 
-### 실행
-
-```
-codex exec --json --ephemeral --ignore-user-config
-  -c windows.sandbox="unelevated" -c web_search="disabled" -c forced_login_method="chatgpt"
-  -c tool_output_token_limit=120000
-  -s read-only --skip-git-repo-check -C <작업 폴더> [-i <그림> …] -m <Model>
-  --disable apps · plugins · remote_plugin · browser_use · browser_use_external · computer_use · in_app_browser · multi_agent · image_generation
-  -c model_reasoning_effort=… -c developer_instructions=<시스템 프롬프트>
-  [--output-schema <구조화 출력 스키마>] -
-```
-
-- 사용자 프롬프트는 stdin.
-- 한 턴만 돕니다. assistant 메시지는 거절합니다 — 토론 · followUp은 앞 기록을 user 글에 합쳐 새로 부릅니다.
-
-플래그를 고른 까닭:
-
-- `--ignore-user-config`: `~/.codex/config.toml`의 MCP 서버 · 훅이 붙지 않게 합니다. 그래서 샌드박스도 인자로 고릅니다 (MXC는 git이 작업 폴더로 chdir 하지 못합니다).
-- `--ephemeral`: `~/.codex/sessions`에 명령 출력(소스 사본)이 든 기록을 남기지 않습니다.
-- `tool_output_token_limit`: 명령 출력이 모델에 갈 때의 상한입니다. 기본 약 1만 토큰에서 가운데가 잘립니다. 이 값만으로는 풀리지 않고, 작업 폴더 안내대로 모델이 바깥 `// @exec:` 첫 줄과 안쪽 `max_output_tokens`도 함께 올려야 합니다 (0.165.0 실측, 내부 도구 형식이라 판이 바뀌면 다시 확인합니다).
-- 시스템 프롬프트는 명령줄로 가서, 2.4만 자를 넘으면 실패합니다.
-
-실행 파일 찾는 순서 (`codex.cmd`는 쓰지 않습니다):
-
-1. `ExecutablePath` (절대 경로)
-2. npm 전역 설치의 네이티브 `codex.exe` (`%APPDATA%\npm\node_modules\@openai\codex\…\vendor\<triple>\bin`)
-3. PATH의 절대 경로 항목
-
-### 과금 · 키
-
-- `ApiKeyEnv`를 두면 설정 오류입니다.
-- `forced_login_method="chatgpt"`라서, 저장된 인증이 API 키여도 쓰지 않습니다.
-- 인증은 `CODEX_HOME`(`~/.codex/auth.json`).
-- 자식 환경은 **허용 목록**(`CodexEnvironment.Kept` — PATH · SystemRoot · TEMP · USERPROFILE · APPDATA · CODEX_HOME · 프록시 등)만 남기고 모두 지웁니다.
-  - 까닭: API 과금으로 넘어가거나, 셸 명령(`Get-ChildItem Env:`)으로 비밀이 모델 문맥에 들어가지 않게.
-  - git ls-files · `--version`도 같은 환경에서 돕니다.
-- 제공사 `codex`는 `Budget.FreeProviders`에 있어 비용 0이고 사용량 집계에서 빠집니다. 대신 구독 한도(5시간 · 주간)를 씁니다. `exec --json`에는 한도 %가 없어 기록하지 않습니다.
-
-### 작업 모드 (`Work`)
-
-`Work: true` 에이전트(`codex_cli_work`)는 읽기 전용 사본이 아니라 **HB_Chat 방의 실제 작업 폴더**에서 쓰기 셸로 돕니다. 승인 · 스냅샷 · 되돌리기 흐름은 [modes.md](modes.md) "작업 모드". 위 "실행"과 다른 인자:
-
-```
--s workspace-write -C <workdir> -c sandbox_workspace_write.network_access=false -c project_doc_max_bytes=0
--c mcp_servers.<이름>.command=… .args=[…] .required=true .default_tools_approval_mode="approve" [.startup_timeout_sec=…] [.env_vars=[이름…]]
-[-c shell_environment_policy.exclude=[서버 env 이름…]]
-```
-
-- 셸 쓰기는 workdir 안과 %TEMP%(Codex 기본 허용)만, 네트워크 없음. 자료 도구(`hb_evidence`) · 셸 읽기 안내는 붙지 않습니다.
-- `project_doc_max_bytes=0`: `--ignore-user-config`여도 Codex는 git 루트부터 workdir까지의 `AGENTS.md`를 읽습니다 (0.174.0 실측). 방의 규칙 사본(지휘자용)이 역할 프롬프트와 부딪히지 않게 끕니다 — 프로젝트 규칙이 필요하면 지휘자가 input에 적습니다.
-- MCP 서버의 현재 폴더는 workdir입니다 (0.174.0 실측). args에 상대 경로를 쓰는 서버는 workdir이 방 루트가 아니면 못 뜰 수 있습니다.
-- 붙일 MCP 서버는 방에서 켠 stdio 서버 중 지휘자가 고른 것만 (`unity` · `hb-orchestration` · `hb-chat` 제외). 서버는 Codex 샌드박스 밖에서 돌고 서버 도구는 묻지 않고 허용됩니다.
-- 서버 env 값은 인자에 넣지 않습니다 — 자식 환경(허용 목록 + 서버 env)에 넣고 인자에는 이름만(`env_vars`), 셸 환경에서는 그 이름을 뺍니다(`shell_environment_policy.exclude`).
-- 명령줄이 30,000자를 넘으면 띄우기 전에 거절합니다.
-- 시간 초과 · 취소면 Job째 끝내고 프로세스가 모두 끝났는지 5초까지 확인합니다. 확인하지 못하면 after 스냅샷을 "불완전"으로 적고 되돌리기를 막습니다.
-
-### 실행 중 자료 도구 (`hb_evidence`)
-
-`evidence_environment(tool)`는 설치된 `git`·`claude`·`codex`의 고정 `--version`만 실행합니다. 임의 명령·인자·실행 경로를 받지 않으며 별도 모델/API 호출을 하지 않습니다. PATH의 저장소 내부 위치는 제외하고 최소 환경·임시 작업 위치·5초·출력4096자 상한을 적용합니다. 결과는 버전 토큰·상태·UTC 시각·OS·.NET·아키텍처이며 stdout/stderr 원문·계정·설치 경로·인증 값은 반환하지 않습니다. 같은 실행 내 재조회는 캐시하고 자료 예산은 공유합니다. 환경 도구는 설치 검색 기준이므로 제공사 설정의 ExecutablePath와 다를 수 있습니다. `scope=version_only`, `behaviorVerified=false`이며 도구 가용성·격리·인증 전환을 증명하지 않습니다. 유료 동작 실험은 지휘자가 합성 자료로 `run_mode`를 명시 호출해 별도 기록합니다. 자료 도구 안에서 리뷰를 재호출하지 않습니다.
-
-버전 실행은 원본 자료 루트를 아는 모드에서만 제공하며 사본 모드에서는 거절합니다. PATH의 빈 항목·상대 경로·원본 내부 항목을 제거하고 후보 파일과 상위 디렉터리에 symlink/junction이 있으면 거절합니다. `~` 별칭과 Windows 장치 경로도 허용하지 않습니다. 검증된 PATH만 자식에게 전달합니다. 이 경로 해석은 Git 이력 조회의 Git 선택에도 공유합니다. 링크를 쓰는 정상 설치도 unavailable일 수 있습니다. 관측 실패도 측정 시각과 함께 같은 실행 내 캐시합니다. `output_limit`는 설치 없음과 별개로 출력 상한 초과를 뜻합니다. 이 검사는 OS 실행 격리가 아니며 설치 파일과 시스템 디렉터리는 신뢰 입력입니다.
-
-`Orchestration.Providers.codex.CodexEvidenceTools=true`이면 Codex 실행에 전용 stdio MCP를 연결합니다. 기본값은 false이고 소스 appsettings.json은 true입니다. 기존 publish 설정을 보존하는 배포에서는 해당 키를 추가해야 합니다. 실행 폴더의 MCP apphost를 절대 경로로 실행합니다. apphost가 없으면 DLL과 현재 dotnet 또는 PATH에서 찾은 dotnet의 절대 경로를 사용합니다. 기존 배포물의 DLL·런타임 설정·의존성은 함께 필요합니다. 사용자 설치 런타임용 DOTNET_ROOT 변수도 자식에 유지합니다.
-
-- `evidence_list`: 파일 목록을 페이지로 조회합니다.
-- `evidence_search`: 문자열을 검색합니다. `pathPrefix`(상대 폴더)·`extension`(예: `.cs`)으로 범위를 좁힙니다. 다음 페이지는 같은 검색어/범위와 `nextFileIndex`·`nextOffset`을 사용합니다. 한 페이지는 최대12개 hit·20개 skipped·256개 대상 파일 또는 약8MB 검사량에서 끝납니다. 실패1개마다 페이지를 끝내지 않습니다. `skipped`와 `incomplete`는 미검색 파일을 알리며 커서를 끝까지 따라가도 해당 누락은 남습니다.
-- `evidence_read`: 파일을 최대 6,000자씩 읽고 다음 위치와 SHA-256을 반환합니다. maxChars(2~6,000)로 더 작게 요청할 수 있습니다. 한글과 긴 줄도 페이지로 읽습니다. Windows 경로의 대소문자 차이를 허용합니다.
-- `evidence_git_history`: 원본 자료 루트가 저장소 최상위일 때 현재 허용 목록의 파일에 대해 최근20개 커밋 해시를 반환합니다. 첫 Git 조회의 HEAD에 고정되며 더 오래된 이력이 있으면 truncated=true입니다. 커밋 메시지·작성자·이전 이름 추적·삭제 파일은 제공하지 않습니다.
-- `evidence_git_read`: 같은 실행의 history가 해당 경로에 반환한 커밋만 읽습니다. 일반 파일 blob만 최대2MB·엄격 UTF-8·NUL 없음 조건으로 읽고 문자 페이지·SHA-256·blob ID를 반환합니다. 임의 revision 표현식이나 다른 경로에 발급된 커밋은 받지 않습니다. 파일 도구와 같은 예산을 씁니다.
-
-Git 조회는 디스크 허용 목록과 함께 고정 HEAD에서도 일반 파일인 경로만 받습니다. `git rm --cached` 뒤 디스크에 남은 파일은 현재 파일 읽기는 가능해도 이력 조회는 거절합니다. `--no-follow`를 명시해 저장소의 `log.follow` 설정을 무시합니다. 커밋 읽기 허용 목록은 history 응답이 문자 예산 검사를 통과한 뒤 갱신합니다. 과거 UTF-8 BOM은 본문에서 제거하되 SHA-256은 BOM을 포함한 원본 blob 바이트 기준입니다. 작업 트리의 CRLF 변환 때문에 현재 파일과 과거 blob의 해시·offset은 직접 비교하면 안 됩니다. UTF-16 Git blob은 지원하지 않습니다. Git 오류는 stderr 원문 없이 `git_ownership`·`git_not_repository`·`git_unavailable`·`git_failed`로 구분하며, 소유권 오류 때문에 safe.directory를 자동 허용하지 않습니다.
-
-`Orchestration.Providers.codex.CodexEvidenceOriginalRoot=true`이면 자료 도구가 원본 프로젝트 루트를 읽습니다. 기본값은 false이고 소스 설정은 true입니다. 원본 루트는 ModeRunner가 정해 제공사로 전달하며 모델이 도구 인자로 바꿀 수 없습니다. 두 옵션을 모두 켜야 원본 도구가 연결됩니다. 저장소 사본을 만들지 못한 실행(git이 아님 · 상한 초과)은 원본 정책을 넘기지 않아 사본 자료 도구를 씁니다. 자료 도구 연결 시 exec 내부에 `-c features.shell_tool=false`를 전달해 명령 실행 도구를 끕니다. 그래도 실행 기록에 셸 명령(시작만 된 것 포함)이나 `hb_evidence` 밖 MCP 도구가 나오면 결과를 버리고 실패로 기록합니다 — 사후 검사라 이미 모델로 나간 출력은 되돌리지 못합니다. 자료 서버 시작 시간 상한은 60초입니다(원본 모드는 시작 때 git 목록을 만듦). `--ignore-user-config`는 유지하며 전역 config.toml에 의존하지 않습니다. CLI의 작업 위치는 기존 사본입니다. 원본 정책이 없으면 사본 자료 도구를 사용합니다.
-
-원본 모드에서는 내장 민감 파일 패턴·사본 전용 인증 설정 패턴·`Context.DenyPatterns`를 목록·검색·읽기 전체에 적용합니다. 예를 들어 `company-auth/**`나 `*.keystore`를 프로젝트별 금지 목록에 넣습니다. 원본 목록은 사본과 같은 git 목록(추적 파일 + `.gitignore` 밖 새 파일)에서 시작합니다 — 폴더를 직접 훑지 않으므로 `.gitignore` 대상(개인 설정 · 산출물 · 사내 자료 폴더)은 보이지 않습니다. git 목록을 못 만들면 자료 서버가 시작하지 않습니다(종료 코드 3). 거기서 링크·지시 파일·계획/로그·지시서·`docs/preflight`(/preflight 단계 원문)와, 어느 깊이에 있든 빌드/Unity 캐시 이름의 폴더(`bin` · `obj` · `Library` · `Temp` · `Logs` 등 — 사본 모드는 이 이름 제외를 하지 않음)를 제외하고, 실제 읽을 때 SafePath로 다시 검사합니다. 지휘자가 `context`로 넘긴 메인 루트 경로는 `.gitignore` · 사본 제외 대상이어도 목록에 넣습니다(사본 모드와 같은 규칙, Codex 지시 · 금지 패턴은 그대로 막음 — 서버 인자 4번째 base64 JSON). 속성을 읽지 못해 건너뛴 항목 수(부모 폴더 접근 거부 등, 지워진 추적 파일은 세지 않음)는 응답의 `unreadableCount`입니다 — 파일 자체의 읽기 거부는 목록에 남고 읽을 때 오류 응답이 됩니다. Codex는 MCP 서버를 기본 허용 목록 환경으로 띄우므로, 원본 모드에서는 `XDG_CONFIG_HOME`(git 전역 무시 파일 위치)을 그 서버의 `env`로 따로 넘깁니다. 원본 목록은 최대 50,000개이며 상한에 도달하면 `inventoryTruncated=true`를 표시합니다. 목록은 시작 시 고정하므로 이후 새 파일은 다음 실행에서 보입니다. 파일 내용은 읽는 시점의 값이며 페이지 간 SHA-256이 바뀌면 같은 내용으로 간주하지 않습니다.
-
-원본 옵션이 꺼져 있으면 기존 필터를 거친 작업 사본을 읽으며 Git 조회와 버전 실행은 거절합니다. 고정 버전 관측 외의 외부 환경·임의 진단 명령은 두 모드 모두 제공하지 않습니다. Git 읽기는 설치된 Git의 고정 log/ls-tree/cat-file/rev-parse만 사용하고 명령마다10초·출력 상한을 적용합니다 — 넘으면 git 프로세스 트리를 바로 끝냅니다. 글로벌·시스템 설정과 상속 Git 환경 변수를 제거하고 replace·hooks·fsmonitor·프로토콜·lazy fetch를 비활성화합니다. 로컬 Git 저장소 자체는 사용자가 신뢰하는 입력이라는 전제입니다. 이 도구는 별도 모델이 아니라 같은 Codex 실행이 사용하는 자료 서버입니다. 일반 서버 설정·API 키를 로드하지 않습니다. 파일명 패턴은 현재나 과거 본문에 박힌 비밀을 탐지하지 않습니다. 자료 도구가 연결되지 않는 기존 셸 실행 모드는 그대로이며 OS 권한 격리를 구현한 것이 아닙니다.
-
-자료 도구는 실행당 48회·성공 응답 data의 JSON 합계 200,000자(UTF-16 단위)로 제한합니다. 오류·바깥 메타데이터는 문자 예산에서 제외하며 오류 호출도 횟수는 소모합니다. remainingChars는 이번 data까지 차감한 잔량입니다. 큰 응답 거절은 잔량을 없애지 않으므로 더 작게 읽을 수 있습니다. 이 제한은 기존 셸 호출에는 적용되지 않으며 전체 실행 시간 제한은 그대로입니다. 부족한 자료는 필요한 내용·판단이 막히는 이유·이미 확인한 경로를 `needsInfo`로 남깁니다. 자동 후속 리뷰는 시작하지 않습니다. 구독 사용량 감소나 자료 요청 제거를 보장하지 않습니다.
-
-검색은 크기 상한(2MB)을 넘거나 앞 8KB에 NUL이 있는 파일을 본문을 읽기 전에 건너뛰며 `scannedBytes`에 넣지 않습니다. 검색의 형식/크기 실패는 실행 중 캐시합니다. 매번 경로 정책을 재검사하고 파일 크기·수정 시각이 같을 때만 실패 결과를 재사용하며 `cached=true`로 표시합니다. 파일이 바뀌면 다시 읽고, `retrySkipped=true`로 강제 재검사할 수 있습니다. 크기와 수정 시각까지 같은 내용 교체는 자동 감지하지 못합니다. 잠금·접근 오류 같은 일시 IO 실패는 캐시하지 않습니다. `cacheHits`·`filesExamined`·`scannedBytes`로 작업량을 확인합니다. 검색 기록에는 범위·작업량·실패 경로/캐시 여부도 남기며 검색어와 본문은 저장하지 않습니다.
-
-파일 목록은 폴더별 링크 검사와 미리 컴파일한 금지 패턴으로 구성합니다. 실제 읽을 때는 SafePath로 다시 검사합니다. 사본 모드의 파일 수는 사본 생성기의 추적 파일 상한과 context 정책을 따르며 자료 서버가 context 추가분을 별도 2만 개 상한으로 거절하지 않습니다.
-
-호출 기록에는 MCP 서버·도구·상태·호출 횟수와 선택된 읽기 메타데이터를 남깁니다. 상대 경로, 요청 offset/maxChars, 반환 offset·문자 수·끝 위치(끝 제외)·줄 범위·SHA-256·nextOffset·전체 문자 수로 이어 읽기를 대조할 수 있습니다. 검색은 커서와 hit의 경로/위치만, 목록은 커서와 반환 개수만 기록합니다. 본문·검색어·임의 인자·절대 경로는 저장하지 않습니다. `metadataAvailable=false`이면 CLI 결과 형식을 해석하지 못한 것이며, `outcome=error`이면 도구가 오류를 반환한 것입니다. MCP `status=completed`만으로 파일 읽기 성공으로 세지 않습니다. 기록은 최대 60건이고 넘으면 `mcp_calls_truncated=true`로 표시합니다. 도구 반환 기록은 모델의 실제 이해나 검토 완전성을 보증하지 않습니다. 작업 중 MCP 호출이 시작된 후 실패하면 전체 리뷰를 자동 재시도하지 않습니다.
-
-도구가 켜진 입력에는 evidence_list/search/read, Git 조회 조건과 다음 페이지 커서 안내를 제공합니다. 기존 셸 읽기 안내는 도구를 연결하지 않은 실행에만 넣습니다. 감사 기록은 과거 본문도 경로·커밋·blob·SHA-256·반환 범위만 저장하며 본문·커밋 메시지는 저장하지 않습니다. 외부 CLI 실측은 별도입니다.
-
-### 작업 폴더 (`ReviewWorkFolder`)
-
-서버가 `<데이터 폴더>/review_in/<임의>/`에 만들고 실행이 끝나면 지웁니다. 경로 규칙 · 추가 루트 `@이름/` · 전송 금지 · 파일 크기 상한은 첨부와 같고, context 파일은 합계 4,000,000바이트까지입니다.
-
-**루트가 git이면** `git ls-files --cached --others --exclude-standard`(추적 · intent-to-add · `.gitignore` 밖 새 파일)의 파일을 작업 트리 상태로 복사합니다.
-
-- 빼는 것:
-  - `.gitignore` 대상 파일 · 금지 패턴
-  - Codex 지시 · 설정 자리: `AGENTS.md` · `AGENTS.override.md` · `.codex/` · `.agents/` (context로 넘겨도 뺍니다)
-  - 지시 · 규칙 · 계획 문서 · `docs/preflight`
-  - 비밀 모양 이름: `.mcp*.json` · `.mcp*.json.*`(백업) · SSH 키 `id_rsa*` 등 · `*.ppk` · `.npmrc` · `.netrc` · `.git-credentials` · `*.tfstate` · `*.har` · `*.log` · `appsettings.*.json` · `google-services.json` · 이름에 secret · token이 든 설정 파일. 코드 · 에셋 안에 박힌 비밀은 이름으로 거르지 못합니다. 더 빼려면 `Context.DenyPatterns`에 넣습니다.
-  - 링크 · 이진 · `MaxFileBytes` 초과
-- diff에 든 파일이 사본에서 빠지면 결과 끝에 `(사본에서 뺀 변경 파일: …)`이 붙습니다. 전체를 보게 하려면 그 파일을 `context`로 넘깁니다.
-- 구현 메모: 금지 패턴은 한 번만 컴파일하고, 링크는 폴더마다 한 번 봅니다. git은 `core.fsmonitor=false`. 사본 만들기는 `Task.Run`에서 합니다.
-- context 파일은 그 위에 덮어 복사합니다 (비추적 diff 포함).
-
-**2만 파일 · 64MB를 넘거나 git이 아니면**(골든 사례 폴더 등) context 파일만 복사합니다.
-
-**작업 폴더가 없는 호출**(골든 고정 프롬프트)은 빈 임시 폴더에서 돕니다.
-
-프롬프트에 들어가는 것:
-
-- context의 `.diff` · `.patch` **본문**
-- context 파일 목록 (경로 · SHA-256 앞 12자 · 줄 수 — 기록에 남아 나중에 대조)와 "중심 (경로:줄)" 목록
-- 읽는 법 안내: 파이프 없는 `rg -n '^' 경로`로 읽습니다. 샌드박스 PowerShell은 CP949로 내보내 `Get-Content` · 파이프를 거친 한글이 깨지고, Git Bash는 샌드박스에서 돌지 않습니다 (0.165.0 실측).
-
-**주의**: 읽기 전용 샌드박스는 쓰기만 막습니다 — 디스크 전체를 읽을 수 있습니다. 셸 명령의 네트워크는 막힙니다.
-
-작업 폴더의 `.codex/config.toml` · `.agents/skills`는 Codex 0.165.0에서는 적용되지 않지만, 사본에서도 뺍니다.
-
-### 결과
-
-- 마지막 `agent_message`가 응답입니다.
-- `turn.completed` usage → 토큰 (입력 = 캐시 포함, 추론 따로).
-- usageRaw = usage · thread_id · 명령 수 · 명령 목록(명령 · 종료 코드, 60개 · 300자까지, 출력 전문 없음) · `codex --version`.
-- `turn.failed` · 답 없음 · usage 없음은 실패입니다.
-
-실패 문구 분류:
-
-| 문구 | 분류 |
-|---|---|
-| usage limit · usage_limit · credits_depleted | Quota |
-| 429 · rate limit | RateLimit |
-| not supported · invalid · 인자 오류 · 로그인 | Client |
-
-프로세스:
-
-- Job 객체로 자손(셸 명령)까지 묶습니다.
-- 부모가 끝나고 3초 뒤 남은 자손을 끝냅니다 (파이프를 물고 남으면 읽기가 막힙니다).
-- 시간 상한(`TimeoutSeconds`, 없으면 15분) · 취소면 모두 끝냅니다.
+- **로그인**: ChatGPT 구독 로그인만 씁니다. 저장된 인증이 API 키여도 쓰지 않고, 제공사에 `ApiKeyEnv`를 두면 설정 오류입니다.
+- **격리**: 사용자의 `~/.codex/config.toml`(MCP 서버 · 훅)을 읽지 않고, 웹 검색 · 앱 · 브라우저 · 하위 에이전트를 끕니다. 환경 변수는 허용 목록만 넘깁니다.
+- **흔적**: `~/.codex/sessions`에 기록을 남기지 않습니다.
+- **시스템 프롬프트**는 명령줄로 가므로 24,000자를 넘으면 실패합니다.
+- **기록**: 토큰 · 스레드 ID · 명령 목록 · 자료 도구 호출 · codex 판이 남습니다. 구독 한도 %는 CLI가 알려 주지 않습니다.
+- 샌드박스는 쓰기와 네트워크만 막습니다. 셸이 켜져 있으면 디스크를 읽을 수 있으므로, 자료 도구를 붙여 셸을 끕니다.
 
 ### 자료 방식 (`StepDefinition.CodexMaterial`)
 
-codex-cli 단계가 자료를 받는 길입니다.
-
 | 값 | 작업 폴더 | 프롬프트 | 쓰는 곳 |
 |---|---|---|---|
-| `Repository` (비우면 이것) | 저장소 추적 파일 사본 (+ 원본 자료 모드) | 요청 + 주목 범위 · diff 본문 | 코드 리뷰 — review_main · sub_main · preflight_p1 |
-| `Prompt` | 빈 폴더 | 요청 + 첨부 본문 | 문서를 다 읽어야 하는 판정 · 설계 — design_* · research · crash_check · work_order · preflight_p2 · p3 · perf |
+| `Repository` (기본) | 저장소 사본 | 요청 + 볼 곳 목록 + `.diff` · `.patch` 본문 | `review_main` · `sub_main` · `preflight_p1` |
+| `Prompt` | 빈 폴더 | 요청 + 첨부 본문 | 그 밖의 sol 단계 |
 
-- 입력을 보지 않는 단계(`Sees: "Previous"` 등)와 context 없는 실행도 빈 폴더입니다.
-- 빈 폴더에도 자료 도구(`hb_evidence`)를 붙여 셸을 끄고 사후 검사를 겁니다 — 작업 폴더 없이 부르면 셸이 켜진 채 임시 폴더에서 돌기 때문입니다. 그래서 제공사 `CodexEvidenceTools`가 꺼져 있으면 빈 폴더 단계는 실행 전에 거절합니다. 원본 자료 정책은 넘기지 않습니다.
-- 모드의 `RequireContext: true`(sub_main)는 context 없이 부를 수 없습니다.
-- 다른 제공사 에이전트로 바꾼 실행에서는 이 값을 쓰지 않습니다.
+요청을 보지 않는 단계와 `context` 없는 실행은 늘 빈 폴더입니다.
 
-### 그림 (`images`)
+### 작업 폴더 (`ReviewWorkFolder`)
 
-- user 메시지의 그림(png · jpeg)을 호출마다의 임시 폴더(작업 폴더 밖)에 쓰고 그림마다 `-i <파일>`을 되풀이합니다 (`-C` 뒤 · `-m` 앞 — `-i`는 값을 여러 개 받으므로 끝의 `-` 바로 앞에 두지 않습니다). 끝나면 지웁니다.
-- 작업 폴더 밖 그림도 읽고, 2장을 순서대로 읽습니다 (codex-cli 0.170.0 실측).
-- 글 · png · jpeg 밖의 내용은 거절합니다.
+`Repository`면 서버가 저장소 사본을 만들고 끝나면 지웁니다.
 
-### followUp
+- git이 아는 파일(추적 파일 + `.gitignore` 밖 새 파일)을 지금 작업 트리 상태로 복사하고, `context` 파일을 그 위에 덮습니다.
+- 빼는 것: 전송 금지 파일 · 비밀처럼 생긴 이름 · 링크 · 이진 · 큰 파일, 그리고 `AGENTS.md` · `.codex/` · `.agents/`와 지시 · 계획 문서. 파일 **안에** 박힌 비밀은 거르지 못하니 `Context.DenyPatterns`에 넣습니다.
+- diff에 든 파일이 지시 · 계획 문서나 설정 폴더라서 빠졌으면 결과 끝에 `(사본에서 뺀 변경 파일: …)`이 붙습니다. 이진 · 큰 파일 · 비밀처럼 생긴 이름이라 빠진 것은 알리지 않습니다.
+- git이 아니거나 2만 파일 · 64MB를 넘으면 `context` 파일만 복사합니다.
+- `context` 파일은 합계 4,000,000바이트까지입니다. 넘으면 실행하지 않습니다.
 
-- assistant 메시지를 받지 않으므로 앞 프롬프트 · 응답을 보충 글 앞에 붙여 한 user 글로 새로 부릅니다. 상한은 합친 글 길이로 잽니다.
-- 보충 자료는 원래 단계의 자료 방식대로 — 저장소 방식이고 보충 context가 있으면 새 저장소 사본 + 주목 범위, 아니면 빈 폴더 + 본문 (메모만 보낼 때도 빈 폴더).
-- 일반 실행과 같은 한도 소진 대기를 따릅니다 (대체 에이전트는 쓰지 않습니다).
+### 자료 도구 (`hb_evidence`)
 
-### 한도 소진 대체 (`StepDefinition.FallbackAgent`)
+리뷰어가 코드를 찾아 읽는 전용 읽기 도구입니다. 붙으면 셸을 끄고, 그래도 셸이나 다른 도구를 쓴 흔적이 있으면 결과를 버립니다.
 
-2026-12-19부터 기본 모드에는 대체가 없습니다. Codex 단계는 한도 소진이면 대체 없이 실패합니다. 아래는 모드에 `FallbackAgent`를 넣었을 때의 동작입니다.
+| 도구 | 하는 일 |
+|---|---|
+| `evidence_list` · `evidence_search` · `evidence_read` | 파일 목록 · 글자 찾기 · 나눠 읽기 (한 번에 6,000자) |
+| `evidence_git_history` · `evidence_git_read` | 파일의 최근 커밋 20개 · 그때 내용 (원본 모드만) |
+| `evidence_environment` | git · claude · codex의 판 번호 (원본 모드만) |
 
-- Codex가 `[실패] Quota`면 같은 입력으로 대체 에이전트에 한 번 다시 보냅니다. context는 대체 에이전트의 길로 갑니다 (codex-cli가 아니면 첨부 본문).
-- 최근 1시간 안에 Quota 기록이 있으면 Codex를 부르지 않고 바로 대체합니다.
-- 결과 끝에 이유 줄 · 에이전트 교체 줄이 붙습니다. 실패한 호출도 기록에 남습니다.
-- `agents`로 바꾼 실행에는 대체하지 않습니다.
+- 실행마다 48번, 모두 합쳐 200,000자까지입니다. 모자라면 리뷰어가 [자료 요청](modes.md#자료-보충-재질문-followup)으로 남깁니다.
+- 원본 모드도 git이 아는 파일만 보여 주고 전송 금지 목록을 지킵니다. `.gitignore`된 파일은 `context`로 넘긴 것만 보입니다.
+- 무엇을 읽었는지(경로 · 줄 범위 · 해시)는 호출 기록에 남고, 본문과 검색어는 남기지 않습니다.
+
+### 작업 모드 (`Work`)
+
+`codex_cli_work`는 사본이 아니라 HB_Chat 방의 실제 폴더에 씁니다. 쓰는 법 · 승인 · 되돌리기는 [modes.md](modes.md#작업-모드-work_main--work_revert)에 있습니다.
+
+- 셸은 작업 폴더와 `%TEMP%`에만 쓰고 네트워크는 막힙니다. 자료 도구는 붙지 않습니다.
+- 그 폴더의 `AGENTS.md`를 읽지 않습니다. 프로젝트 규칙이 필요하면 `input`에 적습니다.
+- 붙인 MCP 서버의 환경 변수 값은 명령줄과 셸에 드러나지 않게 넘깁니다. 서버의 현재 폴더는 `workdir`입니다.
 
 ## 재시도
 
-서버가 직접 재시도합니다. 종류는 CLI 출력의 문구로 가릅니다.
+codex가 **일을 시작하기 전에** 막혔을 때만 다시 보냅니다. agy는 늘 한 번만 부릅니다.
 
-| 오류 | 재시도 | 기록의 `ErrorKind` |
-|---|---|---|
-| 시간 초과 | O | `Timeout` |
-| 429 요청 과다 | O (제공사가 대기 시간을 알려 주면 따르고, **30초를 넘으면 기다리지 않고 실패**) | `RateLimit` |
-| 5xx | O | `Server` |
-| 연결 · 파이프가 끊김 | O | `Network` |
-| 한도 소진 | X — 풀릴 때까지 같습니다 | `Quota` |
-| 그 외 거절 (모델 · 인자 · 로그인 오류 …) | X — 다시 보내도 같습니다 | `Client` |
-| 사용자 취소 | X — 시도 기록을 남기고 중단 | `Canceled` |
-| 프로세스 강제 종료 (작업 중지 · 세션 종료) | X | `Lost` (다음 정리 때, 아래 [끊긴 호출 사용량 추정](#끊긴-호출-사용량-추정)) |
-| 빈 응답 | X — 원인이 출력 상한이라 같습니다 | — |
-
-- 서버가 대기 시간을 알려 주지 않으면 2초 → 5초를 기다린 뒤 다시 보냅니다.
-- **시도마다 calls.jsonl에 한 줄**씩 남습니다 (`Attempt` 1부터, 같은 `RunId` · `Step`). 대시보드 목록에 `시도 n/N` 배지가 붙습니다.
-- `run_mode` 결과에는 `(재시도 1회 후 성공 · 1회차 Timeout)`처럼 한 줄로 알립니다.
-- **한 단계의 최대 대기 ≈ 타임아웃 × 시도 횟수** (+ 시도 사이 대기). 예: 타임아웃 300초, MaxAttempts 2 → 최대 약 10분.
-
-## 끊긴 호출 사용량 추정
-
-요청이 나간 뒤 끊긴 호출(`Timeout` · `Network` · `Canceled` · `Lost`)은 청구되지만, usage를 받지 못해 토큰이 비어 있습니다. 대시보드가 기록을 읽을 때 추정 사용량을 채웁니다 (`UsageEstimator`). 기록 파일은 그대로 둡니다.
-
-**같은 `RunId` · `Step` · 에이전트에 성공한 시도가 있으면** 그 입력을 씁니다 (캐시 적중 0).
-
-| 실패 종류 | 추정 |
+| 종류 (`ErrorKind`) | 다시 보내나 (codex) |
 |---|---|
-| `Timeout` · `Network` | 입력 + 출력. 서버가 끝까지 생성해 청구했다고 봅니다 |
-| `Canceled` · `Lost` | 입력만. 연결을 닫아 생성이 멈췄다고 봅니다 |
+| `Server` 모델 용량 초과 | O. 20초 뒤 |
+| `RateLimit` 429 | O. 2초, 다음은 5초 뒤 |
+| `Timeout` 시간 초과 | X |
+| `Quota` 구독 한도 | X. 1시간 안에 같은 기록이 있으면 부르지 않습니다 |
+| `Client` 모델 · 인자 · 로그인 오류 | X |
+| `Canceled` 취소 · `Lost` 프로세스가 죽음 | X |
+| 빈 답 | X |
 
-**성공한 시도가 없으면** 입력만 어림합니다: (프롬프트 + 지침 UTF-8 바이트) × 0.3.
+- 시도마다 기록이 한 줄씩 남습니다.
+- 일을 시작한 뒤에는 다시 보내지 않으므로, 한 단계는 대개 `TimeoutSeconds` 안에 끝납니다.
+- 모드 단계에 `FallbackAgent`를 적으면 codex가 `Quota`일 때 그 에이전트로 한 번 다시 보냅니다. 기본 모드에는 없습니다. agy의 한도 소진은 `Client`라 넘어가지 않습니다.
 
-- `Timeout` · `Network`은 "출력 미상"으로 표시합니다 (실제 청구는 더 클 수 있습니다).
-- followUp · 이미지 호출의 바이트 어림은 "하한"으로 표시합니다.
-
-**넣지 않는 것**: HTTP 상태로 거절된 실패(4xx · 5xx · `Quota` · `RateLimit`, 그리고 `Timeout`으로 분류되는 HTTP 408)는 청구되지 않는 것으로 봅니다.
-
-- `Timeout` · `Network`에는 요청을 보내기 전 실패(연결 거부 · DNS)도 섞입니다. 기록으로는 구분할 수 없어 툴팁에 적습니다.
-
-대시보드 표시:
-
-- 추정 기록의 토큰 앞에 `≈`
-- 호출 상세에 근거
-
-스트리밍(끊긴 시점까지 받은 출력을 세고, 끊으면 생성도 멈춤)은 쓰지 않습니다.
-
-### 호출 중 표시 (`inflight/`)
-
-프로세스가 응답 전에 죽은 호출을 `Lost`로 남기는 장치입니다.
-
-- 요청을 보내기 직전에 `calls.jsonl` 옆 `inflight/<기록 Id>.json`(PID · 프로세스 시작 시각 · 기본 기록)을 쓰고, 시도 기록을 남긴 뒤 지웁니다.
-- 정리 시점: 서버 · 골든의 매 단계 시작, 그리고 대시보드가 기록을 읽을 때. 남긴 프로세스가 끝난 표시를 `Lost` 기록으로 옮깁니다:
-  ```
-  [끊김] 프로세스가 응답 전에 종료됨 …
-  ```
-- 동시 정리: 여러 프로세스가 같이 정리해도, 표시 파일 이름을 먼저 바꾼 쪽만 옮깁니다 (`.claimed-<PID>-<시작 Ticks>-…`).
-  - 차지한 채 죽은 파일은 되돌려 다시 정리합니다.
-  - 주인이 죽은 쓰다 만 임시 파일(`.tmp-<PID>-<시작 Ticks>`)은 지웁니다.
-- 실행 표시 `inflight/<Id>.run`: 호출 표시는 시도마다 지워져 재시도 대기 · 단계 사이 · `work_main` 마무리에는 없습니다. 그래서 `run_mode` · `followUp` · 골든 실행은 시작부터 끝까지 표시를 하나 더 둡니다.
-  - 배포 확인(`--inflight`)만 씁니다. 남긴 프로세스가 끝났으면 `Lost` 기록 없이 지웁니다.
-- 기록 저장에 실패하면 표시를 남겨 둡니다.
-- 기록 직후 죽어 같은 Id가 둘이 되면, 읽을 때 하나만 둡니다.
-- 대시보드는 5초에 한 번 정리하고, 목록은 시각순으로 정렬합니다 (늦게 붙은 Lost 때문).
-- 서버의 `ReadSince`는 Lost 줄을 멈출 기준으로 쓰지 않습니다.
+끊긴 호출은 토큰을 알 수 없어 대시보드가 어림해 `≈`로 보입니다. 근거는 호출 상세에 있고, 기록 파일은 고치지 않습니다.
 
 ## 응답 검사기
 
-경고는 실패가 아닙니다 (빈 응답만 실패). 응답은 그대로 전달하고, `run_mode` 결과의 해당 단계 아래에 한 줄씩 붙입니다.
+빈 답만 실패이고 나머지는 경고입니다. 답은 그대로 전달하고, 그 단계 아래에 `[경고] …`를 한 줄씩 붙입니다. 대시보드에도 `경고 n`으로 보입니다.
 
-```
-[경고] 응답 언어 이탈 감지 (가나 비율 10.7%, 308자)
-[경고] 응답 언어 이탈 감지 (한자 비율 65.5%, 610자)
-```
-
-| 검사 | 처리 |
+| 검사 | 걸리는 때 |
 |---|---|
-| 빈 응답 | **실패** `[빈 응답]`. 종료 이유가 길이 제한이면 MaxOutputTokens 안내 |
-| 출력 상한에서 잘림 | 경고. 응답의 종료 이유가 길이 제한(`length`)일 때 |
-| 언어 이탈 | 경고 (한 줄: 가나가 넘으면 가나, 아니면 한자) |
-| 외국어 소량 섞임 | 경고 `[경고] 외국어 소량 섞임 (가나 63자 · 한자 26곳, 예: "…")` |
-| 영어 문장 섞임 | 경고 `[경고] 영어 문장 섞임 (n줄, 예: "…")` |
-| 출력 형식 절 빠짐 | 경고 `[경고] 출력 형식 절 빠짐 (3., 4. / 전체 7절)` |
-
-검사마다 기준:
-
-**언어 이탈**
-
-- 본문 = 코드 블록(```` ``` ```` · `~~~`)과 인라인 코드를 뺀 것.
-- 가나 비율 ≥ `ForeignScriptRatio`이고 가나 5자 이상이면 걸립니다.
-- 가나가 기준 밑이면 한자(CJK 통합 · 확장 A · 호환)도 같은 기준으로 봅니다 (중국어).
-
-**외국어 소량 섞임** — 언어 이탈 경고가 없을 때만 봅니다.
-
-- 같은 본문에서 큰따옴표류(`"…"` · `“…”` · `「…」` · `『…』`) 안을 뺍니다.
-- 걸리는 것:
-  - 가나 2자 이상
-  - 한글 · 영문자 · 가나에 바로 붙은 한자 덩어리 (`디렉터리를指定的하면` · `실제既存`)
-- 보지 않는 것:
-  - 괄호 안이 한자뿐인 한자 병기 (`주(州)` · `정적(靜的)`)
-  - 띄어 쓴 한자 한 글자
-
-**영어 문장 섞임**
-
-- 같은 본문에서, 한글이 없고 영어 낱말 5개 이상인 줄이 2줄 이상이면 걸립니다.
-- 낱말 = 첫 글자만 대문자일 수 있는 소문자 영어 낱말.
-  - CamelCase · 대문자 약어 · 경로 · 밑줄 · 숫자가 든 토큰은 식별자로 보고 세지 않습니다.
-- 보지 않는 줄: `>` 인용 줄 · `|` 표 줄 · 해석에 실패한 JSON 원문.
-
-**출력 형식 절 빠짐**
-
-- 역할에 `OutputSections`(N)가 있고 종료 이유가 길이 제한이 아닐 때 봅니다.
-- 코드 밖에서 1..N 절 제목이 모두 있는지 봅니다.
-- 제목 꼴: `#` · `**` · `__` 뒤 `N.` · `N)` (함께 와도 됨).
-  - 이 꼴이 한 줄이라도 있으면 그 꼴만 보고, `1.` 제목과 같은 단계만 셉니다.
-  - 없으면 맨 앞부터 쓴 `N. 제목`을 봅니다 (첫 `—` · `:` 앞 제목 부분 40자 이하).
-- 상한 전에 모델이 스스로 멈춘 응답(종료 이유 `stop`)을 잡습니다.
-
-그 밖:
-
-- 경고는 기록(`Warnings`)에도 남고, 대시보드 목록과 상세 화면에 `경고 n` 배지로 보입니다.
-- 검사기 자체가 오류를 내면 경고 없이 넘어가고 서버 로그만 남깁니다.
-- `ExpectedLanguage`는 "비우면 기존 동작" 원칙의 **예외**로, 키가 없어도 검사가 켜집니다. 경고는 결과를 바꾸지 않고, 사람이 대시보드를 보기 전에는 모르는 이탈을 기본으로 잡기 위해서입니다. 끄려면 `""`.
+| 빈 답 | 본문이 없음 (**실패**) |
+| 잘림 | 제공사가 길이 상한에서 끊었다고 알림 (codex · agy는 알리지 않음) |
+| 언어 이탈 | 코드를 뺀 본문에서 가나나 한자가 `ForeignScriptRatio` 이상 (5자 이상) |
+| 외국어 소량 섞임 | 가나 2자 이상, 또는 한글 · 영문자에 바로 붙은 한자. 따옴표 안 · 괄호 속 한자 병기는 보지 않음 |
+| 영어 문장 섞임 | 한글 없이 영어 낱말 5개 이상인 줄이 2줄 이상. 인용 · 표 줄은 보지 않음 |
+| 출력 형식 절 빠짐 | 역할의 `OutputSections`만큼 `1.`~`N.` 절 제목이 없음 |
 
 ## 호출 기록의 지침 · 설정 해시 (`Provenance`)
 
-호출 기록만으로 "이 에이전트가 어떤 지침과 설정으로 실행됐나"를 확정하기 위해, 모든 기록 줄에 `provenance`를 남깁니다 (SHA-256 소문자 hex).
+"어떤 지침과 설정으로 실행됐나"를 나중에 확인할 수 있게 기록마다 SHA-256을 남깁니다.
 
-| 필드 | 무엇을 해시하나 | 원문 저장 |
+| 필드 | 대상 | 원문 저장 |
 |---|---|---|
-| `instructionsSha256` · `instructionsBytes` | 에이전트에 넘긴 시스템 프롬프트 문자열 그대로의 UTF-8(BOM 없음) 바이트. 역할 + 공통 규칙 + 지침 (+ Debate 토론자는 토론 규칙) | O |
-| `guidelines` | 붙였으면 `attached: true` + 지침 파일 경로 · 원본 바이트 해시(`sha256sum`과 같음). 안 붙였으면 `attached: false` + `reason` (`역할 UseGuidelines=false` / `지침 파일 없음`) | O |
-| `modes` | 실행 시점 modes.json 원본 바이트 | O |
-| `settings` | 적용 중인 `appsettings.json`을 읽을 때 함께 읽은 원본 바이트 + 키 패턴 검사(`secretScan`: `통과` / `의심 n건`) | **X** (기본, `Records.StoreSettingsText`) |
+| `instructionsSha256` | 에이전트에 넘긴 시스템 프롬프트 전체 | O |
+| `guidelines` | 리뷰 지침 파일. 안 붙였으면 그 까닭 | O |
+| `modes` | 그때의 modes.json | O |
+| `appendShared` · `append` | 모델별 덧붙임 공용 · 역할별 파일 | O |
+| `settings` | 적용 중이던 appsettings.json (환경 변수로 덮은 값은 빠짐) | X |
 
-표 밖의 필드:
-
-- `appendShared` · `append`: 모델별 덧붙임 공용 · 역할별 파일의 경로 · 해시 ([modes.md](modes.md) "모델별 덧붙임")
-- `blobFolder`: 원문을 저장한 폴더
-
-원문 저장:
-
-- 원문은 `blobs/<sha256>.txt`에 **해시별로 한 번만** 저장합니다. 같은 지침이면 새 파일이 생기지 않습니다.
-- 여러 서버 프로세스가 동시에 써도 내용이 같아 안전합니다 (임시 파일 → 덮어쓰지 않는 이동).
-- 저장에 실패해도 호출은 그대로 진행합니다. 실패는 서버 로그와 기록의 `storeErrors`에 남습니다 (없으면 필드 생략).
-- 해시는 저장 실패와 관계없이 남습니다.
-
-해시 범위:
-
-- 서버가 에이전트(MAF)에 넘긴 문자열까지입니다. CLI에 넘기는 인자 · 표준 입력의 모양은 해시하지 않습니다.
-- `settings`의 해시는 실행 시점에 파일을 다시 읽은 값이 아니라 **지금 적용 중인 설정의 바이트**입니다.
-  - 다시 읽기에 실패해 이전 설정이 적용 중이면, 이전 바이트의 해시와 `reloadError`가 남습니다.
-  - 환경 변수(`Orchestration__…`)로 덮어쓴 값은 잡히지 않습니다.
-
-그 밖:
-
-- 지침 · modes.json을 읽다가 실패하면(다른 프로그램이 잠금 등) 실행 횟수 차감 없이 `[리뷰 지침 읽기 실패]` / `[모드 설정 오류]`로 거절합니다.
-- provenance 기능이 생기기 전의 기록에는 `provenance`가 없습니다 (대시보드 "기록 없음").
+원문은 `blobs/<sha256>.txt`에 같은 내용이면 한 번만 저장합니다. 저장에 실패해도 호출은 그대로 가고 `storeErrors`에 남습니다.
 
 ## 데이터 폴더 (`%LOCALAPPDATA%\HB_Orchestration\`)
 
-서버 · 골든 · 대시보드가 같은 폴더를 씁니다.
-
-- `HB_ORCH_LOG_PATH`(calls.jsonl 경로)를 주면 그 파일의 폴더가 기준이 되고, 아래 하위 폴더도 함께 옮겨집니다.
-- 단 `config-backup/`은 배치가 `%LOCALAPPDATA%\HB_Orchestration\`에 고정해 둡니다.
+서버 · 골든 · 대시보드가 함께 씁니다. `HB_ORCH_LOG_PATH`(calls.jsonl 경로)를 주면 그 파일의 폴더로 함께 옮겨집니다 (`config-backup/` · `commit_gate/` · `work/`는 제외).
 
 | 경로 | 내용 |
 |---|---|
-| `calls.jsonl` | 호출 기록. 한 줄 = 시도 1회 (UTF-8, camelCase). 여러 서버 프로세스가 같이 덧붙입니다 |
-| `blobs/<sha256>.txt` | 시스템 프롬프트 · 지침 · modes.json · (선택) 설정 원문, 그리고 **4,096바이트 이상인 프롬프트**. `Records.BlobFolder`로 위치를 바꿀 수 있습니다 |
-| `inflight/<기록 Id>.json` · `<Id>.run` | 호출 중 표시 · 실행 표시 ([위](#호출-중-표시-inflight)) |
-| `review_in/<임의 이름>/` | `codex-cli` 단계의 작업 폴더 (저장소 추적 파일 사본 + context). 실행이 끝나면 지우고, 남은 것은 하루 뒤 다음 실행이 지웁니다 |
-| `verdicts.jsonl` | `record_verdicts` 판정. 같은 키는 마지막 줄이 이깁니다. `HB_ORCH_VERDICTS_PATH`로 따로 둘 수 있습니다 |
-| `sessions/<pid>.json` | 서버 프로세스별 모드 실행 횟수 |
-| `subagents/<agentId>_<호출 id>.json` | 검토형 서브에이전트가 지휘자에게 넘긴 결과 원문의 보관본 |
-| `dumps/` | `Debug.DumpToolResults`가 켜졌을 때만 |
-| `config-backup/<시각>/` | 배치 publish 전 설정 백업 (최근 20개, [setup.md](setup.md#publish와-설정-파일)) |
+| `calls.jsonl` | 호출 기록. 한 줄 = 시도 한 번 |
+| `blobs/` | 지침 · 모드 · 4,096바이트 이상인 프롬프트 원문 |
+| `verdicts.jsonl` | 판정. `HB_ORCH_VERDICTS_PATH`로 따로 둘 수 있습니다 |
+| `inflight/` | 지금 도는 호출 표시. 프로세스가 죽었으면 `Lost` 기록으로 옮깁니다 |
+| `review_in/` | Codex 작업 폴더. 남은 것은 하루 뒤 다음 실행이 지웁니다 |
+| `work/runs/` | 작업 모드의 기록 · diff (14일) |
+| `sessions/` | 서버 프로세스마다 모드 실행 횟수 |
+| `subagents/` | 검토형 서브에이전트가 돌려준 결과 원문 ([dashboard.md](dashboard.md) "서브에이전트 결과") |
+| `commit_gate/` | 커밋 뒤 시험 결과 (커밋마다 한 파일) |
+| `config-backup/` | publish 전 설정 백업 (최근 20개, [setup.md](setup.md#publish와-설정-파일)) |
+| `dumps/` | `Debug.DumpToolResults`를 켰을 때만 |
 
-- 큰 프롬프트는 기록에 앞 1,000자 + `promptSha256` · `promptBytes`만 남습니다. 원문은 대시보드 호출 상세가 blob에서 읽습니다.
-- `subagents/`: self · perf · security · direction-reviewer의 결과입니다 ([dashboard.md](dashboard.md) "서브에이전트 결과").
-  - 한 번 쓰면 바꾸지 않습니다.
-  - `_state/scanned.json` = 보관을 마친 검토형 기록 (경로 → 크기:수정 시각, 지워진 기록은 빠집니다).
-
-예전 기록의 큰 프롬프트를 blobs로 옮기려면 서버 없이 한 번 돌립니다.
+예전 기록의 큰 프롬프트를 `blobs/`로 옮기려면 한 번 돌립니다. 원래 파일은 `calls.jsonl.bak-…`으로 남습니다. 종료 코드 1이면 옮기지 못한 것이 있다는 뜻입니다.
 
 ```powershell
 dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --compact-log [calls.jsonl 경로]
 ```
 
-- 원래 파일은 `calls.jsonl.bak-<시각>-<PID>`로 남깁니다.
-- 파일이 없으면 예외로 끝납니다.
-
-| 종료 코드 | 뜻 |
-|---|---|
-| 0 | 성공 |
-| 1 | blob 저장 실패가 있었거나, 압축 중 파일 앞부분이 바뀌어 아무것도 바꾸지 않음. 이때도 백업은 남습니다 |
-
 ## 재시작이 필요한 경우
 
-| 바꾼 것 | 필요한 동작 |
+| 바꾼 것 | 할 일 |
 |---|---|
-| modes.json (모드 · 역할 · 에이전트 배치) | 없음 — 다음 호출부터 반영 |
-| appsettings.json (에이전트 · 모델 · 제공사 · 단가) | 없음 — 다음 호출부터 반영 |
-| 서버 코드 (publish) | 배치가 MCP 서버만 종료 → Claude Code에서 `/mcp`로 재연결 ([setup.md](setup.md#publish와-실행-중인-claude-code)). Claude Code · 대화는 그대로 |
+| modes.json · appsettings.json · `prompts/` | 없음 — 다음 호출부터 반영 |
+| 서버 코드 (publish) | Claude Code에서 `/mcp`로 다시 연결 ([setup.md](setup.md#publish와-실행-중인-claude-code)) |

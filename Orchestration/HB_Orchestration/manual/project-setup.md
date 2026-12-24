@@ -5,7 +5,8 @@
 ## Unity 프로젝트 쪽
 
 > **`project-files/`가 원본입니다.**
-> - Unity 프로젝트의 `CLAUDE.md`, `.claude/commands/*.md`, `.claude/scripts/*.py`, `.claude/agents/*.md`는 복사본으로 둡니다.
+> - Unity 프로젝트의 `CLAUDE.md` · `AGENTS.md`와 `.claude/`의 `commands` · `scripts` · `agents` · `mistakes`는 복사본으로 둡니다.
+> - `CLAUDE.md`(Claude Code용)와 `AGENTS.md`(Codex용)는 `RULES.src.md` 하나에서 만듭니다. 원본을 고친 뒤 `python -I tools/build_rules.py`를 돌립니다.
 > - `REVIEW_GUIDELINES.md`는 처음에만 복사하고, 그 뒤로는 프로젝트 것입니다.
 > - 규칙을 고칠 때는 원본을 고친 뒤 아래 스크립트로 복사합니다. Unity 쪽에서 직접 고치면 두 벌이 갈라집니다.
 > - 줄바꿈은 LF입니다 (`.gitattributes`로 고정).
@@ -20,7 +21,7 @@
 4. Unity 프로젝트 `.gitignore`에 다음을 넣습니다.
    - 기기별 절대 경로 · 개인 값: `.mcp.json` · `.claude/push_guard.local.txt` · `.claude/share_guard.local.txt`
    - 서브에이전트 입력 사본 · 리뷰 임시 사본 · 사내 시안: `subagent_in/` · `review_tmp/` · `docs/image/`
-5. `.claude/push_guard.local.txt`를 만들고, 공개되면 안 되는 개인 값(이메일 · 로컬 사용자 경로 등)을 한 줄에 정규식 하나로 넣습니다. H2 훅이 씁니다. 파일이 없으면 내장 패턴만 검사합니다.
+5. `.claude/push_guard.local.txt`를 만들고, 공개되면 안 되는 개인 값(이메일 · 로컬 사용자 경로 등)을 한 줄에 정규식 하나로 넣습니다. H2 훅이 씁니다. 외부 에이전트에게 가는 글에서만 막을 이름(사내 이름 등)은 `.claude/share_guard.local.txt`에 넣습니다. 파일이 없으면 내장 패턴만 검사합니다.
 6. 두 검사가 통과하는지 봅니다. 훅은 새 세션부터 걸립니다.
    ```powershell
    python -I .claude/scripts/check_agents.py   # 훅 등록
@@ -64,7 +65,7 @@ python -I tools\test_add_hooks.py
 
 **동기화 대상**
 
-- `CLAUDE.md`, `.claude/commands/*.md`, `.claude/scripts/*.py`, `.claude/agents/*.md`. 바이트가 같아야 합니다.
+- `CLAUDE.md`, `AGENTS.md`, `.claude/`의 `commands/*.md` · `scripts/*.py` · `agents/*.md` · `mistakes/*.md`. 바이트가 같아야 합니다.
 - 비교 전에 원본 `.claude/agents/*.md`를 `check_agents.py`로 검사합니다 (tools 허용 목록 · bypass 계열 permissionMode 금지). 실패하면 아무것도 하지 않고 종료 코드 2.
 
 **`-Apply`**
@@ -121,87 +122,86 @@ python -I tools\test_add_hooks.py
 
 | 파일 | 내용 |
 |---|---|
-| `CLAUDE.md` | 언제 어떤 모드를 쓰고, input을 어떻게 줄이고, 결과를 어떻게 종합할지 |
-| `REVIEW_GUIDELINES.md` | 새 프로젝트용 기본 리뷰 기준 (Unity). 프로젝트에 복사된 뒤에는 그 프로젝트가 고쳐 씁니다. 서버가 프로젝트 루트에서 자동으로 찾아 주입합니다 |
+| `CLAUDE.md` | Claude Code가 세션마다 읽는 규칙: 언제 외부 에이전트를 부르고, 무엇을 보내고, 어떻게 기록하나 |
+| `AGENTS.md` | 같은 규칙의 Codex용. 둘 다 `RULES.src.md`에서 만듭니다 |
+| `REVIEW_GUIDELINES.md` | 새 프로젝트용 기본 리뷰 기준 (Unity). 복사된 뒤에는 그 프로젝트가 고쳐 씁니다. 서버가 프로젝트 루트에서 찾아 외부 리뷰어에게 붙입니다 |
 
 **명령 (`.claude/commands/`)**
 
-| 파일 | 명령 | 내용 |
+| 파일 | 부르는 법 | 하는 일 |
 |---|---|---|
-| `cross-review.md` | `/cross-review [main\|high]` | `review_main` (high는 `second=true`). 2단계에서 self-reviewer(보안 영역이면 묻고 security-reviewer도)를 먼저 돌려 그 원문을 ownReview로 넣습니다 |
-| `self-review.md` | `/self-review [perf\|security\|direction]` | 지휘자 + 검토형 서브에이전트만 (외부 에이전트 없음) |
-| `image-prep.md` | `/image-prep <제목> <xlsx...>` | 기획서 이미지를 외부 에이전트에게도 보여야 할 때. collect → 사용자 정리 → shrink → `run_mode` `images` (`image_prep.py`) |
-| `mode.md` | `/mode <모드> ...` | 예: `/mode design_main ...`, `/mode design_high ...`, `/mode research_main ...`, `/mode review_main ...` (성능은 `kind=perf`) |
-| `unity-test.md` | `/unity-test` | 예: `/unity-test`, `/unity-test PlayMode MyGame.Combat` |
-| `work-order.md` | `/work-order <요청> [첨부]` | 오케스트레이션에 맡길 작업 지시서를 만듭니다. 코드는 고치지 않습니다 |
-| `preflight.md` | `/preflight <요청> [첨부]` | 큰 작업의 실행 전 점검 |
+| `self-review.md` | `/self-review [sub] [perf\|security\|direction\|trace]` | 지휘자와 검토형 리뷰어가 따로 봅니다. 기본은 Codex(`sub_main`), `sub`를 붙이면 서브에이전트 |
+| `cross-review.md` | `/cross-review [main\|high]` | 외부 리뷰 `review_main`까지 (high는 `second=true`). 먼저 서브에이전트 리뷰를 받아 `ownReview`로 넣습니다 |
+| `mode.md` | `/mode <모드> <요청>` | 설계 · 조사 · 크래시 · 성능 등 그 밖의 모드 |
+| `preflight.md` | `/preflight <요청> [첨부]` | 큰 작업의 실행 전 점검. 단계마다 멈추고 `docs/preflight/`에 남깁니다 |
+| `work-order.md` | `/work-order [agent\|human] <요청> [첨부]` | 작업 지시서를 만듭니다. 코드는 고치지 않습니다 |
+| `unity-test.md` | `/unity-test [EditMode\|PlayMode] [필터]` | Unity CLI로 관련 테스트를 돌립니다 |
+| `image-prep.md` | `/image-prep <제목> <xlsx...>` | 기획서 이미지를 골라 줄여 `images`로 보낼 준비를 합니다 |
+| `record-rules.md` | `/record-rules` | 계획서 · 작업 로그 · 실수 목록을 쓰는 규칙 |
+| `mode-steps.md` · `review-direction.md` · `review-trace.md` · `subagent-rules.md` | (목록에 안 보임) | 위 명령이 필요할 때만 읽는 절차 |
 
-명령별 덧붙임:
+- 리뷰는 자동으로 돌지 않습니다. CLAUDE.md의 조건에 걸리면 지휘자가 무엇을 돌릴지 묻습니다.
+- 리뷰 판정은 `record_verdicts`로 남깁니다 ([modes.md](modes.md#record_verdicts--지적마다-판정-기록)).
 
-- `/self-review`
-  - CLAUDE.md 리뷰 조건에 걸리면 지휘자가 `/self-review` · `/cross-review` · 리뷰 없음 중에서 묻습니다.
-  - 판정은 `record_verdicts`의 `selfReview`로 남깁니다 ([modes.md](modes.md#record_verdicts--지적마다-판정-기록)). 판정 화면에 서브에이전트별 채택률 · 놓침이 나옵니다.
-- `/work-order`
-  1. 조사 → 초안
-  2. `work_order_main` 모드 (sol(Codex) | helium(agy) 동시 검토)
-  3. `그외 이상사항` 정리
-  4. `WorkOrders.Folder`(없으면 `docs/work-orders/`)에 저장 + 대화에 출력
-  - 모드별 지침은 CLAUDE.md가 아니라 이 명령 파일에 둡니다. CLAUDE.md는 세션마다 컨텍스트에 올라가기 때문입니다.
-- `/preflight`
-  1. `preflight_p1` — A 반박 · B 위험 · 성능 동시 검토
-  2. `preflight_p2` — 상호 판정
-  3. 사용자 확정
-  4. `preflight_p3` — 최종 수정안
-  5. 지휘자 종합
-  6. `preflight_check`(전체, neon(agy)) · `preflight_perf`(성능, sol)
-  - 단계마다 멈춥니다. P5에는 앞 단계 논의를 붙이지 않습니다.
-  - 산출물은 `docs/preflight/<날짜>_<주제>/`.
-  - 첨부 xlsx · csv는 `xlsx_dump.py`로 Markdown을 만들어 `context`로 붙입니다.
-  - 성능만 볼 때는 `review_main`에 `kind=perf`(sol, 기본), neon(agy)도 함께면 `second=true`.
+**훅 (`.claude/settings.json`에 등록)**
 
-**스크립트 (`.claude/scripts/`)**
+규칙을 글로만 두지 않고 도구를 쓰는 순간 검사합니다. 막을 때는 까닭과 고칠 방법을 돌려줍니다. 이 표는 `settings.example.json`의 등록과 같아야 하고, 어긋나면 `tools/test_manual_hooks.py`가 실패합니다.
 
-| 파일 | 내용 |
+| 때 | 도구 | 스크립트 | 보는 것 | 걸리면 |
+|---|---|---|---|---|
+| `PreToolUse` | `Bash` · `PowerShell` | `cleanup_guard.py` (H1) | 다른 명령과 묶었거나 절대 경로가 아닌 폴더 삭제 | 막음 |
+| `PreToolUse` | `Bash` · `PowerShell` | `push_guard.py` (H2) | 비밀 값 · 개인 값 · 임시 폴더가 든 push, 단독이 아닌 push, 시험이 통과로 끝나지 않은 커밋 | 막음 |
+| `PreToolUse` | `Bash` · `PowerShell` | `habit_guard.py` (H7) | 백슬래시가 바뀌어 들어가는 코드, 하위 폴더로 `cd`, 사용자용 앱 실행, Sync `-Force` | 막음 |
+| `PreToolUse` | `Bash` · `PowerShell` | `text_guard.py` (H9) | 보이지 않는 줄바꿈 · BOM 글자 | 막음 |
+| `PreToolUse` | `mcp__hb-orchestration__run_mode` | `run_mode_guard.py` (H3 · H4) | 계획서 없는 외부 리뷰, 원문이 아닌 `ownReview`, 밖으로 나가는 글의 개인 값 | 막음 |
+| `PreToolUse` | `Agent` · `Task` · `SendMessage` | `subagent_input_guard.py` (H6) | 서브에이전트 입력 폴더에 섞인 `CLAUDE.md` · `.claude` · 폴더 링크 | 막음 |
+| `PreToolUse` | `Write` · `Edit` · `MultiEdit` · `NotebookEdit` | `plan_ref_guard.py` (H8) | git에 올라가는 파일이 git 밖 계획서 · 작업 로그를 가리킴 | 막음 |
+| `PreToolUse` | `Write` · `Edit` · `MultiEdit` · `NotebookEdit` | `text_guard.py` (H9) | 보이지 않는 줄바꿈 · BOM 글자 | 막음 |
+| `PostToolUse` · `PostToolUseFailure` | `Bash` · `PowerShell` | `commit_gate.py` (H14) | 방금 만든 커밋의 시험을 뒤에서 돌림 | 실패를 알림 |
+| `PostToolUse` · `PostToolUseFailure` | `Bash` · `PowerShell` | `commit_notice.py` | `project-files/`를 바꾼 커밋 | 동기화 비교를 알림 |
+| `PostToolUse` | `Write` · `Edit` · `MultiEdit` | `record_check.py` (H12 · H13) | 계획서 · 작업 로그 · 실수 목록의 서식, 서브에이전트 정의 | 알림 |
+| `SubagentStop` | — | `subagent_result_check.py` (H10) | 검토형 서브에이전트 결과의 형식 | 알림 |
+| `Stop` | — | `stop_check.py` (H11) | 지우지 않은 임시 파일, 판정 없는 실행, 못 본 시험 실패 | 한 번 더 돌며 알림 |
+
+- `subagent_read_guard.py`는 여기가 아니라 검토형 서브에이전트 정의에 등록합니다. 읽기를 `subagent_in/` 안으로 막습니다.
+- settings.json을 고치면 새 세션부터 걸립니다.
+- **커밋 시험**: 저장소 루트의 `commit-gate.json`에 "이 경로가 바뀌면 이 명령을 돌린다"를 적습니다. 파일이 없으면 아무것도 하지 않습니다. 커밋은 기다리지 않고, 시험이 실패했거나 아직 돌고 있거나 기록이 없으면 push 때 한 번 멈춥니다.
+  ```json
+  { "suites": [ { "name": "app", "paths": ["src/", "tests/"], "run": [["dotnet", "test", "tests/App.Tests"]] } ] }
+  ```
+
+**그 밖의 스크립트 (`.claude/scripts/`)**
+
+Python 3.9 이상이 필요합니다. xlsx · 이미지 스크립트를 쓰려면 `python -m pip install openpyxl pillow`를 한 번 돌립니다.
+
+| 파일 | 하는 일 |
 |---|---|
-| `xlsx_dump.py` | `/work-order`의 첨부 읽기 도우미 (아래) |
-| `cleanup_guard.py` | H1 재귀 삭제 |
-| `push_guard.py` | H2 git push · 밖으로 나가는 글의 개인 값 · 절대 경로 검사 (H3 · H6이 함께 씀) |
-| `run_mode_guard.py` | H3 계획서 · H4 ownReview 원문 |
-| `commit_gate.py` | H14 커밋 시험. 커밋 뒤 저장소 루트 `commit-gate.json`의 시험을 뒤에서 돌리고 실패만 알림. 통과로 끝나지 않았거나 시험 기록이 없으면(병합 등) push 때 한 번 멈춤 |
-| `subagent_input_guard.py` | H6 서브에이전트 입력 폴더의 CLAUDE.md · .claude 자동 로드 · 폴더 링크 (`Agent` · `SendMessage`) |
-| `hook_common.py` | 훅 공용 셸 해석 |
-| `test_hooks.py` | 훅 시험 (묶음마다 동시에, 하나만은 `--part H14`) |
-| `test_backslash.py` | Bash 도구가 백슬래시를 그대로 넘기는지 재기 — Claude Code 판이 바뀌면 지휘자가 돌림 |
-| `subagent_read_guard.py` | 검토형 서브에이전트의 읽기를 `subagent_in/` 안으로 막는 훅. 서브에이전트 정의 frontmatter에 등록. 시험은 `test_subagent_read_guard.py` |
-| `check_agents.py` | 서브에이전트 정의 · 훅 등록 검사 |
-| `image_prep.py` | `/image-prep`의 collect · shrink |
+| `review_prep.py` | 리뷰 준비를 한 줄로: diff 파일을 만들고, 서브에이전트를 쓰면 입력 폴더까지 만듭니다 |
+| `subagent_copy.py` · `subagent_copy_tracked.py` | 서브에이전트 입력 사본 (고른 파일 · 저장소 전체) |
+| `xlsx_dump.py` | 기획서 xlsx · csv를 Markdown 표로 뽑습니다 (병합 셀 · 메모 · 글 상자 포함). `openpyxl`이 필요하고 `.xls`는 안 됩니다 |
+| `image_prep.py` | `/image-prep`의 이미지 뽑기 · 줄이기. `pillow`와 `openpyxl`이 필요합니다 |
+| `check_agents.py` | 서브에이전트 정의와 훅 등록 검사 |
+| `hook_common.py` | 훅이 함께 쓰는 셸 명령 해석 |
+| `test_*.py` | 위 스크립트의 시험. 훅 시험은 `test_hooks.py`(하나만은 `--part H14`). `test_backslash.py`는 Claude Code 판이 바뀌었을 때 지휘자가 돌립니다 |
 
-- H1~H6은 규칙을 강제하는 `.claude/settings.json` PreToolUse 훅입니다. 막을 때 이유 · 고칠 방법을 거절 메시지로 돌려주므로 CLAUDE.md에는 "우회하지 않는다"만 둡니다 (`훅` 절).
-  - H2는 `git push` 단독 명령만 받고, 비밀 값 모양 · `docs/image/` · `GoldenSet/` · `subagent_in/` · `review_tmp/` 파일이 든 커밋을 막습니다. 개인 값 패턴은 `.claude/push_guard.local.txt`.
-  - 훅 등록은 `python -I .claude/scripts/check_agents.py`, 동작은 `python -I .claude/scripts/test_hooks.py`로 검사합니다. settings.json을 고치면 새 세션에서 반영됩니다.
-- `xlsx_dump.py`:
-  - 기획서 xlsx · csv를 Markdown 표로 뽑습니다 (병합 셀 · 메모 · 텍스트 상자 글 포함).
-  - 이미지는 `review_tmp/work-order/<파일>/`에 붙은 셀 이름으로 저장합니다.
-  - 필요: Python 3.9+, `openpyxl` (`python -m pip install openpyxl`).
-  - `.xls`는 지원하지 않습니다.
-
-**서브에이전트 (`.claude/agents/*.md`, 7개)**
+**서브에이전트 (`.claude/agents/*.md`)**
 
 | 종류 | 서브에이전트 | 특징 |
 |---|---|---|
-| 검토형 | `self-reviewer` · `perf-reviewer` · `security-reviewer` · `direction-reviewer` | Opus, `subagent_in/` 격리. 같은 출력 형식 `## 지적` · `## 자료 부족` · `## 읽은 파일` |
-| 수집형 | `web-searcher` | Sonnet, WebSearch · WebFetch만 |
-| 수집형 | `evidence-collector` | `/preflight` P4 |
-| 골든 하네스 | `harness-editor` | |
+| 검토형 | `self-reviewer` · `perf-reviewer` · `security-reviewer` · `direction-reviewer` | `subagent_in/`만 읽음. 같은 출력 형식 `## 지적` · `## 자료 부족` · `## 읽은 파일` |
+| 수집형 | `web-searcher` | 웹 검색만 |
+| 수집형 | `evidence-collector` | 요구마다 코드의 근거 위치를 모음 (`/preflight` P4 · `/self-review trace`) |
+| 골든 하네스 | `harness-editor` | 역할 프롬프트 · 지침 수정안 |
 
-정의에는 `tools` 허용 목록이 반드시 있습니다. 없으면 MCP 도구까지 물려받아 `run_mode`를 부를 수 있습니다.
+- 정의에는 `tools` 허용 목록이 반드시 있습니다. 없으면 MCP 도구까지 물려받아 `run_mode`를 부를 수 있습니다.
+- 자주 하는 실수는 `.claude/mistakes/<이름>.md`에 적습니다. 입력을 준비할 때 함께 복사됩니다.
 
-**설정 템플릿**
+**설정 견본**
 
-| 템플릿 | Unity 쪽 | 내용 |
+| 견본 | Unity 쪽 | 내용 |
 |---|---|---|
-| `.claude/settings.example.json` | `.claude/settings.json` | Unity CLI 조회 · 테스트 명령은 매번 승인 없이 실행 + 훅 등록. 기존 파일이 있으면 `add_hooks.py`로 맞춥니다 |
-| `.mcp.example.json` | `.mcp.json` | dll 경로를 publish 폴더로. env는 `OPENAI_API_KEY` · `GEMINI_API_KEY` · `FIREWORKS_API_KEY`를 넘깁니다 |
+| `.claude/settings.example.json` | `.claude/settings.json` | 훅 등록 + 승인 없이 쓸 Unity CLI 명령. 기존 파일이 있으면 `add_hooks.py`로 맞춥니다 |
+| `.mcp.example.json` | `.mcp.json` | dll 경로를 publish 폴더로 고칩니다. API 키는 넣지 않습니다 |
 
 `.mcp.json` 안에서는 경로를 `/`로 씁니다. `\`는 JSON에서 특수 문자입니다.
 
