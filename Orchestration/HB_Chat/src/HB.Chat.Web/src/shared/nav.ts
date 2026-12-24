@@ -1,5 +1,10 @@
 import type { MouseEvent } from "react";
 
+/** 데스크톱 미니 창 (?view=mini) — 방 하나의 대화와 입력칸만. 주소에서 빠지면 데스크톱이 화면을 다시 연다. */
+export const mini = new URLSearchParams(location.search).get("view") === "mini";
+
+export const roomPage = (id: string) => `/v2/room/${encodeURIComponent(id)}${mini ? "?view=mini" : ""}`;
+
 /** /v2 안에서 옮겨 간다 (다시 불러오지 않고). */
 export type Go = (url: string) => void;
 

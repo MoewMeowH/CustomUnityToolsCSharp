@@ -6,7 +6,7 @@ import { RoomList } from "./rooms/RoomList";
 import { useRooms } from "./rooms/useRooms";
 import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
-import type { Go } from "./shared/nav";
+import { mini, roomPage, type Go } from "./shared/nav";
 import { useStoredFlag } from "./shared/stored";
 import { useLive, useMedia } from "./shared/useLive";
 
@@ -48,7 +48,7 @@ export function App() {
     if (at?.closest(".sidebar, .list-btn")) requestAnimationFrame(() => (show ? search.current : document.querySelector<HTMLElement>(".list-btn"))?.focus());
   };
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.code !== "KeyB" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || narrow) return; // 한글 입력 중에도 되게 code로
+    if (mini || e.code !== "KeyB" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || narrow) return; // 한글 입력 중에도 되게 code로
     if (e.target instanceof Element && e.target.closest(".term-host")) return; // 터미널 속 프로그램의 입력
     e.preventDefault();
     if (!e.repeat) showList(!listShown);
@@ -66,21 +66,21 @@ export function App() {
     return () => removeEventListener("popstate", back);
   }, []);
   const go: Go = (url) => {
-    if (url !== location.pathname + location.hash) history.pushState(null, "", url);
+    if (url !== location.pathname + location.search + location.hash) history.pushState(null, "", url);
     setPlace(placeInUrl());
     setReveal(null);
     setListOpen(false);
   };
   const pick = (id: string | null, line?: number) => {
-    go(id ? `/v2/room/${id}` : "/v2");
+    go(id ? roomPage(id) : "/v2");
     if (line !== undefined) setReveal({ line });
   };
   const onList = () => showList(narrow ? !listOpen : true);
   const page = { onList, onRooms: load, onTheme: loadTheme };
   return (
-    <div className={`app${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}`}>
-      <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room} oldUrl={place.view === "room" ? `/Room/${place.room}` : oldUrls[place.view]}
-        company={company} onCompany={setCompany} search={search} onPick={pick} onHide={() => showList(false)} onReload={load} go={go} />
+    <div className={`app${mini ? " mini" : ""}${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}`}>
+      {!mini && <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room} oldUrl={place.view === "room" ? `/Room/${place.room}` : oldUrls[place.view]}
+        company={company} onCompany={setCompany} search={search} onPick={pick} onHide={() => showList(false)} onReload={load} go={go} />}
       {listOpen && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
       {place.view === "room"
         ? <RoomView key={place.room} room={place.room} row={rooms?.find((r) => r.id === room)} reveal={reveal} missing={!!rooms && !rooms.some((r) => r.id === room)}

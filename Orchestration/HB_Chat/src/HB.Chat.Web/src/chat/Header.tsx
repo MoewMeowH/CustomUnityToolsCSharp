@@ -15,6 +15,15 @@ interface HeaderProps {
   onList: () => void; onPick: (id: string | null) => void; onRenamed: () => void;
 }
 
+/** 미니 창의 한 줄 머리. 방 고르기 · 큰 창 단추는 데스크톱 창 줄에 있다. */
+export const MiniHeader = ({ title, alert, idle, others }: Pick<HeaderProps, "title" | "alert" | "idle" | "others">) => (
+  <header className="hdr">
+    <h1 className="hdr-title" title={title}>{title}</h1>
+    <span className={`hdr-sub ${alert?.tone ?? ""}`} role="status">{alert?.text ?? idle}</span>
+    {others && <button type="button" className="wait-badge other" title={others.title} onClick={others.onOpen}>다른 방 {others.count}</button>}
+  </header>
+);
+
 export function Header(p: HeaderProps) {
   const { room, chat, status } = p;
   const [renaming, setRenaming] = useState(false);

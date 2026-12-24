@@ -4,6 +4,7 @@ import { cardReducer } from "../cards/cards";
 import { useOffscreen, WaitBar } from "../cards/WaitBar";
 import { stateText } from "../rooms/RoomList";
 import { post } from "../shared/api";
+import { mini } from "../shared/nav";
 import { useLive, useMedia } from "../shared/useLive";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Dock } from "../side/Dock";
@@ -13,7 +14,7 @@ import { Banners } from "./Banners";
 import { Composer, type ComposerHandle } from "./Composer";
 import { giveBack } from "./draft";
 import type { FileAt } from "./fileRefs";
-import { Header } from "./Header";
+import { Header, MiniHeader } from "./Header";
 import { InsertContext } from "./insert";
 import { ChatStore } from "./store";
 import { Talk, useChat } from "./Talk";
@@ -80,13 +81,13 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   const startOpen = () => !narrow && localStorage.getItem(dockKey) !== "0";
   const [dock, setDock] = useState(() => ({ narrow, open: startOpen() }));
   if (dock.narrow !== narrow) setDock({ narrow, open: startOpen() }); // 너비 구간이 바뀌면 그 구간 기본으로
-  const dockOpen = dock.open && !gone;
+  const dockOpen = dock.open && !gone && !mini;
   const setDockOpen = (open: boolean) => {
     setDock({ narrow, open });
     if (!narrow) localStorage.setItem(dockKey, open ? "1" : "0");
   };
   const [file, setFile] = useState<FileAt | null>(null); // 대화에서 누른 파일 — 곁칸 문서 탭에
-  const openFile = (at: FileAt) => { setFile(at); setDockOpen(true); };
+  const openFile = (at: FileAt) => { setFile(at); if (!mini) setDockOpen(true); };
   const dockButton = useRef<HTMLButtonElement>(null);
   const closeDock = () => { setDockOpen(false); dockButton.current?.focus(); };
   const onEscape = useEffectEvent((e: KeyboardEvent) => {
@@ -141,13 +142,15 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   // 카드가 방 목록보다 먼저 온다
   const alert = connection === "lost" ? { text: "연결 끊김 · 다시 시도 중", tone: "err" as const }
     : waiting[0] ? { text: waiting[0].question ? "답 기다림" : "승인 기다림", tone: "warn" as const } : null;
+  const idle = gone ? "" : (row && stateText(row)) || "쉬는 중";
+  const othersBadge = others[0] ? { title: others.map((r) => r.title).join(", "), count: others.length, onOpen: () => onPick(others[0]!.id) } : null;
   return (
     <>
       <main className={dropping ? "main dropping" : "main"} onDragOver={overFiles} onDrop={drop}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}>
-        <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={gone ? "" : (row && stateText(row)) || "쉬는 중"}
-          waiting={waiting.length} onShowCard={showCard} others={others[0] ? { title: others.map((r) => r.title).join(", "), count: others.length, onOpen: () => onPick(others[0]!.id) } : null}
-          dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />
+        {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
+          waiting={waiting.length} onShowCard={showCard} others={othersBadge}
+          dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />}
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
             <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={reveal} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile}>
@@ -157,13 +160,14 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
             </Talk>
             <WaitBar waiting={waiting} offscreen={offscreen} onShow={showCard} />
             {chatError && !chat && !missing && <div className="banner err info-fail" role="alert">방 정보를 받지 못해 스위치 · 첨부를 쓸 수 없어요: {chatError} <button type="button" className="btn" onClick={reloadInfo}>다시 받기</button></div>}
+            {mini && file && <div className="banner mini-file" role="status">파일은 큰 창에서 볼 수 있어요: {file.path} <button type="button" className="link" onClick={() => setFile(null)}>닫기</button></div>}
             <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onSwitched={reloadInfo} onPick={onPick}
               onSent={() => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }} />
           </>
         )}
       </main>
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
-      {!gone && (
+      {!gone && !mini && (
         <InsertContext value={insert}>
           <Dock room={room} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
         </InsertContext>
