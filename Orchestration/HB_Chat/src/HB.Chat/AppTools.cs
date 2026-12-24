@@ -21,7 +21,7 @@ public static class AppTools
     /// <summary>
     /// 도구가 든 형식 (MCP 서버에 등록). IEnumerable&lt;Type&gt;이어야 한다 — 목록 형식이면 WithTools&lt;T&gt;(T target)이 골라져 도구가 하나도 등록되지 않는다.
     /// </summary>
-    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools)];
+    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools), typeof(FileTools)];
 
     public static readonly IReadOnlyList<AppTool> All =
     [
@@ -42,6 +42,7 @@ public static class AppTools
         new(RoomOpen.ToolName, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.SendTool, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.ReportTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Sub),
+        new("file_show", Commands: false, Card: true), // 카드는 작업 폴더 · 이 방 임시 폴더 밖 파일만
         // 자기 방 기록 · 메모만 다룬다 — 읽기 방에도
         new("room_search", Commands: false, Card: false),
         new("room_read", Commands: false, Card: false),

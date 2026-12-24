@@ -1183,6 +1183,7 @@ public sealed class ApprovalFlowTests : IDisposable
         _options.AppWrites = new AppWriteStore(Path.Combine(_dir, "data", "app-writes.json"), p => Directory.Exists(p) ? null : "없는 폴더입니다.");
         var room = WorkModeRoom(level);
         string WriteInput(string folder) => new JsonObject { ["file_path"] = Path.Combine(_dir, folder, "a.txt"), ["content"] = "x" }.ToJsonString();
+        string ShowInput(string file) => new JsonObject { ["paths"] = new JsonArray(ShowFile(file)) }.ToJsonString();
         const string Question = """{"questions":[{"question":"Which?","header":"H","options":[{"label":"A"},{"label":"B"}],"multiSelect":false}]}""";
         (string Name, string Tool, string Input, string Read, string Command, string App)[] table =
         [
@@ -1205,6 +1206,10 @@ public sealed class ApprovalFlowTests : IDisposable
             ("브라우저 밖", "mcp__hb-chat__browser_open", """{"url":"https://example.com/"}""", "거절", "카드 브라우저", "카드 브라우저"),
             ("브라우저 로컬", "mcp__hb-chat__browser_open", """{"url":"http://localhost:5173/"}""", "거절", "허용", "허용"),
             ("agy", "mcp__hb-chat__agy_run", """{"request":"look","files":[]}""", "거절", "카드 agy", "카드 agy"),
+            ("파일 보이기", FileTools.ShowTool, ShowInput("ws/show.txt"), "허용", "허용", "허용"),
+            ("바깥 파일 보이기", FileTools.ShowTool, ShowInput("elsewhere/show.txt"), "카드 파일 보여주기", "카드 파일 보여주기", "카드 파일 보여주기"),
+            ("비밀 파일 보이기", FileTools.ShowTool, ShowInput("elsewhere/.env"), "거절", "거절", "거절"),
+            ("파일 보이기 모양 틀림", FileTools.ShowTool, """{"paths":"a.txt"}""", "거절", "거절", "거절"),
             ("Chrome", "mcp__claude-in-chrome__navigate", """{"url":"https://example.com/"}""", "거절", "거절", "허용"),
             ("Chrome 파일 주소", "mcp__claude-in-chrome__navigate", """{"url":"file:///C:/x"}""", "거절", "거절", "거절"),
             ("다른 세션 꺼짐", "SendMessage", """{"to":"a [1]","message":"m"}""", "거절", "거절", "거절"),
@@ -1231,6 +1236,40 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Equal(
             table.Select(t => $"{t.Name}: {(level switch { PermissionLevel.Read => t.Read, PermissionLevel.Command => t.Command, _ => t.App })}"),
             table.Select((t, i) => $"{t.Name}: {(cards.TryGetValue(i, out var card) ? card : answers[i] == "allow" ? "허용" : "거절")}"));
+    }
+
+    private string ShowFile(string name)
+    {
+        var path = Path.Combine(_dir, name.Replace('/', '\\'));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "x");
+        return path;
+    }
+
+    /// <summary>폴더 밖 파일 카드: 밖 파일의 전체 경로와 크기만 묻고, 읽기 방에서도 허용한다. 허용은 입력을 바꾸지 않고 그 목록의 표를 한 장 남긴다.</summary>
+    [Theory]
+    [InlineData(ApprovalChoice.Allow)]
+    [InlineData(ApprovalChoice.Deny)]
+    public async Task FileShow_OutsideCard_ReadRoom(ApprovalChoice choice)
+    {
+        var room = ModeRoom(PermissionLevel.Read, ask: false);
+        var (inside, outside) = (ShowFile("ws/in.txt"), ShowFile("elsewhere/out.txt"));
+        var input = new JsonObject { ["paths"] = new JsonArray(inside, outside), ["note"] = "둘" };
+        var asks = Path.Combine(_dir, "asks.txt");
+        File.WriteAllText(asks, FileTools.ShowTool + "\t" + input.ToJsonString() + "\n");
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "asks " + asks);
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Equal(("파일 보여주기", $"{outside} (1B)"), (card.Tool, card.Summary));
+        Assert.Null(_hub.Decide(room.Id, card.Id, choice, null));
+        await Until(ch, e => e.Kind == "idle");
+        var answer = JsonNode.Parse(File.ReadAllText(asks + ".out"))!;
+        var files = ShownFiles.Check([inside, outside], null, Path.Combine(_dir, "ws"), room.SessionId).Files;
+        Assert.Equal(choice == ApprovalChoice.Allow, FileTools.TakeApproval(_terminals.Tokens, room.Id, files));
+        Assert.False(FileTools.TakeApproval(_terminals.Tokens, room.Id, files));
+        if (choice == ApprovalChoice.Deny) { Assert.Equal("deny", (string?)answer["behavior"]); return; }
+        Assert.Equal("allow", (string?)answer["behavior"]);
+        Assert.True(JsonNode.DeepEquals(input, answer["updatedInput"]), answer.ToJsonString());
     }
 
     // ---- 겹침: 카드가 떠 있는 동안의 말 · 중지 · 끼어들기 · '!' 명령 ----

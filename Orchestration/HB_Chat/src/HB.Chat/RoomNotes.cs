@@ -11,6 +11,9 @@ public sealed record RoomNote(DateTimeOffset At, string Text, bool Denied)
     /// <summary>지휘자 브라우저 스크린샷 파일 이름 (그 방 browser-shots 폴더) — 기록 화면이 작은 그림으로 그린다.</summary>
     public string? Image { get; init; }
 
+    /// <summary>지휘자가 보여 준 파일 묶음 (<see cref="ShownBatch.Id"/>) — 기록 화면이 지휘자 말풍선으로 그린다.</summary>
+    public string? Files { get; init; }
+
     /// <summary>지휘자가 연 새 방 id (room_open) — 기록 화면이 [열기] 링크로 그린다.</summary>
     public string? Room { get; init; }
 }
@@ -50,6 +53,9 @@ public sealed class RoomNotes(Func<string> dataFolder)
 
     /// <summary>Unity 캡처 그림 줄 — 브라우저 스크린샷과 같은 모양.</summary>
     public const string UnityShotTool = "Unity 스크린샷";
+
+    /// <summary>지휘자가 보여 준 파일 줄 — 요약 칸 = 묶음 번호.</summary>
+    public const string ShownTool = "파일 보임";
 
     /// <summary>agy_run 실행 줄 (보낸 파일 목록 · 결과 크기 · 실패 · 취소) — 요약 칸 없이 글 그대로. 이름은 지난 방 기록과 맞추려 그대로 둔다.</summary>
     public const string AgyTool = "agy 중계";
@@ -141,6 +147,7 @@ public sealed class RoomNotes(Func<string> dataFolder)
             if (decision == RoomHub.AppCallLabel) return null; // 앱 단계 호출은 approvals.jsonl에만 — 도구 칩이 이미 있다
             var summary = FirstLine(Str(e, "summary") ?? "", 120);
             if (tool is BrowserShotTool or UnityShotTool) return (room, new RoomNote(at, decision, false) { Image = Str(e, "summary") });
+            if (tool == ShownTool) return (room, new RoomNote(at, decision, false) { Files = Str(e, "summary") });
             if (tool == RoomHub.RoomOpenedTool)
                 return (room, new RoomNote(at, decision, false) { Room = Str(e, "summary") is { } opened && RoomStore.IsRoomId(opened) ? opened : null });
             var text = tool switch

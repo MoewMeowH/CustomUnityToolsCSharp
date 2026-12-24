@@ -27,6 +27,8 @@ a { color: var(--accent); }
 .shot-frame { position: relative; }
 .shot-frame img { display: block; max-width: calc(100vw - 48px); max-height: calc(100dvh - 48px); }
 .shot-x { position: absolute; top: 8px; right: 8px; }
+.shot-frame img { cursor: zoom-in; } .shot.full img { max-width: none; max-height: none; cursor: zoom-out; }
+.shot.full { overflow: auto; place-items: safe center; } .shot.full .shot-x { position: fixed; top: 32px; right: 40px; }
 .field, .reason, .diff-form textarea { min-width: 0; max-width: 100%; padding: 5px 9px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-canvas); color: var(--text-primary); font-size: 12.5px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .menu { position: relative; flex: none; }

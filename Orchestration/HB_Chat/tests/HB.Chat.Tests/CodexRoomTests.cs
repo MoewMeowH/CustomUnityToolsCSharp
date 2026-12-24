@@ -45,9 +45,11 @@ public sealed class CodexRoomTests : IDisposable
         new CodexSettings(() => _options.DataFolder, _options.WorkspacePath).Save(["ws"]);
     }
 
-    private RoomHub NewHub() =>
+    private RoomHub NewHub(Terminals? terminals = null) =>
         new(_store, _transcripts, Options.Create(_options))
         {
+            Terminals = terminals,
+            SelfUrl = () => terminals is null ? null : "http://127.0.0.1:1",
             Log = new ApprovalLog(() => _options.DataFolder),
             Queues = new RoomQueues(() => _options.DataFolder),
             CodexAppServerFactory = (args, cwd, env) =>
@@ -298,6 +300,44 @@ public sealed class CodexRoomTests : IDisposable
         Assert.Equal("decline", (string?)answers["mode"]["result"]!["action"]);
         Assert.Equal("decline", (string?)answers["other"]["result"]!["action"]);
         Assert.Empty(answers["input"]["result"]!["answers"]!.AsObject());
+    }
+
+    /// <summary>file_show: 읽기 방에서도 — 작업 폴더 파일은 묻지 않고, 밖 파일은 카드에서 허용한 것만. 비밀 파일은 카드 없이 거절.</summary>
+    [Fact]
+    public async Task McpTools_FileShow_CardOnlyForOutside()
+    {
+        string Put(string rel)
+        {
+            var path = Path.Combine(_dir, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "x");
+            return path;
+        }
+        using var terminals = new Terminals();
+        using var hub = NewHub(terminals);
+        var room = CodexRoom(PermissionLevel.Read);
+        var (inside, outside, secret) = (Put(@"ws\a.txt"), Put(@"other\b.txt"), Put(@"other\.env"));
+        var actions = new List<string?>();
+        _setup = s => s.OnTurn = async f =>
+        {
+            foreach (var (path, i) in new[] { inside, secret, outside, outside }.Select((p, i) => (p, i)))
+            {
+                var answer = await f.RequestAsync("e" + i, "mcpServer/elicitation/request", Elicit("hb-chat", "file_show", new JsonObject { ["paths"] = new JsonArray(path), ["note"] = "설명" }));
+                actions.Add((string?)answer["result"]!["action"]);
+            }
+            await f.CompleteTurnAsync();
+        };
+        var ch = hub.Subscribe(room.Id);
+        Assert.Null(hub.Send(room.Id, "보여 줘"));
+        foreach (var choice in new[] { ApprovalChoice.Allow, ApprovalChoice.Deny })
+        {
+            var card = (await Until(ch, e => e.Kind is "approval" or "idle")).Last().Approval!;
+            Assert.Equal(("파일 보여주기", $"{outside} (1B)"), (card.Tool, card.Summary));
+            Assert.Null(hub.Decide(room.Id, card.Id, choice, null));
+        }
+        var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
+        Assert.True(end.Ok, end.Text);
+        Assert.Equal(["accept", "decline", "accept", "decline"], actions);
     }
 
     /// <summary>

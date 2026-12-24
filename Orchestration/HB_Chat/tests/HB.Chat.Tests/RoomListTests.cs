@@ -373,7 +373,7 @@ public sealed class RoomListTests : IDisposable
     /// <summary>방에 딸릴 수 있는 것을 모두 만들고 그 자리들을 준다 (데이터 폴더 기준).</summary>
     internal static IReadOnlyList<string> WriteRoomFiles(string data, Room room)
     {
-        string[] folders = ["attachments", "browser", "browser-shots"];
+        string[] folders = ["attachments", "browser", "browser-shots", "shown-files"];
         string[] files =
         [
             $"room-edits/{room.Id}.json", $"room-edits/{room.Id}.json.broken", $"room-queue/{room.Id}.json", $"room-queue/{room.Id}.json.broken", $"room-memo/{room.Id}.md", $"diff-comments/{room.Id}.json", $"work-approvals/{room.Id}.json",

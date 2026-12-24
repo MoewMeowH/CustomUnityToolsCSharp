@@ -8,6 +8,7 @@ namespace HB.Chat;
 /// <summary>
 /// 방 화면에 보내는 실시간 알림 (SSE data 한 줄 = JSON 하나).
 /// kind: snapshot · start · delta · tool · denied · retry · end · queued · notice · idle · approval · approval-done · question · question-done ·
+/// files(지휘자가 보여 준 파일) ·
 /// rooms(방 목록 줄이 바뀌었을 수 있음, Text = 그 방 ID — 어느 방이든).
 /// Prompt는 지금 처리 중인 사용자 말, Pending은 큐에서 기다리는 말들. Approval은 승인 카드(approval) · 끝난 카드의 ID(approval-done, Text = 결정).
 /// Question은 질문 카드(question) · 끝난 카드(question-done, Text = 결정 한 줄 — 3차 a).
@@ -32,6 +33,9 @@ public sealed record LiveEvent(string Kind)
 
     /// <summary>question-done 알림: 고른 답 (질문 글 → 답, 4차 D1 — 화면이 '나' 말풍선으로). 답하지 않았으면 null.</summary>
     public IReadOnlyDictionary<string, string>? Answers { get; init; }
+
+    /// <summary>files 알림: 지휘자가 보여 준 파일 묶음.</summary>
+    public ShownView? Files { get; init; }
 
     /// <summary>face 알림 · snapshot: 지휘자 표정 상태 (<see cref="HB.Chat.Face"/> 이름).</summary>
     public string? Face { get; init; }
@@ -450,6 +454,13 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (!_rooms.TryGetValue(roomId, out var live)) return;
         lock (live.Gate)
             if (live.Subscribers.Count > 0) Broadcast(live, make());
+    }
+
+    /// <summary>지휘자가 파일을 보였다 — 방 기록 줄을 먼저 남기고 열린 화면에 알린다.</summary>
+    internal void FilesShown(string roomId, ShownView shown)
+    {
+        Log?.Write(roomId, new ApprovalRequest(RoomNotes.ShownTool, shown.Id, null), $"파일 {shown.Files.Count}개를 보임");
+        Post(roomId, () => new LiveEvent("files") { Files = shown });
     }
 
     /// <summary>채팅창 '!' 명령.</summary>

@@ -28,8 +28,8 @@ interface CardProps { room: string; a: ApprovalView; onClose: (id: string) => vo
 
 function CommandCard({ room, a, onClose }: CardProps) {
   const { locked, error, allow, deny } = useAnswer(room, a.id, onClose);
-  // 터미널 · 브라우저 · 하위 방에 전달 카드의 설명은 앱이 쓴 안내다 — 지휘자 설명으로 보이지 않게
-  const fromApp = a.tool === "터미널" || a.tool === "브라우저" || a.tool === "하위 방에 전달";
+  // 터미널 · 브라우저 · 하위 방에 전달 · 파일 보여주기 카드의 설명은 앱이 쓴 안내다 — 지휘자 설명으로 보이지 않게
+  const fromApp = a.tool === "터미널" || a.tool === "브라우저" || a.tool === "하위 방에 전달" || a.tool === "파일 보여주기";
   return (
     <Frame id={a.id} title={`승인 요청 · ${a.tool}${a.fromAgent ? " · 서브에이전트" : ""}`} expires={a.expiresAt}>
       <div className="approve-cmd" tabIndex={0}>{a.summary}</div>

@@ -572,7 +572,8 @@ public sealed partial class RoomModel(
         if (!Load(id)) return NotFound();
         var now = DateTimeOffset.Now;
         Response.Headers.CacheControl = "no-store";
-        return File(System.Text.Encoding.UTF8.GetBytes(ChatExport.Markdown(Room, Transcript, now, Runs, Answers, Notes)), "text/markdown; charset=utf-8",
+        return File(System.Text.Encoding.UTF8.GetBytes(ChatExport.Markdown(Room, Transcript, now, Runs, Answers, Notes,
+            batch => ShownFiles.Find(options.Value.DataFolder, Room.Id, batch))), "text/markdown; charset=utf-8",
             ChatExport.FileName(Title, now));
     }
 

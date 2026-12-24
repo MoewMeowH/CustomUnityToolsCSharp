@@ -274,7 +274,7 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
                 return DecideModeCard(pending, card, level, choice, reason, picks, call);
             if (pending.Request.RoomOpen is { } roomCard)
                 return DecideRoomOpenCard(pending, roomCard, level, choice, reason, roomPick);
-            if (choice != ApprovalChoice.Deny && !(pending.Request.RoomSend && level is not null) && (pending.Request.IsPlan ? level is not { } l || ClaudeArgs.PlanMode(l) is null
+            if (choice != ApprovalChoice.Deny && !(pending.Request.AppAction && level is not null) && (pending.Request.IsPlan ? level is not { } l || ClaudeArgs.PlanMode(l) is null
                     : level is not (PermissionLevel.Command or PermissionLevel.App)))
                 return pending.Request.IsPlan
                     ? "이 방 권한을 명령 단계 아래로 내려 계획을 진행할 수 없습니다 — 거절만 됩니다."

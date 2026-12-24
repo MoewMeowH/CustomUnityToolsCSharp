@@ -6,8 +6,8 @@ namespace HB.Chat;
 /// </summary>
 internal static class RoomFiles
 {
-    /// <summary>방 ID 이름의 폴더: 첨부 · 지휘자 브라우저 프로필(쿠키 · 로그인) · 스크린샷.</summary>
-    private static readonly string[] Folders = [AttachmentFolder, "browser", "browser-shots"];
+    /// <summary>방 ID 이름의 폴더: 첨부 · 지휘자 브라우저 프로필(쿠키 · 로그인) · 스크린샷 · 지휘자가 보여 준 파일.</summary>
+    private static readonly string[] Folders = [AttachmentFolder, "browser", "browser-shots", "shown-files"];
 
     private const string AttachmentFolder = "attachments", ChatFolder = "codex-chat";
 

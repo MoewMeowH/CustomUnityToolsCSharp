@@ -15,8 +15,8 @@ public sealed record AnswerJson(string Question, string? Answer);
 
 /// <summary>
 /// 대화 한 줄 (React 화면). Kind — user · conductor · subagent · system · stopped(중지된 턴) · tools(말풍선 밖 도구 칩) ·
-/// run-start(외부 실행 시작) · run(외부 응답) · answer(질문에 답함) · declined(답하지 않음) · note(방 기록 줄).
-/// Line은 세션 기록 줄 번호 — 시각으로 끼운 것(run · answer · note)은 바로 뒤 말의 줄이고, 마지막 말보다 뒤면 null.
+/// run-start(외부 실행 시작) · run(외부 응답) · answer(질문에 답함) · declined(답하지 않음) · note(방 기록 줄) · files(지휘자가 보여 준 파일).
+/// Line은 세션 기록 줄 번호 — 시각으로 끼운 것(run · answer · note · files)은 바로 뒤 말의 줄이고, 마지막 말보다 뒤면 null.
 /// Html은 서버가 SafeMarkdown으로 그린 본문, Chars는 원문 글자 수, Head는 원문 앞부분 (진행 중 글과 겹치는지 볼 때).
 /// </summary>
 public sealed record MessageJson(string Key, string Kind, int? Line, DateTimeOffset? At)
@@ -45,6 +45,7 @@ public sealed record MessageJson(string Key, string Kind, int? Line, DateTimeOff
     public string? Sticker { get; init; }
     public IReadOnlyList<AnswerJson>? Answers { get; init; }
     public string? Shot { get; init; }
+    public IReadOnlyList<ShownFileView>? Files { get; init; }
     public string? Room { get; init; }
 }
 
@@ -156,7 +157,7 @@ public sealed partial class RoomModel
     {
         var merged = e is null ? AnswerPlacement.Merge(Runs.Trailing, Answers.Trailing, Notes.Trailing) : AnswerPlacement.Merge(Runs.For(e), Answers.For(e), Notes.For(e));
         foreach (var (run, answer, note) in merged)
-            yield return run is not null ? Run(run, e?.Line, profiles) : answer is not null ? Answer(answer, e?.Line, profiles) : Note(note!, e?.Line);
+            yield return run is not null ? Run(run, e?.Line, profiles) : answer is not null ? Answer(answer, e?.Line, profiles) : Note(note!, e?.Line, profiles);
     }
 
     private static string RunKey(RunBubble b) => "run:" + b.Key;
@@ -178,8 +179,13 @@ public sealed partial class RoomModel
             Who = Person(profiles, ProfileStore.User, profiles.UserName), Answers = [.. a.Items.Select(i => new AnswerJson(i.Question, i.Answer))],
         };
 
-    private MessageJson Note(RoomNote n, int? line) => new($"note:{n.At.UtcTicks}", "note", line, n.At)
-    {
-        Text = n.Text, Failed = n.Denied, Shot = n.Image is { Length: > 0 } ? n.Image : null, Room = n.Room is { } opened && RoomAlive(opened) ? opened : null,
-    };
+    private MessageJson Note(RoomNote n, int? line, ProfileView profiles) => ShownFiles.Find(options.Value.DataFolder, Room.Id, n.Files) is { } shown
+        ? new("files:" + shown.Id, "files", line, shown.At)
+        {
+            Who = Person(profiles, ProfileStore.Conductor, profiles.ConductorName), Text = shown.Note, Files = ShownFiles.View(options.Value.DataFolder, Room.Id, shown).Files,
+        }
+        : new($"note:{n.At.UtcTicks}", "note", line, n.At)
+        {
+            Text = n.Text, Failed = n.Denied, Shot = n.Image is { Length: > 0 } ? n.Image : null, Room = n.Room is { } opened && RoomAlive(opened) ? opened : null,
+        };
 }

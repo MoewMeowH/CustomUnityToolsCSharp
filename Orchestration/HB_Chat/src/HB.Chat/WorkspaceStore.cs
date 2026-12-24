@@ -551,6 +551,31 @@ public sealed partial class WorkspaceStore
     /// </summary>
     public static string? FinalWriteTarget(string? filePath, out string target) => Locate(filePath, checkNames: false, out target);
 
+    /// <summary>
+    /// 읽을 파일의 최종 경로 (모양 · 드라이브 · 링크 검사). 막히면 까닭, 아니면 null과 <paramref name="target"/>.
+    /// 짧은 이름(8.3)은 쓰기와 달리 받는다 — 임시 폴더가 짧은 이름으로 오는 PC가 있고, 이름은 풀린 최종 경로로 본다.
+    /// </summary>
+    public static string? FinalReadTarget(string filePath, out string target)
+    {
+        target = "";
+        var raw = filePath.Trim();
+        if (!DriveLetterPath().IsMatch(raw)) return "드라이브 문자부터 쓴 절대 경로가 아닙니다 (\\\\?\\ · UNC는 받지 않음).";
+        if (raw.IndexOf(':', 2) >= 0) return "드라이브 뒤에 ':'(대체 데이터 스트림)가 든 경로는 받지 않습니다.";
+        if (Full(raw) is not { } full) return "경로 모양이 올바르지 않습니다.";
+        try
+        {
+            if (new DriveInfo(full[..1]).DriveType is DriveType.Network or DriveType.NoRootDirectory) return "네트워크 · 없는 드라이브입니다.";
+            if (Directory.Exists(full)) return "폴더입니다 — 파일만 받습니다.";
+            if (!File.Exists(full)) return "없는 파일입니다.";
+            if (File.GetAttributes(full).HasFlag(FileAttributes.ReparsePoint)) return "링크 파일은 받지 않습니다.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "파일 속성을 읽지 못했습니다."; }
+        if (ThroughLink(System.IO.Path.GetDirectoryName(full)!) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로입니다: {link}";
+        if (ResolveFile(full) is not { } final) return "파일의 실제 경로를 확인하지 못했습니다.";
+        target = final;
+        return null;
+    }
+
     /// <summary>child가 parent와 같거나 그 안인지 (구분자 경계 · 대소문자 무시).</summary>
     public static bool SameOrInside(string child, string parent) => Same(child, parent) || Inside(child, parent);
 

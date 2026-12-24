@@ -19,6 +19,16 @@ public sealed partial class RoomModel
         return PhysicalFile(path, RoomShots.ContentType(path)); // 브라우저 png · Unity png/jpg
     }
 
+    /// <summary>지휘자가 보여 준 파일의 사본. 그림만 화면에 그리고, 나머지(SVG · HTML 포함)는 원래 이름으로 내려받는다.</summary>
+    public IActionResult OnGetShown(string id, string? batch, int file)
+    {
+        if (ShownFiles.Copied(options.Value.DataFolder, id, batch, file) is not var (path, name)) return NotFound();
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        Response.Headers.CacheControl = "private, max-age=86400"; // 사본은 바뀌지 않는다
+        return Attachments.Images.TryGetValue(Path.GetExtension(name), out var type) ? PhysicalFile(path, type) : PhysicalFile(path, "application/octet-stream", name);
+    }
+
     /// <summary>곁칸 브라우저 탭을 열 때: 마지막 실시간 화면(jpeg). 없으면 204.</summary>
     public IActionResult OnGetBrowserFrame(string id)
     {

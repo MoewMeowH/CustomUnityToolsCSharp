@@ -12,11 +12,11 @@ namespace HB.Chat;
 public static class ChatBackup
 {
     /// <summary>
-    /// 데이터 폴더 맨 위에서 빼는 폴더 — 브라우저 캐시 · 지휘자 브라우저 프로필 · 화면 사진 · 로그 · 자가 시험 폴더 · 데스크톱 알림 그림 (다시 만들어진다),
+    /// 데이터 폴더 맨 위에서 빼는 폴더 — 브라우저 캐시 · 지휘자 브라우저 프로필 · 화면 사진 · 지휘자가 보여 준 파일의 사본 · 로그 · 자가 시험 폴더 · 데스크톱 알림 그림 (다시 만들어진다),
     /// 데스크톱 앱 탭의 웹 프로필 webapps (Claude · ChatGPT · Gemini 로그인 쿠키 — zip에 넣지 않는다).
     /// 들어가지도 않는다 (webview2 · browser는 캐시 파일이 수만 개).
     /// </summary>
-    public static readonly IReadOnlyList<string> SkipFolders = ["webview2", "webapps", "browser", "browser-shots", "logs", "selftest", "toast-images", "agy-runs", "agy-canary"];
+    public static readonly IReadOnlyList<string> SkipFolders = ["webview2", "webapps", "browser", "browser-shots", "shown-files", "logs", "selftest", "toast-images", "agy-runs", "agy-canary"];
 
     /// <summary>
     /// 실행 때 다시 만드는 MCP 설정 (맨 위만), agy.json — 카나리 확인한 판 · 학습 끄기 확인은 그 PC · 계정 것이라 다른 곳으로 따라가지 않게

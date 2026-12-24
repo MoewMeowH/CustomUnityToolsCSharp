@@ -1,7 +1,7 @@
 import { memo, useState, type ReactNode } from "react";
-import type { ChipJson, MessageJson, PersonJson } from "../api-types";
+import type { ChipJson, MessageJson, PersonJson, ShownFileView } from "../api-types";
 import { roomUrl } from "../shared/api";
-import { clock, fullTime } from "../shared/format";
+import { clock, fileSize, fullTime } from "../shared/format";
 import { mini, roomPage } from "../shared/nav";
 import { Html } from "./Body";
 import { hideTags, relayName } from "./live";
@@ -68,6 +68,24 @@ const Long = ({ m, label }: { m: MessageJson; label: string }) => m.fold
   ? <details className="long"><summary>{label} 펼치기 ({m.chars.toLocaleString()}자)</summary><Html className="body" html={m.html ?? ""} /></details>
   : <Html className="body" html={m.html ?? ""} />;
 
+/** 지휘자가 보여 준 파일: 그림은 바로, 나머지는 내려받기 단추로. 주소가 없으면 자리를 비우려고 사본을 지운 것. */
+export function Files({ id, who, at, note, files }: { id: string; who: PersonJson; at?: string | null; note?: string | null; files: ShownFileView[] }) {
+  const pics = files.filter((f) => f.image && f.url), rest = files.filter((f) => !f.image || !f.url);
+  return (
+    <Bubble cls="conductor files" id={id} who={who} at={at}>
+      {note && <div className="body stream">{note}</div>}
+      {pics.length > 0 && <div className="shown-pics">{pics.map((f) => <a key={f.url} className="shown-pic" href={f.url!} title={`${f.name} (${fileSize(f.bytes)}) — 크게 보기`}><img src={f.url!} alt={f.name} loading="lazy" /><span className="cut">{f.name}</span></a>)}</div>}
+      {rest.length > 0 && (
+        <div className="shown-files">
+          {rest.map((f, i) => f.url
+            ? <a key={i} className="btn" href={f.url} download={f.name} title={`${f.name} 내려받기`}><span className="cut">{f.name}</span> <span className="muted">{fileSize(f.bytes)}</span></a>
+            : <span key={i} className="muted" title="방에 모인 사본이 많아 오래된 것부터 지웠어요">{f.name} — 지워진 파일</span>)}
+        </div>
+      )}
+    </Bubble>
+  );
+}
+
 /** 세션 기록의 한 줄. 누르기(답장 · 복사 · 그림 · 방 열기)는 대화 칸이 한곳에서 받는다. */
 export const Message = memo(function Message({ m, room }: { m: MessageJson; room: string }) {
   switch (m.kind) {
@@ -93,6 +111,7 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
         </Line>
       );
     }
+    case "files": return <Files id={m.key} who={m.who!} at={m.at} note={m.text} files={m.files ?? []} />;
     case "answer":
       return (
         <Bubble cls="user answer" id={m.key} who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply

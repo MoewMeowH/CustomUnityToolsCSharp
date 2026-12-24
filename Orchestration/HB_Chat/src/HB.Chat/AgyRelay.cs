@@ -598,7 +598,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         return size > MaxFileBytes ? $"파일 하나는 {MaxFileBytes / 1024}KB까지입니다." : null;
     }
 
-    private static readonly string[] SecretFolders = [".git", ".claude", ".codex", ".agents", ".ssh"];
+    internal static readonly string[] SecretFolders = [".git", ".claude", ".codex", ".agents", ".ssh"];
 
     /// <summary>
     /// 비밀이 든 것처럼 보이는 파일 이름: .env* · .mcp*.json(서버 env에 키) · *.local.json · appsettings.*.json · 키 · 인증서 ·

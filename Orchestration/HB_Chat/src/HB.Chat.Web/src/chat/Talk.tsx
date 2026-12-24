@@ -158,7 +158,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     const link = at.closest("a");
     if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return; // 새 탭으로 열기는 그대로
     const href = link.getAttribute("href") ?? "";
-    const image = link.matches(".note-shot, .attach") ? link.querySelector("img") : null;
+    const image = link.matches(".note-shot, .attach, .shown-pic") ? link.querySelector("img") : null;
     if (link.dataset.open) onPick(link.dataset.open);
     else if (image) setShot({ src: link.href, label: image.alt || "첨부 그림" });
     else if (href.startsWith("#md-")) link.closest(".body")?.querySelector(`#${CSS.escape(href.slice(1))}`)?.scrollIntoView({ block: "start" }); // 다른 말풍선의 같은 제목으로 가지 않게

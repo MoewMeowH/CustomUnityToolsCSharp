@@ -5,7 +5,7 @@ import type { Card } from "../cards/cards";
 import { clock } from "../shared/format";
 import { useAction } from "../shared/useAction";
 import { displayText, hideTags, relayName, type Kind, type LiveItem } from "./live";
-import { Answers, Bubble, Chips, Message, NarrationNote, OpenRoom, Relay } from "./Messages";
+import { Answers, Bubble, Chips, Files, Message, NarrationNote, OpenRoom, Relay } from "./Messages";
 
 const nobody = (name: string, letter: string): PersonJson => ({ name, letter });
 export type People = Pick<ChatJson, "user" | "conductor" | "subagents"> | null;
@@ -57,6 +57,7 @@ export const Item = memo(function Item({ i, room, people }: { i: LiveItem; room:
         </Bubble>
       );
     case "run": return <Message m={i.run} room={room} />;
+    case "files": return <Files id={i.key} who={people?.conductor ?? nobody("지휘자", "C")} at={i.shown.at} note={i.shown.note} files={i.shown.files} />;
     case "line": return <div className={i.warn ? "live-line denied" : "live-line"}>{i.text}{i.room && <> <OpenRoom id={i.room} /></>}</div>;
     case "task": return <TaskLine t={i.task} />;
     case "sub": return <SubBubble b={i.sub} who={people?.subagents[i.sub.agent ?? ""]} />;

@@ -1,4 +1,4 @@
-import type { ChipJson, LiveEvent, MessageJson, SubagentBubble, TaskEvent } from "../api-types";
+import type { ChipJson, LiveEvent, MessageJson, ShownView, SubagentBubble, TaskEvent } from "../api-types";
 
 /** 진행 중인 턴의 한 칸. 기록(MessageJson)이 오면 그것으로 바뀐다. */
 export type LiveItem = { key: string } & (
@@ -6,6 +6,8 @@ export type LiveItem = { key: string } & (
   /** 지휘자 글. unsaved는 중지 · 실패로 세션 기록에 들어가지 않은 글. */
   | { kind: "talk"; text: string; chips: ChipJson[]; narration?: boolean; unsaved?: boolean }
   | { kind: "run"; run: MessageJson }
+  /** 지휘자가 보여 준 파일. key는 기록의 말풍선과 같다. */
+  | { kind: "files"; shown: ShownView }
   /** recorded면 턴이 끝날 때 기록 속 줄로 바뀐다. */
   | { kind: "line"; text: string; warn?: boolean; recorded?: boolean; room?: string }
   | { kind: "task"; task: TaskEvent }
@@ -72,6 +74,10 @@ export function reduceLive(items: LiveItem[], ev: LiveEvent): LiveItem[] {
     case "repeat": return [...items, item({ kind: "line", text: ev.text ?? "", warn: true, recorded: !!ev.logged })];
     case "retry": return [...items, item({ kind: "line", text: ev.text ?? "" })];
     case "room-opened": return [...items, item({ kind: "line", text: ev.text ?? "", recorded: true, room: ev.detail ?? "" })];
+    case "files": {
+      const key = filesKey(ev);
+      return items.some((i) => i.key === key) ? items : [...items, item({ kind: "files", shown: ev.files! }, key)];
+    }
     case "approval":
     case "question": {
       const id = ev.approval?.id ?? ev.question?.id;
@@ -99,6 +105,8 @@ export function reduceLive(items: LiveItem[], ev: LiveEvent): LiveItem[] {
     default: return items;
   }
 }
+
+export const filesKey = (ev: LiveEvent) => `files:${ev.files!.id}`;
 
 const findSub = (items: LiveItem[], id: string | null | undefined) => items.find((i): i is Kind<"sub"> => i.kind === "sub" && i.sub.taskId === id);
 const subItem = (sub: SubagentBubble) => item({ kind: "sub", sub }, `sub:${sub.taskId}`);

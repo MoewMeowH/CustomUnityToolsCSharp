@@ -11,7 +11,7 @@ namespace HB.Chat;
 public static class ChatExport
 {
     public static string Markdown(Room room, ChatTranscript? transcript, DateTimeOffset now, RunPlacement? runs = null, AnswerPlacement? answers = null,
-        NotePlacement? notes = null)
+        NotePlacement? notes = null, Func<string, ShownBatch?>? shown = null)
     {
         runs ??= RunPlacement.Empty;
         answers ??= AnswerPlacement.Empty;
@@ -31,7 +31,7 @@ public static class ChatExport
             if (e.Tools.Count > 0)
                 sb.Append("_도구: ").Append(string.Join(", ", RoomList.ToolChips(e.Tools).Select(c => c.Count > 1 ? $"{c.Name} ×{c.Count}" : c.Name)))
                   .Append("_\n\n");
-            AppendPlaced(sb, runs.For(e), answers.For(e), notes.For(e));
+            AppendPlaced(sb, runs.For(e), answers.For(e), notes.For(e), shown);
             if (RoomList.IsStoppedTurn(e))
             {
                 sb.Append("> 중지된 턴 · ").Append(when).Append("\n\n");
@@ -51,26 +51,28 @@ public static class ChatExport
             sb.Append("### ").Append(e.Speaker == ChatSpeaker.User ? RoomRelay.Speaker(e.Text) ?? "나" : "지휘자").Append(e.Narration ? " (요약)" : "").Append(" · ").Append(when).Append("\n\n");
             sb.Append(e.Text.TrimEnd()).Append("\n\n");
         }
-        AppendPlaced(sb, runs.Trailing, answers.Trailing, notes.Trailing);
+        AppendPlaced(sb, runs.Trailing, answers.Trailing, notes.Trailing, shown);
         return sb.ToString();
     }
 
-    /// <summary>방 기록 줄 (승인 결과 · 정리 표시).</summary>
-    private static void AppendNote(StringBuilder sb, RoomNote n) =>
-        sb.Append("> ").Append(n.Text.Replace("\n", " ")).Append(n.Image is { } image ? $" (그림 {image})" : "").Append(" · ")
+    /// <summary>방 기록 줄 (승인 결과 · 정리 표시). 보여 준 파일은 이름 · 설명만.</summary>
+    private static void AppendNote(StringBuilder sb, RoomNote n, Func<string, ShownBatch?>? shown) =>
+        sb.Append("> ").Append(n.Text.Replace("\n", " ")).Append(n.Image is { } image ? $" (그림 {image})" : "")
+          .Append(n.Files is { } id && shown?.Invoke(id) is { } batch ? $" ({string.Join(", ", batch.Files.Select(f => f.Name))})" + (batch.Note is { } said ? " — " + said.ReplaceLineEndings(" ") : "") : "").Append(" · ")
           .Append(n.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).Append("\n\n");
 
     /// <summary>
     /// 실행 말풍선 · 질문 답 · 방 기록 줄을 화면(_Messages Placed)처럼 시각 차례로 (4차 D1 — 보류 K1: 내보낸 대화에서 고른 답이 빠졌다,
     /// /self-review e464ec29ba C4: 방 기록 줄이 늘 먼저 나왔다).
     /// </summary>
-    private static void AppendPlaced(StringBuilder sb, IReadOnlyList<RunBubble> runs, IReadOnlyList<ChatAnswer> answers, IReadOnlyList<RoomNote> notes)
+    private static void AppendPlaced(StringBuilder sb, IReadOnlyList<RunBubble> runs, IReadOnlyList<ChatAnswer> answers, IReadOnlyList<RoomNote> notes,
+        Func<string, ShownBatch?>? shown)
     {
         var waiting = new Queue<RoomNote>(notes);
         foreach (var (run, answer) in AnswerPlacement.Merge(runs, answers))
         {
             var at = run?.At ?? answer!.Timestamp;
-            while (waiting.Count > 0 && at is { } t && waiting.Peek().At <= t) AppendNote(sb, waiting.Dequeue());
+            while (waiting.Count > 0 && at is { } t && waiting.Peek().At <= t) AppendNote(sb, waiting.Dequeue(), shown);
             if (run is not null) { AppendRuns(sb, [run]); continue; }
             var when = answer!.Timestamp?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "";
             if (answer.Declined is { } declined)
@@ -82,7 +84,7 @@ public static class ChatExport
             foreach (var item in answer.Items)
                 sb.Append("> ").Append(item.Question.Replace("\n", " ")).Append("\n\n").Append(item.Answer?.Trim() ?? "(답 글을 읽지 못함)").Append("\n\n");
         }
-        while (waiting.Count > 0) AppendNote(sb, waiting.Dequeue());
+        while (waiting.Count > 0) AppendNote(sb, waiting.Dequeue(), shown);
     }
 
     /// <summary>

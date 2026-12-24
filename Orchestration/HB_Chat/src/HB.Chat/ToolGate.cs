@@ -135,6 +135,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (ask.Tool == RoomOpen.Tool && host.Terminals is not null) return await DecideRoomOpenAsync(ask, aborted);
         // 하위 방에 글 보내기: 모든 단계에서 늘 카드
         if (ask.Tool == RoomRelay.SendToolFull && host.Terminals is { } relay) return await DecideRoomSendAsync(ask, relay.Tokens, aborted);
+        // 파일 보여주기: 모든 단계에서. 작업 폴더 · 이 방 임시 폴더 밖 파일만 카드
+        if (ask.Tool == FileTools.ShowTool && host.Terminals is { } shown) return await DecideFileShowAsync(ask, shown.Tokens, aborted);
         // 웹 도구: 검색은 카드 없이 — 검색어만, 받는 곳은 이미 대화를 보는 Anthropic. 가져오기도 공개 사이트면 카드 없이 (사용자 결정, 모든 단계)
         if (ask.Tool == ClaudeArgs.WebSearchTool) return PermissionDecision.Allow(ask.InputJson);
         if (ask.Tool == ClaudeArgs.WebFetchTool) return await DecideWebFetchAsync(ask, "공개 사이트 자동", aborted);
@@ -526,13 +528,35 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var target = host.Store.Get(to)!;
         var card = new ApprovalRequest(RoomSendCardTool, $"받는 하위 방: {RoomRelay.OneLine(target.Title ?? "제목 없음")} ({to})\n\n{text}",
             "이 글이 하위 방에 말로 들어가고, 그 방 지휘자가 그 방의 권한으로 이어서 일합니다. 그 방의 승인 카드는 여전히 사용자가 답합니다."
-            + (RoomRelay.OnlyIn(target, host.Store.Get(room.Id)!) is { } more ? $" 이 방에는 없고 그 방에만 켜진 것: {more}." : "")) { RoomSend = true };
+            + (RoomRelay.OnlyIn(target, host.Store.Get(room.Id)!) is { } more ? $" 이 방에는 없고 그 방에만 켜진 것: {more}." : "")) { AppAction = true };
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
         // 카드에 답하는 사이 관계 · 단계가 바뀌었으면 거절
         if (RoomRelay.WhyNotSend(host.Store.Get(room.Id), host.Store.Get(to)) is { } changed) return PermissionDecision.Deny(changed);
         tokens.Approve(room.Id, RoomRelay.SendTicket(to), text);
         return PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { room = to, text }));
+    }
+
+    /// <summary>파일 보여주기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 파일 보여주기: …").</summary>
+    public const string FileShowCardTool = "파일 보여주기";
+
+    /// <summary>file_show 승인: 보일 수 없는 파일이 있으면 거절, 작업 폴더 · 이 방 임시 폴더 밖 파일이 있으면 그 경로를 카드에 보이고 허용한 목록의 표를 남긴다.</summary>
+    private async Task<string> DecideFileShowAsync(ToolPermission ask, RunTokens tokens, CancellationToken aborted)
+    {
+        if (FileTools.Parse(ask.InputJson) is not var (paths, note)) return PermissionDecision.Deny("file_show 입력은 paths(글 배열) · note(글)여야 합니다.");
+        if (host.Store.Get(room.Id) is not { } current || RoomPaths.WorkDir(host.Options, current) is not { } workspace)
+            return PermissionDecision.Deny("이 방의 작업 폴더를 쓸 수 없습니다.");
+        var (files, bad) = ShownFiles.Check(paths, note, workspace, current.SessionId);
+        if (bad is not null) return PermissionDecision.Deny(bad);
+        if (files.Where(f => f.Outside).ToList() is { Count: > 0 } outside)
+        {
+            var card = new ApprovalRequest(FileShowCardTool, string.Join('\n', outside.Select(f => $"{f.Path} ({ShownFiles.Size(f.Bytes)})")),
+                "작업 폴더 밖 파일을 이 대화에 보여요. 지금 내용의 사본이 이 방에 남아요.") { AppAction = true };
+            var answer = await AskAsync(card, aborted);
+            if (answer is not { Allow: true }) return Reply(answer, ask);
+            FileTools.Approve(tokens, room.Id, files);
+        }
+        return PermissionDecision.Allow(ask.InputJson);
     }
 
     /// <summary>room_open 승인 (호스트): 미리 채운 카드 → 사용자가 고친 값을 다시 검사해 표를 남기고, 고친 값으로 입력을 다시 써서 허용한다.</summary>

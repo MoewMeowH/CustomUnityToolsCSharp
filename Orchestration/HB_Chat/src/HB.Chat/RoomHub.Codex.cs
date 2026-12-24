@@ -333,7 +333,7 @@ public sealed partial class RoomHub
         if (original == TerminalMcp.Server && host.Set.Servers.ContainsKey(server))
         {
             var name = $"mcp__{TerminalMcp.Server}__{tool}";
-            if (name is TerminalMcp.StartTool or TerminalMcp.BrowserOpenTool or AgyTools.RunTool)
+            if (name is TerminalMcp.StartTool or TerminalMcp.BrowserOpenTool or AgyTools.RunTool or FileTools.ShowTool)
             {
                 var decision = await DecideToolAsync(room, live, generation, new ToolPermission(Guid.NewGuid().ToString("N"), name, input, "{}"), ct, workspace: host.Workspace);
                 var allowed = JsonNode.Parse(decision) is JsonObject d && (string?)d["behavior"] == "allow" ? d["updatedInput"] : null;

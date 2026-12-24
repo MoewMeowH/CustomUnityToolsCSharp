@@ -50,7 +50,7 @@ public sealed class AppToolsTests
     public void AppLevel_CardTools_AreAskRules(bool agy)
     {
         // auto 모드는 ask 규칙이 없으면 호스트에 묻지 않는다 — 카드 도구가 빠지면 카드 없이 돈다
-        string[] cards = ["terminal_start", "browser_open", "room_open", "room_send", .. agy ? ["agy_run"] : Array.Empty<string>()];
+        string[] cards = ["terminal_start", "browser_open", "room_open", "room_send", "file_show", .. agy ? ["agy_run"] : Array.Empty<string>()];
         Assert.Equal(cards.Order().Select(c => Head + c), ClaudeArgs.AppAskTools(Spec(PermissionLevel.App, agy)).Where(t => t.StartsWith(Head, StringComparison.Ordinal)).Order());
     }
 
@@ -111,9 +111,9 @@ public sealed class AppToolsTests
     [Fact]
     public void Constants_PointAtTable()
     {
-        foreach (var name in new[] { TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, AgyTools.RunTool, RoomOpen.Tool, RoomRelay.SendToolFull })
+        foreach (var name in new[] { TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, AgyTools.RunTool, RoomOpen.Tool, RoomRelay.SendToolFull, FileTools.ShowTool })
             Assert.True(AppTools.All.Single(t => t.Full == name).Card, name);
-        Assert.Equal(5, AppTools.All.Count(t => t.Card)); // 카드 도구를 더하면 ToolGate에 처리도 — 없으면 늘 거절된다
+        Assert.Equal(6, AppTools.All.Count(t => t.Card)); // 카드 도구를 더하면 ToolGate에 처리도 — 없으면 늘 거절된다
     }
 
     [Fact]
@@ -126,8 +126,9 @@ public sealed class AppToolsTests
             texts.Add(RoomRules.For(level, terminal: true, memory: true, role: RoomRole.Sub));
             texts.Add(CodexRoomRules.For(level, terminal: true, memory: true, agy: true));
         }
-        var named = texts.SelectMany(t => Regex.Matches(t, @"\b(?:terminal|browser|room)_[a-z_]+|\bagy_run").Select(m => m.Value)).Distinct().ToList();
+        var named = texts.SelectMany(t => Regex.Matches(t, @"\b(?:terminal|browser|room|file)_[a-z_]+|\bagy_run").Select(m => m.Value)).Distinct().ToList();
         Assert.NotEmpty(named);
+        Assert.All(texts, t => Assert.Contains("file_show", t)); // 모든 방 · 단계에서 쓴다
         Assert.All(named, n => Assert.Contains(n, AppTools.All.Select(t => t.Name)));
     }
 }

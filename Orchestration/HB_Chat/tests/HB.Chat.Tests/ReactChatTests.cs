@@ -39,6 +39,21 @@ internal static class ChatLines
 
     public static void Note(ChatApp app, Room room, string text) =>
         new ApprovalLog(() => app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder).Note(room.Id, RoomNotes.BackgroundTool, text);
+
+    private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+
+    /// <summary>지휘자가 file_show로 작업 폴더의 파일들을 보인 것 — 사본 · 기록 줄 · 알림까지 도구와 같은 길.</summary>
+    public static ShownView Show(ChatApp app, Room room, string? note, params string[] names)
+    {
+        var ws = Path.Combine(app.Dir, "ws");
+        foreach (var name in names) File.WriteAllBytes(Path.Combine(ws, name), Png);
+        var data = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder;
+        var (files, error) = ShownFiles.Check(names, note, ws, room.SessionId);
+        Assert.Null(error);
+        var view = ShownFiles.View(data, room.Id, ShownFiles.Save(data, room.Id, files, note, DateTimeOffset.Now));
+        app.Services.GetRequiredService<RoomHub>().FilesShown(room.Id, view);
+        return view;
+    }
 }
 
 /// <summary>대화 칸이 쓰는 JSON 주소.</summary>
@@ -114,6 +129,37 @@ public sealed partial class ReactChatApiTests(ChatApp app) : IClassFixture<ChatA
         var sub = all.First(m => (string)m["kind"]! == "subagent");
         Assert.Equal(("Explore", "find files"), ((string)sub["who"]!["name"]!, (string)sub["detail"]!));
         Assert.Equal(["note"], Kinds(page["trailing"]!));
+    }
+
+    /// <summary>보여 준 파일: 대화 줄 하나로, 그림만 화면에 그리는 형식으로 주고 나머지(SVG · HTML 포함)는 원래 이름으로 내려받는다. 다른 방에서는 못 연다.</summary>
+    [Fact]
+    public async Task ShownFiles_InChatAndServed()
+    {
+        var room = app.Room("파일", ChatApp.User("q", 0), ChatApp.Conductor("a", 1));
+        string[] names = ["그림.PNG", "벡터.svg", "쪽.html", "이름이 아주 긴 파일 " + new string('가', 150) + ".zip"];
+        var shown = ChatLines.Show(app, room, "시안 넷", names);
+        var line = Assert.Single((await MessagesAsync(room))["trailing"]!.AsArray())!;
+        Assert.Equal(("files", "files:" + shown.Id, "시안 넷"), ((string)line["kind"]!, (string)line["key"]!, (string)line["text"]!));
+        var files = line["files"]!.AsArray().Select(f => f!).ToList();
+        Assert.Equal(names, files.Select(f => (string)f["name"]!));
+        Assert.Equal([true, false, false, false], files.Select(f => (bool)f["image"]!));
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        foreach (var (file, i) in files.Select((f, i) => (f, i)))
+        {
+            var res = await client.GetAsync((string)file["url"]!);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            Assert.Equal("nosniff", res.Headers.GetValues("X-Content-Type-Options").Single());
+            Assert.Equal(i == 0 ? "image/png" : "application/octet-stream", res.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(i == 0 ? null : names[i], res.Content.Headers.ContentDisposition?.FileNameStar);
+            Assert.Equal((long)file["bytes"]!, (await res.Content.ReadAsByteArrayAsync()).Length);
+        }
+        var other = app.Room("다른 방", ChatApp.User("q", 0));
+        foreach (var bad in new[] { $"/Room/{other.Id}?handler=Shown&batch={shown.Id}&file=0", $"/Room/{room.Id}?handler=Shown&batch={shown.Id}&file=4", $"/Room/{room.Id}?handler=Shown&batch=..&file=0" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(bad)).StatusCode);
+        // 사본이 지워지면 이름만 남는다
+        File.Delete(Path.Combine(ShownFiles.Folder(Path.Combine(app.Dir, "data"), room.Id), shown.Id, "1"));
+        Assert.Null((await MessagesAsync(room))["trailing"]![0]!["files"]![1]!["url"]);
+        Assert.Contains("그림.PNG", await client.GetStringAsync($"/Room/{room.Id}?handler=Export"));
     }
 
     /// <summary>Head는 이모지 가운데를 자르지 않고, Codex 방의 중지 표시는 흐르던 글에 없으니 뺀다 (보이는 글에는 남는다).</summary>
@@ -585,6 +631,42 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.Equal(["late external reply", "runlate", "after review"], await TextsAsync(late, ".msg .body")); // 시각으로 제자리에
         page.AssertNoErrors();
         late.AssertNoErrors();
+    }
+
+    /// <summary>보여 준 파일: 답하는 중에 바로 보이고 턴이 끝나면 기록에 한 번만. 그림은 눌러 크게 → 원본 크기, 나머지는 내려받기 단추.</summary>
+    [ReactFact]
+    public async Task ShownFiles_LiveThenOnce_ZoomAndDownload()
+    {
+        var room = app.Store.Update(app.Room("보여주기", ChatApp.User("q", 0)).Id, r => r with { Level = PermissionLevel.Command });
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "approve please");
+        await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+        var shown = ChatLines.Show(app, room, "시안 둘", "하나.png", "표.csv");
+        await page.WaitForAsync("document.querySelector('.feed-in > .msg.files .shown-pic img')?.naturalWidth === 1", "진행 칸의 그림");
+        Assert.Equal(["시안 둘"], await TextsAsync(page, ".feed-in > .msg.files .body"));
+        Assert.Equal(["하나.png"], await TextsAsync(page, ".feed-in > .msg.files .shown-pic")); // 그림이 여럿이면 어느 것인지 알게
+        // 다시 연 화면은 기록에서 한 번만 받는다
+        await using (var again = await OpenAsync(room, ".msg.files"))
+            Assert.Single(await TextsAsync(again, ".msg.files .body"));
+        await ClickAsync(page, ".msg.files .shown-pic img");
+        await page.WaitForAsync("document.querySelector('dialog.shot[open]:not(.full) img')", "크게 보기");
+        await ClickAsync(page, ".shot-frame img");
+        await page.WaitForAsync("getComputedStyle(document.querySelector('dialog.shot.full img')).maxHeight === 'none'", "원본 크기");
+        await ClickAsync(page, ".shot-frame img");
+        await page.WaitForAsync("document.querySelector('dialog.shot[open]:not(.full)')", "화면 맞춤");
+        await ClickAsync(page, ".shot-x");
+        await page.WaitForAsync("!document.querySelector('dialog.shot')", "닫힘");
+        Assert.Equal(shown.Files[1].Url + "|표.csv", await page.EvalAsync<string>("(a => a.getAttribute('href') + '|' + a.download)(document.querySelector('.shown-files a'))"));
+
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync("document.querySelector('.history .msg.files')", "기록의 파일", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Single(await TextsAsync(page, ".msg.files"));
+        // 턴이 끝난 뒤(백그라운드 작업)에 보인 것도 바로
+        ChatLines.Show(app, room, null, "둘.png");
+        await page.WaitForAsync(Count(".history .msg.files", 2), "턴 밖의 파일");
+        Assert.Empty(await TextsAsync(page, ".feed-in > .msg.files"));
+        page.AssertNoErrors();
     }
 
     [ReactFact]

@@ -460,6 +460,7 @@ export interface LiveEvent {
   approval?: ApprovalView | null;
   question?: QuestionView | null;
   answers?: Record<string, string> | null;
+  files?: ShownView | null;
   face?: string | null;
   contextTokens?: number | null;
   contextWindow?: number | null;
@@ -517,6 +518,7 @@ export interface MessageJson {
   sticker?: string | null;
   answers?: AnswerJson[] | null;
   shot?: string | null;
+  files?: ShownFileView[] | null;
   room?: string | null;
 }
 
@@ -830,6 +832,20 @@ export interface ShellView {
   command: string;
   startedAt: string;
   output: string;
+}
+
+export interface ShownFileView {
+  name: string;
+  bytes: number;
+  image: boolean;
+  url?: string | null;
+}
+
+export interface ShownView {
+  id: string;
+  at: string;
+  note?: string | null;
+  files: ShownFileView[];
 }
 
 export interface SideJson {
