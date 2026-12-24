@@ -475,7 +475,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
-    /// <summary>아이콘 줄: 넓은 창에서는 닫아도 남고, 누르면 그 탭으로 열리고, 열린 탭을 다시 누르면 접힌다. 좁은 창에서는 곁칸과 함께 뜨고 다시 눌러도 안 닫힌다.</summary>
+    /// <summary>아이콘 줄: 760px보다 넓으면 닫아도 남고, 누르면 그 탭으로 열리고, 열린 탭을 다시 누르면 접힌다. 더 좁으면 곁칸과 함께 뜨고 다시 눌러도 안 닫힌다.</summary>
     [ReactFact]
     public async Task Rail_OpensFoldsAndHidesWhenNarrow()
     {
@@ -497,7 +497,22 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
             await page.WaitForAsync($"innerWidth === {width}", "너비");
             Assert.Equal("", await page.EvalAsync<string>("[...document.querySelectorAll('.dock-rail [role=tab]')].filter(t => { const r = t.getBoundingClientRect(); return r.right > innerWidth || r.bottom > innerHeight; }).map(t => t.dataset.tab).join()"));
         }
-        await page.ResizeAsync(1120, 600);
+        // 세로 모니터 너비: 본문은 겹쳐 뜨지만 아이콘 줄은 제자리
+        const string box = "(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right].map(Math.round).join(); })";
+        foreach (var width in new[] { 1120, 1074, 761 })
+        {
+            await page.ResizeAsync(width, 600);
+            await page.WaitForAsync($"innerWidth === {width} && {hidden} && {box}('.dock-rail') === '{width - 42},{width}'", $"{width}: 아이콘 줄");
+            var main = await page.EvalAsync<string>(box + "('.main')");
+            await ClickAsync(page, "[data-tab=files]");
+            await page.WaitForAsync($"!{hidden} && {box}('.dock-host') === '{width - 560},{width - 42}' && {box}('.dock-rail') === '{width - 42},{width}'", $"{width}: 본문이 아이콘 줄 왼쪽에 겹침");
+            Assert.Equal(main, await page.EvalAsync<string>(box + "('.main')"));
+            Assert.StartsWith("rgb(", await page.EvalAsync<string>("getComputedStyle(document.querySelector('.dock-host')).backgroundColor")); // 뒤의 대화가 비치지 않는다
+            Assert.True(await page.EvalAsync<bool>($"document.elementFromPoint({width - 21}, 30).closest('.dock-rail') !== null")); // 어두운 막이 덮지 않는다
+            await ClickAsync(page, "[data-tab=files]");
+            await page.WaitForAsync(hidden, $"{width}: 다시 누르면 접힘");
+        }
+        await page.ResizeAsync(760, 600);
         await page.WaitForAsync($"{hidden} && !document.querySelector('.dock-rail').offsetParent", "좁으면 아이콘 줄도 숨음");
         await ClickAsync(page, ".dock-btn");
         await ClickAsync(page, "[data-tab=files]");

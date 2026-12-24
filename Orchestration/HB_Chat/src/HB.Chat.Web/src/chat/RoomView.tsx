@@ -75,7 +75,8 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   });
   useEffect(() => () => { clearTimeout(staleTimer.current); clearTimeout(infoTimer.current); }, []);
 
-  const narrow = useMedia("(max-width: 1120px)");
+  const narrow = useMedia("(max-width: 1120px)"); // 곁칸이 대화 위에 겹친다
+  const railHides = useMedia("(max-width: 760px)");
   const startOpen = () => !narrow && localStorage.getItem(dockKey) !== "0";
   const [dock, setDock] = useState(() => ({ narrow, open: startOpen() }));
   if (dock.narrow !== narrow) setDock({ narrow, open: startOpen() }); // 너비 구간이 바뀌면 그 구간 기본으로
@@ -164,7 +165,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && (
         <InsertContext value={insert}>
-          <Dock room={room} open={dockOpen} narrow={narrow} busy={busy} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
+          <Dock room={room} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
         </InsertContext>
       )}
     </>

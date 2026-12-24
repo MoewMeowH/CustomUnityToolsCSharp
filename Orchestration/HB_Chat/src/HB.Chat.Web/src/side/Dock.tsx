@@ -23,11 +23,11 @@ const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
 
-interface DockProps { room: string; open: boolean; narrow: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
+interface DockProps { room: string; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
 
-/** 곁칸: 본문과 오른쪽 아이콘 줄. 넓은 창에서는 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, open, narrow, busy, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, onSaved, onOpen, onClose }: DockProps) {
-  const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !narrow, refresh); // 브라우저 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받는다
+/** 곁칸: 본문과 오른쪽 아이콘 줄. 760px보다 넓으면 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
+export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, onSaved, onOpen, onClose }: DockProps) {
+  const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !railHides, refresh); // 브라우저 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받는다
   const [picked, setPicked] = useState(savedTab);
   const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || subs.length > 0));
   const tab = tabs.includes(picked) ? picked : "steps";
@@ -39,12 +39,12 @@ export function Dock({ room, open, narrow, busy, refresh, live, peers, subs, onP
   if (file !== shownFile) { setShownFile(file); if (file) setPicked("docs"); }
 
   const pick = (t: Tab) => { setPicked(t); localStorage.setItem(tabKey, t); };
-  // 넓은 창: 닫혀 있으면 그 탭으로 열고, 열린 탭을 다시 누르면 접는다
+  // 닫혀 있으면 그 탭으로 열고, 열린 탭을 다시 누르면 접는다 (아이콘 줄까지 사라지는 좁은 창은 빼고)
   const press = (t: Tab) => {
     const same = open && t === tab;
     pick(t);
     if (!open) onOpen(true);
-    else if (same && !narrow) onOpen(false);
+    else if (same && !railHides) onOpen(false);
   };
   const rail = useRef<HTMLDivElement>(null);
   const onKeys = (e: KeyboardEvent) => {
@@ -86,7 +86,7 @@ export function Dock({ room, open, narrow, busy, refresh, live, peers, subs, onP
   const wide = (tab === "changes" && diff !== null) || (tab === "docs" && (doc !== null || file !== null));
   const size = wide ? " wide" : "";
   return (
-    <aside className={`dock-wrap${size}`} aria-label="곁칸" hidden={narrow && !open}>
+    <aside className={`dock-wrap${size}`} aria-label="곁칸" hidden={railHides && !open}>
       <div className={`dock-host${size}`} hidden={!open}>
         <div className="dock-head">
           <h2 className="dock-title cut">{tabNames[tab]}</h2>

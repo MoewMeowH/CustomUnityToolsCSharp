@@ -546,7 +546,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
                     Assert.Equal(closed, await page.EvalAsync<int>(box + "('.main')"));
                 }
                 var main = await page.EvalAsync<int>(box + "('.main')");
-                var dock = await page.EvalAsync<int>(box + "('.dock-wrap')");
+                var dock = await page.EvalAsync<int>("Math.round(document.querySelector('.dock-rail').getBoundingClientRect().right - document.querySelector('.dock-host').getBoundingClientRect().left)");
                 var rail = await page.EvalAsync<int>(box + "('.dock-rail')");
                 var outside = await page.EvalAsync<string>("(() => { const m = document.querySelector('.main').getBoundingClientRect(); return [...document.querySelectorAll('.hdr > *, .acts .btn, .island-acts .btn')].filter(e => e.offsetParent)" +
                     ".filter(e => { const r = e.getBoundingClientRect(); return r.left < m.left || r.right > m.right + 1; }).map(e => e.textContent).join('|'); })()");
