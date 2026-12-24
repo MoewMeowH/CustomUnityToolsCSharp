@@ -88,29 +88,29 @@ public sealed partial class RoomModel
     public async Task<IActionResult> OnGetChanges(string id)
     {
         Response.Headers.CacheControl = "no-store";
-        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
+        Changes = await LoadChangesAsync(id);
+        return Changes is null ? NotFound() : Partial("_RoomChanges", this);
+    }
+
+    /// <summary>변경 목록 계산 — HTML 조각과 JSON이 같이 쓴다. 방이 없으면 null.</summary>
+    private async Task<ChangesView?> LoadChangesAsync(string id)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return null;
         Room = room;
         var ct = HttpContext.RequestAborted;
         var (_, peers) = await RepoPeers.FindAsync(room, store.All(), git, r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, ct);
         var working = peers.Where(p => p.Working).ToList();
         if (WorkspacePath is not { } folder)
-        {
-            Changes = new(null, "작업 폴더를 찾지 못했습니다.", [], edits.For(id).Take(50).ToList(), working);
-            return Partial("_RoomChanges", this);
-        }
+            return new(null, "작업 폴더를 찾지 못했습니다.", [], edits.For(id).Take(50).ToList(), working);
         var status = await git.StatusAsync(folder, ct);
         if (status.Error is not null || status.Root is null)
-        {
-            Changes = new(status.Root, status.Error ?? "git 저장소가 아닙니다.", [], edits.For(id).Take(50).ToList(), working);
-            return Partial("_RoomChanges", this);
-        }
+            return new(status.Root, status.Error ?? "git 저장소가 아닙니다.", [], edits.For(id).Take(50).ToList(), working);
         var names = peers.ToDictionary(p => p.RoomId, p => p.Name, StringComparer.Ordinal);
         var byPath = edits.ByPath(names.Keys.Append(id));
         var rows = status.Entries.Select(e => Origin(id, status.Root, status.HeadAt, e, byPath, names))
             .OrderBy(r => r.Origin).ThenBy(r => r.Entry.Path, StringComparer.OrdinalIgnoreCase).ToList();
         var listed = rows.Select(r => r.Entry.Path).ToHashSet(StringComparer.Ordinal);
-        Changes = new(status.Root, null, rows, [], working) { Hidden = status.Hidden, Orphans = [.. comments.All(id).Where(c => !listed.Contains(c.Path))] };
-        return Partial("_RoomChanges", this);
+        return new(status.Root, null, rows, [], working) { Hidden = status.Hidden, Orphans = [.. comments.All(id).Where(c => !listed.Contains(c.Path))] };
     }
 
     /// <summary>

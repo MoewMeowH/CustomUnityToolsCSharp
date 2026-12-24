@@ -1,0 +1,263 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HB.Chat;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HB.Chat.Tests;
+
+/// <summary>React 화면이 쓰는 주소: 변경 탭 JSON · 토큰.</summary>
+public sealed class ReactApiTests(ChatApp app) : IClassFixture<ChatApp>
+{
+    [Fact]
+    public async Task ChangesJson_DiffJson_CommentWithToken()
+    {
+        var ws = ReactScreenTests.Repo(app);
+        var room = app.Room("JSON");
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+
+        var list = await client.GetAsync($"/Room/{room.Id}?handler=ChangesJson");
+        Assert.True(list.Headers.CacheControl!.NoStore);
+        var changes = JsonNode.Parse(await list.Content.ReadAsStringAsync())!;
+        Assert.Null(changes["error"]);
+        var files = changes["files"]!.AsArray();
+        Assert.Equal(files.Count, (int)changes["mine"]! + (int)changes["other"]! + (int)changes["unknown"]!);
+        var file = Assert.Single(files, f => (string)f!["path"]! == "f.txt")!;
+        Assert.Equal(("M", "Unknown", false), ((string)file["status"]!, (string)file["origin"]!, (bool)file["staged"]!));
+
+        var diff = JsonNode.Parse(await client.GetStringAsync($"/Room/{room.Id}?handler=ChangeDiffJson&path=f.txt"))!;
+        var line = Assert.Single(diff["lines"]!.AsArray(), l => (string)l!["text"]! == "+B")!;
+        Assert.Equal(("Add", 2, true), ((string)line["kind"]!, (int)line["new"]!, (bool)line["anchored"]!));
+
+        foreach (var path in new[] { "same.txt", "../x", "" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/Room/{room.Id}?handler=ChangeDiffJson&path={path}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/Room/000000000000?handler=ChangesJson")).StatusCode);
+
+        async Task<HttpResponseMessage> Comment(string? token)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"/Room/{room.Id}?handler=DiffComment")
+            {
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["path"] = "f.txt", ["token"] = (string)diff["token"]!, ["row"] = line["row"]!.ToString(), ["text"] = "왜?",
+                    ["__RequestVerificationToken"] = token ?? "",
+                }),
+            };
+            req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
+            return await client.SendAsync(req);
+        }
+        var refused = await Comment(null);
+        Assert.Equal((HttpStatusCode.BadRequest, ""), (refused.StatusCode, await refused.Content.ReadAsStringAsync())); // 화면은 글 없는 400을 토큰 거절로 본다
+        var token = (string)JsonNode.Parse(await client.GetStringAsync("/v2/token"))!["token"]!;
+        Assert.Equal(HttpStatusCode.OK, (await Comment(token)).StatusCode);
+        diff = JsonNode.Parse(await client.GetStringAsync($"/Room/{room.Id}?handler=ChangeDiffJson&path=f.txt"))!;
+        Assert.Equal("왜?", (string)Assert.Single(diff["comments"]!.AsArray())!["text"]!);
+
+        // 되돌려 목록에서 빠지면 코멘트는 목록 쪽 묶음으로
+        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nb\nc\n");
+        changes = JsonNode.Parse(await client.GetStringAsync($"/Room/{room.Id}?handler=ChangesJson"))!;
+        Assert.Equal("왜?", (string)Assert.Single(changes["orphans"]!.AsArray())!["text"]!);
+    }
+}
+
+/// <summary>React 화면(/v2)을 실제 브라우저로. 빌드 결과는 git에 없으므로 빌드하지 않았거나 브라우저가 없으면 돌지 않는다.</summary>
+public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
+{
+    /// <summary>시험 작업 폴더를 저장소로 만들고 f.txt를 고쳐 둔다 (same.txt는 그대로).</summary>
+    internal static string Repo(ChatApp app)
+    {
+        var ws = Path.Combine(app.Dir, "ws");
+        if (!Directory.Exists(Path.Combine(ws, ".git")))
+        {
+            TestGit.Init(ws);
+            File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nb\nc\n");
+            File.WriteAllText(Path.Combine(ws, "same.txt"), "x\n");
+            TestGit.Run(ws, "add", ".");
+            TestGit.Run(ws, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first");
+        }
+        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nB\nc\n");
+        return ws;
+    }
+
+    private async Task<bool> ReadyAsync()
+    {
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        return browser.Available && (await client.GetAsync("/v2")).IsSuccessStatusCode;
+    }
+
+    private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
+    private Room CommandRoom(string title) => app.Store.Create("ws", PermissionLevel.Command, "opus", title);
+    private Task<ChatPage> OpenAsync(Room room) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+
+    private static string Js(string? text) => JsonSerializer.Serialize(text);
+
+    private static Task ClickAsync(ChatPage page, string selector, string? text = null) =>
+        page.EvalAsync($"[...document.querySelectorAll({Js(selector)})].find(e => !{Js(text)} || e.textContent.trim() === {Js(text)}).click()");
+
+    /// <summary>React 입력칸은 값을 스스로 기억하므로 브라우저의 원래 setter로 넣고 input을 알린다.</summary>
+    private static Task TypeAsync(ChatPage page, string selector, string text) =>
+        page.EvalAsync($"(() => {{ const e = document.querySelector({Js(selector)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, {Js(text)}); " +
+                       "e.dispatchEvent(new Event('input', { bubbles: true })); })()");
+
+    [Fact]
+    public async Task Card_AllowInNewScreen_ClosesInOldScreen()
+    {
+        if (!await ReadyAsync()) return;
+        var room = CommandRoom("허용");
+        await using var page = await OpenAsync(room);
+        await using var old = await browser.OpenAsync(app.RoomUrl(room));
+        Hub.Send(room.Id, "approve please");
+        await page.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'git status'", "명령 카드", ChatPage.TurnWait);
+        const string oldButtons = "[...document.querySelectorAll('#pane button')].some(b => b.textContent.trim() === '허용' && b.offsetParent)";
+        await old.WaitForAsync(oldButtons, "옛 화면 카드");
+        Assert.Equal("기다림 1", await page.EvalAsync<string>("document.querySelector('.wait-badge').textContent"));
+        await page.WaitForAsync("document.querySelector('.room.on .r-sub')?.textContent === '승인 기다림'", "방 목록 상태");
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync("document.querySelector('.done-line')?.textContent.startsWith('승인 허용')", "끝난 줄");
+        await old.WaitForAsync("!" + oldButtons, "옛 화면 카드 닫힘");
+        page.AssertNoErrors();
+    }
+
+    [Fact]
+    public async Task Card_DenyReasonReachesClaude_AndAnswerElsewhereCloses()
+    {
+        if (!await ReadyAsync()) return;
+        var room = CommandRoom("거절");
+        var events = Hub.Subscribe(room.Id);
+        await using var page = await OpenAsync(room);
+        Hub.Send(room.Id, "approve please");
+        await page.WaitForAsync("document.querySelector('.reason')", "카드", ChatPage.TurnWait);
+        await TypeAsync(page, ".reason", "지금은 안 돼");
+        await ClickAsync(page, ".acts .btn", "거절");
+        await page.WaitForAsync("document.querySelector('.done-line.denied')?.textContent.startsWith('승인 거절')", "거절 줄");
+        using var cancel = new CancellationTokenSource(ChatPage.TurnWait);
+        LiveEvent ev;
+        do ev = await events.Reader.ReadAsync(cancel.Token); while (ev.Kind != "end");
+        Assert.Contains("지금은 안 돼", ev.Text);
+
+        // 다른 곳에서 답한 카드는 여기서도 닫힌다
+        var other = CommandRoom("다른 곳");
+        await using var second = await OpenAsync(other);
+        Hub.Send(other.Id, "plan please");
+        await second.WaitForAsync("document.querySelector('.plan-text')", "계획 카드", ChatPage.TurnWait);
+        var card = await second.EvalAsync<string>("document.querySelector('[data-card]').dataset.card");
+        Assert.Null(Hub.Decide(other.Id, card, ApprovalChoice.Allow, null));
+        await second.WaitForAsync("document.querySelector('.done-line')?.textContent.includes('계획 승인') && !document.querySelector('[data-card]')", "계획 끝난 줄");
+        page.AssertNoErrors();
+        second.AssertNoErrors();
+    }
+
+    [Fact]
+    public async Task Card_OutsideWriteWaitingBeforeOpen_AndPlan()
+    {
+        if (!await ReadyAsync()) return;
+        var room = CommandRoom("폴더 밖");
+        var events = Hub.Subscribe(room.Id);
+        var outside = Path.Combine(app.Dir, "elsewhere", "note.txt");
+        Hub.Send(room.Id, "writeto " + outside);
+        using var cancel = new CancellationTokenSource(ChatPage.TurnWait);
+        while ((await events.Reader.ReadAsync(cancel.Token)).Kind != "approval") { }
+        await using var page = await OpenAsync(room); // 카드가 온 뒤에 연다
+        await page.WaitForAsync("document.querySelector('.warn-line')?.textContent.includes('작업 폴더 밖 파일 쓰기')", "폴더 밖 경고");
+        Assert.Equal(outside, await page.EvalAsync<string>("document.querySelector('.approve-cmd').textContent"));
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync("document.querySelector('.done-line')", "끝난 줄");
+
+        var plan = CommandRoom("계획");
+        await using var second = await OpenAsync(plan);
+        Hub.Send(plan.Id, "plan please");
+        await second.WaitForAsync("document.querySelector('.plan-text')", "계획 카드", ChatPage.TurnWait);
+        await ClickAsync(second, ".acts .btn", "승인하고 진행");
+        await second.WaitForAsync("document.querySelector('.done-line')?.textContent.includes('계획 승인')", "계획 승인 줄");
+        page.AssertNoErrors();
+        second.AssertNoErrors();
+    }
+
+    [Fact]
+    public async Task Changes_CommentDraftSurvivesRefreshAndRoomMove()
+    {
+        if (!await ReadyAsync()) return;
+        var ws = Repo(app);
+        var room = app.Room("변경");
+        var next = app.Room("옆방");
+        await using var page = await OpenAsync(room);
+        const string file = "[data-change=\"f.txt\"]";
+        await page.WaitForAsync($"document.querySelector('{file}')", "파일 줄");
+        await ClickAsync(page, file);
+        await page.WaitForAsync("document.querySelector('.dl.add .code')?.textContent === '+B'", "diff");
+        await ClickAsync(page, ".dl.add .dc");
+        await page.WaitForAsync("document.activeElement?.tagName === 'TEXTAREA'", "코멘트 칸 초점");
+        await TypeAsync(page, ".diff-form textarea", "쓰던 글");
+
+        // 줄이 밀린 새 diff로 다시 받아도, 다른 방에 다녀와도 쓰던 글이 같은 줄에 남는다
+        File.WriteAllText(Path.Combine(ws, "f.txt"), "0\na\nB\nc\n");
+        await ClickAsync(page, ".diff-view .btn", "다시 받기");
+        await page.WaitForAsync("document.querySelectorAll('.dl.add').length === 2", "새 diff");
+        const string kept = "document.querySelector('.diff-form textarea')?.value === '쓰던 글' && document.querySelector('.diff-form').parentElement.querySelector('.code').textContent === '+B'";
+        await page.WaitForAsync(kept, "쓰던 글 (다시 받기)");
+        await ClickAsync(page, $"[data-room=\"{next.Id}\"]");
+        await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '옆방' && !document.querySelector('.diff-form')", "옆방");
+        await page.EvalAsync("history.back()");
+        await page.WaitForAsync($"document.querySelector('.hdr-title').textContent === '변경' && document.querySelector('{file}')", "뒤로");
+        await ClickAsync(page, file);
+        await page.WaitForAsync(kept, "쓰던 글 (방 이동)");
+
+        await ClickAsync(page, ".diff-form .btn", "저장");
+        await page.WaitForAsync("document.querySelector('.diff-cmt-text')?.textContent === '쓰던 글' && !document.querySelector('.diff-form')", "코멘트 카드");
+        Assert.Equal("f.txt:3", await page.EvalAsync<string>("document.querySelector('[data-comment] .mono').textContent"));
+
+        // 파일이 바뀌면 옛 코멘트 묶음으로, 지우면 없어진다
+        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nBB\nc\n");
+        await ClickAsync(page, ".diff-view .btn", "다시 받기");
+        await page.WaitForAsync("document.querySelector('.diff-stale .diff-cmt-text')", "옛 코멘트");
+        await ClickAsync(page, ".diff-stale .btn", "지우기");
+        await page.WaitForAsync("!document.querySelector('[data-comment]')", "지움");
+        Assert.Empty(app.Services.GetRequiredService<DiffComments>().All(room.Id));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>너비마다 가로로 넘치지 않고 승인 단추 · 머리글 단추가 창 안에 있다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
+    [Fact]
+    public async Task Layout_FitsEveryWidth()
+    {
+        if (!await ReadyAsync()) return;
+        Repo(app);
+        var room = CommandRoom("긴 이름의 방 — 너비가 줄어도 머리글 단추가 밀려나지 않는지 봅니다");
+        await using var page = await OpenAsync(room);
+        Hub.Send(room.Id, "approve please");
+        await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+        var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
+        foreach (var width in new[] { 1440, 1200, 1000, 760, 380 })
+        {
+            await page.ResizeAsync(width, 800);
+            await page.WaitForAsync($"innerWidth === {width} && !!document.querySelector('.dock-host') === {(width > 1120 ? "true" : "false")}", $"{width} 배치");
+            var outside = await page.EvalAsync<string>("[...document.querySelectorAll('.hdr > *, .acts .btn, .reason')].filter(e => e.offsetParent)" +
+                ".filter(e => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight; }).map(e => e.textContent).join('|')");
+            Assert.True(outside == "", $"{width}: 창 밖 {outside}");
+            Assert.True(await page.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"{width}: 가로로 넘침");
+            if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"card-{width}.png"));
+            if (width > 1120) continue;
+            await ClickAsync(page, ".hdr .btn", "변경"); // 좁으면 겹쳐 열린다
+            await page.WaitForAsync("document.querySelector('[data-change]')", $"{width} 변경 칸");
+            Assert.True(await page.EvalAsync<bool>("document.querySelector('.dock-host').getBoundingClientRect().left >= 0"), $"{width}: 변경 칸이 넘침");
+            if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"changes-{width}.png"));
+            await page.EvalAsync("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+            await page.WaitForAsync("!document.querySelector('.dock-host')", $"{width} Esc로 닫힘");
+        }
+        await ClickAsync(page, ".list-btn");
+        await page.WaitForAsync("getComputedStyle(document.querySelector('.sidebar')).display !== 'none'", "방 목록 열림");
+        await ClickAsync(page, ".shade.list");
+        await page.WaitForAsync("getComputedStyle(document.querySelector('.sidebar')).display === 'none'", "방 목록 닫힘");
+        if (shots is not null)
+        {
+            await page.ResizeAsync(1440, 800);
+            await page.EvalAsync("document.documentElement.dataset.theme = 'light'");
+            await page.WaitForAsync("document.querySelector('[data-change=\"f.txt\"]')", "파일 줄");
+            await ClickAsync(page, "[data-change=\"f.txt\"]");
+            await page.WaitForAsync("document.querySelector('.dl.add')", "diff");
+            await ClickAsync(page, ".dl.add .dc");
+            await page.ScreenshotAsync(Path.Combine(shots, "light-diff.png"));
+        }
+        page.AssertNoErrors();
+    }
+}
