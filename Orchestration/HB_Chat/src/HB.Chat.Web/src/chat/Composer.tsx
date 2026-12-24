@@ -273,6 +273,8 @@ function useCommandList(room: string, refresh: number, text: string, onInsert: (
   const [closed, setClosed] = useState(false); // 고른 뒤 · Esc · 입력칸을 떠난 뒤 — 다시 고칠 때까지
   const shown = closed || !data ? [] : choicesFor(text, data.commands, data.snippets);
   const at = Math.min(index, shown.length - 1);
+  const chosen = useRef<HTMLDivElement>(null);
+  useEffect(() => { chosen.current?.scrollIntoView({ block: "nearest" }); }, [at]);
   const pick = (c: Choice) => { setClosed(true); onInsert(c.text); };
   const onKey = (e: KeyboardEvent): boolean => {
     const c = shown[at];
@@ -287,7 +289,7 @@ function useCommandList(room: string, refresh: number, text: string, onInsert: (
   const view = shown.length > 0 && (
     <div className="cmd-list" role="listbox" id="cmd-list" aria-label="명령 · 상용구">
       {shown.map((c, i) => (
-        <div key={c.key} id={`cmd-${i}`} role="option" aria-selected={i === at} className="cmd-item" onMouseDown={(e) => { e.preventDefault(); pick(c); }}>
+        <div key={c.key} ref={i === at ? chosen : null} id={`cmd-${i}`} role="option" aria-selected={i === at} className="cmd-item" onMouseDown={(e) => { e.preventDefault(); pick(c); }}>
           <span className="mono">{c.label}</span><span className="badge">{c.kind}</span><span className="muted cut">{c.desc}</span>
         </div>
       ))}

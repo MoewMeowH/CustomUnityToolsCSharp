@@ -75,6 +75,13 @@ public sealed class ReactMiniTests(ChatApp app, ChatBrowser browser) : IClassFix
             await page.WaitForAsync("document.querySelectorAll('.cmd-item').length === 8", "목록");
             foreach (var part in new[] { "#text", ".cmd-list", ".queue", ".island-acts" })
                 Assert.Equal("", await page.EvalAsync<string>($"{inWindow}('{part}')"));
+            // 화살표로 고른 항목은 늘 목록 안에 보인다 (끝까지 내려갔다가 한 번 더 누르면 맨 위로)
+            for (var i = 1; i <= 8; i++)
+            {
+                await page.EvalAsync("document.querySelector('#text').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))");
+                await page.WaitForAsync($"document.querySelector('.cmd-item[aria-selected=true]').id === 'cmd-{i % 8}'", "↓");
+                await page.WaitForAsync("(() => { const r = document.querySelector('.cmd-item[aria-selected=true]').getBoundingClientRect(), l = document.querySelector('.cmd-list').getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; })()", $"{i}번째 ↓ 뒤 고른 항목이 보임");
+            }
             await TypeAsync(page, "#text", "");
 
             await ClickAsync(page, ".island .menu > button");
