@@ -220,8 +220,11 @@ public sealed class RoomRestTests : IDisposable
     {
         var room = CommandRoom();
         var ch = _hub.Subscribe(room.Id);
-        _hub.Send(room.Id, "bgask 800 a1");
-        var card = (await UntilAll(ch, Idle, e => e.Kind == "approval")).Single(e => e.Kind == "approval").Approval!;
+        var gate = Path.Combine(_dir, "ask-now");
+        _hub.Send(room.Id, $"bgask {gate} a1");
+        await UntilAll(ch, Idle, Tasks(1));
+        File.WriteAllText(gate, ""); // 쉬기 시작한 뒤에 묻게 한다
+        var card = (await UntilAll(ch, e => e.Kind == "approval")).Single(e => e.Kind == "approval").Approval!;
         Assert.True(card.FromAgent);
         Assert.False(_hub.IsBusy(room.Id));
         Assert.True(_hub.IsResting(room.Id));

@@ -14,7 +14,7 @@
 #   server <id>           start a background task that never ends
 #   fg <ms>               a turn that takes <ms> (foreground command)
 #   ask                   a permission request inside the turn; answer 'allow' -> result 'allowed', else 'denied'
-#   bgask <ms> <id>       background task that asks for permission after <ms> (while idle), then ends
+#   bgask <file> <id>     background task that asks for permission once <file> exists (the test makes it while idle), then ends
 #   die                   exit 3 in the middle of the turn
 #   leave <text>          answer <text>, leaving an orphan program that holds our stdout and stderr for about 20 seconds
 #   leavedie              leave the orphan, then exit 3 in the middle of the turn
@@ -34,7 +34,7 @@ function Now { [long]([DateTime]::UtcNow.Ticks / 10000) }
 
 $cost = 0.0
 $model = 'claude-sonnet-5-5'
-$tasks = [ordered]@{}        # id -> @{ End = tick or -1 (never); Ask = tick or $null; Asked = bool }
+$tasks = [ordered]@{}        # id -> @{ End = tick or -1 (never); Ask = file or $null; Asked = bool }
 $queue = New-Object System.Collections.ArrayList   # queued user messages (objects with uuid, text)
 $turn = $null                # running turn: @{ End = tick; Text = answer; Folded = list }
 $asks = @{}                  # request id -> $true while waiting for a control_response
@@ -98,7 +98,7 @@ function StartUserTurn {
             $script:turn.Text = 'server ' + $words[1]
         }
         'bgask' {
-            $tasks[$words[2]] = @{ End = -1; Ask = (Now) + [int]$words[1]; Asked = $false }
+            $tasks[$words[2]] = @{ End = -1; Ask = $words[1]; Asked = $false }
             TaskList
             $script:turn.Text = 'agent ' + $words[2]
         }
@@ -190,7 +190,7 @@ while ($true) {
     # background tasks: permission asks and ends
     foreach ($k in @($tasks.Keys)) {
         $t = $tasks[$k]
-        if ($null -ne $t.Ask -and -not $t.Asked -and $now -ge $t.Ask) {
+        if ($null -ne $t.Ask -and -not $t.Asked -and (Test-Path -LiteralPath $t.Ask)) {
             $t.Asked = $true
             $asks[('req_' + $k)] = $true
             Emit ('{"type":"control_request","request_id":' + (J ('req_' + $k)) + ',"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo ' + $k + '"},"agent_id":"a1","tool_use_id":"toolu_' + $k + '"}}')

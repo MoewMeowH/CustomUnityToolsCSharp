@@ -263,8 +263,10 @@ public sealed class ClaudeSessionTests : IDisposable
     [Fact]
     public async Task PermissionWhileResting_IsAnswered()
     {
-        await Start("bgask 500 a1");
+        var gate = Path.Combine(_dir, "ask-now");
+        await Start($"bgask {gate} a1");
         await Next<SessionIdleEvent>();
+        File.WriteAllText(gate, "");
         var auto = await Next<TurnEndedEvent>(e => !e.User);
         Assert.Equal("auto a1", auto.Result.Text);
         lock (_asked)
