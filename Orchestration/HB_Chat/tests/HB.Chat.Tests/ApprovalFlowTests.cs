@@ -1160,6 +1160,139 @@ public sealed class ApprovalFlowTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// 도구 × 단계 판정 표: "허용"(카드 없이) · "카드 이름" · "거절"(카드 없이). 판정 차례가 바뀌거나 갈래가 빠지면 여기서 걸린다.
+    /// 카드에는 거절로 답한다 — 허용한 뒤의 일은 카드마다의 시험이 본다.
+    /// </summary>
+    [Theory]
+    [InlineData(PermissionLevel.Read)]
+    [InlineData(PermissionLevel.Command)]
+    [InlineData(PermissionLevel.App)]
+    public async Task VerdictTable_ToolByLevel(PermissionLevel level)
+    {
+        _options.AppWrites = new AppWriteStore(Path.Combine(_dir, "data", "app-writes.json"), p => Directory.Exists(p) ? null : "없는 폴더입니다.");
+        var room = WorkModeRoom(level);
+        string WriteInput(string folder) => new JsonObject { ["file_path"] = Path.Combine(_dir, folder, "a.txt"), ["content"] = "x" }.ToJsonString();
+        const string Question = """{"questions":[{"question":"Which?","header":"H","options":[{"label":"A"},{"label":"B"}],"multiSelect":false}]}""";
+        (string Name, string Tool, string Input, string Read, string Command, string App)[] table =
+        [
+            ("명령", "Bash", """{"command":"git status"}""", "거절", "카드 Bash", "카드 Bash"),
+            ("명령 PS", "PowerShell", """{"command":"Get-Date"}""", "거절", "카드 PowerShell", "카드 PowerShell"),
+            ("안쪽 쓰기", "Write", WriteInput("ws"), "거절", "거절", "허용"), // 명령 방: CLI가 스스로 허용하지 않고 넘긴 작업 폴더 안 쓰기 = 보호된 파일
+            ("바깥 쓰기", "Write", WriteInput("elsewhere"), "거절", "카드 Write", "카드 Write"),
+            ("설정 쓰기", "Edit", """{"file_path":"C:\\x\\.claude\\settings.json","old_string":"a","new_string":"b"}""", "거절", "거절", "거절"),
+            ("경로 없는 쓰기", "Write", """{"content":"x"}""", "거절", "거절", "거절"),
+            ("읽기", "Read", """{"file_path":"C:\\x.txt"}""", "거절", "거절", "거절"),
+            ("질문", "AskUserQuestion", Question, "질문", "질문", "질문"),
+            ("질문 모양 틀림", "AskUserQuestion", "{}", "거절", "거절", "거절"),
+            ("검색", "WebSearch", """{"query":"x"}""", "허용", "허용", "허용"),
+            ("웹 공개", "WebFetch", """{"url":"https://example.com/","prompt":"p"}""", "허용", "허용", "허용"),
+            ("웹 로컬", "WebFetch", """{"url":"http://localhost:1/","prompt":"p"}""", "거절", "거절", "거절"),
+            ("계획", "ExitPlanMode", """{"plan":"# P"}""", "거절", "거절", "거절"),
+            ("새 방", "mcp__hb-chat__room_open", """{"workspace":"ws","level":"read","model":"opus","prompt":"hi"}""", "카드 mcp__hb-chat__room_open", "카드 mcp__hb-chat__room_open", "카드 mcp__hb-chat__room_open"),
+            ("터미널", "mcp__hb-chat__terminal_start", """{"name":"web","command":"npm run dev"}""", "거절", "카드 터미널", "카드 터미널"),
+            ("터미널 이름 틀림", "mcp__hb-chat__terminal_start", """{"name":"a b","command":"x"}""", "거절", "거절", "거절"),
+            ("브라우저 밖", "mcp__hb-chat__browser_open", """{"url":"https://example.com/"}""", "거절", "카드 브라우저", "카드 브라우저"),
+            ("브라우저 로컬", "mcp__hb-chat__browser_open", """{"url":"http://localhost:5173/"}""", "거절", "허용", "허용"),
+            ("agy", "mcp__hb-chat__agy_run", """{"request":"look","files":[]}""", "거절", "카드 agy", "카드 agy"),
+            ("Chrome", "mcp__claude-in-chrome__navigate", """{"url":"https://example.com/"}""", "거절", "거절", "허용"),
+            ("Chrome 파일 주소", "mcp__claude-in-chrome__navigate", """{"url":"file:///C:/x"}""", "거절", "거절", "거절"),
+            ("다른 세션 꺼짐", "SendMessage", """{"to":"a [1]","message":"m"}""", "거절", "거절", "거절"),
+            ("외부 요청", "mcp__hb-orchestration__run_mode", """{"mode":"design_main","input":"x"}""", "허용", "허용", "카드 mcp__hb-orchestration__run_mode"),
+            ("작업 모드", "mcp__hb-orchestration__run_mode", WorkInput, "거절", "카드 작업 모드", "카드 작업 모드"),
+            ("되돌리기", "mcp__hb-orchestration__work_revert", """{"runId":"0123456789"}""", "거절", "카드 작업 되돌리기", "카드 작업 되돌리기"),
+            ("켠 서버", "mcp__tool1__do", "{}", "허용", "허용", "허용"),
+            ("모르는 서버", "mcp__nope__do", "{}", "거절", "거절", "거절"),
+            ("모르는 도구", "Nope", "{}", "거절", "거절", "거절"),
+        ];
+        var asks = Path.Combine(_dir, "asks.txt");
+        File.WriteAllLines(asks, table.Select(t => t.Tool + "\t" + t.Input));
+        int Answered() => File.Exists(asks + ".out") ? File.ReadAllLines(asks + ".out").Length : 0;
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "asks " + asks);
+        var cards = new Dictionary<int, string>();
+        while ((await Until(ch, e => e.Kind is "approval" or "question" or "idle")).Last() is { Kind: not "idle" } ev)
+        {
+            cards[Answered()] = ev.Approval is { } a ? "카드 " + a.Tool : "질문"; // 하나씩 묻고 답을 적으므로 지금까지의 답 수 = 묻는 줄
+            Assert.Null(ev.Approval is { } card ? _hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null) : _hub.Answer(room.Id, ev.Question!.Id, null));
+        }
+        var answers = File.ReadAllLines(asks + ".out").Select(l => (string?)JsonNode.Parse(l)!["behavior"]).ToList();
+        Assert.Equal(table.Length, answers.Count);
+        Assert.Equal(
+            table.Select(t => $"{t.Name}: {(level switch { PermissionLevel.Read => t.Read, PermissionLevel.Command => t.Command, _ => t.App })}"),
+            table.Select((t, i) => $"{t.Name}: {(cards.TryGetValue(i, out var card) ? card : answers[i] == "allow" ? "허용" : "거절")}"));
+    }
+
+    // ---- 겹침: 카드가 떠 있는 동안의 말 · 중지 · 끼어들기 · '!' 명령 ----
+
+    private async Task<(Room Room, Channel<LiveEvent> Ch, ApprovalView Card)> CardOpen()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "approve please");
+        return (room, ch, (await Until(ch, e => e.Kind == "approval")).Last().Approval!);
+    }
+
+    private static string?[] Prompts(IEnumerable<LiveEvent> seen) => [.. seen.Where(e => e.Kind == "start").Select(e => e.Prompt)];
+
+    /// <summary>중지는 기다리던 말까지 지우고 카드를 끝낸다 — 늦은 답은 받지 않고, 중지 직후에 보낸 말은 돈다.</summary>
+    [Fact]
+    public async Task CardOpen_StopDropsQueue_LateAnswerRefused_NextMessageRuns()
+    {
+        var (room, ch, card) = await CardOpen();
+        _hub.Send(room.Id, "waiting one");
+        _hub.Stop(room.Id);
+        Assert.Equal(RoomHub.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.AllowTurn, null));
+        Assert.Null(_hub.Send(room.Id, "after stop"));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("중지됨", seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.Equal(["after stop"], Prompts(seen));
+        Assert.DoesNotContain(seen, e => e.Kind == "trust");
+        Assert.Equal([false, true], seen.Where(e => e.Kind == "end").Select(e => e.Ok ?? false));
+    }
+
+    /// <summary>기다리던 말은 온 차례대로 돌고, "이 턴 동안 묻지 않기"는 다음 말이 시작되기 전에 꺼진다.</summary>
+    [Fact]
+    public async Task CardOpen_QueueRunsInOrder_TrustOffBeforeNext()
+    {
+        var (room, ch, card) = await CardOpen();
+        _hub.Send(room.Id, "first");
+        _hub.Send(room.Id, "second");
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.AllowTurn, null));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(["first", "second"], Prompts(seen));
+        Assert.Equal([true, false], seen.Where(e => e.Kind == "trust").Select(e => e.Trust ?? false));
+        Assert.True(seen.FindIndex(e => e.Kind == "trust" && e.Trust == false) < seen.FindIndex(e => e.Kind == "start"));
+    }
+
+    /// <summary>끼어들기는 카드를 끝내고 먼저 돈다 — 기다리던 말은 그 뒤에 그대로.</summary>
+    [Fact]
+    public async Task CardOpen_InterruptRunsFirst_QueueStays()
+    {
+        var (room, ch, card) = await CardOpen();
+        _hub.Send(room.Id, "waiting one");
+        _hub.Interrupt(room.Id, "right now");
+        Assert.Equal(RoomHub.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("끼어들기", seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.Equal(["right now", "waiting one"], Prompts(seen));
+    }
+
+    /// <summary>카드를 기다리는 동안 끝난 '!' 명령은 카드를 건드리지 않고, 결과 말은 차례를 기다린다.</summary>
+    [Fact]
+    public async Task CardOpen_ShellResultWaitsItsTurn()
+    {
+        var (room, ch, card) = await CardOpen();
+        Assert.Null(_hub.RunShell(room.Id, "echo SIDE", Path.Combine(_dir, "ws")));
+        var seen = await Until(ch, e => e.Kind == "queued");
+        Assert.True(seen.Single(e => e.Kind == "shell-end").Ok);
+        Assert.Equal(RoomActivity.Approval, _hub.ActivityOf(room.Id));
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("허용", seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.StartsWith("<bash-input>echo SIDE</bash-input>", Assert.Single(Prompts(seen)));
+    }
+
     /// <summary>웹 검색은 읽기 이상 방에서 카드 없이 허용 (사용자 결정 "카드 없이").</summary>
     [Fact]
     public async Task WebSearch_AllowedWithoutCard()

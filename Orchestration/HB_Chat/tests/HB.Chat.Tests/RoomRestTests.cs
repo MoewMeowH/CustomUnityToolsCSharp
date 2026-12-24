@@ -238,6 +238,49 @@ public sealed class RoomRestTests : IDisposable
         Assert.True(auto.Single(e => e.Kind == "end").Ok);
     }
 
+    /// <summary>쉬는 동안 뜬 카드 · 백그라운드 작업은 중지로 함께 끝나고, 다음 말은 새 프로세스로 돈다.</summary>
+    [Fact]
+    public async Task CardWhileResting_Stop_EndsAll_NextMessageNewProcess()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        var gate = Path.Combine(_dir, "ask-now");
+        _hub.Send(room.Id, $"bgask {gate} a1");
+        await UntilAll(ch, Idle, Tasks(1));
+        File.WriteAllText(gate, "");
+        var card = (await UntilAll(ch, e => e.Kind == "approval")).Single(e => e.Kind == "approval").Approval!;
+        _hub.Stop(room.Id);
+        Assert.Equal(RoomHub.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        await UntilAll(ch, e => e.Kind == "approval-done" && e.Text == "중지됨");
+        _hub.Send(room.Id, "hello");
+        var seen = await UntilAll(ch, e => e.Kind == "start" && e.Prompt == "hello", e => e.Kind == "end" && e.Ok == true, Idle);
+        Assert.DoesNotContain(seen, e => e.Kind == "start" && e.Prompt is null); // 자동 턴은 열리지 않는다
+        Assert.Equal(2, _launched);
+    }
+
+    /// <summary>
+    /// 쉬는 동안의 카드에 답하자마자 보낸 말이 자동 답과 겹쳐도 말의 턴은 같은 프로세스에서 자기 결과로 끝난다
+    /// (자동 답이 먼저 시작했으면 그 화면 턴 뒤에, 말이 먼저 나갔으면 자동 답이 말의 화면 턴 안에 보인다).
+    /// </summary>
+    [Fact]
+    public async Task CardWhileResting_AllowThenMessage_MessageTurnEnds()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        var gate = Path.Combine(_dir, "ask-now");
+        _hub.Send(room.Id, $"bgask {gate} a1");
+        await UntilAll(ch, Idle, Tasks(1));
+        File.WriteAllText(gate, "");
+        var card = (await UntilAll(ch, e => e.Kind == "approval")).Single(e => e.Kind == "approval").Approval!;
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        Assert.Null(_hub.Send(room.Id, "hello"));
+        var sent = false;
+        var seen = await UntilAll(ch, e => (sent |= e.Kind == "start" && e.Prompt == "hello") && e.Kind == "end", Tasks(0));
+        Assert.Single(seen, e => e.Kind == "start" && e.Prompt == "hello");
+        Assert.All(seen.Where(e => e.Kind == "end"), e => Assert.True(e.Ok, e.Text));
+        Assert.Equal(1, _launched);
+    }
+
     /// <summary>쉬는 중 모델 · 강도만 바꾸면 프로세스를 살린 채 (set_model · apply_flag_settings) 같은 프로세스로 보낸다.</summary>
     [Fact]
     public async Task ModelChangedWhileResting_SameProcess()
