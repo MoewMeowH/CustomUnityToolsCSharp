@@ -8,12 +8,18 @@ rem  A server whose port is already in use is not rebuilt (its exe is locked by 
 rem  If the desktop app is already running, this only brings its window to the front.
 rem    <this>.bat --rebuild [app args] : close the running app (it asks if turns are running), build, start it again
 rem                 with the same args. The tray menu does this too. Do not run it from a chat room: it stops with the server.
+rem    HB_PUBLISH=1 in the environment (set by the tray menu "get the new version") : also publish the MCP server after the build.
 rem  Desktop settings: %LOCALAPPDATA%\HB_Chat\desktop.json (optional). Server logs: %LOCALAPPDATA%\HB_Chat\logs.
 rem ============================================================================
 setlocal EnableExtensions
 chcp 65001 >nul
 cd /d "%~dp0"
 
+rem Kept under another name and cleared: the app started below must not hand it on to its next rebuild.
+set "PUBLISH=%HB_PUBLISH%"
+set "HB_PUBLISH="
+rem Read by the app after an update: the new screen could not be built.
+set "HB_SCREEN_FAILED="
 set "CONFIGURATION=Release"
 if not defined CHAT_PORT set "CHAT_PORT=5290"
 if not defined DASH_PORT set "DASH_PORT=5280"
@@ -50,6 +56,9 @@ if errorlevel 1 goto :fail
 echo [Build] desktop app...
 dotnet build "%DESK_PROJ%" -c %CONFIGURATION% --nologo -v q
 if errorlevel 1 goto :fail
+
+rem The app starts even if this fails (an agent run is going on, ...): it tells that the publish is still to be done.
+if defined PUBLISH call "%~dp0..\HB_Orchestration\HB_Orchestration.bat" publish --yes
 
 echo [Info] Starting HB Chat Desktop.
 if defined REBUILD goto :start_same
@@ -103,6 +112,7 @@ if not exist "%~2" (
 if "%~4"=="" goto :build_project
 call "%~4"
 if errorlevel 1 (
+    set "HB_SCREEN_FAILED=1"
     echo [WARN] The new screen was not built. Starting with the last good build of it, or with the old screen if there is none. See the messages above.
     timeout /t 10
 )

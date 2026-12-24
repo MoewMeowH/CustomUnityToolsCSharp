@@ -73,10 +73,20 @@ public readonly record struct RunningWork(int Turns, int Background)
     public static string? ExitQuestion(RunningWork? work)
     {
         if (work is not { } w) return "도는 턴이 있는지 확인하지 못했습니다. 있으면 멈춥니다. 끌까요?";
+        return w.Describe() is { } what ? what + "가 있습니다. 끄면 멈춥니다. 끌까요?" : null;
+    }
+
+    /// <summary>물은 뒤 멈출 일이 늘었는지 (모르게 된 것도 는 것으로 본다).</summary>
+    public static bool Grew(RunningWork? asked, RunningWork? now) =>
+        asked is { } a && (now is not { } n || n.Turns > a.Turns || n.Background > a.Background);
+
+    /// <summary>"도는 턴 1개 · 백그라운드 작업 3개". 없으면 null.</summary>
+    public string? Describe()
+    {
         var parts = new List<string>();
-        if (w.Turns > 0) parts.Add($"도는 턴 {w.Turns}개");
-        if (w.Background > 0) parts.Add($"백그라운드 작업 {w.Background}개");
-        return parts.Count == 0 ? null : string.Join(" · ", parts) + "가 있습니다. 끄면 멈춥니다. 끌까요?";
+        if (Turns > 0) parts.Add($"도는 턴 {Turns}개");
+        if (Background > 0) parts.Add($"백그라운드 작업 {Background}개");
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 }
 

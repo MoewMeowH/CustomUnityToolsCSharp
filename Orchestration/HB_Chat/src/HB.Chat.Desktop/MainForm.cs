@@ -162,8 +162,15 @@ public sealed class MainForm : Form
         _trayMenu.Items.Add(_petItem);
         _petItem.Click += (_, _) => _pet?.SetVisible(!_pet.Visible);
         _trayMenu.Items.Add(new ToolStripSeparator());
-        var batch = RebuildCommand.Batch(RepoLayout.Find(AppContext.BaseDirectory));
-        _trayMenu.Items.Add(new ToolStripMenuItem("다시 빌드하고 켜기", null, (_, _) => Rebuild(batch!, args)) { Enabled = batch is not null });
+        var layout = RepoLayout.Find(AppContext.BaseDirectory);
+        var batch = RebuildCommand.Batch(layout);
+        if (layout is not null) _update = new RepoUpdate(layout);
+        _updatedFrom = RebuildCommand.UpdatedFrom(args);
+        _trayMenu.Items.Add(new ToolStripMenuItem("새 판 받고 다시 켜기", null, (_, _) => UpdateAndRebuild(batch!, args)) { Enabled = batch is not null });
+        _trayMenu.Items.Add(new ToolStripMenuItem("다시 빌드하고 켜기", null, (_, _) =>
+        {
+            if (!_updating && !_confirming) Rebuild(batch!, args); // 새 판을 받는 중에 배치를 띄우면 도는 배치 파일이 바뀐다
+        }) { Enabled = batch is not null });
         _trayMenu.Items.Add("끝내기", null, (_, _) => Exit());
         _tray = new NotifyIcon { Icon = _trayIcons[TrayLevel.Idle], Text = "HB Chat", ContextMenuStrip = _trayMenu, Visible = true };
         _tray.DoubleClick += (_, _) => BringUp();
@@ -211,6 +218,7 @@ public sealed class MainForm : Form
             _startError = "켜지 못했습니다: " + ex.Message;
             UpdateTabs();
         }
+        await TellUpdatedAsync();
     }
 
     private async Task StartAsync()
@@ -262,8 +270,13 @@ public sealed class MainForm : Form
     {
         UpdateTabs();
         // 처음에는 둘 다 정해진 뒤에 — 켜는 동안에는 "늦게 뜹니다" 같은 진행 글이 이 줄을 쓴다
-        if (_chatServer!.State != KeeperState.Starting && _dashServer!.State != KeeperState.Starting)
-            SetStatus(string.Join(" · ", Describe(_chatServer), Describe(_dashServer)));
+        ShowServerStatus();
+    }
+
+    private void ShowServerStatus()
+    {
+        if (_chatServer is { State: not KeeperState.Starting } chat && _dashServer is { State: not KeeperState.Starting } dash)
+            SetStatus(string.Join(" · ", Describe(chat), Describe(dash)));
     }
 
     private void OnChatReady(bool restarted)
@@ -965,8 +978,101 @@ public sealed class MainForm : Form
 
     private Process? _rebuild;
 
+    private readonly RepoUpdate? _update;
+    /// <summary>새 판을 받고 다시 켜졌으면 앞 앱을 빌드한 커밋.</summary>
+    private readonly string? _updatedFrom;
+    private bool _updating;
+    /// <summary>지금 도는 배치는 도는 일이 멈춰도 되는지 이미 물은 것이다 (새 판을 받기 전에) — 받은 뒤 끄기를 취소하면 옛 서버가 새 파일을 읽는다.</summary>
+    private bool _stopAgreed;
+
+    /// <summary>새 판이 있으면 묻고 받은 뒤 <see cref="Rebuild"/>로 잇는다. 받지 못하면 까닭을 보이고 앱은 그대로 둔다.</summary>
+    private async void UpdateAndRebuild(string batch, IReadOnlyList<string> args)
+    {
+        if (_updating || _confirming) return;
+        if (_rebuild is { HasExited: false })
+        {
+            Rebuild(batch, args); // 이미 하는 중이라고 알린다
+            return;
+        }
+        _updating = true;
+        try
+        {
+            BringUp(); // 트레이에서 눌러도 보는 중인 것이 보이게
+            SetStatus("새 판이 있는지 보는 중…");
+            var found = await _update!.CheckAsync(RepoUpdate.BuiltCommit(Application.ExecutablePath), _cts.Token);
+            ShowServerStatus();
+            await OtherQuestionClosedAsync();
+            if (found.Error is { } error)
+            {
+                Ask(error, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            for (var work = WorkToStop(); ;)
+            {
+                if (found.Question(work, AttachedServers()) is not { } question)
+                {
+                    Ask("이미 최신이에요.", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (Ask(question, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                var now = WorkToStop();
+                if (!RunningWork.Grew(work, now)) break;
+                work = now; // 묻는 동안 새로 시작한 일이 있다 — 그것까지 멈춰도 되는지 다시 묻는다
+            }
+            if (found.Commits > 0)
+            {
+                SetStatus("새 판을 받는 중…");
+                var failed = await _update.MergeAsync();
+                ShowServerStatus();
+                await OtherQuestionClosedAsync();
+                if (failed is not null)
+                {
+                    Ask(failed, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+            Trace($"새 판 받기: 커밋 {found.Commits}개, publish {found.Publish}, 앱 옛 판 {found.Stale}");
+            Rebuild(batch, args, found.Publish, found.From);
+        }
+        catch (OperationCanceledException)
+        {
+            // 보는 중에 앱을 껐다
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Ask("새 판을 받지 못했어요.\n\n" + ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Warning); // 게시 폴더 설정을 읽지 못함
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    /// <summary>새 판을 받고 다시 켜졌으면 결과를 알린다: 사람이 할 일이 있으면 창, 없으면 풍선.</summary>
+    private async Task TellUpdatedAsync()
+    {
+        if (_updatedFrom is null || _update is null || _closing) return;
+        try
+        {
+            var result = await _update.ResultAsync(_updatedFrom, RepoUpdate.BuiltCommit(Application.ExecutablePath), AttachedServers(),
+                screenFailed: Environment.GetEnvironmentVariable("HB_SCREEN_FAILED") is not null, _cts.Token); // 배치가 적는다
+            await OtherQuestionClosedAsync();
+            if (result.NeedsAttention)
+            {
+                Ask(result.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            _balloonRoom = null;
+            _tray.ShowBalloonTip(5000, "HB Chat", result.Text, ToolTipIcon.Info);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException)
+        {
+            Trace("새 판 결과를 알리지 못함: " + ex.Message);
+        }
+    }
+
     /// <summary>새 콘솔의 배치가 `--exit`로 이 앱을 끄고 빌드한 뒤 다시 켠다. 도는 일이 있으면 그때 OnFormClosing이 묻는다.</summary>
-    private void Rebuild(string batch, IReadOnlyList<string> args)
+    private void Rebuild(string batch, IReadOnlyList<string> args, bool publish = false, string? updatedFrom = null)
     {
         if (_rebuild is { HasExited: false })
         {
@@ -977,7 +1083,8 @@ public sealed class MainForm : Form
         try
         {
             _rebuild?.Dispose(); _rebuild = null;
-            _rebuild = Process.Start(RebuildCommand.Create(batch, args, _settings));
+            _stopAgreed = updatedFrom is not null;
+            _rebuild = Process.Start(RebuildCommand.Create(batch, args, _settings, publish, updatedFrom));
         }
         catch (Win32Exception ex)
         {
@@ -1029,27 +1136,14 @@ public sealed class MainForm : Form
         }
         // 이 앱이 띄운 채팅 서버에 도는 턴 · 백그라운드 작업이 있거나 있는지 모르면 묻는다 — 끄면 서버와 claude가 같이 끝나 멈춘다.
         // Windows 종료 때 · 서버가 이미 끝났을 때는 묻지 않는다.
-        if (e.CloseReason != CloseReason.WindowsShutDown && _chatServer?.Server is { OwnedAlive: true }
-            && RunningWork.ExitQuestion(ReadRunning()) is { } question)
+        var agreed = _stopAgreed && _rebuild is { HasExited: false };
+        if (e.CloseReason != CloseReason.WindowsShutDown && !agreed && OwnsChatServer
+            && RunningWork.ExitQuestion(ReadRunning()) is { } question
+            && Ask(question, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
-            if (!Visible) BringUp();
-            _confirming = true;
-            DialogResult answer;
-            try
-            {
-                answer = MessageBox.Show(this, question, "HB Chat",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-            }
-            finally
-            {
-                _confirming = false;
-            }
-            if (answer != DialogResult.Yes)
-            {
-                e.Cancel = true;
-                _exiting = false;
-                return;
-            }
+            e.Cancel = true;
+            _exiting = false;
+            return;
         }
         _closing = true;
         _cts.Cancel(); // 서버 지켜보기를 멈춘다 — 끄는 중에 꺼진 서버를 다시 켜지 않게
@@ -1062,6 +1156,44 @@ public sealed class MainForm : Form
         new WindowPlacement(bounds.X, bounds.Y, bounds.Width, bounds.Height, WindowState == FormWindowState.Maximized).Save(_placementPath);
         base.OnFormClosing(e);
     }
+
+    /// <summary>끄면 채팅 서버도 끝나는지 (이 앱이 띄웠고 아직 돎).</summary>
+    private bool OwnsChatServer => _chatServer?.Server is { OwnedAlive: true };
+
+    /// <summary>창 앞에 묻거나 알린다. 예 · 아니요면 기본 단추는 아니요. 떠 있는 동안 다른 묻는 창 · 끄기가 겹치지 않게 한다.</summary>
+    private DialogResult Ask(string text, MessageBoxButtons buttons, MessageBoxIcon icon)
+    {
+        if (!Visible) BringUp();
+        _confirming = true;
+        try
+        {
+            return MessageBox.Show(this, text, "HB Chat", buttons, icon,
+                buttons == MessageBoxButtons.YesNo ? MessageBoxDefaultButton.Button2 : MessageBoxDefaultButton.Button1);
+        }
+        finally
+        {
+            _confirming = false;
+        }
+    }
+
+    /// <summary>기다린 뒤 창을 띄우기 전에: 그 사이 뜬 끄기 확인 창이 닫힐 때까지 기다린다. 끄기로 했으면 OperationCanceledException.</summary>
+    private async Task OtherQuestionClosedAsync()
+    {
+        while (_confirming) await Task.Delay(200, _cts.Token);
+        _cts.Token.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>이 앱이 켜지 않고 붙기만 한 서버 — 앱과 같이 꺼지지 않아 배치가 새로 빌드하지 못한다.</summary>
+    private List<string> AttachedServers()
+    {
+        var names = new List<string>();
+        if (_chatServer is { State: KeeperState.Up, Server.Owned: false }) names.Add("채팅 서버");
+        if (_dashServer is { State: KeeperState.Up, Server.Owned: false }) names.Add("대시보드");
+        return names;
+    }
+
+    /// <summary>앱을 끄면 멈출 일. 채팅 서버를 이 앱이 띄우지 않았으면 없음, 모르면 null.</summary>
+    private RunningWork? WorkToStop() => OwnsChatServer ? ReadRunning() : new RunningWork(0, 0);
 
     /// <summary>끄면 멈출 일. 2초 안에 답이 없거나 오류면 null (모름).</summary>
     private RunningWork? ReadRunning()

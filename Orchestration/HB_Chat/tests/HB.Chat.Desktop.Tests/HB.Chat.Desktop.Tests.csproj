@@ -7,6 +7,9 @@
     <!-- 펫 시트 읽기(WIC)를 시험하려면 앱과 같이 WPF 틀이 필요하다 -->
     <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
+    <!-- 게시된 서버 흉내의 재료 (RepoUpdateTests.Published). git 밖에서 빌드해도 커밋 자리가 있게 정해 둔다 -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <InformationalVersion>1.0.0+0123456789abcdef0123456789abcdef01234567</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
