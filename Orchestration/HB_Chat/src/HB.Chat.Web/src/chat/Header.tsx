@@ -58,12 +58,12 @@ export function Header(p: HeaderProps) {
           </div>
         )}
         {!p.gone && <button type="button" ref={p.dockButton} className={p.dockOpen ? "btn on dock-btn" : "btn dock-btn"} aria-expanded={p.dockOpen} onClick={p.onDock}>곁칸</button>}
+        {chat && <button type="button" className="btn" title="놀이방 — 작업을 집 안 캐릭터로 보는 따로 창" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")?.focus()}>놀이방</button>}
         {chat && (
           <Menu label="⋯" title="방 메뉴">
             <button type="button" onClick={() => setRenaming(true)}>이름 바꾸기</button>
             {!chat.codex && <button type="button" title="이 방 대화를 이어받는 새 방 (새 방에 첫 말을 보낼 때 그때까지의 대화가 복사됨)" onClick={fork}>방 복제 (갈래)</button>}
             <a href={roomUrl(room, "Export")} download>Markdown 내보내기</a>
-            <button type="button" title="작업을 집 안 캐릭터로 보는 따로 창" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")}>놀이방 열기</button>
             {chat.dashboard && <a href={chat.dashboard} target="_blank" rel="noopener" title="run_mode 실행 · 판정 엮임">대시보드 채팅방</a>}
             <a href={`/Room/${room}`}>지금 화면에서 열기</a>
             {chat.trashDays == null && <button type="button" onClick={trash}>휴지통으로</button>}

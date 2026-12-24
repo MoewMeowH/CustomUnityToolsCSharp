@@ -493,6 +493,58 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         page.AssertNoErrors();
     }
 
+    /// <summary>diff를 연 넓은 곁칸이 나란히 있어도 대화 칸은 480px 아래로 줄지 않는다. 1120px부터는 겹쳐 떠서 대화 칸 너비가 그대로다.</summary>
+    [ReactFact]
+    public async Task WideDock_KeepsChatWidth()
+    {
+        Repo(app);
+        var room = CommandRoom("긴 이름의 방 — 넓은 곁칸을 열어도 대화 칸이 눌리지 않는지 봅니다");
+        var other = CommandRoom("다른 방");
+        await using var page = await OpenChangesAsync(room);
+        Hub.Send(room.Id, "approve please");
+        Hub.Send(other.Id, "approve please"); // 머리글에 배지 둘
+        await page.WaitForAsync("document.querySelectorAll('.wait-badge').length === 2", "배지 둘", ChatPage.TurnWait);
+        await ClickAsync(page, "[data-change=\"f.txt\"]");
+        await page.WaitForAsync("document.querySelector('.dock-host.wide .dl.add')", "diff");
+        var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
+        const string box = "(s => Math.round(document.querySelector(s).getBoundingClientRect().width))";
+        const string ctrlB = "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', ctrlKey: true, bubbles: true }))";
+        var bad = new List<string>();
+        foreach (var hidden in new[] { false, true })
+        {
+            if (hidden) await page.EvalAsync(ctrlB);
+            await page.WaitForAsync($"(getComputedStyle(document.querySelector('.sidebar')).display === 'none') === {(hidden ? "true" : "false")}", "방 목록");
+            foreach (var width in new[] { 1920, 1500, 1440, 1361, 1360, 1280, 1121, 1120, 1000 })
+            {
+                await page.ResizeAsync(width, 800);
+                await page.WaitForAsync($"innerWidth === {width}", "너비");
+                if (width <= 1120)
+                {
+                    if (width < 1120) await ClickAsync(page, "[aria-label=\"곁칸 닫기\"]"); // 1120으로 좁아질 때는 저절로 닫힌다
+                    await page.WaitForAsync("document.querySelector('.dock-host').hidden", $"{width}: 닫힘");
+                    var closed = await page.EvalAsync<int>(box + "('.main')");
+                    await ClickAsync(page, ".dock-btn");
+                    await page.WaitForAsync("document.querySelector('.dock-host.wide .dl.add')?.offsetParent", $"{width}: 겹쳐 열림");
+                    Assert.Equal(closed, await page.EvalAsync<int>(box + "('.main')"));
+                }
+                var main = await page.EvalAsync<int>(box + "('.main')");
+                var dock = await page.EvalAsync<int>(box + "('.dock-host')");
+                var outside = await page.EvalAsync<string>("(() => { const m = document.querySelector('.main').getBoundingClientRect(); return [...document.querySelectorAll('.hdr > *, .acts .btn, .island-acts .btn')].filter(e => e.offsetParent)" +
+                    ".filter(e => { const r = e.getBoundingClientRect(); return r.left < m.left || r.right > m.right + 1; }).map(e => e.textContent).join('|'); })()");
+                var over = await page.EvalAsync<bool>("document.documentElement.scrollWidth > innerWidth || document.querySelector('.dock-host').getBoundingClientRect().right > innerWidth + 1");
+                if (main < 480 || dock < 380 || outside != "" || over) bad.Add($"{(hidden ? "목록 접음 " : "")}{width}: 대화 {main} · 곁칸 {dock} · 밖 [{outside}] · 넘침 {over}");
+                if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"wide-{width}{(hidden ? "-hidden" : "")}.png"));
+            }
+            await page.ResizeAsync(1440, 800);
+            await page.WaitForAsync("innerWidth === 1440", "되돌림");
+        }
+        await page.EvalAsync(ctrlB); // 접힘은 브라우저가 기억해 다른 시험에도 이어진다
+        Hub.Stop(room.Id);
+        Hub.Stop(other.Id);
+        Assert.True(bad.Count == 0, string.Join("\n", bad));
+        page.AssertNoErrors();
+    }
+
     /// <summary>너비마다 가로로 넘치지 않고 승인 단추 · 머리글 단추가 창 안에 있다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
     [ReactFact]
     public async Task Layout_FitsEveryWidth()

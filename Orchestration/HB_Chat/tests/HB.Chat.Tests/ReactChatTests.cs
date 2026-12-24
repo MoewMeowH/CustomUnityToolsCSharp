@@ -617,6 +617,12 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         ChatLines.Note(app, room, "백그라운드 작업 1개를 정리했습니다");
         await using var page = await OpenAsync(room);
         await ReactScreenTests.AssertCodeFontAsync(page, ".msg.conductor .body");
+        foreach (var (theme, size) in new[] { ("light", "14.5px"), ("dark", "14px") })
+        {
+            await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
+            foreach (var at in new[] { ".msg.user .body", ".msg.conductor .body p" })
+                Assert.Equal(size, await page.EvalAsync<string>($"getComputedStyle(document.querySelector('{at}')).fontSize"));
+        }
         await SendAsync(page, "sleep");
         await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
         await SendAsync(page, "다음에 할 말");
@@ -650,6 +656,9 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await using var page = await OpenAsync(room);
         await page.WaitForAsync("document.querySelector('.hdr .menu')", "방 메뉴");
         await page.EvalAsync("window.confirm = () => true");
+        await page.EvalAsync("window.open = (...a) => { window.opened = a.join(' '); return null; }");
+        await ClickAsync(page, ".hdr > .btn", "놀이방");
+        Assert.StartsWith($"/House/{room.Id} hb-house-{room.Id} ", await page.EvalAsync<string>("window.opened"));
         await page.EvalAsync("document.querySelector('.hdr-title').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
         await page.WaitForAsync("document.activeElement?.matches('.rename')", "이름 칸");
         await TypeAsync(page, ".rename", "새 이름");

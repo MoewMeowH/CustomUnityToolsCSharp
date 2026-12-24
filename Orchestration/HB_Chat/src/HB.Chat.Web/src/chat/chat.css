@@ -57,8 +57,9 @@
 .stream { white-space: pre-wrap; }
 
 .body { line-height: 1.65; }
+.msg .body { font-size: var(--chat-font-size); }
 .body > :first-child { margin-top: 0; } .body > :last-child { margin-bottom: 0; }
-.body h1 { font-size: 18px; } .body h2 { font-size: 16px; } .body h3, .body h4 { font-size: 14px; }
+.body h1 { font-size: 18px; } .body h2 { font-size: 16px; } .body h3, .body h4 { font-size: max(14px, 1em); }
 .body p, .body ul, .body ol { margin: 8px 0; } .body ul, .body ol { padding-left: 22px; }
 .body pre { position: relative; margin: 8px 0; padding: 10px 56px 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-code); overflow-x: auto; font: 12px/1.55 var(--mono); } .body pre code { font: inherit; }
 .body :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--bg-elevated); font: 12px var(--mono); }
