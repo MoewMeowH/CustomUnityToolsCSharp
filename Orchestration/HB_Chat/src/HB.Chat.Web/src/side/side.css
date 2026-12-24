@@ -2,8 +2,8 @@
 .dock-host { width: 400px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--bg-sidebar); border-left: 1px solid var(--border); }
 .dock-host.wide { width: min(760px, 52vw); }
 .dock-head { min-height: 52px; flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
-.dock-tabs { display: flex; flex-wrap: wrap; gap: 2px; }
-.dock-tabs button { position: relative; padding: 3px 7px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.dock-tabs { flex: 1; min-width: 0; display: flex; gap: 1px; overflow-x: auto; scrollbar-width: none; }
+.dock-tabs button { position: relative; flex: none; padding: 3px 5px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .dock-tabs button:hover { background: var(--bg-hover); }
 .dock-tabs button[aria-selected=true] { background: var(--bg-elevated); color: var(--accent); }
 .tab-dot { position: absolute; top: 2px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--ochre); }
@@ -55,7 +55,7 @@ button.f-row:hover { border-color: var(--accent); }
 .facts { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 5px 8px; margin: 0 0 12px; font-size: 12.5px; }
 .facts dt { color: var(--text-muted); } .facts dd { margin: 0; overflow-wrap: anywhere; }
 .memo pre, .md pre { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-code); font: 11.5px/1.5 var(--mono); }
-.memo pre { white-space: pre-wrap; overflow-wrap: anywhere; } .md pre { overflow-x: auto; }
+.memo pre { white-space: pre-wrap; overflow-wrap: anywhere; } .md pre { overflow-x: auto; } .md pre code { font: inherit; }
 
 .side-h { margin: 10px 0 4px; font-size: 13px; font-weight: 700; } summary.side-h { cursor: pointer; }
 .docs-group { margin-bottom: 10px; }

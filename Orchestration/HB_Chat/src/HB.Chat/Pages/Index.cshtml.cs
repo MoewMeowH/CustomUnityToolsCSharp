@@ -15,7 +15,7 @@ public sealed record SearchJson(IReadOnlyList<SearchHitJson> Hits, int Max, int 
 /// 방을 고르지 않은 첫 화면: 왼쪽 방 목록 + 오른쪽 새 방 만들기.
 /// ?handler=RoomList: 앱 전체 알림을 받은 화면이 목록 부분만 다시 받는다.
 /// </summary>
-public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options, CodexSettings codexSettings, UsageLimits limits,
+public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options, CodexSettings codexSettings, UsageLimits limits,
     WorktreeService worktrees, RoomRemover remover) : PageModel
 {
     /// <summary>Codex 모델 목록 (이 계정 — ~/.codex/models_cache.json). 비면 "Codex 기본"만.</summary>
@@ -58,9 +58,14 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
     public async Task<IActionResult> OnGetLimits()
     {
         Response.Headers.CacheControl = "no-store";
+        await WaitCodexAsync();
+        return Partial("_Limits");
+    }
+
+    private async Task WaitCodexAsync()
+    {
         try { await limits.RefreshCodexAsync().WaitAsync(LimitsWait, HttpContext.RequestAborted); }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { }
-        return Partial("_Limits");
     }
 
     public IActionResult OnGetRoomList(string? current)
@@ -98,11 +103,14 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         if (!RoomStore.IsRoomId(id)) return NotFound();
         try
         {
-            store.Update(id, r => r with { DeletedAt = null });
+            if (store.Update(id, r => r with { DeletedAt = null }) is null) Error = "이미 지워진 방입니다.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             Error = $"되살리지 못했습니다: {ex.Message}";
+        }
+        if (Error is not null)
+        {
             OnGet(trash: "1");
             return Page();
         }

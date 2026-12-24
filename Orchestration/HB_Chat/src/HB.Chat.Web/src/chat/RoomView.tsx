@@ -31,7 +31,7 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
   const [side, sideDispatch] = useReducer(sideLiveReducer, noSideLive);
   const [refresh, setRefresh] = useState(0); // 바뀌면 방 정보 · 명령 목록과 곁칸의 보이는 탭이 다시 받는다
   const { data: chat, error: chatError, setData: setChat, reload: reloadInfo } = useRoomJson<ChatJson>(room, "ChatJson", true, refresh);
-  const gone = missing && !chat; // 목록에 없어도 휴지통에 있는 방은 열린다
+  const gone = missing && !chat && !!chatError; // 목록에 없어도 휴지통에 있는 방 · 방금 만든 방은 열린다
   const [trust, setTrust] = useState(false); // '이 턴 동안 묻지 않기'가 켜져 있다
   const staleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const infoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -48,7 +48,7 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
     return () => store.close();
   }, [store, room]);
   // 없는 방의 SSE는 404라 다시 붙어도 소용없다 — 방 목록 알림만 받는다. 기록을 먼저 받고 붙어야 그 사이의 말이 빠지지 않는다
-  const connection = useLive(gone ? "/events" : ready ? `/events/${room}` : null, (ev: LiveEvent) => {
+  const connection = useLive(gone ? "/events" : ready && (chat || !missing) ? `/events/${room}` : null, (ev: LiveEvent) => {
     if (gone) { onRooms(); return; }
     if (ev.kind === "approval-done" && ev.text === "허용" && cards.some((c) => c.id === ev.approval?.id && c.approval?.plan)) patchChat({ planNext: { on: false } }); // 서버도 끈다
     dispatch({ type: "event", ev });
@@ -100,7 +100,7 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
   const waiting = cards.filter((c) => !c.done);
   const offscreen = useOffscreen(waiting);
   const showCard = () => document.querySelector(`[data-card="${(offscreen[0] ?? waiting[0])?.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  const title = row?.title ?? chat?.title ?? (missing ? "없는 방" : "…");
+  const title = row?.title ?? chat?.title ?? (gone ? "없는 방" : "…");
   useEffect(() => { document.title = `${waiting.length ? `(${waiting.length}) ` : ""}${title} · HB Chat`; }, [title, waiting.length]);
 
   const busy = useChat(store, (s) => s.busy);

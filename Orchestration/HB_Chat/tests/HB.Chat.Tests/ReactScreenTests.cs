@@ -183,6 +183,16 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         page.EvalAsync($"(() => {{ const e = document.querySelector({Js(selector)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, {Js(text)}); " +
                        "e.dispatchEvent(new Event('input', { bubbles: true })); })()");
 
+    /// <summary>코드 블록 속 code가 그 pre의 글꼴 · 크기 · 줄 간격을 그대로 쓰는지.</summary>
+    internal static async Task AssertCodeFontAsync(ChatPage page, string box)
+    {
+        await page.WaitForAsync($"document.querySelector('{box} pre code')", "코드 블록");
+        const string font = "(e => { const s = getComputedStyle(e); return [s.fontFamily, s.fontSize, s.lineHeight].join(' / '); })";
+        var pre = await page.EvalAsync<string>($"{font}(document.querySelector('{box} pre code').closest('pre'))");
+        Assert.Contains("JetBrains Mono", pre);
+        Assert.Equal(pre, await page.EvalAsync<string>($"{font}(document.querySelector('{box} pre code'))"));
+    }
+
     /// <summary>곁칸 탭 고르기 (고른 탭은 브라우저가 기억해 다른 시험에서도 이어진다).</summary>
     internal static async Task TabAsync(ChatPage page, string tab)
     {
@@ -208,7 +218,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         const string oldButtons = "[...document.querySelectorAll('#pane button')].some(b => b.textContent.trim() === '허용' && b.offsetParent)";
         await old.WaitForAsync(oldButtons, "옛 화면 카드");
         Assert.Equal("기다림 1", await page.EvalAsync<string>("document.querySelector('.wait-badge').textContent"));
-        await page.WaitForAsync("document.querySelector('.room.on .r-sub')?.textContent === '승인 기다림'", "방 목록 상태");
+        await page.WaitForAsync("document.querySelector('.room.on .r-state')?.textContent === '승인 기다림'", "방 목록 상태");
         await ClickAsync(page, ".acts .btn", "허용");
         await page.WaitForAsync(Done("승인 허용"), "끝난 줄");
         await old.WaitForAsync("!" + oldButtons, "옛 화면 카드 닫힘");
@@ -493,7 +503,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         Hub.Send(room.Id, "approve please");
         await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
         var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
-        foreach (var width in new[] { 1440, 1200, 1000, 760, 380 })
+        foreach (var width in new[] { 1440, 1280, 1200, 1000, 760, 380 })
         {
             await page.ResizeAsync(width, 800);
             await page.WaitForAsync($"innerWidth === {width} && !document.querySelector('.dock-host').hidden === {(width > 1120 ? "true" : "false")}", $"{width} 배치");

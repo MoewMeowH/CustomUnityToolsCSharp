@@ -616,6 +616,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
             ChatLines.Agent("fg", "Explore", "find files", 6), ChatLines.Result("fg", "[Subagent hand-back] x. The report follows:\n  찾은 파일 둘\nagentId: a1\n<usage>u</usage>", 7));
         ChatLines.Note(app, room, "백그라운드 작업 1개를 정리했습니다");
         await using var page = await OpenAsync(room);
+        await ReactScreenTests.AssertCodeFontAsync(page, ".msg.conductor .body");
         await SendAsync(page, "sleep");
         await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
         await SendAsync(page, "다음에 할 말");

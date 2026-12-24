@@ -27,6 +27,12 @@ public sealed partial class CliVersions(Func<string> dataFolder)
         public bool NeedsCheck => Seen is not null && (Seen != Checked || LastTest is { Passed: false } t && t.Version == Seen);
     }
 
+    /// <summary>방 목록 위 띠의 글 — 확인할 것이 없으면 null.</summary>
+    public static string? Banner(State cli) => !cli.NeedsCheck ? null
+        : cli.LastTest is { Passed: false } t && t.Version == cli.Seen
+            ? $"claude CLI {cli.Seen}: 카드 자가 시험 실패 — 설정에서 확인"
+            : $"claude CLI {cli.Checked ?? "?"} → {cli.Seen}: 카드를 아직 확인하지 않은 판 — 설정 › 카드 자가 시험";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     /// <summary>모든 인스턴스가 같은 잠금 (시험 · 실행이 따로 만들어도 같은 파일).</summary>

@@ -11,6 +11,9 @@ export const fullTime = (at: string) => `${shortTime(at)}:${two(new Date(at).get
 /** "09:05" */
 export const clock = (at: string) => shortTime(at).slice(6);
 
+/** 방 목록의 시각: 오늘이면 "09:05", 아니면 "12-24". */
+export const listTime = (at: string) => (new Date(at).toDateString() === new Date().toDateString() ? clock(at) : shortTime(at).slice(0, 5));
+
 export const longTime = (at: string) => `${new Date(at).getFullYear()}-${shortTime(at)}`;
 
 const oneDigit = (n: number) => String(Math.round(n * 10) / 10);

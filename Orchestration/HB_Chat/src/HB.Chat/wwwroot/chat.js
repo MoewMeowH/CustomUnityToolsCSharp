@@ -262,6 +262,7 @@
         room = null;
         pane.innerHTML = html; // 같은 출처, Razor 인코딩 · SafeMarkdown으로 만든 HTML (스크립트 없음)
         if (push) history.pushState(null, "", "/Room/" + id);
+        document.getElementById("v2-link")?.setAttribute("href", "/v2/room/" + id);
         app.classList.add("in-room");
         markActive(id);
         const root = pane.querySelector(".room");

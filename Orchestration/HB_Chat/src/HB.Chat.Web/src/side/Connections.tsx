@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ConnectionJson, ConnectionsJson } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { shortTime } from "../shared/format";
+import { unityRule } from "../shared/rules";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "./live";
 import type { TabProps } from "./Runs";
@@ -112,7 +113,7 @@ function State({ c, statusAt }: { c: ConnectionJson; statusAt: string | null }) 
 
 function Unity({ data, busy, onPick }: { data: ConnectionsJson; busy: boolean; onPick: (project: string) => void }) {
   if (data.codex) return <p className="muted note">Codex 방은 Unity 프로젝트를 연결하지 않습니다 — Claude 방을 쓰세요.</p>;
-  const why = data.unity ? null : !data.runsCommands ? "명령 방에서만 연결합니다." : data.unityProjects.length === 0 ? "설정 화면에서 Unity 프로젝트를 먼저 더하세요." : null;
+  const why = data.unity ? null : !data.runsCommands ? "명령 · 앱 단계 방에서만 연결합니다." : data.unityProjects.length === 0 ? "설정 화면에서 Unity 프로젝트를 먼저 더하세요." : null;
   return (
     <div className="side-form">
       {why ? <p className="muted note"><b>Unity 프로젝트</b> — {why}</p> : (
@@ -123,7 +124,7 @@ function Unity({ data, busy, onPick }: { data: ConnectionsJson; busy: boolean; o
               {data.unityProjects.map((u) => <option key={u.value} value={u.value} disabled={u.disabled}>{u.label}</option>)}
             </select>
           </label>
-          <p className="muted note">연결하면 지휘자가 열린 에디터를 묻지 않고 조작합니다 (씬 · 에셋 편집 · 빌드 · 패키지 포함). C# 코드 실행(script_eval · script_run)도 묻지 않고 돌며, 편집 금지 경로도 막지 못합니다. capture 그림(게임 · 씬 · 에디터 창)은 대화 기록에 남습니다.</p>
+          <p className="muted note">{unityRule} C# 코드가 쓰는 파일은 편집 금지 경로도 막지 못합니다. capture 그림(게임 · 씬 · 에디터 창)은 대화 기록에 남습니다.</p>
         </>
       )}
     </div>

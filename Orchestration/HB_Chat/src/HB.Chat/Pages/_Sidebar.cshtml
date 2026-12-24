@@ -1,4 +1,5 @@
 @model SidebarView
+@inject IWebHostEnvironment Env
 @*
     왼쪽 방 목록 칸. 목록 부분(_RoomList)은 목록 신호를 받으면 화면이 ?handler=RoomList로 다시 받는다.
     검색칸에 글을 쓰면 목록 대신 검색 결과(_SearchResults)를 보인다. 아래: 휴지통 · 회사 모드(브라우저 저장 — 사용자 결정).
@@ -19,6 +20,10 @@
         @* 아이콘 + 짧은 글 (4차 D3), 회사 모드는 토글 스위치 (체크 상자 그대로 — 화면 스크립트 · 키보드 동작은 같음) *@
         <a href="/?trash=1" id="trash-link" class="icon-link" title="휴지통 (30일 뒤 지움)">@Icons.Svg("trash") 휴지통 <span class="count" id="trash-count">@Model.TrashCount</span></a>
         <a href="/Settings" id="settings-link" class="icon-link" title="작업 폴더 · 방 이름 · 프로필">@Icons.Svg("settings") 설정</a>
+        @if (ReactScreen.Built(Env))
+        {
+            <a href="@(Model.CurrentId is { } open ? $"/v2/room/{open}" : "/v2")" id="v2-link" class="icon-link" title="같은 방 · 같은 기능을 새 모양으로 (시험판)">@Icons.Svg("open") 새 화면</a>
+        }
         <label class="switch" title="지휘자 표정 · 스티커를 숨깁니다 (이 브라우저에만 저장)"><input type="checkbox" id="company" role="switch" /><span class="track"></span> 회사 모드</label>
     </div>
 </aside>

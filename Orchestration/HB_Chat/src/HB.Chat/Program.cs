@@ -296,7 +296,8 @@ app.Use(async (ctx, next) =>
         {
             // 프로필은 양식 POST라 브라우저가 응답 화면으로 옮겨 간다 — 글 대신 설정 화면으로 돌려보내 오류 한 줄 (4차 B2: 글자가 깨져 보였음).
             // 첨부는 화면 스크립트(fetch)가 받으므로 글 그대로, 문자 집합을 붙인다.
-            if (string.Equals(handler, "Profile", StringComparison.OrdinalIgnoreCase))
+            // React 화면은 fetch로 올리니 첨부처럼 글로 답한다.
+            if (string.Equals(handler, "Profile", StringComparison.OrdinalIgnoreCase) && !JsonPosts.Wanted(ctx.Request))
             {
                 ctx.Response.StatusCode = StatusCodes.Status303SeeOther;
                 ctx.Response.Headers.Location = "/Settings?fail=image-size";

@@ -240,11 +240,13 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         Directory.CreateDirectory(Path.Combine(docs, "plans"));
         Directory.CreateDirectory(Path.Combine(docs, "worklog"));
         File.WriteAllText(Path.Combine(docs, "plans", "2026-01-02_일감.md"), "# 일감 계획\n\n[끝으로](#the-end)\n\n" + string.Concat(Enumerable.Repeat("줄\n\n", 100)) + "## The end\n");
-        File.WriteAllText(Path.Combine(docs, "worklog", "2026-01-02_일감.md"), "# 일감 로그\n\n[계획](../plans/2026-01-02_일감.md) <script>window.bad = 1</script> [위험](javascript:alert(1))\n");
+        File.WriteAllText(Path.Combine(docs, "worklog", "2026-01-02_일감.md"), "# 일감 로그\n\n[계획](../plans/2026-01-02_일감.md) <script>window.bad = 1</script> [위험](javascript:alert(1))\n\n한 줄 `code`\n\n```cs\nvar 글 = \"가나다\";\n```\n");
         await using var page = await OpenAsync(app.Room("문서"), "docs");
         await page.WaitForAsync("document.querySelector('.docs-folder[open] [data-doc$=\"plans/2026-01-02_일감.md\"]')", "문서 목록");
         await ClickAsync(page, "[data-doc$=\"worklog/2026-01-02_일감.md\"]");
         await page.WaitForAsync("document.querySelector('.md h1')?.textContent === '일감 로그' && document.querySelector('.dock-host.wide')", "로그 본문");
+        await ReactScreenTests.AssertCodeFontAsync(page, ".md");
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "docs-code.png"));
         await ClickAsync(page, ".md a", "계획");
         await page.WaitForAsync("document.querySelector('.md h1')?.textContent === '일감 계획'", "링크로 연 계획서");
         await ClickAsync(page, ".md a", "끝으로");
