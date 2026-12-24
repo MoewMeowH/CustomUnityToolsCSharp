@@ -39,7 +39,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `Chat:ClaudeProjectsDir` | (비움 = `~/.claude/projects`) | 세션 기록을 읽는 곳 |
 | `Chat:Workspaces` | — | 방에서 고를 작업 폴더 (`이름: 경로`). 설정 화면에서도 더함 |
 | `Chat:Models` · `Chat:DefaultModel` | `opus` · `sonnet` · `haiku` / `opus` | 고를 수 있는 모델 |
-| `Chat:AutoCompactWindow` | `233000` | Claude 방의 자동 압축 창(토큰, `claude --autocompact`). 실제 압축은 약 3.3만 아래(약 20만)에서 걸린다. `0`이면 CLI 기본값, 그 밖은 100000 이상 |
+| `Chat:AutoCompactWindow` | `283000` | Claude 방의 자동 압축 창(토큰, `claude --autocompact`). 실제 압축은 약 3.3만 아래(약 25만)에서 걸린다. `0`이면 CLI 기본값, 그 밖은 100000 이상 |
 | `Chat:McpServer` | `hb-orchestration` | 외부 에이전트 말풍선 · 모델 선택 카드에 쓰는 MCP 서버 이름 |
 | `Chat:DashboardUrl` | `http://localhost:5280` | 대시보드 주소 (데스크톱 앱 탭 · 링크) |
 | `Chat:StickerSettingsDir` | 대시보드 폴더 | 스티커 설정을 읽을 곳 (상대 경로 = 앱 폴더 기준) |
