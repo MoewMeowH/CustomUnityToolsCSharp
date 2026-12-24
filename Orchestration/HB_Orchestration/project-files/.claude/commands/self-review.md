@@ -1,19 +1,19 @@
 ---
-description: Claude 지휘자와 검토형 리뷰어(기본 Codex 리뷰 sub_* — 코드 · perf · security · direction, 서브에이전트는 sub로 고르거나 한도 소진 때)가 독립적으로 리뷰한 뒤 결과를 종합한다
+description: Claude 지휘자와 검토형 리뷰어(기본 Codex 리뷰 sub_main — 코드 · perf · security · direction, 서브에이전트는 sub로 고르거나 한도 소진 때)가 독립적으로 리뷰한 뒤 결과를 종합한다
 argument-hint: [sub] [perf|security|direction|trace] [파일/커밋 범위 또는 계획서 · 지시서, 비우면 현재 미커밋 변경]
 disable-model-invocation: true
 ---
 
 인자: $ARGUMENTS
 - 관점: 첫 단어(또는 `sub` 다음 단어)가 관점이면 그 리뷰어, 아니면 코드 리뷰.
-  - (없음) → 모드 `sub_self` / 서브에이전트 **self-reviewer** (코드 리뷰)
-  - `perf` → `sub_perf` / **perf-reviewer** (실행 비용·할당·동기화·규모 증가만)
-  - `security` → `sub_security` / **security-reviewer** (입력 검증·경로·비밀 값·외부 전송·검사 우회·fail-closed만)
-  - `direction` → `sub_direction` / **direction-reviewer** (요청 원문과 계획서의 방향만) — **`.claude/commands/review-direction.md`를 읽고** 거기서 바뀌는 단계를 따른다
+  - (없음) → `sub_main`(self) / 서브에이전트 **self-reviewer** (코드 리뷰)
+  - `perf` → `sub_main`(perf) / **perf-reviewer** (실행 비용·할당·동기화·규모 증가만)
+  - `security` → `sub_main`(security) / **security-reviewer** (입력 검증·경로·비밀 값·외부 전송·검사 우회·fail-closed만)
+  - `direction` → `sub_main`(direction) / **direction-reviewer** (요청 원문과 계획서의 방향만) — **`.claude/commands/review-direction.md`를 읽고** 거기서 바뀌는 단계를 따른다
   - `trace <지시서 경로>` → 지시서 대조. **`.claude/commands/review-trace.md`를 읽고** 그 절차로 한다 (아래 단계 대신)
-- **기본은 Codex 리뷰**(`sub_*` — Codex CLI 읽기 전용, ChatGPT 구독 한도를 씀). 첫 단어가 `sub`이면 서브에이전트. 아래 "리뷰어"는 고른 쪽이다.
+- **기본은 Codex 리뷰**(`sub_main` — Codex CLI 읽기 전용, ChatGPT 구독 한도를 씀). 첫 단어가 `sub`이면 서브에이전트. 아래 "리뷰어"는 고른 쪽이다.
 - 나머지가 대상. 비어 있으면 `git diff HEAD`의 미커밋 변경.
-- 외부 리뷰 모드(`review_*`)는 부르지 않는다. 외부 시선까지 필요하면 `/cross-review` — `sub_*`도 Codex라 외부 `review_main`과 같은 모델이므로, 그 명령에서는 서브에이전트가 기본이다.
+- 외부 리뷰 모드(`review_main`)는 부르지 않는다. 외부 시선까지 필요하면 `/cross-review` — `sub_main`도 Codex라 `review_main`과 같은 모델이므로, 그 명령에서는 서브에이전트가 기본이다.
 
 1. 대상 diff와 변경 의도를 파악한다. 의도가 불분명하면 커밋 메시지·주변 코드로 추론하고, 그래도 모르면 한 줄로 질문한다. / diff가 없으면(기존 코드 점검) 변경 의도 대신 "이 코드의 역할과 점검 목적"을 쓴다.
 2. **자체 검토** — 순서를 바꾸지 않는다.
@@ -44,16 +44,16 @@ disable-model-invocation: true
 
 ## Codex 리뷰
 
-2-3에서 `run_mode("sub_*", input, context, reason)`으로 부른다 (`/mode` "run_mode 공통 규칙").
+2-3에서 `run_mode("sub_main", kind, input, context, reason)`으로 부른다 — `kind`는 위 관점, 코드 리뷰면 `self` (`/mode` "run_mode 공통 규칙").
 - context: 준비 명령이 낸 diff 항목(변경이면 첫 항목) + 대상 파일 (범위 = 검토의 중심).
-- `sub_self` · `sub_perf` · `sub_security`는 서버가 저장소 추적 파일 사본을 작업 폴더에 깔고 Codex가 정의 · 호출부 · 설정 · 시험을 직접 찾는다. 지휘자 지시 · 규칙 · 계획서는 사본에서 빠지므로 그런 파일을 고친 변경이면 그 파일도 context로 넘긴다 (빠지면 결과 끝에 `(사본에서 뺀 변경 파일: …)`이 붙는다). `sub_direction`은 context 파일만 받는다.
+- self · perf · security는 서버가 저장소 추적 파일 사본을 작업 폴더에 깔고 Codex가 정의 · 호출부 · 설정 · 시험을 직접 찾는다. 지휘자 지시 · 규칙 · 계획서는 사본에서 빠지므로 그런 파일을 고친 변경이면 그 파일도 context로 넘긴다 (빠지면 결과 끝에 `(사본에서 뺀 변경 파일: …)`이 붙는다). direction은 context 파일만 받는다.
 - 결과 끝에 `(저장소 사본 없음: …)`이 붙으면 고른 파일만 본 것이니 종합에서 알리고, 판단에 필요한 파일을 context에 넉넉히 넣어 다시 부를지 정한다.
 - 읽은 내용은 외부(OpenAI)로 나가므로 비밀이 든 파일은 context에 넣지 않는다. 지침 파일은 서버가 시스템 프롬프트에 붙인다.
 - 결과가 **`[실패] Quota`**(Codex 한도 소진 — 최근 1시간 안에 Quota였으면 서버가 호출 없이 바로 돌려줌)면 **묻지 않고** 같은 대상 · 같은 내용을 서브에이전트로 다시 한다: 2-1은 이미 저장했으니 고치지 않고, 준비 명령을 `<주제>-sub --sub <서브에이전트>`에 처음과 같은 범위 옵션(`--path` · `--range` · `--base` · `--root`)을 붙여 다시 돌려(기존 코드 점검이었으면 `--no-diff`로, direction은 다시 돌리지 않고 이미 만든 폴더로) 2-3부터 한 뒤 4는 `selfReview`로 기록한다. 결과 보고 · 작업 로그에 "한도 소진으로 서브에이전트 사용"을 적는다. 그 밖의 `[실패]`는 한 줄로 알리고 서브에이전트로 다시 할지 묻는다.
 
 ## 리뷰 고르기 (지휘자가 사용자에게 물을 때)
 
-* 선택지: `/self-review`(지휘자 + Codex 리뷰, 저장소 사본에서 직접 찾음) · `/self-review sub`(서브에이전트가 저장소 추적 사본에서 직접 찾음 — Claude 구독 사용량) · `/cross-review`(+ 외부 `review_main`, 중요한 변경은 `/cross-review high` = `review_high`) · 리뷰 없음. 변경 성격(단순 이동·이름 변경·문서·테스트만 / 비용 계산·보안·직렬화·스레딩 같은 위험 영역)을 한 줄로 보이고 추천을 붙인다.
+* 선택지: `/self-review`(지휘자 + Codex 리뷰, 저장소 사본에서 직접 찾음) · `/self-review sub`(서브에이전트가 저장소 추적 사본에서 직접 찾음 — Claude 구독 사용량) · `/cross-review`(+ 외부 `review_main`, 중요한 변경은 `/cross-review high` = 다른 회사 검토자도 동시에) · 리뷰 없음. 변경 성격(단순 이동·이름 변경·문서·테스트만 / 비용 계산·보안·직렬화·스레딩 같은 위험 영역)을 한 줄로 보이고 추천을 붙인다.
 * 중요도에 따른 추천: 작은 · 한곳 변경은 `/self-review`, 여러 파일 · 프로젝트에 걸치거나 호출부 · 설정까지 따라가야 하는 변경(구조 · 상태 · 경로 · 설정 해석)은 `/self-review sub`, 위험 영역 · 되돌리기 어려운 변경은 `/cross-review`.
 * 계획서를 쓴 뒤 승인 전에는 `/self-review direction`을 **제안만** 한다 (자동으로 부르지 않음).
 * 사용자가 직접 짠 코드(`/work-order human` 방향서 = `구현: 사용자` 계획서): 결함 리뷰는 위와 같이 고르고(지시서는 넣지 않음), 요구 사항 대조는 `/self-review trace <지시서>`로 따로 제안한다. 며칠 지난 작업의 `/cross-review`는 reason에 `[plan:<계획서 파일>]`.

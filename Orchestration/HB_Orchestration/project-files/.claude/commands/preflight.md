@@ -16,7 +16,7 @@ disable-model-invocation: true
 | 상황 | 쓸 것 |
 |---|---|
 | 작은 변경, 한 파일 안의 수정 | `/self-review` (위험 영역이면 `/cross-review`) |
-| 성능만 보고 싶을 때 (핫패스, 할당, 동기화) | `perf_main` (sol, 기본) / `perf_high` (sol · neon(agy) 동시, 중요한 핫패스·다른 회사 시선) |
+| 성능만 보고 싶을 때 (핫패스, 할당, 동기화) | `review_main`(perf) (sol. 중요한 핫패스·다른 회사 시선이면 `second: true` — neon(agy)도 동시) |
 | 설계 방향 하나만 비판받고 싶을 때 | `design_lite` |
 | 여러 파일·구조를 바꾸는 큰 작업, 되돌리기 비싼 작업 | **이 명령** |
 
@@ -45,7 +45,7 @@ disable-model-invocation: true
 - 이미지(도우미가 뽑은 것 포함)·pdf·docx는 지휘자가 직접 읽고, 판단에 필요한 내용만 요약해 `attachments/<파일 이름>_요약.md`로 저장해 붙인다. 열어 보지 못한 것은 못 봤다고 적는다.
   - 이미지를 검토자에게도 직접 보여야 하면 `/image-prep` 절차(collect → 사용자 정리 → shrink → `images`)를 따른다.
 - 첨부 요약 파일은 P1, P3, P5에 붙인다 (요청 원문의 일부로 본다). P3는 최종 수정안을 쓰므로 첨부의 사양을 봐야 한다. P2는 P1 지적을 판정만 하므로 붙이지 않는다.
-- `perf_*` 단독 모드에도 같은 규칙을 쓴다.
+- 성능 리뷰(`review_main`(perf))만 부를 때도 같은 규칙을 쓴다.
 
 ## P0 — 정책 질문 (모드 없음)
 

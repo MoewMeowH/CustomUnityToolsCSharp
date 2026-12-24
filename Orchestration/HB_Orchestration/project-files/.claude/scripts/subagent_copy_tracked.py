@@ -28,8 +28,8 @@ MAX_FILES = 20_000
 MAX_TOTAL = 64_000_000
 MAX_FILE = 2_000_000
 
-# 독립성 · 지시: 이름 (대소문자 무시)
-SKIP_NAMES = {'claude.md', 'claude.local.md', 'mistakes.md', 'project.md', 'project_direction.md', 'agents.md', 'agents.override.md',
+# 독립성 · 지시: 이름 (대소문자 무시). AGENTS.md는 대문자만 — agents.md는 설명서 이름으로도 쓴다 (manual/agents.md)
+SKIP_NAMES = {'claude.md', 'claude.local.md', 'mistakes.md', 'project.md', 'project_direction.md', 'agents.override.md',
               'rules.src.md'}  # CLAUDE.md · AGENTS.md의 원본
 # 독립성 · 지시: 경로 조각 (폴더 이름)
 SKIP_DIRS = {'.claude', '.codex', '.agents', '.git', 'review_tmp', 'subagent_in'}
@@ -126,7 +126,7 @@ def is_unity(files):
 def skip_reason(rel, mode, in_diff):
     """이름으로 정하는 빼는 이유 (None이면 넣는다). rel은 '/' 구분 상대 경로."""
     parts = rel.split('/')
-    if parts[-1].lower() in SKIP_NAMES or any(p.lower() in SKIP_DIRS for p in parts[:-1]) or SKIP_DOCS.search(rel):
+    if parts[-1] == 'AGENTS.md' or parts[-1].lower() in SKIP_NAMES or any(p.lower() in SKIP_DIRS for p in parts[:-1]) or SKIP_DOCS.search(rel):
         return '독립성'
     if SECRET.search(rel) or ':' in rel:
         return '비밀 · 이름'

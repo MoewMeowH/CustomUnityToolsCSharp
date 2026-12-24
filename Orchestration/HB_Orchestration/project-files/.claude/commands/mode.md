@@ -1,20 +1,20 @@
 ---
-description: 외부 에이전트 모드를 실행한다 (design_main, research_main, parallel_main 등). `run_mode`를 부르기 전에 읽는다. crash_main · research_main · design_high · work_main · perf_* 절차와 에이전트(모델) 교체는 옆 파일 mode-steps.md
-argument-hint: <모드 이름> <요청>
+description: 외부 에이전트 모드를 실행한다 (design_main, research_main 등). `run_mode`를 부르기 전에 읽는다. crash_main · research_main · design_high · work_main · 성능 리뷰 절차와 에이전트(모델) 교체는 옆 파일 mode-steps.md
+argument-hint: <모드 이름> [종류] [second] <요청>
 ---
 
 인자: $ARGUMENTS
-- 첫 단어가 모드 이름, 나머지가 요청. 모드 이름이 없거나 모르는 이름이면 `list_modes`로 확인해 보여주고 멈춘다.
+- 첫 단어가 모드 이름, 나머지가 요청. `review_main` · `sub_main`이면 그 뒤의 종류(code · perf, self · perf · security · direction)는 `kind`로, `second`는 `second: true`로 넘긴다 (예: `/mode review_main perf second <요청>`).
+- 합치기 전 이름이면 새 이름으로 바꿔 부르고 한 줄로 알린다: `review_high` = `review_main` second · `perf_main` = `review_main` perf · `perf_high` = `review_main` perf second · `sub_<종류>` = `sub_main` <종류>.
+- 모드 이름이 없거나 모르는 이름이면 `list_modes`로 확인해 보여주고 멈춘다.
 
 1. 요청에 필요한 자료를 모은다. CLAUDE.md "input — 독립성"과 아래 "run_mode 공통 규칙"대로 최소한만.
-   - **`research_main` · `crash_main` · `design_high` · `work_main` · `perf_*`이거나 에이전트(모델)를 바꾸면 `.claude/commands/mode-steps.md`의 해당 절을 읽고 따른다.**
-   - `parallel_main`이면 작업 명세를 구체적으로 쓴다 (입출력, 제약, 대상 파일의 관련 부분).
+   - **`research_main` · `crash_main` · `design_high` · `work_main` · 성능 리뷰(`review_main`(perf))이거나 에이전트(모델)를 바꾸면 `.claude/commands/mode-steps.md`의 해당 절을 읽고 따른다.**
 2. 네 판단이 필요한 모드(design_* 등)면 너의 의견을 먼저 정리해두되 input에는 넣지 않는다.
 3. `run_mode` 실행. `reason`에 부른 이유 한 줄. `[ownReview 필수]` 모드면 2에서 정리한 너의 의견 원문을 `ownReview`에 넣는다.
 4. 결과 정리:
    - design_*: 반론과 검증 결과를 반영해 최종 권고와 이유
    - research_main: 채택 후보와 다음 행동
-   - parallel_main: 두 구현의 차이와 장단점, 어느 쪽(또는 조합)을 적용할지 제안 → 승인하면 네가 적용
 
 ## run_mode 공통 규칙
 
@@ -62,7 +62,7 @@ argument-hint: <모드 이름> <요청>
    * 결과 끝의 `겹침 후보`는 위치만 가까운 것이다. 같은 문제인지 확인해 같으면 한 판정에 `findingIds`로 묶고, 다르면 따로 남긴다.
    * 결과에 `[경고] 구조화 출력 해석 실패`가 있으면 원문을 잘라 `steps`로 남긴다.
 6. **자료 요청 처리** — 결과의 `자료 요청 1-N1: …`은 빠뜨리지 않는다.
-   * 판단에 필요하면 로컬에서 찾아(Grep·Read) 보낼 범위를 고르고 `run_mode`의 `followUp`(`{runId, step, requests}`)으로 같은 에이전트에게 1회 다시 묻는다. 찾은 코드는 `context`, 설명·보내지 않는 이유는 `input`. 실행마다 1회다. 결과는 같은 runId의 새 단계 번호다.
+   * 판단에 필요하면 로컬에서 찾아(Grep·Read) 보낼 범위를 고르고 `run_mode`의 `followUp`(`{runId, step, requests}`)으로 같은 에이전트에게 1회 다시 묻는다. 찾은 코드는 `context`, 설명·보내지 않는 이유는 `input`. `kind` · `second`는 넣지 않는다 (서버가 원래 실행의 것을 쓰고, 넣으면 거절한다). 실행마다 1회다. 결과는 같은 runId의 새 단계 번호다.
    * 사내 코드·비밀처럼 보내면 안 되는 것, 판단에 필요 없는 것은 보내지 않는다. **범위를 줄였거나 보내지 않은 요청이 있으면 종합에서 사용자에게 그 사실과 이유를 알린다.**
    * `record_verdicts`에 `findingIds: ["1-N1"]`(요청 ID)로 처리를 남긴다 — `findingKey`에만 넣으면 지적으로 검사돼 거절된다: `supplied`(보충) · `declined`(보내지 않음, `reason` 필수) · `deferred`. 지적 판정과 섞지 않는다 (채택률에 들어가지 않음). followUp으로 보낸 요청은 기록하지 않아도 보충으로 센다.
    * followUp 결과는 원래 지적을 다시 쓴 전체본이다. **판정은 보충 단계의 지적으로 하고**, 원래 단계의 같은 지적은 `duplicate`로 남긴다 (결과 끝 `겹침 후보`를 본다). 보충 단계가 새로 낸 요청은 다시 보충할 수 없다 — 필요하면 새 `run_mode`.
@@ -80,4 +80,4 @@ argument-hint: <모드 이름> <요청>
 
 `[실패] Quota`(구독 한도 소진) 뒤에는 바로 재실행하지 않는다. 대체 에이전트는 없다 (API 에이전트는 두지 않는다).
 * Codex 단계(review_main · design · preflight 등 sol 자리): 사용자에게 알리고, 한도가 초기화된 뒤에 다시 부른다. 일괄 실행(골든 반복 등)은 가장 작은 호출 1회로 정상인지 확인한 다음에 한다.
-* `sub_*`(Codex 리뷰)는 묻지 않고 서브에이전트로 대신한다 (`/self-review` "Codex 리뷰"). 서버가 Quota 뒤 1시간 동안은 호출 없이 `[실패] Quota (최근)`를 돌려주고, 그 뒤 첫 리뷰가 확인 호출이 된다.
+* `sub_main`(Codex 리뷰)은 묻지 않고 서브에이전트로 대신한다 (`/self-review` "Codex 리뷰"). 서버가 Quota 뒤 1시간 동안은 호출 없이 `[실패] Quota (최근)`를 돌려주고, 그 뒤 첫 리뷰가 확인 호출이 된다.

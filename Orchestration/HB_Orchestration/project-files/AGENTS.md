@@ -16,26 +16,27 @@ aimem 도구(memory_recall · memory_record …)가 붙어 있을 때만:
 ## 외부 에이전트 (hb-orchestration MCP)
 
 너는 지휘자다. 외부 에이전트(GPT · Gemini)는 `run_mode`로만 부른다.
-모드 이름은 `{종류}_{등급}`(lite · main · high — high는 비싸거나 두 회사 동시), 단계 모드는 `{종류}_{단계}`다. 모를 때만 `list_modes`를 부른다.
-**`run_mode`를 부르기 전에 `.claude/commands/mode.md`의 "run_mode 공통 규칙"을 읽는다**. `design_high` · `research_main` · `crash_main` · `work_main` · `perf_*`와 모델 교체(사용자가 명시적으로 요청했을 때만)는 `.claude/commands/mode-steps.md`의 해당 절도.
+모드 이름은 `{종류}_{등급}`(lite · main · high), 단계 모드는 `{종류}_{단계}`다. 모를 때만 `list_modes`를 부른다.
+리뷰 모드는 둘이다 — 외부 리뷰 `review_main`, Codex 리뷰 `sub_main`. 관점은 인자 `kind`로 고른다: `review_main`은 code(기본) · perf, `sub_main`은 self(기본) · perf · security · direction. `review_main`에 `second=true`를 넣으면 다른 회사 검토자(neon)도 동시에 돈다. 규칙과 명령 파일에서 `review_main`(perf)처럼 괄호 안은 `kind`다.
+**`run_mode`를 부르기 전에 `.claude/commands/mode.md`의 "run_mode 공통 규칙"을 읽는다**. `design_high` · `research_main` · `crash_main` · `work_main` · `review_main`(perf)과 모델 교체(사용자가 명시적으로 요청했을 때만)는 `.claude/commands/mode-steps.md`의 해당 절도.
 
 ### 언제 부르나 — 기본은 부르지 않는다
 
-* 리뷰: 50줄 이상 변경, 스레딩/비동기/메모리 관련 변경, 사용자가 교차 리뷰를 요청했을 때 — **자동으로 부르지 않고 사용자에게 묻는다**. 선택지 · 추천은 `.claude/commands/self-review.md`의 "리뷰 고르기"를 읽고 보인다. `review_*` 모드는 사용자가 교차 리뷰를 골랐을 때 `.claude/commands/cross-review.md` 절차로만 부른다.
-* 서브에이전트 선택지(`/self-review sub`)는 없다. 명령 파일이 서브에이전트를 부르라는 자리는 이렇게 바꿔 읽는다: 교차 리뷰의 자체 검토는 "Codex 갈래", `perf_*`의 ownReview는 `sub_perf`, 웹 수집(`research_main` · `crash_main`)은 직접. `sub_*`가 `[실패] Quota`면 대신할 것이 없으니 사용자에게 알린다.
-* 설계 결정(두 가지 이상 방식 중 선택)은 `design_*`, 핫패스 · 할당 · 동기화가 걸린 변경은 `perf_*`. 등급은 무게대로 — `high`는 되돌리기 어려운 것 · 사용자가 명시적으로 요청한 것만.
-* 사용자가 요청했을 때만: `research_main`(기능 · 도구 조사) · `crash_main`(크래시 조사, 마무리 `crash_check`) · `parallel_main`.
+* 리뷰: 50줄 이상 변경, 스레딩/비동기/메모리 관련 변경, 사용자가 교차 리뷰를 요청했을 때 — **자동으로 부르지 않고 사용자에게 묻는다**. 선택지 · 추천은 `.claude/commands/self-review.md`의 "리뷰 고르기"를 읽고 보인다. `review_main`(code)은 사용자가 교차 리뷰를 골랐을 때 `.claude/commands/cross-review.md` 절차로만 부른다.
+* 서브에이전트 선택지(`/self-review sub`)는 없다. 명령 파일이 서브에이전트를 부르라는 자리는 이렇게 바꿔 읽는다: 교차 리뷰의 자체 검토는 "Codex 갈래", `review_main`(perf)의 ownReview는 `sub_main`(perf), 웹 수집(`research_main` · `crash_main`)은 직접. `sub_main`이 `[실패] Quota`면 대신할 것이 없으니 사용자에게 알린다.
+* 설계 결정(두 가지 이상 방식 중 선택)은 `design_*`, 핫패스 · 할당 · 동기화가 걸린 변경은 `review_main`(perf). `design_high`와 `second=true`는 되돌리기 어려운 것 · 사용자가 명시적으로 요청한 것만.
+* 사용자가 요청했을 때만: `research_main`(기능 · 도구 조사) · `crash_main`(크래시 조사, 마무리 `crash_check`).
 * HB_Chat Codex 방은 작업 모드(`work_main` · `work_revert`)를 쓰지 않는다.
 * 사소한 변경, 단순 질문에는 쓰지 않는다.
 
 ### input — 독립성
 
-외부 에이전트 · Codex 리뷰(`sub_*`)에게 가는 글 모두에 적용한다.
+외부 에이전트 · Codex 리뷰(`sub_main`)에게 가는 글 모두에 적용한다.
 * 너의 리뷰·결론·선호를 넣지 않는다. 목적, 의도, 제약, 자료만.
   * 검증 결과도 결론이다 — "시험 N개 통과 · 실측했다 · 안전하다 · 문제없다 · ~라서 괜찮다"를 넣지 않는다. 리뷰어가 코드에서 확인할 수 있는 사실은 쓰지 않는다 (확인은 리뷰어 일이다 — 넣으면 그 부분을 덜 의심한다).
   * 코드로 알 수 없는 실측값(외부 도구 버전 · 측정 수치)은 값만 쓰고 결론 문장을 붙이지 않는다 (예: "codex 0.165.0" O, "그래서 격리됨" X).
   * 의도는 "무엇을 바꾸려는지"만 — 사용자 결정은 원문 인용, "왜 맞는지"는 쓰지 않는다.
-  * 결함 리뷰(review_* · perf_* · sub_self · sub_perf · sub_security · 검토형 서브에이전트)에는 요청 · 계획서 원문을 넣지 않는다 — 넣으면 "계획대로인가"로 쏠린다. 원문 자료는 방향 리뷰(`sub_direction`)에만. 한 리뷰어에 둘 다 줘야 하면 input 첫 줄에 "코드 결함 찾기가 먼저, 원문은 결함인가 의도인가를 가를 때만 참고"를 쓴다.
+  * 결함 리뷰(`review_main` · direction이 아닌 `sub_main` · 검토형 서브에이전트)에는 요청 · 계획서 원문을 넣지 않는다 — 넣으면 "계획대로인가"로 쏠린다. 원문 자료는 방향 리뷰(`sub_main`(direction))에만. 한 리뷰어에 둘 다 줘야 하면 input 첫 줄에 "코드 결함 찾기가 먼저, 원문은 결함인가 의도인가를 가를 때만 참고"를 쓴다.
 * **diff는 파일로**: 리뷰 대상이 변경(diff)이면 `python -I .claude/scripts/review_prep.py <주제>`가 만든 `review_tmp/<날짜>_<주제>.diff`를 `context` **첫 항목**(파일 전체 범위)으로 넘긴다 — 인덱스를 건드려 손으로 만들지 않는다. input에 diff 본문을 다시 쓰지 않는다. 리뷰가 끝나면 지운다.
 * 너의 리뷰는 결과를 보기 전에 먼저 완성한다. 외부 에이전트 결과를 판정 · 승인으로 쓰지 않는다.
 
@@ -63,7 +64,7 @@ aimem 도구(memory_recall · memory_record …)가 붙어 있을 때만:
   * 설정·규칙서·도구 스키마 변경
   * 사용자 결정이 필요한 작업
   * 사용자가 요청한 경우
-  * 외부 에이전트 리뷰(`review_*` 모드)를 부르는 작업.
+  * 외부 코드 리뷰(`review_main`(code))를 부르는 작업.
     계획서 없이 진행하던 작업이면 리뷰 전에 계획서를 만들고 맨 위에 "사후 작성"이라고 표시한다.
 * 자리: 계획서 · 작업 로그 · 색인은 작업 대상 **프로젝트 폴더**의 `docs/` 아래에 둔다. 프로젝트 폴더는 저장소 루트다 — 한 저장소에 프로젝트가 여럿이면 그 프로젝트의 폴더 (목록은 `PROJECT.md`).
 * 그 밖의 작은 수정은 같은 프로젝트 폴더의 색인 `docs/worklog.md` "작은 수정" 절에 한 줄만 남긴다.

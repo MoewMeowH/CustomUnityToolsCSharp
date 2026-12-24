@@ -124,7 +124,7 @@ def session_runs(transcript: str) -> tuple[dict[str, str], set[str]]:
     """세션 기록에서 (지적 · 요청이 있는 run_mode runId → 모드, 판정을 남긴 runId).
     run_mode 결과는 바로 온 것 · 큰 결과 미리보기(persisted) · 백그라운드로 넘어가 나중에 온 알림(task-notification)을 모두 본다.
     record_verdicts는 결과가 성공일 때만 판정으로 센다."""
-    modes: dict[str, str] = {}          # run_mode tool_use id → 모드
+    modes: dict[str, str] = {}          # run_mode tool_use id → 모드 (종류)
     tasks: dict[str, str] = {}          # 백그라운드 task id → 모드
     verdict_uses: dict[str, str | None] = {}
     runs: dict[str, str] = {}
@@ -159,7 +159,7 @@ def session_runs(transcript: str) -> tuple[dict[str, str], set[str]]:
                     name = b.get('name') or ''
                     inp = b.get('input') if isinstance(b.get('input'), dict) else {}
                     if name.endswith('__run_mode'):
-                        modes[b.get('id') or ''] = str(inp.get('mode') or '')
+                        modes[b.get('id') or ''] = ' '.join(str(inp[k]) for k in ('mode', 'kind') if inp.get(k))
                     elif name.endswith('__record_verdicts'):
                         run = str(inp.get('runId') or '').strip()
                         verdict_uses[b.get('id') or ''] = run if VERDICT_RUN_ID.match(run) else None

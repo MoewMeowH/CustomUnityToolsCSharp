@@ -28,6 +28,12 @@ def run(script: str, payload: dict, env: dict | None = None) -> tuple[int, str]:
     return r.returncode, r.stderr.decode('utf-8', 'replace').strip()
 
 
+def named(call: str) -> dict:
+    """'모드 종류' 한 글을 run_mode 인자로 (예: 'review_main perf')."""
+    mode, _, kind = call.partition(' ')
+    return {'mode': mode, 'kind': kind} if kind else {'mode': mode}
+
+
 def expect(name: str, got: tuple[int, str], want: int, contains: str | None = None) -> None:
     global ok
     good = got[0] == want and (contains is None or contains in got[1])
@@ -483,10 +489,22 @@ try:
 
     def h3(mode: str, reason: str = '이유', own: str = '', key: str = 'ownReview') -> tuple[int, str]:
         return run('run_mode_guard.py', {'tool_name': 'mcp__hb-orchestration__run_mode',
-                                         'tool_input': {'mode': mode, 'input': 'x', 'reason': reason, key: own}}, env)
+                                         'tool_input': {**named(mode), 'input': 'x', 'reason': reason, key: own}}, env)
 
     expect('H3 계획서 없음 review_main', h3('review_main'), 2, '계획서')
+    for call in ('review_high', 'review_main code', 'review_main Code', 'review_main 모름'):
+        expect(f'H3 계획서 없음 {call}', h3(call), 2, '계획서')
+    for call in ('review_main perf', 'review_main PERF', 'perf_main', 'perf_high', 'sub_main', 'sub_main security', 'sub_self'):
+        expect(f'H3 {call}는 계획서 검사 안 함', h3(call), 0)
     expect('H3 design_lite는 계획서 검사 안 함', h3('design_lite'), 0)
+
+    # 성능 리뷰의 자료 보충 재질문은 kind 없이 온다 (서버가 kind를 거절)
+    def h3_follow(follow) -> tuple[int, str]:
+        return run('run_mode_guard.py', {'tool_name': 'mcp__hb-orchestration__run_mode',
+                                         'tool_input': {'mode': 'review_main', 'input': 'x', 'reason': '이유', 'followUp': follow}}, env)
+
+    expect('H3 followUp은 계획서 검사 안 함', h3_follow({'runId': '1a2b3c4d5e', 'step': 1, 'requests': ['1-N1']}), 0)
+    expect('H3 빈 followUp은 새 리뷰로 봄', h3_follow(None), 2, '계획서')
     plans = os.path.join(tmp, 'A', 'B', 'docs', 'plans')
     os.makedirs(plans)
     old = os.path.join(plans, '2026-01-01_예전.md')
@@ -560,8 +578,8 @@ try:
     expect('H4 검색 줄 아닌 자유 문장', h3('review_main', tag, good + '- 폴더 전체를 훑어봄\n'), 2, 'subagent_in/ 밖')
     expect('H4 태그 없으면 형식 검사 안 함', h3('design_lite', '이유', '자유 형식'), 0)
     expect('H4 지적 없음', h3('review_main', tag, '## 읽은 파일\n- subagent_in/x\n'), 2, "'## 지적'")
-    expect('H4 perf_main 원문 형식', h3('perf_main', tag, good), 0)
-    expect('H4 perf_main 요약 (안내에 절차 자리)', h3('perf_main', tag, '## 지적\n- C1 요약'), 2, 'mode-steps.md "perf_main"')
+    expect('H4 성능 리뷰 원문 형식', h3('review_main perf', tag, good), 0)
+    expect('H4 성능 리뷰 요약 (안내에 절차 자리)', h3('review_main perf', tag, '## 지적\n- C1 요약'), 2, 'mode-steps.md "성능 리뷰"')
     # 2026-10-22 '## 비고' 칸: 읽은 파일 검사는 그대로, 비고는 경로 검사 안 함
     explain = '- 폴더 안에서 Grep으로 StepResult 정의를 찾았으나 없었다.\n'
     expect('H4 비고 칸의 설명 줄', h3('review_main', tag, good + '## 비고\n' + explain), 0)
@@ -569,8 +587,9 @@ try:
     expect('H4 읽은 파일의 설명 줄은 계속 막음 (10-22 실사용 차단 문구)', h3('review_main', tag, good + explain + '## 비고\n- 없음\n'), 2, 'subagent_in/ 밖')
     expect('H4 두 번째 읽은 파일 절의 폴더 밖 경로', h3('review_main', tag, good + '## 비고\n- 없음\n## 읽은 파일\n- docs/worklog.md:1-5\n'), 2, 'subagent_in/ 밖')
     # 검토형 서브에이전트 추가
-    expect('H4 perf-reviewer 태그', h3('perf_main', '[ownReview:perf-reviewer] 이유', good), 0)
-    expect('H4 perf-reviewer 요약은 막음', h3('perf_main', '[ownReview:perf-reviewer] 이유', '## 지적\n- C1 요약'), 2, 'perf-reviewer 결과 원문이 아니다')
+    expect('H4 perf-reviewer 태그', h3('review_main perf', '[ownReview:perf-reviewer] 이유', good), 0)
+    expect('H4 perf-reviewer 요약은 막음', h3('review_main perf', '[ownReview:perf-reviewer] 이유', '## 지적\n- C1 요약'), 2, 'perf-reviewer 결과 원문이 아니다')
+    expect('H4 perf-reviewer 태그인데 kind 없음', h3('review_main', '[ownReview:perf-reviewer] 이유', good), 2, 'kind에 "perf"')
     both = good + '\n' + good
     expect('H4 두 서브에이전트 이어 붙임', h3('review_main', '[ownReview:self-reviewer+security-reviewer] 이유', both), 0)
     expect('H4 두 서브에이전트인데 결과 하나', h3('review_main', '[ownReview:self-reviewer+security-reviewer] 이유', good), 2, "'## 지적' 절이 1개")
@@ -586,36 +605,40 @@ try:
     expect('H4 빈 태그', h3('review_main', '[ownReview:] 이유', good), 2, '모른다')
     # 태그 빠짐 · '- ' 아닌 줄 (security-reviewer 7282089076 C10 · C11)
     expect('H4 review_main 태그 없는 ownReview', h3('review_main', '이유', good), 2, 'reason 맨 앞')
-    expect('H4 태그 없는 서브에이전트 원문 (perf_main)', h3('perf_main', '이유', good), 2, '태그가 없다')
-    expect('H4 perf_main 태그 없는 지휘자 의견 (설계안)', h3('perf_main', '이유', '설계안 검토: 할당 줄이기'), 0)
-    expect('H4 perf_main 태그 없는 지휘자 의견 제목', h3('perf_main', '이유', '## 지휘자 의견\n- 할당 줄이기'), 0)
-    expect("H4 perf_main 태그 없는 요약('## 지적'만)", h3('perf_main', '이유', '## 지적\n- C1 요약'), 2, '지휘자 의견')
+    expect('H4 태그 없는 서브에이전트 원문 (성능 리뷰)', h3('review_main perf', '이유', good), 2, '태그가 없다')
+    expect('H4 성능 리뷰 태그 없는 지휘자 의견 (설계안)', h3('review_main perf', '이유', '설계안 검토: 할당 줄이기'), 0)
+    expect('H4 성능 리뷰 태그 없는 지휘자 의견 제목', h3('review_main perf', '이유', '## 지휘자 의견\n- 할당 줄이기'), 0)
+    expect("H4 성능 리뷰 태그 없는 요약('## 지적'만)", h3('review_main perf', '이유', '## 지적\n- C1 요약'), 2, '지휘자 의견')
     expect("H4 crash_main 지휘자 조사의 '## 지적'은 그대로", h3('crash_main', '이유', '## 지적\n- 의심 1'), 0)
-    expect("H4 perf_main 태그 없는 '# 지적'(h1)", h3('perf_main', '이유', '# 지적\n- C1 요약'), 2, '지휘자 의견')
+    expect("H4 성능 리뷰 태그 없는 '# 지적'(h1)", h3('review_main perf', '이유', '# 지적\n- C1 요약'), 2, '지휘자 의견')
     expect("H4 읽은 파일의 번호 줄", h3('review_main', tag, good + '1. docs/worklog.md\n'), 2, "'- '로 시작하지 않는")
     expect('H4 읽은 파일의 맨 경로 줄', h3('review_main', tag, good + 'docs/worklog.md:1-5\n'), 2, "'- '로 시작하지 않는")
     expect('H4 변형 제목 읽은 파일 절도 검사', h3('review_main', tag, good + '## 읽은 파일 (추가)\n- docs/worklog.md:1-5\n'), 2, 'subagent_in/ 밖')
-    expect('H4 태그 없는 변형 제목', h3('perf_main', '이유', '## 지적\n- x\n## 읽은 파일 (추가)\n- subagent_in/x/a.cs\n'), 2, '태그가 없다')
+    expect('H4 태그 없는 변형 제목', h3('review_main perf', '이유', '## 지적\n- x\n## 읽은 파일 (추가)\n- subagent_in/x/a.cs\n'), 2, '태그가 없다')
     expect('H4 들여쓴 · ### 읽은 파일 절도 검사', h3('review_main', tag, good + '## 비고\n- 없음\n  ### 읽은 파일\n- docs/worklog.md:1-5\n'), 2, 'subagent_in/ 밖')
-    # API 리뷰(sub_*) 결과 — 작업 폴더 기준 상대 경로 (2차 리뷰 9ea51e562a 뒤 결정)
+    # Codex 리뷰(sub_main) 결과 — 작업 폴더 기준 상대 경로 (2차 리뷰 9ea51e562a 뒤 결정)
     api = good.replace('subagent_in/2026-10-19_x/a.cs', 'Orchestration/src/a.cs')
-    api_tag = '[ownReview:sub_self] 이유'
-    expect('H4 sub_self 상대 경로', h3('review_main', api_tag, api), 0)
-    expect('H4 sub_perf', h3('perf_main', '[ownReview:sub_perf] 이유', api), 0)
-    expect('H4 sub_self+sub_security 이어 붙임', h3('review_main', '[ownReview:sub_self+sub_security] 이유', api + '\n' + api), 0)
-    expect('H4 sub_self 요약은 막음', h3('review_main', api_tag, '## 지적\n- C1 요약'), 2, "'## 지적'부터")
-    expect('H4 sub_self 절대 경로', h3('review_main', api_tag, api.replace('Orchestration/src/a.cs', 'C:\\Users\\x\\review_in\\a.cs')), 2, '상대 경로가 아닌')
-    expect('H4 sub_self / 로 시작', h3('review_main', api_tag, api.replace('Orchestration/src/a.cs', '/tmp/a.cs')), 2, '상대 경로가 아닌')
-    expect('H4 sub_self .. 로 나감', h3('review_main', api_tag, api.replace('Orchestration/src/a.cs', 'src/../../a.cs')), 2, '상대 경로가 아닌')
-    expect('H4 sub_self ~ 경로', h3('review_main', api_tag, api.replace('Orchestration/src/a.cs', '~/a.cs')), 2, '상대 경로가 아닌')
-    expect('H4 sub_self 읽은 파일의 머리 줄', h3('review_main', api_tag, api + 'runId: abc\n'), 2, "'- '로 시작하지 않는")
-    expect('H4 서브에이전트와 sub_* 섞음', h3('review_main', '[ownReview:self-reviewer+sub_security] 이유', good + '\n' + api), 2, '섞였다')
-    expect('H4 sub_direction은 모름', h3('review_main', '[ownReview:sub_direction] 이유', api), 2, '모른다')
+    api_tag = '[ownReview:sub_main:self] 이유'
+    expect('H4 Codex 리뷰 상대 경로', h3('review_main', api_tag, api), 0)
+    expect('H4 Codex 리뷰 perf', h3('review_main perf', '[ownReview:sub_main:perf] 이유', api), 0)
+    expect('H4 Codex 성능 리뷰 태그인데 kind=code', h3('review_main code', '[ownReview:sub_main:perf] 이유', api), 2, 'kind에 "perf"')
+    expect('H4 Codex 리뷰 둘 이어 붙임', h3('review_main', '[ownReview:sub_main:self+sub_main:security] 이유', api + '\n' + api), 0)
+    expect('H4 Codex 리뷰 요약은 막음', h3('review_main', api_tag, '## 지적\n- C1 요약'), 2, "'## 지적'부터")
+    expect('H4 Codex 리뷰 절대 경로', h3('review_main', api_tag, api.replace('Orchestration/src/a.cs', 'C:\\Users\\x\\review_in\\a.cs')), 2, '상대 경로가 아닌')
+    expect('H4 Codex 리뷰 / 로 시작', h3('review_main', api_tag, api.replace('Orchestration/src/a.cs', '/tmp/a.cs')), 2, '상대 경로가 아닌')
+    expect('H4 Codex 리뷰 .. 로 나감', h3('review_main', api_tag, api.replace('Orchestration/src/a.cs', 'src/../../a.cs')), 2, '상대 경로가 아닌')
+    expect('H4 Codex 리뷰 ~ 경로', h3('review_main', api_tag, api.replace('Orchestration/src/a.cs', '~/a.cs')), 2, '상대 경로가 아닌')
+    expect('H4 Codex 리뷰 읽은 파일의 머리 줄', h3('review_main', api_tag, api + 'runId: abc\n'), 2, "'- '로 시작하지 않는")
+    expect('H4 서브에이전트와 Codex 리뷰 섞음', h3('review_main', '[ownReview:self-reviewer+sub_main:security] 이유', good + '\n' + api), 2, '섞였다')
+    expect('H4 옛 태그 이름은 새 이름을 알려 줌', h3('review_main', '[ownReview:sub_self] 이유', api), 2, 'sub_main:self')
+    expect('H4 옛 이름 perf_main도 요약을 막음', h3('perf_main', '이유', '## 지적\n- C1 요약'), 2, '지휘자 의견')
+    expect('H4 옛 이름 review_high도 태그가 있어야 함', h3('review_high', '이유', good), 2, 'reason 맨 앞')
+    expect('H4 direction은 모름', h3('review_main', '[ownReview:sub_main:direction] 이유', api), 2, '모른다')
     expect('H4 서브에이전트 태그에 상대 경로는 계속 막음', h3('review_main', tag, api), 2, 'subagent_in/ 밖')
 
-    # 나가는 글 (모든 모드) · diff는 파일로 (review_* · sub_self/perf/security · perf_*)
+    # 나가는 글 (모든 모드) · diff는 파일로 (review_main · direction이 아닌 sub_main)
     def rm(mode: str, text: str, context=None) -> tuple[int, str]:
-        ti = {'mode': mode, 'input': text, 'reason': '이유'}
+        ti = {**named(mode), 'input': text, 'reason': '이유'}
         if context is not None:
             ti['context'] = context
         return run('run_mode_guard.py', {'tool_name': 'mcp__hb-orchestration__run_mode', 'tool_input': ti}, env)
@@ -626,7 +649,7 @@ try:
     expect('나가는 글 가짜 값 표식도 막음', rm('design_lite', 'sk-abcdefghijklmnopqrstu'), 2, '비밀')
     expect('나가는 글 작업 경로는 통과', rm('design_lite', '대상 F:\\AI\\ToolWithCS\\Orchestration\\a.cs'), 0)
     expect('나가는 글 환경 변수 꼴은 통과', rm('design_lite', '데이터 폴더 기본값은 %LOCALAPPDATA%\\HB_Chat'), 0)
-    expect('나가는 글 @추가 루트는 통과', rm('sub_self', '중심: @orch/src/Foo.cs', [{'path': '@orch/src/Foo.cs', 'startLine': 1, 'endLine': 9}]), 0)
+    expect('나가는 글 @추가 루트는 통과', rm('sub_main self', '중심: @orch/src/Foo.cs', [{'path': '@orch/src/Foo.cs', 'startLine': 1, 'endLine': 9}]), 0)
     os.makedirs(os.path.join(tmp, '.claude'), exist_ok=True)
     open(os.path.join(tmp, '.claude', 'share_guard.local.txt'), 'w', encoding='utf-8').write('# 사내 이름\nAcmeInternal\n')
     expect('나가는 글 프로젝트 패턴', rm('design_lite', 'AcmeInternal 서버 구조'), 2, '프로젝트 패턴')
@@ -635,16 +658,18 @@ try:
     expect('나가는 글 allow 밖은 그대로 막음', rm('design_lite', 'AcmeInternal-비공개 서버 구조'), 2, '프로젝트 패턴')
     os.remove(os.path.join(tmp, '.claude', 'share_guard.local.txt'))
     hunk = 'diff --git a/x.cs b/x.cs\n--- a/x.cs\n+++ b/x.cs\n@@ -1,2 +1,3 @@\n+a\n'
-    expect('diff 본문 sub_self', rm('sub_self', '의도: x\n' + hunk), 2, 'diff 본문')
-    expect('diff 본문 perf_main', rm('perf_main', '@@ -10 +10,2 @@\n+b'), 2, 'diff 본문')
+    expect('diff 본문 sub_main', rm('sub_main', '의도: x\n' + hunk), 2, 'diff 본문')
+    expect('diff 본문 옛 이름 sub_security', rm('sub_security', '의도: x\n' + hunk), 2, 'diff 본문')
+    expect('diff 본문 sub_main direction은 대상 아님', rm('sub_main direction', hunk), 0)
+    expect('diff 본문 성능 리뷰', rm('review_main perf', '@@ -10 +10,2 @@\n+b'), 2, 'diff 본문')
     expect('diff 본문 design_lite는 대상 아님', rm('design_lite', hunk), 0)
-    expect('diff 글자를 설명한 줄은 통과', rm('sub_self', '변경은 `diff --git` 파일로 첨부'), 0)
+    expect('diff 글자를 설명한 줄은 통과', rm('sub_main self', '변경은 `diff --git` 파일로 첨부'), 0)
     first = {'path': 'review_tmp/2026-11-07_x.diff', 'startLine': 1, 'endLine': 40}
     other = {'path': 'src/a.cs', 'startLine': 1, 'endLine': 9}
-    expect('.diff 첫 항목', rm('sub_self', '의도: x', [first, other]), 0)
-    expect('.diff 둘째 항목', rm('sub_self', '의도: x', [other, first]), 2, '첫 항목')
-    expect('.diff 없음', rm('sub_security', '의도: x', [other]), 0)
-    expect('context가 JSON 글', rm('sub_perf', '의도: x', json.dumps([other, first])), 2, '첫 항목')
+    expect('.diff 첫 항목', rm('sub_main self', '의도: x', [first, other]), 0)
+    expect('.diff 둘째 항목', rm('sub_main self', '의도: x', [other, first]), 2, '첫 항목')
+    expect('.diff 없음', rm('sub_main security', '의도: x', [other]), 0)
+    expect('context가 JSON 글', rm('sub_main perf', '의도: x', json.dumps([other, first])), 2, '첫 항목')
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -1082,24 +1107,26 @@ try:
 
     def h3c(mode: str, paths: list[str]) -> tuple[int, str]:
         return run_out('run_mode_guard.py', {'tool_name': 'mcp__hb-orchestration__run_mode', 'tool_input': {
-            'mode': mode, 'input': 'x', 'reason': '이유', 'context': [{'path': p, 'startLine': 1, 'endLine': 9} for p in paths]}}, env3)
+            **named(mode), 'input': 'x', 'reason': '이유', 'context': [{'path': p, 'startLine': 1, 'endLine': 9} for p in paths]}}, env3)
 
     before = warned('review-origin-context')
-    code, out = h3c('sub_self', ['src/a.cs', 'Orchestration/X/docs/plans/2026-11-20_x.md'])
-    expect_true('H3 sub_self context에 계획서 → 경고 · 통과', code == 0 and '[H3 경고]' in out and 'additionalContext' in out, out)
-    code, out = h3c('perf_main', ['docs\\worklog\\2026-11-20_x.md'])
-    expect_true('H3 perf_main 역슬래시 작업 로그 → 경고', code == 0 and '[H3 경고]' in out, out)
-    code, out = h3c('review', ['docs/preflight/x/request.md'])
-    expect_true('H3 review request.md → 경고', code == 0 and '[H3 경고]' in out, out)
+    code, out = h3c('sub_main self', ['src/a.cs', 'Orchestration/X/docs/plans/2026-11-20_x.md'])
+    expect_true('H3 sub_main context에 계획서 → 경고 · 통과', code == 0 and '[H3 경고]' in out and 'additionalContext' in out, out)
+    code, out = h3c('review_main perf', ['docs\\worklog\\2026-11-20_x.md'])
+    expect_true('H3 성능 리뷰 역슬래시 작업 로그 → 경고', code == 0 and '[H3 경고]' in out, out)
+    code, out = h3c('sub_perf', ['docs/preflight/x/request.md'])
+    expect_true('H3 옛 이름 sub_perf request.md → 경고', code == 0 and '[H3 경고]' in out, out)
     expect_true('H3 경고 기록 3줄', warned('review-origin-context') == before + 3, str(warned('review-origin-context')))
-    for mode in ('design_main', 'preflight_p1', 'sub_direction', 'work_order_main'):
+    for mode in ('design_main', 'preflight_p1', 'sub_main direction', 'sub_direction', 'work_order_main'):
         code, out = h3c(mode, ['docs/plans/2026-11-20_x.md'])
         expect_true(f'H3 {mode}는 원문 넣어도 조용', code == 0 and out == '', out)
-    code, out = h3c('sub_self', ['src/request.md.bak', 'src/myrequest.md', 'docs/plansX/a.md'])
+    code, out = h3c('sub_main self', ['src/request.md.bak', 'src/myrequest.md', 'docs/plansX/a.md'])
     expect_true('H3 비슷한 이름은 조용', code == 0 and out == '', out)
-    code, out = run_out('run_mode_guard.py', {'tool_name': 'mcp__hb-orchestration__run_mode', 'tool_input': {
-        'mode': 'review', 'input': 'x', 'reason': '이유', 'context': '{깨진'}}, env3)
-    expect_true('H3 경고 검사가 실패해도 막지 않음 (review · 깨진 context)', code == 0, out)
+    # 짝 없는 서로게이트는 UTF-8로 못 보내 \u 글자로 보낸다 (Claude Code의 JSON도 그렇다)
+    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'run_mode_guard.py')], capture_output=True, env=env3, input=json.dumps(
+        {'tool_name': 'mcp__hb-orchestration__run_mode', 'tool_input': {'mode': 'sub_main', 'input': 'x', 'reason': '이유', 'context': [
+            {'path': 'docs/plans/\ud800.md', 'startLine': 1, 'endLine': 9}]}}).encode('ascii'))
+    expect_true('H3 경고를 쓰다 실패해도 막지 않음 (UTF-8로 못 쓰는 경로)', r.returncode == 0, r.stderr.decode('utf-8', 'replace'))
 
     # ── H10 subagent_result_check · H11 stop_check ──
     proj11 = tempfile.mkdtemp(prefix='hb-h11-')
@@ -1180,27 +1207,27 @@ try:
     BG = 'MCP tool "mcp__hb-orchestration__run_mode" is still running after 120s. It was moved to the background as task {}.'
     tr = transcript([use('t1', RM, {'mode': 'review_main'}), res('t1', f'runId: {A}\n### 1. x\n1-F1 [high] a.cs:3 문제', True),
                      use('t2', RM, {'mode': 'design_lite'}), res('t2', f'runId: {B}\n### 1. x\n의견만'),
-                     use('t3', RM, {'mode': 'sub_self'}), res('t3', f'runId: {C}\n자료 요청 1-N1: 호출부'),
-                     use('t4', RM, {'mode': 'sub_self'}), res('t4', f'runId: {D}\n1-F2 x'),
+                     use('t3', RM, {'mode': 'sub_main'}), res('t3', f'runId: {C}\n자료 요청 1-N1: 호출부'),
+                     use('t4', RM, {'mode': 'sub_main'}), res('t4', f'runId: {D}\n1-F2 x'),
                      use('t5', RV, {'runId': D, 'items': []}), res('t5', '기록 2건'),
                      # 백그라운드로 넘어간 실행 — 결과는 나중 user 문자열의 task-notification
-                     use('t6', RM, {'mode': 'review_high'}), res('t6', BG.format('bgtask1')),
+                     use('t6', RM, {'mode': 'review_main', 'second': True}), res('t6', BG.format('bgtask1')),
                      note(f'<task-notification>\n<task-id>bgtask1</task-id>\n<status>completed</status>\n<result>\nrunId: {E}\n### 1. x\n1-F3 y\n</result>\n</task-notification>'),
                      # 큰 결과 — persisted 미리보기
-                     use('t7', RM, {'mode': 'perf_high'}), res('t7', f'<persisted-output>\nOutput too large. Full output saved to: x.txt\n\nPreview (first 2KB):\nrunId: {F}\n### 1. x\n1-F1 z'),
+                     use('t7', RM, {'mode': 'review_main', 'kind': 'perf'}), res('t7', f'<persisted-output>\nOutput too large. Full output saved to: x.txt\n\nPreview (first 2KB):\nrunId: {F}\n### 1. x\n1-F1 z'),
                      # 판정 기록이 실패한 실행 — 판정으로 세지 않는다
-                     use('t8', RM, {'mode': 'sub_security'}), res('t8', f'runId: {G}\n1-F1 w'),
+                     use('t8', RM, {'mode': 'sub_main', 'kind': 'security'}), res('t8', f'runId: {G}\n1-F1 w'),
                      use('t9', RV, {'runId': G, 'items': []}), res('t9', '[판정 기록 불가] verdict 값이 틀림'),
                      # 머리말이 첫 줄이 아닌 결과는 실행으로 보지 않는다 (본문에 인용된 runId)
-                     use('t10', RM, {'mode': 'sub_self'}), res('t10', f'[reason 필요] … runId: {H}\n1-F1')])
+                     use('t10', RM, {'mode': 'sub_main'}), res('t10', f'[reason 필요] … runId: {H}\n1-F1')])
     with open(verdicts, 'w', encoding='utf-8') as f:
         f.write(json.dumps({'runId': C, 'verdict': 'supplied'}) + '\n')
     code, out = h11('s4', transcript=tr)
     expect_true('H11 판정 없는 지적 실행만 알림', code == 0 and f'{A}(review_main)' in out and B not in out
                 and C not in out and D not in out and H not in out, out)
-    expect_true('H11 백그라운드 알림으로 온 실행', f'{E}(review_high)' in out, out)
-    expect_true('H11 큰 결과 미리보기 실행', f'{F}(perf_high)' in out, out)
-    expect_true('H11 판정 기록이 실패한 실행은 판정 없음', f'{G}(sub_security)' in out, out)
+    expect_true('H11 백그라운드 알림으로 온 실행', f'{E}(review_main)' in out, out)
+    expect_true('H11 큰 결과 미리보기 실행', f'{F}(review_main perf)' in out, out)
+    expect_true('H11 판정 기록이 실패한 실행은 판정 없음', f'{G}(sub_main security)' in out, out)
     expect_true('H11 판정 알림도 세션에 한 번', h11('s4', transcript=tr) == (0, ''), str(h11('s4', transcript=tr)))
     expect_true('H11 기록 없는 transcript는 조용', h11('s5', transcript=os.path.join(proj11, 'none.jsonl')) == (0, ''), '')
     with open(tr, 'ab') as f:

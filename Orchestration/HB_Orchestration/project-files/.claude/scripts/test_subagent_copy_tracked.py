@@ -57,7 +57,7 @@ try:
         'CLAUDE.md': 'rules', 'sub/CLAUDE.md': 'rules', 'MISTAKES.md': 'm',
         'PROJECT.md': 'p', 'PROJECT_DIRECTION.md': 'pd', 'AGENTS.md': 'a', 'sub/RULES.src.md': 'src', '.claude/x.md': 'c', '.codex/config.toml': 'c', 'review_tmp/a.diff': 'd',
         'subagent_in/old/a.cs': 'o', 'docs/plans/p.md': 'plan', 'docs/worklog/w.md': 'log', 'docs/worklog.md': 'idx',
-        'docs/README.md': 'keep', '.mcp.json': '{}', 'appsettings.local.json': '{}', 'cert.pfx': 'k', '.env': 'K=1',
+        'docs/README.md': 'keep', 'docs/agents.md': 'keep', '.mcp.json': '{}', 'appsettings.local.json': '{}', 'cert.pfx': 'k', '.env': 'K=1',
         'credentials.json': '{}', 'secrets.yaml': 'k', 'Android.keystore': 'k',
         'docs/work-orders/w.md': 'order', 'docs/preflight/x/p1_A.md': 'p1', '.mcp.json.bak-1': '{}', 'id_dsa': 'k', 'k.ppk': 'k', '.npmrc': 'k', '.netrc': 'k',
         '.git-credentials': 'k', 'tf.tfstate': '{}', 'a.har': '{}', 'run.log': 'l',
@@ -97,6 +97,7 @@ try:
     summary = sct.copy(repo, out, [], 'text', None)
     have = lambda rel: os.path.isfile(os.path.join(out, *rel.split('/')))  # noqa: E731
     check('text: 코드 · 글 복사', have('src/A.cs') and have('src/B.txt') and have('docs/README.md'))
+    check('소문자 agents.md 설명서는 넣음', have('docs/agents.md'))
     check('intent-to-add · 새 파일 포함, 무시 파일 · 지워진 파일 없음',
           have('src/New.cs') and have('untracked.cs') and not have('ignored/I.cs') and not have('gone.cs'))
     check('독립성 파일 뺌', not any(have(r) for r in ['CLAUDE.md', 'sub/CLAUDE.md', 'MISTAKES.md', 'PROJECT.md', 'PROJECT_DIRECTION.md', 'AGENTS.md', 'sub/RULES.src.md',

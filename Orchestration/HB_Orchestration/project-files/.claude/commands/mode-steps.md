@@ -1,5 +1,5 @@
 ---
-description: 모드별 절차 (design_high · research_main · crash_main · work_main · perf_*)와 에이전트(모델) 교체. 직접 부르지 않는다 — /mode가 읽는다
+description: 모드별 절차 (design_high · research_main · crash_main · work_main · 성능 리뷰)와 에이전트(모델) 교체. 직접 부르지 않는다 — /mode가 읽는다
 disable-model-invocation: true
 user-invocable: false
 ---
@@ -51,17 +51,19 @@ user-invocable: false
 
 * 한계: 셸 쓰기는 workdir + %TEMP%, 네트워크 없음. MCP 서버는 샌드박스 밖에서 돌고 그 도구는 묻지 않고 허용된다. gitignore 파일(제어 파일 제외) · LFS · 서브모듈 · 링크는 되돌리기 밖. 자세한 것은 HB_Orchestration 매뉴얼 `modes.md` "작업 모드".
 
-## perf_main · perf_high
+## 성능 리뷰 — review_main(perf)
+
+`run_mode`에 `mode: "review_main"`, `kind: "perf"`. 중요한 핫패스 · 다른 회사 시선이 필요하면 `second: true`도.
 
 `ownReview`는 대상이 디스크에 있는 코드면 검토형 리뷰어가 쓴다.
 
-1. 리뷰어는 기본이 **perf-reviewer** 서브에이전트다 (`perf_main` · `perf_high` 모두) — Codex 리뷰(`sub_perf`)는 외부 perf_*의 sol과 같은 모델이라 둘이 겹친다. 사용자가 Codex 리뷰를 고르면 `sub_perf`. 성능만 보는 것은 정의 파일이 정한다.
-2. 순서 · 자료 준비 · 호출 · 형식 검사는 `/self-review` 2-1~2-4와 같다 (`review_prep.py <주제> --sub perf-reviewer`, `sub_perf`면 `--sub` 없이): 지휘자 검토를 먼저 작업 로그에 저장 → 준비 → 호출 → 형식을 어겼으면 멈추고 알림. `sub_perf`가 `[실패] Quota`면 묻지 않고 서브에이전트로 하고 "한도 소진으로 서브에이전트 사용"을 적는다.
-3. `run_mode`: context 첫 항목은 준비 명령이 낸 diff 항목(변경이면). `perf_high`면 판단에 필요한 정의 · 호출부 · 설정 · 시험도 넣는다 — neon은 붙인 것만 본다.
+1. 리뷰어는 기본이 **perf-reviewer** 서브에이전트다 — Codex 리뷰(`sub_main`(perf))는 외부 리뷰의 sol과 같은 모델이라 둘이 겹친다. 사용자가 Codex 리뷰를 고르면 `sub_main`(perf). 성능만 보는 것은 정의 파일이 정한다.
+2. 순서 · 자료 준비 · 호출 · 형식 검사는 `/self-review` 2-1~2-4와 같다 (`review_prep.py <주제> --sub perf-reviewer`, Codex 리뷰면 `--sub` 없이): 지휘자 검토를 먼저 작업 로그에 저장 → 준비 → 호출 → 형식을 어겼으면 멈추고 알림. Codex 리뷰가 `[실패] Quota`면 묻지 않고 서브에이전트로 하고 "한도 소진으로 서브에이전트 사용"을 적는다.
+3. `run_mode`: context 첫 항목은 준비 명령이 낸 diff 항목(변경이면). `second: true`면 판단에 필요한 정의 · 호출부 · 설정 · 시험도 넣는다 — neon은 붙인 것만 본다.
    - perf-reviewer였으면 `ownReview`에는 그 **결과 원문만**, `reason` 맨 앞에 `[ownReview:perf-reviewer]` (H4 훅이 검사).
-   - `sub_perf`였으면 `ownReview`에는 그 **응답 본문**(`## 지적`부터 끝까지, 서버가 붙인 `runId:` · `### 1.` 머리 줄과 `[경고]` 줄은 뺀다), `reason` 맨 앞에 `[ownReview:sub_perf]`.
+   - Codex 리뷰였으면 `ownReview`에는 그 **응답 본문**(`## 지적`부터 끝까지, 서버가 붙인 `runId:` · `### 1.` 머리 줄과 `[경고]` 줄은 뺀다), `reason` 맨 앞에 `[ownReview:sub_main:perf]`.
    - 대상이 디스크에 없는 설계안뿐이면 지휘자 의견을 `ownReview`로 쓰고 태그를 붙이지 않는다. 의견은 `## 지휘자 의견` 제목으로 쓴다 (`## 지적` 제목이 있으면 H4가 서브에이전트 요약으로 보고 막는다).
-4. `run_mode`가 실행되지 않았으면 (안전 필터 · `[` 실패 · 외부 없이 종합) `/cross-review` 3단계와 같이 남긴다: perf-reviewer 결과는 `record_verdicts selfReview`(`agent: "perf-reviewer"`, `reason` 맨 앞 `[외부 미실행]`), `sub_perf`는 그 runId에.
+4. `run_mode`가 실행되지 않았으면 (안전 필터 · `[` 실패 · 외부 없이 종합) `/cross-review` 3단계와 같이 남긴다: perf-reviewer 결과는 `record_verdicts selfReview`(`agent: "perf-reviewer"`, `reason` 맨 앞 `[외부 미실행]`), Codex 리뷰는 그 runId에.
 5. 결과는 `/mode` "결과 종합" 형식. "Claude만 지적"은 리뷰어가 찾고 외부가 놓친 것, 너만 찾은 것은 "지휘자 추가". 성능 밖 지적은 범위 밖으로 기각한다. `claudeAlsoFound`는 리뷰어 결과에 있었는지, 지휘자 추가는 `steps` 없이 `reason` 맨 앞 `[지휘자 추가]`. 준비 명령이 알려 준 "끝나면 지울 것"을 지운다.
 
 ## 에이전트(모델) 교체
