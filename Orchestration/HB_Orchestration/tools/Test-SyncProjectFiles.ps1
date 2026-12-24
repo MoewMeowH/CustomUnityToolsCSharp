@@ -70,6 +70,11 @@ try {
         $t1 = New-Target 't1'
         $r = Run @('-UnityProject', $t1, '-Source', $src)
         Check '빈 대상 비교는 1' ($r.Code -eq 1) $r.Out
+        # 코드 페이지 949인 따로 된 콘솔에서 한 대상만 봐도 (UTF-8로 맞춘 -All의 자식이 아니어도) 정의 검사 줄이 깨지지 않는다
+        $cp949 = Join-Path $root 'cp949.txt'
+        Start-Process cmd -WindowStyle Hidden -Wait -ArgumentList "/c chcp 949>nul & powershell -NoProfile -ExecutionPolicy Bypass -File `"$sync`" -UnityProject `"$t1`" -Source `"$src`" > `"$cp949`""
+        $text = [System.IO.File]::ReadAllText($cp949, [System.Text.Encoding]::GetEncoding(949))
+        Check '코드 페이지 949에서도 정의 검사 한글' ($text -match '\[통과\] self-reviewer\.md' -and $text -match '원본:') $text
         $r = Run @('-UnityProject', $t1, '-Source', $src, '-Apply')
         Check '빈 대상 -Apply는 0' ($r.Code -eq 0) $r.Out
         Check '지침이 없으면 만듦' ((Read (Join-Path $t1 'REVIEW_GUIDELINES.md')) -eq (Read (Join-Path $src 'REVIEW_GUIDELINES.md')))

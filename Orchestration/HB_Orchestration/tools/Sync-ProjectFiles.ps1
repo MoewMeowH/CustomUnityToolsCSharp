@@ -260,7 +260,12 @@ if (Test-Path -LiteralPath $agentsSrc -PathType Container) {
     if (-not (Test-Path -LiteralPath $checker -PathType Leaf)) { Fail "서브에이전트 정의가 있는데 검사 스크립트가 없습니다: $checker" }
     $python = Get-Command python -ErrorAction SilentlyContinue
     if ($null -eq $python) { Fail 'python을 찾을 수 없어 서브에이전트 정의를 검사하지 못했습니다. 아무것도 비교·복사하지 않았습니다.' }
-    $out = & $python.Source -I $checker $agentsSrc 2>&1
+    $prevEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)   # 검사 스크립트는 늘 UTF-8로 낸다
+        $out = & $python.Source -I $checker $agentsSrc 2>&1
+    }
+    finally { [Console]::OutputEncoding = $prevEncoding }
     $out | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { Fail '서브에이전트 정의 검사 실패 (위 [실패] 줄). 아무것도 비교·복사하지 않았습니다.' }
     Write-Host ''
