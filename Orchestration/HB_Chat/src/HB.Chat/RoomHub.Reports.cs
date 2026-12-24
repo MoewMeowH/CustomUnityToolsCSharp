@@ -62,8 +62,8 @@ public sealed partial class RoomHub
             DeliverReports(lead);
     }
 
-    /// <summary>방이 쉬게 됐다 — 하위 방이면 총괄 방에, 아니면 이 방에 밀린 보고를 전한다. 방 잠금 밖에서 부른다.</summary>
-    private void DeliverAfterTurn(string roomId)
+    /// <summary>방이 쉬게 됐거나 휴지통에서 되살아났다 — 하위 방이면 총괄 방에, 아니면 이 방에 밀린 보고를 전한다. 방 잠금 밖에서 부른다.</summary>
+    public void DeliverFor(string roomId)
     {
         if (store.Get(roomId) is { } room && (room.IsSub ? room.Lead : room.Id) is { } lead) DeliverReports(lead);
     }
@@ -76,14 +76,14 @@ public sealed partial class RoomHub
     {
         lock (_reportGate)
         {
-            if (store.Get(oldId) is not { } old) return;
-            if (old.Lead is not null)
-            {
-                store.Update(freshId, r => r with { Lead = old.Lead, Report = old.Report });
-                store.Update(oldId, r => r with { Lead = null, Report = null });
-                Touch(old.Lead);
-            }
-            foreach (var sub in store.All().Where(r => r.Lead == oldId).ToList()) store.Update(sub.Id, r => r with { Lead = freshId });
+            if (store.Get(oldId) is not { } old || old.Lead is null && !store.All().Any(r => r.Lead == oldId)) return;
+            store.UpdateAll(r =>
+                r.Lead == oldId ? r with { Lead = freshId }
+                : old.Lead is null ? r
+                : r.Id == freshId ? r with { Lead = old.Lead, Report = old.Report }
+                : r.Id == oldId ? r with { Lead = null, Report = null }
+                : r);
+            if (old.Lead is not null) Touch(old.Lead);
         }
         Touch(oldId);
     }

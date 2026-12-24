@@ -203,7 +203,8 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
         [Description("새 워크트리에서 열기: 작업 폴더 저장소의 지금 커밋에서 새 브랜치를 만든다. 커밋하지 않은 변경은 따라가지 않는다")] bool worktree = false,
         [Description("추론 강도: low · medium · high · xhigh · max. 안 쓰면 이 방과 같게")] string? effort = null)
     {
-        if (tokens.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is not { } fromId || store.Get(fromId) is not { } from)
+        string? token = http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader];
+        if (tokens.RoomFor(token) is not { } fromId || store.Get(fromId) is not { } from)
             return "[거절] 채팅방 실행에서만 쓸 수 있습니다.";
         if (RoomOpen.ParseLevel(level) is not { } lv) return "[거절] 단계는 read · command · app 중 하나입니다.";
         var spec = new RoomOpenSpec(workspace.Trim(), lv, model.Trim(), string.IsNullOrWhiteSpace(title) ? null : title.Trim(), prompt,
@@ -211,9 +212,10 @@ public sealed class RoomTools(RunTokens tokens, RoomStore store, RoomHub hub, Wo
         if (RoomOpen.WhyNot(spec, from) is { } not) return "[거절] " + not;
         if (!hub.TakeRoomOpen(from.Id, spec)) return "[거절] 승인 카드에서 허용되지 않은 방 열기입니다.";
         if (RoomOpen.Check(spec, options.Value) is { } bad) return "[거절] " + bad;
-        // 저장 직전에 여는 방을 다시 본다 — 워크트리를 만드는 동안 그 방의 단계를 내리거나 지웠을 수 있다
+        // 저장 직전에 여는 방을 다시 본다 — 워크트리를 만드는 동안 그 방을 중지하거나(실행 토큰을 거둠) 단계를 내리거나 지웠을 수 있다
         Room Shape(Room r)
         {
+            if (tokens.RoomFor(token) != from.Id) throw new InvalidOperationException("여는 방의 실행이 중지됐습니다.");
             if (!spec.Sub) return r;
             var now = store.Get(from.Id);
             if (RoomOpen.WhyNot(spec, now) is { } why) throw new InvalidOperationException(why);

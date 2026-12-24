@@ -400,6 +400,26 @@ public sealed class RoomStore
         }
     }
 
+    /// <summary>여러 방을 한 번에 바꾼다 — 저장은 한 번이고, 실패하면 모두 되돌린다. 바꾸지 않을 방은 받은 그대로 돌려준다.</summary>
+    public void UpdateAll(Func<Room, Room> change)
+    {
+        lock (_lock)
+        {
+            ThrowIfBroken();
+            var before = _rooms.ToList();
+            for (var i = 0; i < _rooms.Count; i++) _rooms[i] = change(before[i]) with { Id = before[i].Id };
+            try
+            {
+                Save();
+            }
+            catch
+            {
+                for (var i = 0; i < before.Count; i++) _rooms[i] = before[i];
+                throw;
+            }
+        }
+    }
+
     /// <summary>
     /// 조건에 맞는 방을 색인에서 뺀다 (휴지통 30일 지남 · 휴지통 즉시 비우기 — Trash). 뺀 방 ID 목록. 조건은 잠금 안에서 본다 — 같은 순간의 되살리기와 겹쳐도
     /// 되살린 방은 지우지 않는다. 저장에 실패하면 메모리도 되돌린다.

@@ -801,7 +801,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                         continue;
                     }
                     Broadcast(live, new LiveEvent("idle") { Busy = false });
-                    if (!_disposed) _ = Task.Run(() => DeliverAfterTurn(roomId));
+                    if (!_disposed) _ = Task.Run(() => DeliverFor(roomId));
                     return;
                 }
                 if (auto is null)

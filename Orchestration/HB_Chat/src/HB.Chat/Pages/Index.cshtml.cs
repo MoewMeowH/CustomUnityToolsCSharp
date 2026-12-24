@@ -104,6 +104,7 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         try
         {
             if (store.Update(id, r => r with { DeletedAt = null }) is null) Error = "이미 지워진 방입니다.";
+            else hub.DeliverFor(id);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
