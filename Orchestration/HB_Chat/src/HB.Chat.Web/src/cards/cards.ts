@@ -9,8 +9,11 @@ export interface Card {
   approval?: ApprovalView;
   question?: QuestionView;
   stale?: boolean;
-  done?: { text: string; ok: boolean };
+  done?: Done;
 }
+
+/** 끝난 한 줄. answers는 답한 질문의 답 (질문 글 → 답). */
+interface Done { text: string; ok: boolean; answers?: Record<string, string> }
 
 export type CardAction = { type: "event"; ev: LiveEvent } | { type: "close"; id: string } | { type: "drop-stale" };
 
@@ -38,7 +41,7 @@ function onEvent(cards: Card[], ev: LiveEvent): Card[] {
     case "approval-done":
       return ev.approval ? finish(cards, ev.approval.id, ev.text ?? null) : cards;
     case "question-done":
-      return ev.question ? finish(cards, ev.question.id, ev.ok ? "답함" : (ev.text ?? null)) : cards;
+      return ev.question ? finish(cards, ev.question.id, ev.ok ? "답함" : (ev.text ?? null), ev.answers) : cards;
     default:
       return cards;
   }
@@ -47,11 +50,11 @@ function onEvent(cards: Card[], ev: LiveEvent): Card[] {
 const upsert = (cards: Card[], card: Card) =>
   cards.some((c) => c.id === card.id) ? cards.map((c) => (c.id === card.id ? card : c)) : [...cards, card];
 
-function finish(cards: Card[], id: string, label: string | null): Card[] {
-  return cards.map((c) => (c.id === id && !c.done ? { ...c, stale: false, done: doneLine(c, label) } : c));
+function finish(cards: Card[], id: string, label: string | null, answers?: Record<string, string> | null): Card[] {
+  return cards.map((c) => (c.id === id && !c.done ? { ...c, stale: false, done: { ...doneLine(c, label), ...(answers && { answers }) } } : c));
 }
 
-function doneLine(card: Card, label: string | null): { text: string; ok: boolean } {
+function doneLine(card: Card, label: string | null): Done {
   const a = card.approval;
   if (!a) return { text: `질문 ${label ?? "끝남"}`, ok: label === "답함" };
   if (a.plan) return label === "허용" ? { text: "계획 승인 — 진행합니다", ok: true } : { text: `계획 ${label ?? "끝남"}`, ok: false };

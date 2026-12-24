@@ -161,13 +161,13 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     private Task<ChatPage> OpenAsync(Room room) => OpenAsync(room.Id);
     private Task<ChatPage> OpenAsync(string id) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + id), 1440, 900, ".hdr-title");
 
-    private static string Js(string? text) => JsonSerializer.Serialize(text);
+    internal static string Js(string? text) => JsonSerializer.Serialize(text);
 
-    private static Task ClickAsync(ChatPage page, string selector, string? text = null) =>
+    internal static Task ClickAsync(ChatPage page, string selector, string? text = null) =>
         page.EvalAsync($"[...document.querySelectorAll({Js(selector)})].find(e => !{Js(text)} || e.textContent.trim() === {Js(text)}).click()");
 
     /// <summary>React 입력칸은 값을 스스로 기억하므로 브라우저의 원래 setter로 넣고 input을 알린다.</summary>
-    private static Task TypeAsync(ChatPage page, string selector, string text) =>
+    internal static Task TypeAsync(ChatPage page, string selector, string text) =>
         page.EvalAsync($"(() => {{ const e = document.querySelector({Js(selector)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, {Js(text)}); " +
                        "e.dispatchEvent(new Event('input', { bubbles: true })); })()");
 

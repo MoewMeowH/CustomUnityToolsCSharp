@@ -36,7 +36,8 @@ export function App() {
       <RoomList rooms={rooms} error={error} current={room} onPick={pick} />
       {listOpen && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
       {room
-        ? <RoomView key={room} room={room} row={rooms?.find((r) => r.id === room)} missing={!!rooms && !rooms.some((r) => r.id === room)} onList={toggleList} onRooms={load} onTheme={loadTheme} />
+        ? <RoomView key={room} room={room} row={rooms?.find((r) => r.id === room)} missing={!!rooms && !rooms.some((r) => r.id === room)}
+            others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} onPick={pick} onList={toggleList} onRooms={load} onTheme={loadTheme} />
         : <NoRoom onList={toggleList} onRooms={load} />}
     </div>
   );

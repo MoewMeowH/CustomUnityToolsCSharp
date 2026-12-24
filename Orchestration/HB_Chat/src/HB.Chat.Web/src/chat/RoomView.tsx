@@ -3,13 +3,14 @@ import type { LiveEvent, RoomRow } from "../api-types";
 import { CardView } from "../cards/ApprovalCard";
 import { cardReducer } from "../cards/cards";
 import { TrustLine } from "../cards/TrustLine";
+import { WaitBar } from "../cards/WaitBar";
 import { stateText } from "../rooms/RoomList";
 import { useLive, useMedia } from "../shared/useLive";
 import { Changes } from "../side/Changes";
 
-interface RoomProps { room: string; row: RoomRow | undefined; missing: boolean; onList: () => void; onRooms: () => void; onTheme: () => void }
+interface RoomProps { room: string; row: RoomRow | undefined; missing: boolean; others: RoomRow[]; onPick: (id: string) => void; onList: () => void; onRooms: () => void; onTheme: () => void }
 
-export function RoomView({ room, row, missing, onList, onRooms, onTheme }: RoomProps) {
+export function RoomView({ room, row, missing, others, onPick, onList, onRooms, onTheme }: RoomProps) {
   const [cards, dispatch] = useReducer(cardReducer, []);
   const [refresh, setRefresh] = useState(0);
   const [diffPath, setDiffPath] = useState<string | null>(null);
@@ -61,15 +62,19 @@ export function RoomView({ room, row, missing, onList, onRooms, onTheme }: RoomP
             </div>
           </div>
           {waiting.length > 0 && <button type="button" className="wait-badge" onClick={showCard}>기다림 {waiting.length}</button>}
-          <a className="btn" href={`/Room/${room}`} title="대화 · 질문 카드 · 모델 선택은 지금 화면에서">지금 화면</a>
+          {others[0] && (
+            <button type="button" className="wait-badge other" title={others.map((r) => r.title).join(", ")} onClick={() => onPick(others[0]!.id)}>다른 방 {others.length}</button>
+          )}
+          <a className="btn" href={`/Room/${room}`} title="대화는 지금 화면에서">지금 화면</a>
           <button type="button" className={dockOpen ? "btn on" : "btn"} aria-expanded={dockOpen} onClick={() => setDockOpen(!dockOpen)}>변경</button>
         </header>
         <div className="feed">
           {trust && <TrustLine room={room} />}
           {missing ? <p className="empty">방을 찾지 못했습니다 — 지웠거나 주소가 틀렸습니다.</p>
-            : waiting.length === 0 && <p className="empty">기다리는 승인이 없습니다. 승인 요청이 오면 여기에 뜹니다.<br />대화는 <a href={`/Room/${room}`}>지금 화면</a>에서 봅니다.</p>}
+            : waiting.length === 0 && <p className="empty">기다리는 카드가 없습니다. 승인 요청이나 질문이 오면 여기에 뜹니다.<br />대화는 <a href={`/Room/${room}`}>지금 화면</a>에서 봅니다.</p>}
           {cards.map((c) => <CardView key={c.id} room={room} card={c} onClose={(id) => dispatch({ type: "close", id })} />)}
         </div>
+        <WaitBar waiting={waiting} onShow={showCard} />
       </main>
       {dockOpen && (
         <>
