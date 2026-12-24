@@ -103,7 +103,10 @@
 /* 입력칸 */
 .composer { flex: none; padding: 4px 18px 10px; }
 .composer > * { max-width: 860px; margin-inline: auto; }
-.composer > .warn-line, .queue { margin-bottom: 6px; }
+.composer > .warn-line, .queue, .unsent { margin-bottom: 6px; }
+.unsent { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); font-size: 12px; }
+.unsent ul { max-height: min(132px, 22vh); margin: 4px 0 0; padding: 0; overflow-y: auto; list-style: none; } .unsent li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 2px 0; }
+.unsent li .cut { flex: 1 1 120px; } .unsent li .link { flex: none; } .unsure { flex: none; color: var(--ochre); }
 .queue, .attach-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
 .queued, .attach-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 320px; } .queued .link { flex: none; }
 .attach-chip img { width: 22px; height: 22px; object-fit: cover; border-radius: 4px; flex: none; }

@@ -21,6 +21,8 @@ export interface ChatState {
   /** 이 화면을 연 뒤 턴이 돌았다 — 처음 받은 '마지막 실행 실패'를 더 보이지 않는다. */
   ran: boolean;
   queue: QueuedMessage[];
+  /** 앱이 꺼지기 전에 보내지 못한 말. 저절로 가지 않는다. */
+  unsent: QueuedMessage[];
   face: { name: string; tool?: string; first: boolean } | null;
   status: RoomStatus | null;
   notice: string | null;
@@ -29,7 +31,7 @@ export interface ChatState {
 }
 
 const empty: ChatState = {
-  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], face: null, status: null, notice: null, background: null,
+  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: null,
 };
 
 const Timeout = 20000, RunsWait = 1500;
@@ -134,7 +136,7 @@ export class ChatStore {
       case "idle":
         if (this.stale) this.push({ kind: Reload });
         return this.set({ busy: false, queue: [] });
-      case "queued": return this.set({ queue: ev.pendingItems ?? [] });
+      case "queued": return this.set({ queue: ev.pendingItems ?? [], unsent: ev.unsent ?? [] });
       case "notice": return this.set({ notice: ev.text ?? null });
       case "status": return this.set({ status: ev.status ?? null });
       case "face": return this.set({ face: { name: ev.face ?? "Idle", tool: ev.face === "Tool" ? (ev.text ?? undefined) : undefined, first: false } });
@@ -158,7 +160,7 @@ export class ChatStore {
     this.turnLine = this.talkLine = Math.min(lastLine, this.state.lastLine);
     this.prompt = this.lastPrompt = prompt;
     this.set({
-      busy: true, ran: true, notice: null, queue: ev.pendingItems ?? [],
+      busy: true, ran: true, notice: null, queue: ev.pendingItems ?? [], unsent: ev.unsent ?? [],
       live: [...live.filter((i) => i.kind === "shell"), ...(prompt === null ? [] : [item({ kind: "user", text: prompt })])],
     });
   }
@@ -228,7 +230,7 @@ export class ChatStore {
     let shown = reduceLive(next, { kind: "subagents", subagents: ev.subagents ?? [] });
     if (ev.shell) shown = reduceLive(shown, { kind: "shell-start", shell: ev.shell });
     this.set({
-      live: shown, kept: left, busy, queue: (busy && ev.pendingItems) || [], status: ev.status ?? null, background: background(ev),
+      live: shown, kept: left, busy, queue: (busy && ev.pendingItems) || [], unsent: ev.unsent ?? [], status: ev.status ?? null, background: background(ev),
       face: ev.face ? { name: ev.face, first: this.state.face === null } : this.state.face,
     });
     if (busy) void this.loadRuns(1);

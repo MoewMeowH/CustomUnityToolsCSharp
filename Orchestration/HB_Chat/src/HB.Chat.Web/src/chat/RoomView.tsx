@@ -111,6 +111,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   const busy = useChat(store, (s) => s.busy);
   const ran = useChat(store, (s) => s.ran);
   const queue = useChat(store, (s) => s.queue);
+  const unsent = useChat(store, (s) => s.unsent);
   const face = useChat(store, (s) => s.face);
   const status = useChat(store, (s) => s.status);
   const notice = useChat(store, (s) => s.notice);
@@ -161,7 +162,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
             <WaitBar waiting={waiting} offscreen={offscreen} onShow={showCard} />
             {chatError && !chat && !missing && <div className="banner err info-fail" role="alert">방 정보를 받지 못해 스위치 · 첨부를 쓸 수 없어요: {chatError} <button type="button" className="btn" onClick={reloadInfo}>다시 받기</button></div>}
             {mini && file && <div className="banner mini-file" role="status">파일은 큰 창에서 볼 수 있어요: {file.path} <button type="button" className="link" onClick={() => setFile(null)}>닫기</button></div>}
-            <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onSwitched={reloadInfo} onPick={onPick}
+            <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} unsent={unsent} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onSwitched={reloadInfo} onPick={onPick}
               onSent={() => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }} />
           </>
         )}

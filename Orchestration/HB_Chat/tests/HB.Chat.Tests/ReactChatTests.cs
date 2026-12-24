@@ -322,6 +322,30 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
     }
 
     [ReactFact]
+    public async Task Unsent_ShowsAfterRestart_SendAndDrop()
+    {
+        var room = app.Room("보내지 못한 말", ChatApp.User("q", 0));
+        var file = Path.Combine(app.Dir, "data", "room-queue", room.Id + ".json");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var longText = string.Concat(Enumerable.Repeat("길게 남은 말 ", 40));
+        File.WriteAllText(file, $$"""{"version":1,"items":[{"id":"a1","text":"{{longText}}","unsure":true},{"id":"a2","text":"say 2"},{"id":"a3","text":"지울 말"}]}""");
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync(Count(".unsent li", 3), "보내지 못한 말");
+        Assert.Equal("보냈는지 확실하지 않아요", await page.EvalAsync<string>("[...document.querySelectorAll('.unsure')].map(e => e.textContent).join()"));
+        Assert.True(await page.EvalAsync<bool>("(() => { const t = document.querySelector('.unsent .cut'), b = document.querySelector('.unsent'); return t.scrollWidth > t.clientWidth && b.scrollWidth <= b.clientWidth; })()"));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "unsent.png"));
+
+        await page.EvalAsync("[...document.querySelectorAll('.unsent li')][2].querySelectorAll('button')[1].click()");
+        await page.WaitForAsync(Count(".unsent li", 2), "지우기");
+        await page.EvalAsync("[...document.querySelectorAll('.unsent li')][1].querySelectorAll('button')[0].click()");
+        await page.WaitForAsync(Has(Said, "say-2"), "보낸 말의 답", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["q", "say 2"], await TextsAsync(page, ".msg.user .body"));
+        await page.WaitForAsync(Count(".unsent li", 1), "남은 하나");
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
     public async Task Queue_LongText_CutsTextNotButton()
     {
         var room = app.Room("긴 기다리는 말", ChatApp.User("q", 0));

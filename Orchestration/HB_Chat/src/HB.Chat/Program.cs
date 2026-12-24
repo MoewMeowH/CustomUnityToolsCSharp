@@ -95,6 +95,7 @@ builder.Services.AddSingleton(sp =>
         Log = new ApprovalLog(() => options.Value.DataFolder),
         Limits = sp.GetRequiredService<UsageLimits>(),
         Edits = sp.GetRequiredService<RoomEdits>(),
+        Queues = new RoomQueues(() => options.Value.DataFolder),
         // 같은 저장소에서 다른 방이 작업 중이면 보낼 말 끝에 한 줄 (허브는 이미 만들어진 뒤에 불린다)
         RepoNote = async (roomId, ct) =>
         {

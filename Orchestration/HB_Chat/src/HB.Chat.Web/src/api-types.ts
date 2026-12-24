@@ -442,6 +442,7 @@ export interface LiveEvent {
   costUsd?: number | null;
   pending?: string[] | null;
   pendingItems?: QueuedMessage[] | null;
+  unsent?: QueuedMessage[] | null;
   approval?: ApprovalView | null;
   question?: QuestionView | null;
   answers?: Record<string, string> | null;
@@ -630,6 +631,7 @@ export interface QueuedMessage {
   id: string;
   text: string;
   pick?: ModePick | null;
+  unsure?: boolean | null;
 }
 
 export interface RoomEdit {

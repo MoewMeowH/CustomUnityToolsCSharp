@@ -67,6 +67,7 @@ public sealed class ChatApp : IDisposable
                     Log = new ApprovalLog(() => options.Value.DataFolder),
                     Terminals = sp.GetRequiredService<Terminals>(),
                     Browser = sp.GetRequiredService<AgentBrowser>(),
+                    Queues = new RoomQueues(() => options.Value.DataFolder),
                     SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<IServer>()),
                     ProcessFactory = (room, spec, workspace) => new ProcessSpec("powershell.exe",
                         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId,

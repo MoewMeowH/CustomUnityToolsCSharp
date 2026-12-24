@@ -507,7 +507,7 @@ public sealed partial class RoomHub
                 lock (Live.Gate)
                 {
                     Live.PartialLogged = Live.Partial.Length;
-                    Live.TurnLogged = true;
+                    hub.SetLogged(Live);
                 }
                 return;
             }
