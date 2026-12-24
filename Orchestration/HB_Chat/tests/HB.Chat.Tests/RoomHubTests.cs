@@ -69,6 +69,34 @@ public sealed class RoomHubTests : IDisposable
         return seen;
     }
 
+    /// <summary>방 상태 한 자리: 지금 하는 일과 마지막 턴의 끝(중지 · 실패 · 성공). 다음 턴이 도는 동안에는 앞 턴의 끝이 남아 있다.</summary>
+    [Fact]
+    public async Task StateOf_FollowsTurn_AndKeepsLastEnd()
+    {
+        var room = NewRoom();
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Equal(new RoomState(RoomNow.Idle, null), _hub.StateOf(room.Id));
+        var before = DateTimeOffset.Now;
+        _hub.Send(room.Id, "sleep now");
+        await Until(ch, e => e.Kind == "start");
+        Assert.Equal(new RoomState(RoomNow.Answering, null), _hub.StateOf(room.Id));
+        _hub.Stop(room.Id);
+        await Until(ch, e => e.Kind == "idle");
+        var stopped = _hub.StateOf(room.Id);
+        Assert.Equal((RoomNow.Idle, TurnOutcome.Stopped), (stopped.Now, stopped.LastEnd!.Outcome));
+        Assert.InRange(stopped.LastEnd.At, before, DateTimeOffset.Now);
+
+        _hub.Send(room.Id, "fail now");
+        await Until(ch, e => e.Kind == "start");
+        Assert.Equal(TurnOutcome.Stopped, _hub.StateOf(room.Id).LastEnd!.Outcome);
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(TurnOutcome.Failed, _hub.StateOf(room.Id).LastEnd!.Outcome);
+
+        _hub.Send(room.Id, "hello");
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(TurnOutcome.Ok, _hub.StateOf(room.Id).LastEnd!.Outcome);
+    }
+
     [Fact]
     public async Task AppEvents_TurnTouchesRoom_AndActivityFollows()
     {

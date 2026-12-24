@@ -188,8 +188,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
         /// <summary>실행 중 표정 (생각 중 → 답 쓰는 중 · 도구 · 승인 기다림). 쉴 때는 LastEnd · 방 색인으로 정한다 (<see cref="FaceOf"/>).</summary>
         public Face Phase = Face.Idle;
-        public Face? LastEnd;
-        public DateTimeOffset LastEndAt;
+        public TurnEnd? LastEnd;
 
         /// <summary>지금 실행을 끼어들기로 끝냈다 — end 알림 글을 "끼어들기로 멈춤"으로 (지휘자 검토 R5).</summary>
         public bool Interrupted;
@@ -456,16 +455,6 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
     public bool IsBusy(string roomId) => _rooms.TryGetValue(roomId, out var live) && live.Busy;
 
-    /// <summary>방 목록에 보일 실행 상태: 쉼 · 실행 중 · 답 기다림(승인 · 질문 카드) (실패는 방 색인의 LastError로 따로 본다).</summary>
-    public RoomActivity ActivityOf(string roomId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var live)) return RoomActivity.Idle;
-        lock (live.Gate)
-            return live.Cards.Waiting ? RoomActivity.Approval
-                : live.Busy ? RoomActivity.Busy
-                : RoomActivity.Idle;
-    }
-
     /// <summary>끝난 턴의 표정(끝남 · 실패 · 중지)을 보이는 시간. 그 뒤에는 쉼 · 실패 · 오래 쉼.</summary>
     public static readonly TimeSpan EndFaceFor = TimeSpan.FromSeconds(10);
 
@@ -492,8 +481,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (!_rooms.TryGetValue(roomId, out var live)) return null;
         lock (live.Gate)
         {
-            var left = EndFaceFor - (DateTimeOffset.Now - live.LastEndAt);
-            return !live.Busy && live.LastEnd is not null && left > TimeSpan.Zero ? left : null;
+            if (live.Busy || live.LastEnd is not { } end) return null;
+            var left = EndFaceFor - (DateTimeOffset.Now - end.At);
+            return left > TimeSpan.Zero ? left : null;
         }
     }
 
@@ -502,7 +492,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     {
         if (live.Busy)
             return live.Cards.WaitingFace ?? live.Phase;
-        if (transient && live.LastEnd is { } end && DateTimeOffset.Now - live.LastEndAt < EndFaceFor) return end;
+        if (transient && live.LastEnd is { } end && DateTimeOffset.Now - end.At < EndFaceFor) return EndFace(end.Outcome);
         return null;
     }
 
@@ -872,14 +862,13 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 }
                 else KeepRunningSubagents(live);
                 EndVisits(live, keepBackground: Resting(live)); // end보다 먼저 — 놀이방이 턴 끝에 남은 손님을 보낸다
-                live.LastEnd = result.Ok ? Face.Done : result.Cancelled ? Face.Stopped : Face.Failed;
-                live.LastEndAt = DateTimeOffset.Now;
+                live.LastEnd = new(result.Ok ? TurnOutcome.Ok : result.Cancelled ? TurnOutcome.Stopped : TurnOutcome.Failed, DateTimeOffset.Now);
                 live.Phase = Face.Idle; // 다음 턴의 start가 생각 중으로 바꾼다
                 var endText = result.Cancelled && live.Interrupted ? "끼어들기로 멈춤" : result.Error;
                 live.Interrupted = false;
                 Broadcast(live, new LiveEvent("end")
                 {
-                    Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = live.LastEnd.ToString(),
+                    Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = EndFace(live.LastEnd.Outcome).ToString(),
                     ContextTokens = result.ContextTokens, ContextWindow = window,
                     Prompt = result.NotStarted ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다
                 });

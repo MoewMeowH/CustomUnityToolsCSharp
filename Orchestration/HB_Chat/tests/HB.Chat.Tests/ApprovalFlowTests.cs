@@ -1287,6 +1287,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var seen = await Until(ch, e => e.Kind == "queued");
         Assert.True(seen.Single(e => e.Kind == "shell-end").Ok);
         Assert.Equal(RoomActivity.Approval, _hub.ActivityOf(room.Id));
+        Assert.Equal(RoomNow.Approval, _hub.StateOf(room.Id).Now);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         seen = await Until(ch, e => e.Kind == "idle");
         Assert.Equal("허용", seen.Single(e => e.Kind == "approval-done").Text);
@@ -1636,6 +1637,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Equal("warm", q.Questions[0].Options[0].Description);
         Assert.True(q.Questions[1].MultiSelect);
         Assert.Equal(RoomActivity.Approval, _hub.ActivityOf(room.Id)); // 목록 · 데스크톱은 답 기다림으로 본다
+        Assert.Equal(RoomNow.Question, _hub.StateOf(room.Id).Now);
         Assert.Equal(Face.Question, _hub.FaceOf(room));
 
         // 빠진 답 · 없는 질문은 받지 않는다
