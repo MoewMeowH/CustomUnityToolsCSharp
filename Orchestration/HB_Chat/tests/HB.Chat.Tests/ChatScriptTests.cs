@@ -33,6 +33,31 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
+    /// <summary>앱이 전한 다른 방의 글은 '나'로 보이지 않는다 — 기록 · 진행 중 말풍선의 이름과 답장 인용 머리.</summary>
+    [Fact]
+    public async Task RelayedText_NotShownOrQuotedAsUser()
+    {
+        if (!browser.Available) return;
+        var room = app.Room("relay-old", ChatApp.User("내가 쓴 말", 0), ChatApp.Conductor("답", 1),
+            ChatApp.User(RoomRelay.ReportHead + " 1건 — 자료입니다.\n\n> 다 했습니다", 2), ChatApp.Conductor("받음", 3));
+        await using var page = await browser.OpenAsync(app.RoomUrl(room));
+        const string Users = "[...document.querySelectorAll('#chat .msg.user')]";
+        Assert.Equal("user,relay", await page.EvalAsync<string>(Users + ".map(m => m.dataset.speaker).join()"));
+        Assert.Equal("하위 방 보고", await page.EvalAsync<string>(Users + "[1].querySelector('.who b').textContent"));
+        await page.EvalAsync(Users + "[1].querySelector('.reply').click()");
+        Assert.StartsWith("하위 방 보고 ", await page.EvalAsync<string>("document.querySelector('#quote-text').textContent"));
+        await page.EvalAsync(Users + "[0].querySelector('.reply').click()");
+        Assert.StartsWith("나 ", await page.EvalAsync<string>("document.querySelector('#quote-text').textContent"));
+
+        // 진행 중 말풍선: 총괄 방 글로 시작한 턴
+        Assert.Null(app.Services.GetRequiredService<RoomHub>().Send(room.Id, RoomRelay.SendHead + " 자료입니다.\n\nhang"));
+        const string Live = "document.querySelector('.msg.user.pending')";
+        await page.WaitForAsync(Live + " !== null", "진행 중 말풍선", ChatPage.TurnWait);
+        Assert.Equal("relay|총괄 방 전달", await page.EvalAsync<string>($"{Live}.dataset.speaker + '|' + {Live}.querySelector('.who b').textContent"));
+        app.Services.GetRequiredService<RoomHub>().Stop(room.Id);
+        page.AssertNoErrors();
+    }
+
     /// <summary>두 말풍선에 같은 제목(id md-text)이 있으면 #앵커는 누른 말풍선 안의 제목으로 간다 — 위쪽 말풍선이 아니라.</summary>
     [Fact]
     public async Task AnchorLink_StaysInsideItsBubble()
