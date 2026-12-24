@@ -1,9 +1,11 @@
-"""cleanup_guard · push_guard · run_mode_guard · share_guard · subagent_input_guard · habit_guard · commit_notice · plan_ref_guard ·
+"""cleanup_guard · push_guard · run_mode_guard · subagent_input_guard · habit_guard · commit_notice · plan_ref_guard ·
 text_guard · subagent_result_check · stop_check · record_check · commit_gate 회귀 시험 (셸 파서 무작위 시험은 test_shell_fuzz.py) (/cross-review 10bfc8de41 반영).
 사용: python -I .claude/scripts/test_hooks.py  → 마지막 줄 'ALL True'면 통과 (exit 0), 아니면 exit 1.
+묶음('# ── '로 시작하는 줄부터 다음 그런 줄 앞까지)마다 따로 띄워 동시에 돌린다. 하나만: --part <묶음 이름에 든 글자> (예: --part H14).
 H2는 임시 폴더에 저장소와 bare 원격을 만들어 시험한다 (실제 원격·실제 저장소는 건드리지 않는다).
 입력은 UTF-8 바이트로 보낸다 (Claude Code가 보내는 것과 같게 — 한글 깨짐 회귀 시험).
 """
+import atexit
 import datetime
 import json
 import os
@@ -11,7 +13,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,7 +32,66 @@ def expect(name: str, got: tuple[int, str], want: int, contains: str | None = No
     global ok
     good = got[0] == want and (contains is None or contains in got[1])
     ok &= good
-    print(('PASS' if good else 'FAIL'), name, got[0], got[1][:140])
+    print(('PASS' if good else 'FAIL'), name, got[0], got[1][:140].strip())
+
+
+# 경고 기록 · 훅 상태는 임시 폴더로
+STATE = tempfile.mkdtemp(prefix='hb-hookstate-')
+atexit.register(shutil.rmtree, STATE, ignore_errors=True)
+os.environ['HB_ORCH_HOOK_STATE_DIR'] = STATE
+
+
+def run_out(script: str, payload: dict, env: dict | None = None) -> tuple[int, str]:
+    """(종료 코드, stdout) — 경고 훅은 stdout JSON으로 알린다."""
+    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, script)], input=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+                       capture_output=True, env=env)
+    return r.returncode, r.stdout.decode('utf-8', 'replace').strip()
+
+
+def warned(kind: str) -> int:
+    try:
+        with open(os.path.join(STATE, 'hook_warnings.jsonl'), encoding='utf-8') as f:
+            return sum(1 for l in f if json.loads(l)['kind'] == kind)
+    except OSError:
+        return 0
+
+
+def expect_true(name: str, cond: bool, detail: str = '') -> None:
+    global ok
+    ok &= cond
+    print(('PASS' if cond else 'FAIL'), name, detail[:140].replace('\n', ' '))
+
+
+def parts() -> list[tuple[str, str]]:
+    """(묶음 이름, 코드) — 오류에 나오는 줄 번호가 이 파일과 같게 앞을 빈 줄로 채운다."""
+    lines = open(os.path.abspath(__file__), encoding='utf-8').read().split('\n')
+    starts = [i for i, l in enumerate(lines) if l.startswith('# ── ')]
+    return [(lines[a], '\n' * a + '\n'.join(lines[a:b])) for a, b in zip(starts, starts[1:] + [len(lines)])]
+
+
+if sys.argv[1:2] == ['--part']:
+    for title, code in parts():
+        if sys.argv[2] in title:
+            exec(compile(code, os.path.abspath(__file__), 'exec'))
+    sys.exit(0 if ok else 1)
+
+
+def run_part(title: str) -> tuple[int, str, float]:
+    began = time.time()
+    r = subprocess.run([sys.executable, '-I', os.path.abspath(__file__), '--part', title], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       encoding='utf-8', errors='replace')
+    return r.returncode, r.stdout, time.time() - began
+
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    done = [(title, pool.submit(run_part, title)) for title, _ in parts()]
+    for title, job in done:
+        code, out, took = job.result()
+        ok &= code == 0
+        print(out, end='')
+        print('----' if code == 0 else 'FAIL', title.strip('# ─'), f'{took:.1f}초')
+print('ALL', ok)
+sys.exit(0 if ok else 1)
 
 
 # ── H1 cleanup_guard ──────────────────────────────────────────────────
@@ -348,6 +411,11 @@ try:
     expect("H2 '++ '로 시작하는 추가 줄 (diff에서 '+++ ')", h2(), 2, '비밀 값')
     g('reset', '-q', '--hard', 'HEAD~1')
 
+    commit('msg.txt', 'x\n')
+    g('commit', '-q', '--amend', '-m', '제목', '-m', f'본문 {SECRET}')
+    expect('H2 커밋 메시지의 비밀 값', h2(), 2, '커밋 메시지')
+    g('reset', '-q', '--hard', 'HEAD~1')
+
     # 다른 브랜치: HEAD는 깨끗하고 feature에만 비밀
     g('checkout', '-q', '-b', 'feature'); commit('g.cs', f'"{SECRET}"\n'); g('checkout', '-q', 'main')
     expect('H2 HEAD 깨끗', h2(), 0)
@@ -457,6 +525,23 @@ try:
     expect('H3 review_high', h3('review_high'), 0)
     expect('H3 예전 이름 review는 검사 안 함 (서버가 거절)', h3('review'), 0)
 
+    # 워크트리에서 부르면 git 밖인 docs/는 원래 폴더에만 있다
+    home, tree = os.path.join(tmp, 'home'), os.path.join(tmp, 'tree')
+    os.makedirs(os.path.join(home, 'P'))
+    open(os.path.join(home, 'P', 'a.txt'), 'w').close()
+    for args in (['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x'], ['worktree', 'add', '-q', tree]):
+        subprocess.run(['git', '-C', home, *args], check=True, capture_output=True)
+
+    def h3_tree(reason: str = '이유') -> tuple[int, str]:
+        return run('run_mode_guard.py', {'tool_name': 'mcp__hb-orchestration__run_mode', 'tool_input': {'mode': 'review_main', 'input': 'x', 'reason': reason}},
+                   dict(os.environ, CLAUDE_PROJECT_DIR=os.path.join(tree, 'P')))
+
+    expect('H3 워크트리 · 원래 폴더 모두 계획서 없음', h3_tree(), 2, '계획서')
+    os.makedirs(os.path.join(home, 'P', 'docs', 'plans'))
+    open(os.path.join(home, 'P', 'docs', 'plans', f'{today.isoformat()}_원래폴더.md'), 'w', encoding='utf-8').write('x')
+    expect('H3 워크트리면 원래 폴더의 계획서도 본다', h3_tree(), 0)
+    expect('H3 워크트리 [plan:태그]도 원래 폴더에서', h3_tree(f'[plan:{today.isoformat()}_원래폴더.md] 이유'), 0)
+
     good = '## 지적\n- C1 [major] a.cs:1 — 문제\n## 자료 부족\n- 없음\n## 읽은 파일\n- subagent_in/2026-10-19_x/a.cs:1-10\n'
     tag = '[ownReview:self-reviewer] 이유'
     expect('H4 원문 형식 (한글, UTF-8)', h3('review_main', tag, good), 0)
@@ -549,7 +634,6 @@ try:
     expect('나가는 글 프로젝트 패턴 allow 예외', rm('design_lite', 'AcmeInternal-공개 서버 구조'), 0)
     expect('나가는 글 allow 밖은 그대로 막음', rm('design_lite', 'AcmeInternal-비공개 서버 구조'), 2, '프로젝트 패턴')
     os.remove(os.path.join(tmp, '.claude', 'share_guard.local.txt'))
-    expect('share_guard는 훅 입구가 없다 (등록이 남아도 셸을 막지 않음)', run('share_guard.py', {'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}), 0)
     hunk = 'diff --git a/x.cs b/x.cs\n--- a/x.cs\n+++ b/x.cs\n@@ -1,2 +1,3 @@\n+a\n'
     expect('diff 본문 sub_self', rm('sub_self', '의도: x\n' + hunk), 2, 'diff 본문')
     expect('diff 본문 perf_main', rm('perf_main', '@@ -10 +10,2 @@\n+b'), 2, 'diff 본문')
@@ -693,19 +777,28 @@ def h7(cmd: str, tool: str = 'Bash', cwd: str | None = ROOT7, env: dict | None =
     return run('habit_guard.py', payload, env or env7)
 
 
-expect('H7 python heredoc 백슬래시', h7("python -I - <<'EOF'\nprint('a\\nb')\nEOF"), 2, '[셸 습관 차단]')
+expect('H7 따옴표 heredoc은 그대로 간다', h7("python -I - <<'EOF'\nprint('a\\nb', 'C:\\\\x')\nEOF"), 0)
+expect('H7 따옴표 없는 heredoc의 백슬래시 두 개', h7("python -I - <<EOF\nprint('C:\\\\x')\nEOF"), 2, '[셸 습관 차단]')
 expect('H7 python heredoc 백슬래시 없음', h7("python -I - <<'EOF'\nprint(1)\nEOF"), 0)
-expect('H7 cat | python heredoc 백슬래시', h7("cat <<'EOF' | python -\nx = '\\t'\nEOF"), 2, '실행기')
-expect('H7 bash heredoc 백슬래시', h7("bash <<'EOF'\necho a\\b\nEOF"), 2)
-expect('H7 따옴표 없는 heredoc도', h7("python - <<EOF\nprint('\\n')\nEOF"), 2)
-expect('H7 python -c 백슬래시', h7('python -c "print(\'a\\nb\')"'), 2, '-c')
-expect('H7 python -I -X utf8 -c 백슬래시', h7('python -I -X utf8 -c "print(\'\\t\')"'), 2)
-expect('H7 묶음 뒤 python -c 백슬래시', h7('ls && python -c "import re; re.compile(\'\\d\')"'), 2)
+expect('H7 cat | python heredoc 백슬래시', h7("cat <<EOF | python -\nx = '\\\\t'\nEOF"), 2, '실행기')
+expect('H7 bash heredoc 백슬래시', h7("bash <<EOF\necho a\\\\b\nEOF"), 2)
+expect('H7 따옴표 없는 heredoc도 백슬래시 하나는 그대로', h7("python - <<EOF\nprint('\\n')\nEOF"), 0)
+expect('H7 python -c 백슬래시 하나는 그대로', h7('python -c "print(\'a\\nb\')"'), 0)
+expect('H7 python -c 큰따옴표의 백슬래시 두 개', h7('python -c "print(\'a\\\\b\')"'), 2, '-c')
+expect("H7 python -c '…'는 그대로 간다", h7("python -c 'print(\"a\\\\b\")'"), 0)
+expect("H7 python -c $'…'의 백슬래시 두 개", h7("python -c $'print(1) # \\\\'"), 2, '-c')
+expect('H7 python -I -X utf8 -c 백슬래시', h7('python -I -X utf8 -c "print(\'\\\\t\')"'), 2)
+expect('H7 "$( … )" 속 따옴표 heredoc은 그대로 간다', h7('python -c "$(cat <<\'EOF\'\nprint(\'a\\\\b\')\nEOF\n)"'), 0)
+expect('H7 python -c와 커밋 메시지 "$(cat <<\'EOF\' …)"', h7('python -c \'print(1)\' && git commit -m "$(cat <<\'EOF\'\nC:\\\\x\nEOF\n)"'), 0)
+expect('H7 "$( … )" 밖의 백슬래시 두 개', h7('python -c "$(echo)print(\'a\\\\b\')"'), 2, '-c')
+expect('H7 "$( … )" 속 큰따옴표의 백슬래시 두 개', h7('python -c "$(echo "a\\\\b")"'), 2, '-c')
+expect('H7 묶음 뒤 python -c 백슬래시', h7('ls && python -c "import re; re.compile(\'\\\\d\')"'), 2)
 expect('H7 python -c 백슬래시 없음', h7('python -c "print(1)"'), 0)
-expect('H7 node -e 백슬래시', h7('node -e "console.log(\'a\\n\')"'), 2)
+expect('H7 node -e 백슬래시', h7('node -e "console.log(\'a\\\\n\')"'), 2)
 expect('H7 python 스크립트 실행', h7('python -I F:/x/run.py "C:\\in.txt"'), 0)
-expect('H7 cat으로 코드 파일 쓰기', h7("cat > /f/x/a.py <<'EOF'\ns = '\\n'\nEOF"), 2, '코드 파일')
-expect('H7 cat heredoc | tee 코드 파일', h7("cat <<'EOF' | tee a.cs\nvar s = \"\\n\";\nEOF"), 2, '코드 파일')
+expect('H7 따옴표 heredoc으로 코드 파일 쓰기', h7("cat > /f/x/a.py <<'EOF'\ns = 'C:\\\\x'\nEOF"), 0)
+expect('H7 cat으로 코드 파일 쓰기', h7("cat > /f/x/a.py <<EOF\ns = 'C:\\\\x'\nEOF"), 2, '코드 파일')
+expect('H7 cat heredoc | tee 코드 파일', h7("cat <<EOF | tee a.cs\nvar s = \"C:\\\\x\";\nEOF"), 2, '코드 파일')
 expect('H7 작업 로그 heredoc 뒤 다른 명령의 .py 쓰기', h7("cat >> docs/worklog.md <<'EOF'\n- F:\\AI\\x\nEOF\ngit show HEAD:a.py > b.py"), 0)
 expect('H7 작업 로그 heredoc 백슬래시',h7("cat >> docs/worklog.md <<'EOF'\n- 경로 F:\\AI\\x\nEOF"), 0)
 expect('H7 git commit heredoc 백슬래시', h7("git commit -F - <<'EOF'\nfix C:\\x path\nEOF"), 0)
@@ -732,7 +825,7 @@ if os.name == 'nt':
     expect('H7 폴더 되돌리기 0은 막음', h7('cd src && ls', env=dict(env7, **{KEEP7: '0'})), 2, '하위 폴더')
     expect('H7 폴더 되돌리기 켬: cd 뒤 사용자용 앱은 막음', h7('cd Orchestration/HB_Chat && ./HB_Chat.bat', env=keep7), 2)
     expect('H7 폴더 되돌리기 켬: 풀 수 없는 cd 뒤 dotnet run은 막음', h7('cd $S && dotnet run', env=keep7), 2)
-    expect('H7 폴더 되돌리기 켬: 백슬래시 코드는 막음', h7('cd src && python -c "print(\'\\n\')"', env=keep7), 2, '-c')
+    expect('H7 폴더 되돌리기 켬: 백슬래시 코드는 막음', h7('cd src && python -c "print(\'\\\\n\')"', env=keep7), 2, '-c')
     expect('H7 서브셸 cd', h7('(cd docs && ls)'), 0)
     expect('H7 명령 치환 안 cd', h7('x=$(cd src && pwd); echo $x'), 0)
     expect('H7 bash -c 안 cd', h7('bash -c "cd src && ls"'), 0)
@@ -866,8 +959,8 @@ try:
     def g9(*args: str) -> None:
         subprocess.run(['git', '-C', repo9, *args], check=True, capture_output=True)
 
-    def notice9(cmd: str, cwd: str = repo9, tool: str = 'Bash') -> tuple[int, str]:
-        payload = {'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': cwd}
+    def notice9(cmd: str, cwd: str = repo9, tool: str = 'Bash', event: str = 'PostToolUse') -> tuple[int, str]:
+        payload = {'hook_event_name': event, 'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': cwd}
         r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'commit_notice.py')], input=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
                            capture_output=True)
         return r.returncode, r.stdout.decode('utf-8', 'replace').strip()
@@ -887,8 +980,16 @@ try:
     expect('알림 project-files 커밋 (따옴표 경로)', notice9('git add -A && git commit -q -F - <<\'EOF\'\nmsg\nEOF'), 0, "Sync-ProjectFiles.ps1' -All")
     out9 = notice9('git commit -m x')[1]
     expect('알림 파일 이름은 싣지 않고 개수만 · UTF-8', (0, 'ok' if '한글.py' not in out9 and '파일 1개' in out9 else out9), 0, 'ok')
+    expect('알림 커밋 뒤 명령이 실패한 호출 (PostToolUseFailure)', notice9('git commit -m x; false', event='PostToolUseFailure'), 0, '"hookEventName": "PostToolUseFailure"')
     expect('알림 git -C', notice9(f'git -C "{repo9}" commit -m x', cwd=tempfile.gettempdir()), 0, '[커밋 알림]')
     expect('알림 PowerShell', notice9('git commit -m x', tool='PowerShell'), 0, '[커밋 알림]')
+    away = tempfile.gettempdir()
+    msys9 = '/' + repo9[0].lower() + repo9[2:].replace('\\', '/') if os.name == 'nt' else repo9
+    expect('알림 cd 뒤 커밋', notice9(f'cd "{msys9}" && git add -A && git commit -q -F m.txt && cd /', cwd=away), 0, '[커밋 알림]')
+    expect('알림 변수에 담은 git -C 경로', notice9(f'W="{msys9}"; git -C "$W" -c user.name=t commit -m x', cwd=away), 0, '[커밋 알림]')
+    expect('알림 PowerShell Set-Location 뒤 커밋', notice9(f'Set-Location "{repo9}"; git commit -m x', cwd=away, tool='PowerShell'), 0, '[커밋 알림]')
+    expect('알림 PowerShell 변수에 담은 git -C 경로', notice9(f'$w = "{repo9}"; git -C $w commit -m x', cwd=away, tool='PowerShell'), 0, '[커밋 알림]')
+    expect('알림 다른 폴더의 commit 글자는 조용', (0, notice9('git log --grep commit', cwd=away)[1] or 'empty'), 0, 'empty')
     expect('알림 commit 없는 명령', (0, notice9('git log -1')[1] or 'empty'), 0, 'empty')
     commit9('Other/project-files/a.md')  # 같은 폴더에 tools/Sync-ProjectFiles.ps1이 없음
     expect('알림 Sync 없는 project-files는 조용', (0, notice9('git commit -m x')[1] or 'empty'), 0, 'empty')
@@ -946,31 +1047,7 @@ expect('H8 다른 도구는 무시', h8('Read', {'file_path': at('src', 'a.py')}
 expect('H8 깨진 입력은 막음', (lambda r: (r.returncode, r.stderr.decode('utf-8', 'replace')))(subprocess.run([sys.executable, '-I', os.path.join(HERE, 'plan_ref_guard.py')], input=b'{', capture_output=True, env=env8)), 2)
 
 
-# ── 경고 훅 공통: 상태 · 기록은 임시 폴더로 ──
-STATE = tempfile.mkdtemp(prefix='hb-hookstate-')
-
-
-def run_out(script: str, payload: dict, env: dict | None = None) -> tuple[int, str]:
-    """(종료 코드, stdout) — 경고 훅은 stdout JSON으로 알린다."""
-    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, script)], input=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
-                       capture_output=True, env=env)
-    return r.returncode, r.stdout.decode('utf-8', 'replace').strip()
-
-
-def warned(kind: str) -> int:
-    try:
-        with open(os.path.join(STATE, 'hook_warnings.jsonl'), encoding='utf-8') as f:
-            return sum(1 for l in f if json.loads(l)['kind'] == kind)
-    except OSError:
-        return 0
-
-
-def expect_true(name: str, cond: bool, detail: str = '') -> None:
-    global ok
-    ok &= cond
-    print(('PASS' if cond else 'FAIL'), name, detail[:140])
-
-
+# ── H9 ~ H13 경고 훅 ──
 try:
     # ── H9 text_guard ──
     LS, PS2 = chr(0x2028), chr(0x2029)
@@ -1071,14 +1148,17 @@ try:
     old_dir = os.path.join(proj11, 'review_tmp', 'old-probe')
     os.makedirs(old_dir)
     os.utime(old_dir, (0, 0))  # 세션보다 오래된 것 (다른 세션 · 오래 둔 실측)
-    tr0 = transcript([])
+    tr0 = transcript([{'type': 'assistant', 'message': {'role': 'assistant', 'content': [
+        {'type': 'tool_use', 'id': 'w1', 'name': 'Write', 'input': {'file_path': os.path.join(proj11, 'review_tmp', 'mine-probe', 'a.diff'), 'content': 'x'}}]}}])
     expect_true('H11 세션 전부터 있던 것은 말 안 함', h11('s2', transcript=tr0) == (0, ''), str(h11('s2', transcript=tr0)))
-    os.makedirs(os.path.join(proj11, 'review_tmp', 'x'))
-    open(os.path.join(proj11, 'review_tmp', 'x', 'a.diff'), 'w').close()
+    os.makedirs(os.path.join(proj11, 'review_tmp', 'other-room'))
+    expect_true('H11 이 세션 도구 호출에 이름이 없는 것(다른 방)은 말 안 함', h11('s2', transcript=tr0) == (0, ''), str(h11('s2', transcript=tr0)))
+    os.makedirs(os.path.join(proj11, 'review_tmp', 'mine-probe'))
+    open(os.path.join(proj11, 'review_tmp', 'mine-probe', 'a.diff'), 'w').close()
     code, out = h11('s2', bg=[{'id': 'b1'}], transcript=tr0)
     expect_true('H11 백그라운드가 돌면 남은 폴더는 말 안 함', (code, out) == (0, ''), out)
     code, out = h11('s2', transcript=tr0)
-    expect_true('H11 이 세션에서 만든 review_tmp 남음', code == 0 and 'review_tmp/에 x' in out and 'old-probe' not in out, out)
+    expect_true('H11 이 세션에서 만든 review_tmp 남음', code == 0 and 'review_tmp/에 mine-probe' in out and 'old-probe' not in out and 'other-room' not in out, out)
     expect_true('H11 같은 남음은 세션에 한 번만', h11('s2', transcript=tr0) == (0, ''), str(h11('s2', transcript=tr0)))
     code, out = h11('s3', transcript=tr0)
     expect_true('H11 다른 세션은 다시 알림', code == 0 and 'review_tmp/' in out, out)
@@ -1192,87 +1272,240 @@ try:
                 and warned('agents-check') == 1, '')
     expect_true('경고 훅 깨진 입력은 조용히 통과', all(subprocess.run([sys.executable, '-I', os.path.join(HERE, s)], input=b'{', capture_output=True, env=env12).returncode == 0
                                          for s in ('record_check.py', 'subagent_result_check.py', 'stop_check.py', 'commit_gate.py')), '')
-
-    # ── H14 commit_gate ──
-    repo14 = tempfile.mkdtemp(prefix='hb-gate-')
-    env14 = dict(os.environ, CLAUDE_PROJECT_DIR=repo14, HB_ORCH_HOOK_STATE_DIR=STATE, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t',
-                 GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
-
-    def g14(*args: str) -> None:
-        subprocess.run(['git', '-C', repo14, *args], check=True, capture_output=True, env=env14)
-
-    def put14(rel: str, text: str) -> None:
-        os.makedirs(os.path.dirname(os.path.join(repo14, rel)) or repo14, exist_ok=True)
-        with open(os.path.join(repo14, rel), 'w', encoding='utf-8', newline='\n') as f:
-            f.write(text)
-
-    def h14(cmd: str, tool: str = 'Bash', cwd: str | None = None) -> tuple[int, str]:
-        return run_out('commit_gate.py', {'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': cwd or repo14}, env14)
-
-    g14('init', '-q')
-    g14('config', 'core.autocrlf', 'true')  # 커밋은 CRLF를 LF로 정규화한다 (이 PC의 Git 기본값과 같게)
-    # 스위트 시험: 사본 안 app/value.txt가 줄바꿈까지 'good\n'이면 통과, 아니면 FAIL 줄을 내고 실패
-    put14('check.py', "import sys\nb = open('app/value.txt', 'rb').read()\nok = b == b'good\\n'\nprint('FAIL value=' + repr(b)) if not ok else None\nsys.exit(0 if ok else 1)\n")
-    put14('app/value.txt', 'good\n')
-    put14('docs/x.md', 'x\n')
-    g14('add', '-A')
-    g14('commit', '-q', '-m', 'init')
-    expect_true('H14 설정 없음은 조용', h14('git commit -m x') == (0, ''), '')
-    put14('commit-gate.json', json.dumps({'suites': [{'name': 'app', 'paths': ['app/', 'check.py'], 'run': [[sys.executable, '-I', 'check.py']]}]}))
-    g14('add', 'commit-gate.json')
-    g14('commit', '-q', '-m', 'gate')
-    expect_true('H14 commit 아닌 명령은 조용', h14('git status') == (0, ''), '')
-    put14('docs/x.md', 'y\n')
-    g14('add', 'docs/x.md')
-    expect_true('H14 스위트 밖 파일만이면 조용', h14('git commit -m docs') == (0, ''), '')
-    g14('commit', '-q', '-m', 'docs')
-    put14('app/other.txt', 'o\n')
-    g14('add', 'app/other.txt')
-    code, out = h14('git commit -m "app"')
-    expect_true('H14 스테이지된 스위트 파일 → 시험 통과 알림', code == 0 and '[H14 커밋 게이트]' in out and '통과' in out and 'app' in out, out)
-    code, out = h14('git commit -m "app again"')
-    expect_true('H14 같은 인덱스는 다시 안 돌림', code == 0 and '이미 통과' in out, out)
-    put14('app/value.txt', 'bad\n')  # 작업 트리만 바꿈 (스테이지 안 함)
-    code, out = h14('git commit -m "staged only"')
-    expect_true('H14 작업 트리의 안 올린 변경은 보지 않음', code == 0 and '이미 통과' in out, out)
-    before = warned('commit-gate-fail')
-    code, out = h14('git commit -am "all"')
-    expect_true('H14 commit -a는 작업 트리 판으로 → 실패 경고 (막지 않음)', code == 0 and '[H14 커밋 게이트 경고]' in out and "FAIL value=b'bad" in out, out)
-    expect_true('H14 실패는 경고 기록', warned('commit-gate-fail') == before + 1, str(warned('commit-gate-fail')))
-    code, out = h14('git commit -m x -- app/value.txt')
-    expect_true('H14 경로를 준 commit도 작업 트리 판', code == 0 and "FAIL value=b'bad" in out, out)
-    # 리뷰(f17e01ce58)가 찾은 것
-    code, out = h14('git commit -m x -- "app/value.txt"')
-    expect_true('H14 따옴표 경로 (C3)', code == 0 and "FAIL value=b'bad" in out, out)
-    code, out = h14('git add app/value.txt && git commit -m x')
-    expect_true('H14 같은 호출의 git add를 반영 (C5)', code == 0 and "FAIL value=b'bad" in out, out)
-    code, out = h14('git -C app commit -m x -- value.txt')
-    expect_true('H14 -C 하위 폴더 기준 경로 (C7)', code == 0 and "FAIL value=b'bad" in out, out)
-    code, out = h14('git commit -m x -- value.txt', cwd=os.path.join(repo14, 'app'))
-    expect_true('H14 하위 폴더 cwd 기준 경로 (C7)', code == 0 and "FAIL value=b'bad" in out, out)
-    g14('add', 'app/value.txt')  # 나쁜 값을 스테이지 — 경로를 준 commit에는 안 들어간다
-    put14('app/other.txt', 'o2\n')
-    code, out = h14('git commit -m x -- app/other.txt')
-    expect_true('H14 경로를 준 commit은 다른 스테이지 변경을 빼고 시험 (C4)', code == 0 and '통과' in out and 'FAIL' not in out, out)
-    code, out = h14('git commit -sm "app/other.txt"')
-    expect_true('H14 -sm 메시지는 경로가 아님 (O1)', code == 0 and "FAIL value=b'bad" in out, out)
-    code, out = h14('git commit -m x', 'PowerShell')
-    expect_true('H14 PowerShell git commit', code == 0 and '[H14 커밋 게이트 경고]' in out, out)
-    code, out = h14("git commit -m \"$(cat <<'EOF'\n제목\n\n본문에 git push 글자\nEOF\n)\"")
-    expect_true('H14 heredoc 메시지 commit', code == 0 and 'H14' in out, out)
-    code, out = h14(f'git -C "{repo14}" commit -m x')
-    expect_true('H14 git -C 저장소', code == 0 and 'H14' in out, out)
-    with open(os.path.join(repo14, 'app', 'value.txt'), 'wb') as f:
-        f.write(b'good\r\n')  # 작업 트리는 CRLF — 커밋은 LF로 정규화된다
-    code, out = h14('git commit -am crlf')
-    expect_true('H14 작업 트리 판도 커밋과 같은 정규화 (C8)', code == 0 and '통과' in out and 'FAIL' not in out, out)
-    expect_true('H14 git log --grep commit은 조용 (commit 명령 아님)', h14('git log --grep commit') == (0, ''), '')
-    shutil.rmtree(repo14, ignore_errors=True)
 finally:
-    shutil.rmtree(STATE, ignore_errors=True)
     for d in ('proj3', 'proj11', 'proj12', 'trdir'):
         if d in globals():
             shutil.rmtree(globals()[d], ignore_errors=True)
 
-print('ALL', ok)
-sys.exit(0 if ok else 1)
+# ── H14 commit_gate ──
+sys.path.insert(0, HERE)  # -I는 스크립트 폴더를 경로에 넣지 않는다
+sys.dont_write_bytecode = True
+import commit_gate  # noqa: E402
+import hook_common  # noqa: E402
+
+repo14 = tempfile.mkdtemp(prefix='hb-gate-')
+bare14 = tempfile.mkdtemp(prefix='hb-gate-remote-')
+env14 = dict(os.environ, CLAUDE_PROJECT_DIR=repo14, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
+try:
+    def g14(*args: str) -> str:
+        return subprocess.run(['git', '-C', repo14, *args], check=True, capture_output=True, env=env14).stdout.decode('utf-8').strip()
+
+    def put14(rel: str, data: bytes) -> None:
+        os.makedirs(os.path.dirname(os.path.join(repo14, rel)) or repo14, exist_ok=True)
+        with open(os.path.join(repo14, rel), 'wb') as f:
+            f.write(data)
+
+    def commit14(rel: str, data: bytes) -> str:
+        """그 파일만 커밋하고 커밋 id를 돌려준다."""
+        put14(rel, data)
+        g14('add', rel)
+        g14('commit', '-q', '-m', 'x')
+        return g14('rev-parse', 'HEAD')
+
+    def gate14(session: str = 'g1', cmd: str = 'git commit -m x', event: str = 'PostToolUse') -> subprocess.Popen:
+        p = subprocess.Popen([sys.executable, '-I', os.path.join(HERE, 'commit_gate.py')], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, env=env14)
+        p.stdin.write(json.dumps({'hook_event_name': event, 'session_id': session, 'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': repo14}).encode('utf-8'))
+        p.stdin.close()
+        return p
+
+    def ended(p: subprocess.Popen) -> tuple[int, str]:
+        code = p.wait(60)
+        return code, (p.stdout.read() + p.stderr.read()).decode('utf-8', 'replace').strip()
+
+    def state14(commit: str) -> str | None:
+        return (commit_gate.load(commit) or {}).get('state')
+
+    def until(check, seconds: int = 30) -> bool:
+        limit = time.time() + seconds
+        while time.time() < limit:
+            if check():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def edit14(commit: str, older: int = 0, **fields) -> None:
+        """결과 파일을 직접 고친다 (updated를 older초 앞으로)."""
+        result = commit_gate.load(commit)
+        result.update(fields, updated=result['updated'] - older)
+        commit_gate.write_json(os.path.join(commit_gate.results_dir(), f'{commit}.json'), result)
+
+    def stop14(session: str, transcript: str = '', room: str = '1') -> tuple[int, str]:
+        return run_out('stop_check.py', {'hook_event_name': 'Stop', 'session_id': session, 'stop_hook_active': False, 'background_tasks': [],
+                                         'transcript_path': transcript, 'cwd': repo14}, dict(env14, CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=room))
+
+    def push14(session: str = 'p1', cmd: str = 'git push origin main') -> tuple[int, str]:
+        return run('push_guard.py', {'session_id': session, 'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': repo14}, env14)
+
+    def alive(pid: str) -> bool:
+        if os.name != 'nt':
+            return os.path.exists(f'/proc/{pid}')
+        return pid in subprocess.run(['tasklist', '/NH', '/FI', f'PID eq {pid}'], capture_output=True).stdout.decode('ascii', 'replace').split()
+
+    def launched(commit: str) -> bool:
+        """그 커밋의 실행기만 떠 있는가 (띄우는 중간 프로세스는 끝났다)."""
+        ps = f"(Get-CimInstance Win32_Process -Filter \"Name like 'python%' and CommandLine like '%{commit}%'\").CommandLine"
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', ps] if os.name == 'nt' else ['ps', '-eo', 'args'], capture_output=True)
+        mine = [l for l in r.stdout.decode('utf-8', 'replace').splitlines() if commit in l]
+        return len(mine) == 1 and '--run' in mine[0]
+
+    subprocess.run(['git', 'init', '--bare', '-q', bare14], check=True, capture_output=True)
+    g14('init', '-q', '-b', 'main')
+    g14('config', 'core.autocrlf', 'true')  # 이 PC의 Git 기본값과 같게
+    g14('remote', 'add', 'origin', bare14)
+    # 스위트 시험: 사본 안 app/value.txt가 줄바꿈까지 'good\n'이면 통과, 아니면 FAIL 줄을 내고 실패
+    commit14('check.py', b"import sys\nb = open('app/value.txt', 'rb').read()\nok = b == b'good\\n'\nprint('FAIL value=' + repr(b)) if not ok else None\nsys.exit(0 if ok else 1)\n")
+    c = commit14('app/value.txt', b'good\n')
+    expect_true('H14 설정 없음은 조용', ended(gate14()) == (0, '') and state14(c) is None)
+    c = commit14('commit-gate.json', json.dumps({'suites': [{'name': 'app', 'paths': ['app/', 'check.py'], 'run': [[sys.executable, '-I', 'check.py']]}]}).encode())
+    expect_true('H14 스위트 밖 파일만이면 조용', ended(gate14()) == (0, '') and state14(c) is None)
+    c = commit14('app/other.txt', b'1\n')
+    expect_true('H14 커밋 명령이 아니면 조용', ended(gate14(cmd='git status')) == (0, '') and state14(c) is None)
+    expect_true('H14 PreToolUse(옛 등록)면 아무것도 안 함', ended(gate14(event='PreToolUse')) == (0, '') and state14(c) is None)
+    put14('app/value.txt', b'bad\n')  # 커밋하지 않은 작업 트리 변경은 보지 않는다
+    expect_true('H14 통과는 조용', ended(gate14()) == (0, '') and state14(c) == 'passed' and 'seconds' in commit_gate.load(c), str(commit_gate.load(c)))
+    g14('commit', '-q', '--amend', '-m', '메시지만 바꿈')
+    c = g14('rev-parse', 'HEAD')
+    expect_true('H14 같은 내용은 다시 안 돌림', ended(gate14()) == (0, '') and state14(c) == 'passed' and 'seconds' not in commit_gate.load(c))
+    g14('push', '-q', 'origin', 'main')
+
+    # 실패 → 지휘자에게 알림 · 턴 끝 · push
+    before = warned('commit-gate-fail')
+    bad = commit14('app/value.txt', b'bad\n')
+    code, out = ended(gate14())
+    expect_true('H14 실패는 exit 2 + stderr (asyncRewake)', code == 2 and '[H14 커밋 시험 실패 commit-gate:' + bad[:10] in out and "FAIL value=b'bad" in out, out)
+    expect_true('H14 실패는 경고 기록', warned('commit-gate-fail') == before + 1, str(warned('commit-gate-fail')))
+    expect_true('H14 방금 끝난 실패는 턴 끝에 말 안 함 (훅이 전하는 중)', stop14('g1') == (0, ''), str(stop14('g1')))
+    edit14(bad, older=60)
+    told = os.path.join(repo14, 'told.jsonl')
+    with open(told, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': out}}, ensure_ascii=False) + '\n')
+    expect_true('H14 이미 전한 실패는 턴 끝에 말 안 함', stop14('g1', told) == (0, ''), str(stop14('g1', told)))
+    commit14('docs/a.md', b'1\n')
+    expect_true('H14 실패 뒤 스위트 밖 커밋은 조용', ended(gate14()) == (0, ''))
+    expect('H14 push: --dry-run은 시험을 보지 않음', push14(cmd='git push --dry-run origin main'), 0)
+    expect('H14 push: 실패한 시험이 있으면 멈춤', push14(), 2, 'app (' + bad[:10] + '): 실패')
+    expect('H14 push: 같은 상태로 다시 부르면 지나감', push14(), 0)
+    expect('H14 push: 다른 세션이면 다시 멈춤', push14('p2'), 2, 'app (' + bad[:10] + '): 실패')
+    fixed = commit14('app/value.txt', b'good\r\n')
+    expect_true('H14 고친 커밋 통과 (커밋된 바이트로 시험 — CRLF는 LF로 들어감)', ended(gate14()) == (0, '') and state14(fixed) == 'passed')
+    expect('H14 push: 뒤 커밋이 통과했으면 멈추지 않음', push14(), 0)
+    unseen = commit14('app/other.txt', b'unseen\n')  # 훅이 못 본 커밋 (병합 · 다른 곳에서 한 커밋)
+    commit14('docs/a.md', b'unseen\n')
+    expect('H14 push: 시험 기록이 없는 커밋이 있으면 멈춤', push14(), 2, 'app (' + unseen[:10] + '): 시험 기록 없음')
+    expect('H14 push: 시험 기록이 없어도 다시 부르면 지나감', push14(), 0)
+    commit14('app/other.txt', b'seen\n')
+    expect_true('H14 뒤 커밋이 통과', ended(gate14()) == (0, ''))
+    expect('H14 push: 기록 없는 커밋 뒤에 통과한 시험이 있으면 멈추지 않음', push14(), 0)
+
+    # 커밋한 뒤 같은 명령의 다른 조각이 실패하면 PostToolUse 대신 PostToolUseFailure가 온다
+    broken = commit14('app/value.txt', b'broken\n')
+    code, out = ended(gate14(cmd='git commit -m x; false', event='PostToolUseFailure'))
+    expect_true('H14 실패로 끝난 호출의 커밋도 시험', code == 2 and broken[:10] in out, out)
+    commit14('app/value.txt', b'good\n')
+    expect_true('H14 고친 커밋 통과', ended(gate14()) == (0, ''))
+
+    # 앞 시험이 도는 동안(잠금을 쥠) 커밋이 이어지면 마지막 커밋만 돈다
+    with commit_gate.RunLock() as lock:
+        lock.take(wait=True)
+        first = commit14('app/other.txt', b'2\n')
+        p1 = gate14()
+        expect_true('H14 차례를 기다림', until(lambda: state14(first) == 'waiting'), str(state14(first)))
+        expect('H14 push: 아직 도는 중이면 멈춤', push14(), 2, '아직 도는 중')
+        second = commit14('docs/a.md', b'2\n')
+        p2 = gate14()
+        expect_true('H14 이어진 커밋이 앞 커밋의 시험을 이어받음', until(lambda: state14(first) == 'dropped') and ended(p1) == (0, ''), str(state14(first)))
+    expect_true('H14 이어받은 시험이 돎', ended(p2) == (0, '') and state14(second) == 'passed' and list(commit_gate.load(second)['suites']) == ['app'], str(commit_gate.load(second)))
+
+    # 방이 닫힘: 턴이 끝나면 훅은 먼저 끝나고 시험은 계속 돈다 → 다음 턴 끝에 알린다
+    with commit_gate.RunLock() as lock:
+        lock.take(wait=True)
+        bad = commit14('app/value.txt', b'bad2\n')
+        p1 = gate14('g2')
+        until(lambda: state14(bad) == 'waiting')
+        stop14('g2', room='')
+        expect_true('H14 HB_Chat 방이 아니면 턴이 끝나도 기다림', not os.path.exists(commit_gate.turn_path('g2')))
+        time.sleep(1.2)
+        expect_true('H14 턴 끝 표시 (HB_Chat 방)', stop14('g2') == (0, ''))
+        expect_true('H14 턴이 끝나면 훅이 먼저 끝남', ended(p1) == (0, '') and state14(bad) == 'waiting', str(state14(bad)))
+    expect_true('H14 훅이 끝나도 시험은 끝까지', until(lambda: state14(bad) == 'failed'), str(state14(bad)))
+    edit14(bad, older=60)
+    code, out = stop14('g2')
+    expect_true('H14 못 전한 실패는 다음 턴 끝에 알림', '"decision": "block"' in out and 'commit-gate:' + bad[:10] in out, out)
+    expect_true('H14 턴 끝 알림은 한 번', stop14('g2') == (0, ''), str(stop14('g2')))
+
+    # Claude를 트리째 강제로 끝내도 시험은 끝까지 돈다
+    with commit_gate.RunLock() as lock:
+        lock.take(wait=True)
+        commit14('app/value.txt', b'good\n')
+        c = commit14('app/other.txt', b'3\n')
+        p1 = gate14('g3')
+        expect_true('H14 실행기가 뜸', until(lambda: launched(c)))
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(p1.pid)], capture_output=True)
+        else:
+            p1.kill()
+        ended(p1)
+    expect_true('H14 강제로 끝내도 시험은 끝까지', until(lambda: state14(c) == 'passed'), str(commit_gate.load(c)))
+
+    # 훅이 시험을 띄우기 전에 턴이 끝나도 닫기를 붙잡지 않는다
+    began = time.time()
+    commit_gate.end_turn('g7')
+    edit14(c, state='waiting')
+    expect_true('H14 시작하는 사이 턴이 끝나면 기다리지 않음', commit_gate.wait(c, 'g7', began) == 0 and time.time() - began < 10, f'{time.time() - began:.1f}초')
+    edit14(c, state='passed')
+
+    # 남은 커밋을 보는 사이 다른 훅이 덧붙인 커밋을 잃지 않는다
+    real = commit_gate.load
+    commit_gate.load = lambda commit: hook_common.add_pending('g6', 'f' * 40, 'gate.jsonl') or real(commit)
+    hook_common.add_pending('g6', c, 'gate.jsonl')
+    commit_gate.undelivered('g6', '')
+    commit_gate.load = real
+    expect_true('H14 보는 사이 덧붙인 커밋은 남음', hook_common.take_pending('g6', 'gate.jsonl') == ['f' * 40])
+
+    # 다른 프로세스가 결과를 바꿔 놓는 순간에는 열기가 잠깐 거절된다 (Windows)
+    tries = []
+
+    def busy(*args, **kw):
+        tries.append(1)
+        if len(tries) < 3:
+            raise PermissionError
+        return open(*args, **kw)
+    commit_gate.open = busy
+    expect_true('H14 잠깐 못 여는 결과는 다시 읽음', state14(c) == 'passed' and len(tries) == 3, str(tries))
+    del commit_gate.open
+
+    # 시험이 남긴 손자 프로세스가 출력 · 제한 시간을 붙잡지 않는다
+    pid_file = os.path.join(STATE, 'pid')
+    stay = f"import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)']); open({pid_file!r}, 'w').write(str(p.pid)); "
+    began = time.time()
+    good, detail = commit_gate.run_suite([[sys.executable, '-c', stay]], STATE)
+    expect_true('H14 손자가 남아도 시험이 끝나면 끝', good and time.time() - began < 10, f'{time.time() - began:.1f}초 {detail}')
+    commit_gate.SUITE_TIMEOUT, limit, began = 2, commit_gate.SUITE_TIMEOUT, time.time()
+    good, detail = commit_gate.run_suite([[sys.executable, '-c', stay + 'time.sleep(20)']], STATE)
+    commit_gate.SUITE_TIMEOUT = limit
+    expect_true('H14 제한 시간을 넘으면 손자까지 끝냄', not good and '2초 넘음' in detail and time.time() - began < 10 and until(lambda: not alive(open(pid_file).read()), 5),
+                f'{time.time() - began:.1f}초 {detail}')
+
+    # 앱 · PC가 꺼져 시험이 끊김
+    suites = commit_gate.load(c)['suites']
+    suites['app']['state'] = 'waiting'
+    edit14(c, older=60, state='running', suites=suites)
+    code, out = stop14('g3')
+    expect_true('H14 끊긴 시험은 턴 끝에 알림', '끝나지 못했다' in out and c[:10] in out and state14(c) == 'cut', out)
+    expect('H14 push: 끊긴 시험이면 멈춤', push14(), 2, '끝나지 못함')
+    commit14('app/value.txt', b'good')  # 스위트 파일이 아닌 커밋이 이어받는지 보려고 내용이 다른 트리로
+    c = commit14('docs/a.md', b'3\n')
+    code, out = ended(gate14('g3'))
+    expect_true('H14 다음 커밋이 끊긴 시험을 이어받음', code == 2 and "FAIL value=b'good'" in out and list(commit_gate.load(c)['suites']) == ['app'], out)
+
+    # 오래된 결과 치우기: 다른 프로세스가 쥔 파일은 넘기고 나머지는 지운다
+    held = sorted((os.path.join(commit_gate.results_dir(), n) for n in os.listdir(commit_gate.results_dir()) if len(n) == 45), key=os.path.getmtime)
+    commit_gate.KEEP_RESULTS = 1
+    with open(held[0], encoding='utf-8'):
+        commit_gate.prune()
+    left = [p for p in held if os.path.exists(p)]
+    expect_true('H14 쥐고 있는 결과는 넘기고 나머지를 지움', left in ([held[0], held[-1]], [held[-1]]), str(len(left)))
+finally:
+    for d in (repo14, bare14):
+        shutil.rmtree(d, ignore_errors=True)

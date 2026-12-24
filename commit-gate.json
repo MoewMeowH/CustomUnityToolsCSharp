@@ -1,5 +1,5 @@
 {
-  "$comment": "커밋 게이트(.claude/scripts/commit_gate.py) 설정. 스테이지된 파일 경로가 paths 중 하나로 시작하면 그 스위트의 run 명령을 인덱스 사본(저장소 루트 기준)에서 차례로 돌린다.",
+  "$comment": "커밋 시험(.claude/scripts/commit_gate.py) 설정. 커밋이 바꾼 파일 경로가 paths 중 하나로 시작하면 그 스위트의 run 명령을 커밋 사본(저장소 루트 기준)에서 차례로 돌린다.",
   "suites": [
     {
       "name": "hooks",
@@ -11,6 +11,14 @@
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/test_subagent_read_guard.py"],
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/test_shell_fuzz.py"],
         ["python", "-I", "Orchestration/HB_Orchestration/project-files/.claude/scripts/check_agents.py"]
+      ]
+    },
+    {
+      "name": "sync",
+      "paths": ["Orchestration/HB_Orchestration/tools/", "Orchestration/HB_Orchestration/project-files/"],
+      "run": [
+        ["python", "-I", "Orchestration/HB_Orchestration/tools/test_add_hooks.py"],
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "Orchestration/HB_Orchestration/tools/Test-SyncProjectFiles.ps1"]
       ]
     },
     {

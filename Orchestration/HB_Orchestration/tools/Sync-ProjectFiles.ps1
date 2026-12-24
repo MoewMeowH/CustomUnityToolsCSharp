@@ -11,14 +11,19 @@
       없으면 만듦  REVIEW_GUIDELINES.md · PROJECT.md · MISTAKES.md   프로젝트마다 고쳐 쓰는 파일. 없을 때만 원본(기본 지침 · 빈 틀)을 복사하고,
                있으면 다르더라도 '프로젝트 지침'으로 보여 주기만 한다 — 멈추지 않고 덮지 않는다. 프로젝트 전용 규칙은 PROJECT.md(공통 CLAUDE.md가 불러옴).
                단 원본 git 이력의 옛 판과 같으면(프로젝트에서 고치지 않음) '기본 지침 옛 판'으로 맞출 대상에 넣는다 (-Apply가 갱신, -Force 불필요).
-      확인만   .claude/settings.example.json → .claude/settings.json   덮지 않는다. 해시만 비교 (기존 파일이 있으면 allow 항목만 손으로 합친다)
+      확인만   .claude/settings.example.json → .claude/settings.json   덮지 않는다. 빠진 훅 · 남은 훅 · 빠진 허용 줄을 이름으로 알리고 (add_hooks.py --check),
+               맞추는 것은 add_hooks.py가 한다 (스크립트를 먼저 맞춘 뒤)
       확인만   .mcp.example.json → .mcp.json                         덮지 않는다. 기기마다 경로가 달라 해시는 비교하지 않고 없음 · 자리표시 남음만 알린다
 
     템플릿은 실제 설정과 이름이 다르다. project-files를 폴더째 붙여넣어도 Unity 쪽 설정이 덮이지 않게 하기 위해서다.
     Unity 쪽에 템플릿 이름 파일이 있으면 'Unity에 템플릿 사본'으로 보여 주기만 한다. 확인만 행은 종료 코드에 영향이 없다.
 
-    -Apply는 Unity 쪽 파일이 원본과 '다름'이면 아무것도 복사하지 않고 멈춘다 (Unity에서 직접 고친 내용을 지우지 않도록).
-    그 내용을 원본에 먼저 합치거나, 버려도 되면 -Force로 덮는다. -Force는 덮기 전에 <Unity>/review_tmp/sync-backup/<시각>/에 백업한다.
+    원본과 다른 파일은 원본 git 이력으로 가른다 (줄 끝 차이는 보지 않는다).
+      옛 판          이력의 어느 판과 같다 = 프로젝트에서 고치지 않았다. -Apply가 그냥 갱신한다 (이력에 있으므로 백업 없이)
+      다름           이력에 없다 = 프로젝트에서 직접 고쳤을 수 있다. -Apply는 아무것도 복사하지 않고 멈춘다.
+                     그 내용을 원본에 먼저 합치거나, 버려도 되면 -Force로 덮는다. -Force는 덮기 전에 <Unity>/review_tmp/sync-backup/<시각>/에 백업한다
+      원본에서 지움  Unity에만 있고 이력의 판과 같다. -Apply가 지운다. 대상 설정에 훅으로 등록됐거나 대상에만 있는 스크립트가 불러 쓰면 지우지 않고 '아직 씀'으로 알린다
+    git이 없거나 원본이 저장소가 아니면 가르지 못해 모두 '다름' · 'Unity에만 있음'으로 둔다.
 
     이스케이프 잔재(줄 맨 앞 \---, \_, \[, 1\. 등)가 보이면 경고만 한다 (.md 파일만). 종료 코드에는 영향이 없다.
 
@@ -105,6 +110,9 @@ function Find-EscapeRemnants([string]$path, [string]$label) {
     return $found
 }
 
+# add_hooks.py --check가 내는 부호의 이름
+$SettingsLabel = @{ 'missing-hook' = '빠진 훅'; 'stale-hook' = '남은 훅'; 'changed-hook' = '바뀐 훅'; 'missing-allow' = '빠진 허용'; 'unreadable' = '확인 못 함' }
+
 # --- 입력 확인 ---------------------------------------------------------------
 
 if ($Force -and -not $Apply) { Fail '-Force는 -Apply와 함께 써야 합니다.' }
@@ -150,7 +158,7 @@ if ($All) {
             finally { $ErrorActionPreference = $prevPref }
             if ($code -notin @(0, 1, 2)) { $code = 2 }   # 구문 오류 등 예상 밖 종료 코드는 오류로
             if ($code -gt $worst) { $worst = $code }
-            $machine = @($out | Where-Object { $_.StartsWith('##SYNC|') } | ForEach-Object { $f = $_.Split('|'); [pscustomobject]@{ Kind = $f[1]; Code = $f[2]; Path = $f[3] } })
+            $machine = @($out | Where-Object { $_.StartsWith('##SYNC|') } | ForEach-Object { $f = $_.Split('|', 4); [pscustomobject]@{ Kind = $f[1]; Code = $f[2]; Path = $f[3] } })
             # -Apply가 멈추면 '결과:' 줄 없이 '멈춤:'으로 끝난다
             $result = ($out | Where-Object { $_ -match '^(결과:|멈춤:|\[오류\])' } | Select-Object -Last 1)
             $backupLine = ($out | Where-Object { $_.StartsWith('백업: ') } | Select-Object -Last 1)
@@ -158,6 +166,7 @@ if ($All) {
                 Target = $t; Code = $code; Result = $result; Backup = $backupLine
                 Behind = @($machine | Where-Object { $_.Kind -eq 'pending' })
                 Notes  = @($machine | Where-Object { $_.Kind -eq 'note' })
+                Settings = @($machine | Where-Object { $_.Kind -eq 'settings' })
             }
         }
     }
@@ -176,9 +185,12 @@ if ($All) {
         $notes = if ($s.Notes.Count -gt 0) { " · 참고 $($s.Notes.Count)건" } else { '' }
         Write-Host ("[{0}] {1} — {2}{3}" -f $mark, $s.Target, $s.Result, $notes)
         # 기계용 줄은 복사 전 비교에서 나온다: 맞췄으면 복사한 것, 멈췄으면 아직 맞출 것
-        $label = if ($Apply -and $s.Code -eq 0) { '복사:    ' } else { '맞출 것: ' }
-        foreach ($b in $s.Behind) { Write-Host "         $label$($b.Path) ($($b.Code))" }
+        foreach ($b in $s.Behind) {
+            $label = if (-not ($Apply -and $s.Code -eq 0)) { '맞출 것: ' } elseif ($b.Code -eq 'removed') { '지움:    ' } else { '복사:    ' }
+            Write-Host "         $label$($b.Path) ($($b.Code))"
+        }
         if ($s.Backup) { Write-Host "         $($s.Backup)" }
+        foreach ($n in $s.Settings) { Write-Host "         설정:    $($SettingsLabel[$n.Code]) $($n.Path)" }
         foreach ($n in $s.Notes) { Write-Host "         참고:    $($n.Path) ($($n.Code))" }
     }
     $late = @($summary | Where-Object { $_.Code -ne 0 })
@@ -196,10 +208,23 @@ if ($All) {
         }
     }
     elseif ($late.Count -eq 0) { Write-Host "결과: 대상 $($summary.Count)개 모두 동기화 대상이 원본과 같습니다." }
-    else { Write-Host "결과: 대상 $($summary.Count)개 중 $($late.Count)개가 뒤처졌거나 오류입니다. 사용자에게 보고하고, 맞추기는 확인 뒤 -All -Apply(다름이 있으면 -Force, 사람이 직접) 또는 대상마다." }
+    else { Write-Host "결과: 대상 $($summary.Count)개 중 $($late.Count)개가 뒤처졌거나 오류입니다. 사용자에게 보고하고, 맞추기는 확인 뒤 -All -Apply(직접 고친 '다름'이 있으면 원본에 합치거나 -Force, 사람이 직접) 또는 대상마다." }
     if ($noted.Count -gt 0 -or @($summary | Where-Object { $_.Notes.Count -gt 0 }).Count -gt 0) {
-        Write-Host '참고 항목(설정 · 프로젝트 지침 · 대상에만 있는 파일)은 종료 코드에 넣지 않지만 함께 보고한다 — 특히 settings.json 다름은 훅 등록이 다를 수 있다.'
-        Write-Host '  빠진 새 훅 등록은 스크립트를 먼저 맞춘 뒤(-Apply) python -I tools\add_hooks.py -All (빠진 것만 더함 · 백업, 스크립트가 없는 대상은 건너뜀).'
+        Write-Host '참고 항목(프로젝트 지침 · 대상에만 있는 파일)은 종료 코드에 넣지 않지만 함께 보고한다.'
+    }
+    # 다음에 돌릴 명령 하나만 (cmd 문법). 스크립트가 없는데 훅을 먼저 등록하면 모든 도구 호출이 막히므로, 파일이 다 맞은 뒤에만 등록 명령을 보인다
+    $toCopy = @($late | Where-Object { $_.Code -eq 1 }).Count -gt 0
+    $toRegister = @($summary | Where-Object { $_.Settings.Count -gt 0 }).Count -gt 0
+    if ($toCopy -and -not $Apply) {
+        Write-Host ''
+        Write-Host "다음 (파일 맞추기, 사용자 확인 뒤): powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" -All -Apply"
+    }
+    if ($toRegister) {
+        if ($late.Count -gt 0) { Write-Host '설정(훅 등록 · 허용 줄)은 파일이 모두 맞은 뒤에 맞춘다 — 그때 명령을 보인다.' }
+        else {
+            Write-Host ''
+            Write-Host "다음 (설정 맞추기, 사용자 확인 뒤): python -I `"$(Join-Path $PSScriptRoot 'add_hooks.py')`" -All"
+        }
     }
     exit $worst
 }
@@ -251,25 +276,87 @@ foreach ($d in $syncDirs) {
     $syncFiles += $names | ForEach-Object { "$($d.Dir)/$_" }
 }
 # 확인만 대상: 원본의 템플릿 이름 → Unity의 실제 이름. 복사하지 않는다.
-#   Hash  true  = 템플릿과 해시 비교 (settings.json)
+#   Hooks true  = 훅 등록 · 허용 줄을 이름으로 비교 (settings.json, add_hooks.py --check)
 #         false = 기기마다 내용이 달라 비교하지 않고 없음 · 자리표시만 본다 (.mcp.json)
 $checkOnlyFiles = @(
-    @{ Template = '.claude/settings.example.json'; Target = '.claude/settings.json'; Hash = $true },
-    @{ Template = '.mcp.example.json';             Target = '.mcp.json';             Hash = $false }
+    @{ Template = '.claude/settings.example.json'; Target = '.claude/settings.json'; Hooks = $true },
+    @{ Template = '.mcp.example.json';             Target = '.mcp.json';             Hooks = $false }
 )
 # 템플릿에 들어 있는 자리표시. Unity 쪽 파일에 남아 있으면 경로를 고치지 않은 것이다.
 $Placeholder = '<publish 폴더>'
 
-function Get-CheckOnlyState($c, [string]$targetHash) {
+function Get-CheckOnlyState($c, [string]$targetHash, $settingsDiff) {
     # [string] 매개변수는 $null을 ''로 받는다
     if ([string]::IsNullOrEmpty($targetHash)) { return '확인만-Unity에 없음' }
-    if ($c.Hash) {
-        $s = Get-Hash (Join-Path $Source $c.Template)
-        if ($s -eq $targetHash) { return '같음' } else { return '확인만-다름' }
-    }
+    if ($c.Hooks) { if (@($settingsDiff).Count -eq 0) { return '확인만-있음' } else { return '확인만-다름' } }
     $text = [System.IO.File]::ReadAllText((Join-Path $UnityProject $c.Target), [System.Text.UTF8Encoding]::new($false))
     if ($text.Contains($Placeholder)) { return '확인만-자리표시 남음' }
     return '확인만-있음'
+}
+
+# 대상 설정에서 견본과 다른 훅 등록 · 허용 줄: Code(부호) · Name(이름)
+function Get-SettingsDiff {
+    if (-not (Test-Path -LiteralPath (Join-Path $UnityProject '.claude\settings.json') -PathType Leaf)) { return }
+    $prev = $ErrorActionPreference
+    $prevEncoding = [Console]::OutputEncoding
+    $ErrorActionPreference = 'Continue'
+    try {
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $out = @(& python -I (Join-Path $PSScriptRoot 'add_hooks.py') --check --example (Join-Path $Source '.claude\settings.example.json') $UnityProject 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+    }
+    catch { $out = @("$_"); $code = 2 }
+    finally { [Console]::OutputEncoding = $prevEncoding; $ErrorActionPreference = $prev }
+    if ($code -ne 0) { return [pscustomobject]@{ Code = 'unreadable'; Name = "$($out | Select-Object -Last 1)" } }
+    foreach ($line in $out) { if ($line) { $f = $line.Split('|', 2); [pscustomobject]@{ Code = $f[0]; Name = $f[1] } } }
+}
+
+# 원본 git 이력에 있던 판들: 상대 경로 → blob id 모음. git이 없거나 원본이 저장소가 아니면 비어 있다
+function Get-SourceHistory {
+    $map = @{}
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $map }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        foreach ($line in @(& git -C $Source -c core.quotepath=off log --format= --raw --no-abbrev --no-renames -m --relative -- . 2>$null)) {
+            if ($line -notmatch '^:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) \w+\t(.+)$') { continue }
+            if (-not $map.ContainsKey($Matches[3])) { $map[$Matches[3]] = @{} }
+            $map[$Matches[3]][$Matches[1]] = $true
+            $map[$Matches[3]][$Matches[2]] = $true
+        }
+    }
+    finally { $ErrorActionPreference = $prev }
+    return $map
+}
+
+# 대상 파일이 원본 이력의 어느 판과 같은가 (= 프로젝트에서 고치지 않음). 대상이 CRLF로 받은 사본일 수 있어 LF로 바꿔서도 본다
+$script:SourceHistory = $null
+function Test-SourceVersion([string]$rel) {
+    if ($null -eq $script:SourceHistory) { $script:SourceHistory = Get-SourceHistory }
+    if (-not $script:SourceHistory.ContainsKey($rel)) { return $false }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)   # 바이트를 그대로 글자로
+    $text = $latin1.GetString([System.IO.File]::ReadAllBytes((Join-Path $UnityProject $rel)))
+    $sha1 = [System.Security.Cryptography.SHA1]::Create()
+    foreach ($t in @($text, $text.Replace("`r`n", "`n"))) {
+        $id = [BitConverter]::ToString($sha1.ComputeHash($latin1.GetBytes("blob $($t.Length)`0$t"))).Replace('-', '').ToLowerInvariant()
+        if ($script:SourceHistory[$rel].ContainsKey($id)) { return $true }
+    }
+    return $false
+}
+
+# 지우면 깨지는 것이 있는가: 대상 설정에 훅으로 등록됐거나, 대상에만 있는 스크립트가 불러 쓴다 (원본에 있는 스크립트는 새 판으로 바뀌므로 보지 않는다)
+function Test-InUse([string]$rel) {
+    foreach ($name in @('settings.json', 'settings.local.json')) {
+        $path = Join-Path $UnityProject ".claude\$name"
+        if ((Test-Path -LiteralPath $path -PathType Leaf) -and [System.IO.File]::ReadAllText($path).Contains($rel)) { return $true }
+    }
+    if ($rel -notlike '*.py') { return $false }
+    $import = '(?m)^\s*(from|import)\b.*\b' + [regex]::Escape([System.IO.Path]::GetFileNameWithoutExtension($rel)) + '\b'
+    foreach ($f in Get-ChildItem -LiteralPath (Join-Path $UnityProject '.claude\scripts') -Filter '*.py' -File) {
+        $other = ".claude/scripts/$($f.Name)"
+        if ($other -ne $rel -and $syncFiles -notcontains $other -and [System.IO.File]::ReadAllText($f.FullName) -match $import) { return $true }
+    }
+    return $false
 }
 
 function Compare-All {
@@ -278,7 +365,8 @@ function Compare-All {
         $s = Get-Hash (Join-Path $Source $rel)
         $u = Get-Hash (Join-Path $UnityProject $rel)
         $state = if (Test-Path -LiteralPath (Join-Path $UnityProject $rel) -PathType Container) { 'Unity에 폴더' }
-                 elseif ($null -eq $u) { 'Unity에 없음' } elseif ($s -eq $u) { '같음' } else { '다름' }
+                 elseif ($null -eq $u) { 'Unity에 없음' } elseif ($s -eq $u) { '같음' }
+                 elseif (Test-SourceVersion $rel) { '옛 판' } else { '다름' }
         $rows += [pscustomobject]@{ Kind = 'sync'; Path = $rel; State = $state; Src = $s; Unity = $u }
     }
     foreach ($rel in $seedFiles) {
@@ -286,15 +374,16 @@ function Compare-All {
         $u = Get-Hash (Join-Path $UnityProject $rel)
         $state = if (Test-Path -LiteralPath (Join-Path $UnityProject $rel) -PathType Container) { 'Unity에 폴더' }
                  elseif ($null -eq $u) { 'Unity에 없음' } elseif ($s -eq $u) { '같음' }
-                 elseif (Test-OldDefault $rel (Join-Path $UnityProject $rel)) { '기본 지침 옛 판' } else { '프로젝트 지침' }
+                 elseif (Test-SourceVersion $rel) { '기본 지침 옛 판' } else { '프로젝트 지침' }
         $rows += [pscustomobject]@{ Kind = 'seed'; Path = $rel; State = $state; Src = $s; Unity = $u }
     }
     foreach ($c in $checkOnlyFiles) {
         $s = Get-Hash (Join-Path $Source $c.Template)
         if ($null -eq $s) { continue }
         $u = Get-Hash (Join-Path $UnityProject $c.Target)
-        $state = Get-CheckOnlyState $c $u
-        $rows += [pscustomobject]@{ Kind = 'check'; Path = $c.Target; State = $state; Src = $(if ($c.Hash) { $s } else { $null }); Unity = $u; Template = $c.Template }
+        $diff = @(if ($c.Hooks) { Get-SettingsDiff })
+        $state = Get-CheckOnlyState $c $u $diff
+        $rows += [pscustomobject]@{ Kind = 'check'; Path = $c.Target; State = $state; Src = $null; Unity = $u; Template = $c.Template; Settings = $diff }
         # 폴더째 붙여넣은 흔적. 지워도 된다.
         $copy = Join-Path $UnityProject $c.Template
         if (Test-Path -LiteralPath $copy -PathType Leaf) {
@@ -306,7 +395,9 @@ function Compare-All {
         if (-not (Test-Path -LiteralPath $unityDir -PathType Container)) { continue }
         foreach ($f in (Get-ChildItem -LiteralPath $unityDir -Filter $d.Filter -File -Force | Sort-Object Name)) {
             if ($dirNames[$d.Dir] -notcontains $f.Name) {
-                $rows += [pscustomobject]@{ Kind = 'extra'; Path = "$($d.Dir)/$($f.Name)"; State = 'Unity에만 있음'; Src = $null; Unity = (Get-Hash $f.FullName) }
+                $rel = "$($d.Dir)/$($f.Name)"
+                $state = if (-not (Test-SourceVersion $rel)) { 'Unity에만 있음' } elseif (Test-InUse $rel) { '원본에서 지움-아직 씀' } else { '원본에서 지움' }
+                $rows += [pscustomobject]@{ Kind = 'extra'; Path = $rel; State = $state; Src = $null; Unity = (Get-Hash $f.FullName) }
             }
         }
     }
@@ -321,29 +412,9 @@ function Write-Rows($rows) {
     }
 }
 
-# 맞춰야 할 행: 동기화 대상 중 같지 않은 것 + 없으면 만듦 대상 중 없거나 원본 기본 지침의 옛 판인 것 (프로젝트 지침은 제외)
+# 맞춰야 할 행: 동기화 대상 중 같지 않은 것 + 원본에서 지운 것 + 없으면 만듦 대상 중 없거나 원본 기본 지침의 옛 판인 것 (프로젝트 지침은 제외)
 function Get-Pending($rows) {
-    return @($rows | Where-Object { ($_.Kind -eq 'sync' -and $_.State -ne '같음') -or ($_.Kind -eq 'seed' -and $_.State -in @('Unity에 없음', 'Unity에 폴더', '기본 지침 옛 판')) })
-}
-
-# 없으면 만듦 대상이 원본 git 이력의 어느 판과 같은지 (= 프로젝트에서 고치지 않은 옛 기본 지침).
-# 원본 기본 지침을 바꿔도 손대지 않은 프로젝트가 '프로젝트 지침'으로 조용히 남지 않게 (self-review 2026-10-22 C1).
-# git이 없거나 원본이 저장소가 아니면 판단하지 않는다 ('프로젝트 지침'으로 둠).
-$script:SeedBlobs = @{}
-function Test-OldDefault([string]$rel, [string]$targetPath) {
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $false }
-    $prev = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        if (-not $script:SeedBlobs.ContainsKey($rel)) {
-            $commits = @(& git -C $Source log --format=%H -- $rel 2>$null)
-            $script:SeedBlobs[$rel] = if ($LASTEXITCODE -ne 0) { @() } else { @($commits | ForEach-Object { & git -C $Source rev-parse "$($_):./$rel" 2>$null } | Where-Object { $_ }) }
-        }
-        if ($script:SeedBlobs[$rel].Count -eq 0) { return $false }
-        $blob = & git hash-object --no-filters -- $targetPath 2>$null
-        return ($LASTEXITCODE -eq 0 -and $script:SeedBlobs[$rel] -contains $blob)
-    }
-    finally { $ErrorActionPreference = $prev }
+    return @($rows | Where-Object { ($_.Kind -eq 'sync' -and $_.State -ne '같음') -or $_.State -eq '원본에서 지움' -or ($_.Kind -eq 'seed' -and $_.State -in @('Unity에 없음', 'Unity에 폴더', '기본 지침 옛 판')) })
 }
 
 function Test-AllSynced($rows) {
@@ -363,12 +434,14 @@ Write-Rows $rows
 if ($env:SYNC_PROJECTFILES_MACHINE -eq '1') {
     $pendingRows = @(Get-Pending $rows)
     foreach ($r in $rows) {
+        foreach ($d in @($r.Settings | Where-Object { $_ })) { Write-Host "##SYNC|settings|$($d.Code)|$($d.Name)" }
         $code = switch ($r.State) {
-            '다름' { 'differ' } 'Unity에 없음' { 'missing' } 'Unity에 폴더' { 'folder' }
+            '다름' { 'differ' } '옛 판' { 'old' } 'Unity에 없음' { 'missing' } 'Unity에 폴더' { 'folder' }
+            '원본에서 지움' { 'removed' } '원본에서 지움-아직 씀' { 'removed-in-use' }
             '기본 지침 옛 판' { 'old-default' } '프로젝트 지침' { 'project-guide' }
-            '확인만-Unity에 없음' { 'check-missing' } '확인만-다름' { 'check-differ' } '확인만-자리표시 남음' { 'check-placeholder' }
+            '확인만-Unity에 없음' { 'check-missing' } '확인만-자리표시 남음' { 'check-placeholder' }
             'Unity에만 있음' { 'only-in-target' } 'Unity에 템플릿 사본' { 'template-copy' }
-            default { $null }   # 같음 · 확인만-있음
+            default { $null }   # 같음 · 확인만-있음 · 확인만-다름 (위에서 하나씩)
         }
         if ($null -eq $code) { continue }
         $kind = if ($pendingRows -contains $r) { 'pending' } else { 'note' }
@@ -395,7 +468,10 @@ foreach ($r in ($rows | Where-Object { $_.Kind -eq 'check' })) {
     switch ($r.State) {
         '확인만-Unity에 없음'   { $todo += "[할 일] $($r.Path) 없음: 원본의 $($r.Template)을(를) Unity에 $($r.Path)(으)로 복사한 뒤 고치세요." }
         '확인만-자리표시 남음' { $todo += "[할 일] $($r.Path)에 '$Placeholder'가 남아 있습니다: dll 경로를 publish 폴더로 고치세요 (JSON 안에서는 '/')." }
-        '확인만-다름'           { $todo += "[참고] $($r.Path)이(가) $($r.Template)과(와) 다릅니다. 새 allow 항목이 있으면 손으로 합치세요." }
+        '확인만-다름'           {
+            foreach ($d in $r.Settings) { $todo += "[설정] $($SettingsLabel[$d.Code]) $($d.Name)" }
+            $todo += "[참고] $($r.Path)은(는) 파일이 모두 맞은 뒤 python -I tools\add_hooks.py <프로젝트>로 맞춥니다 (백업을 남김)."
+        }
     }
 }
 foreach ($r in ($rows | Where-Object { $_.Kind -eq 'seed' -and $_.State -eq '기본 지침 옛 판' })) {
@@ -403,6 +479,9 @@ foreach ($r in ($rows | Where-Object { $_.Kind -eq 'seed' -and $_.State -eq '기
 }
 foreach ($r in ($rows | Where-Object { $_.Kind -eq 'seed' -and $_.State -eq '프로젝트 지침' })) {
     $todo += "[참고] $($r.Path)은(는) 이 프로젝트의 지침입니다 (원본 기본 지침과 다름 — 덮지 않음). 원본의 새 항목이 필요하면 손으로 합치세요."
+}
+foreach ($r in ($rows | Where-Object { $_.State -eq '원본에서 지움-아직 씀' })) {
+    $todo += "[참고] $($r.Path)은(는) 원본에서 지웠지만 대상에서 아직 써서(훅 등록 · 대상에만 있는 스크립트) 그대로 둡니다. 설정을 맞춘 뒤 다시 -Apply하면 지웁니다."
 }
 if (@($rows | Where-Object { $_.State -eq 'Unity에 템플릿 사본' }).Count -gt 0) {
     $todo += '[참고] Unity에 템플릿 사본이 있습니다 (project-files를 폴더째 붙여넣은 흔적). 지워도 됩니다.'
@@ -420,7 +499,7 @@ if (-not $Apply) {
     if ($pending.Count -eq 0) { Write-Host '결과: 동기화 대상이 모두 같습니다.'; exit 0 }
     # '다름'이 있으면 -Apply는 멈추므로 그렇다고 안내한다 (2026-10-27: "-Apply로 맞출 수 있습니다"를 믿고 보고했다가 -Apply가 멈춤)
     if ($differ.Count -gt 0) {
-        Write-Host "결과: 동기화 대상 $($pending.Count)개가 원본과 다릅니다. 그중 Unity 쪽 '다름' $($differ.Count)개 때문에 -Apply는 멈춥니다 — 원본에 먼저 합치거나, 버려도 되면 -Apply -Force (덮기 전 백업)."
+        Write-Host "결과: 동기화 대상 $($pending.Count)개가 원본과 다릅니다. 그중 원본 이력에 없는 '다름' $($differ.Count)개 때문에 -Apply는 멈춥니다 — 원본에 먼저 합치거나, 버려도 되면 -Apply -Force (덮기 전 백업)."
     }
     else { Write-Host "결과: 동기화 대상 $($pending.Count)개가 원본과 다릅니다. -Apply로 맞출 수 있습니다." }
     exit 1
@@ -438,7 +517,7 @@ if ($folders.Count -gt 0) {
 }
 
 if ($differ.Count -gt 0 -and -not $Force) {
-    Write-Host "멈춤: Unity 쪽 파일 $($differ.Count)개가 원본과 다릅니다. 아무것도 복사하지 않았습니다."
+    Write-Host "멈춤: Unity 쪽 파일 $($differ.Count)개가 원본 이력의 어느 판과도 다릅니다. 아무것도 복사하지 않았습니다."
     $differ | ForEach-Object { Write-Host "  $($_.Path)" }
     Write-Host 'Unity에서 고친 내용이 있으면 원본(project-files)에 먼저 합치세요. 버려도 되면 -Force로 덮습니다 (덮기 전에 백업).'
     exit 1
@@ -456,6 +535,11 @@ if ($differ.Count -gt 0) {
 
 foreach ($r in $pending) {
     $to = Join-Path $UnityProject $r.Path
+    if ($r.State -eq '원본에서 지움') {
+        Remove-Item -LiteralPath $to -Force
+        Write-Host "지움: $($r.Path)"
+        continue
+    }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
     Copy-Item -LiteralPath (Join-Path $Source $r.Path) -Destination $to -Force
     Write-Host "복사: $($r.Path)"

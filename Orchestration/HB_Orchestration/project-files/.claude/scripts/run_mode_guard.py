@@ -4,7 +4,8 @@
   reason에 [plan:<계획서 파일 이름>]이 있으면 날짜 대신 그 파일이 docs/plans/에 있는지 본다 — 사용자가 며칠에 걸쳐 직접 짠 코드의
   리뷰가 "오늘 계획서"에 막히던 것.
   CLAUDE.md "외부 에이전트 리뷰(review_* 모드)를 부르는 작업은 계획서. 없던 작업이면 리뷰 전에 만들고 '사후 작성' 표시".
-  docs/plans/는 프로젝트 루트에서 깊이 4까지만 찾는다 (느려지지 않게).
+  docs/plans/는 프로젝트 루트에서 깊이 4까지만 찾는다 (느려지지 않게). 루트가 git 워크트리면 원래 저장소의 같은 폴더도 본다
+  (docs/가 git 밖이라 워크트리에는 계획서가 없다).
 - H4: reason이 [ownReview:<서브에이전트>]로 시작하면 ownReview는 그 서브에이전트 결과 원문이어야 한다
   (/cross-review 3단계 · /mode perf_* 3단계). 서브에이전트는 self-reviewer · perf-reviewer · security-reviewer, 둘 이상은
   '+'로 잇고(예: [ownReview:self-reviewer+security-reviewer]) 결과도 이어 붙인다 — '## 지적' 절이 서브에이전트 수만큼 있어야 한다.
@@ -18,7 +19,7 @@
   · [ownReview:sub_perf]. 형식 검사는 같고, 읽은 파일은 subagent_in/ 대신 작업 폴더 기준 상대 경로(절대 경로 · 드라이브 · '~' · '..' 없음)인지 본다.
   서브에이전트 이름과 섞지 않는다 (2차 리뷰 9ea51e562a 뒤 결정).
 - 나가는 글 (모든 모드): input에 비밀 패턴 · push_guard.local.txt 개인 값 · share_guard.local.txt 프로젝트 패턴 · 펼친 사용자 폴더 경로가
-  있으면 막는다 (share_guard.outbound_hits). 작업 경로(F:\\AI\\…) · %LOCALAPPDATA% 같은 변수 꼴은 통과.
+  있으면 막는다 (push_guard.outbound_hits). 작업 경로(F:\\AI\\…) · %LOCALAPPDATA% 같은 변수 꼴은 통과.
 - diff는 파일로 (review_* · sub_self · sub_perf · sub_security · perf_*): input에 diff 덩어리(줄 머리 'diff --git ' · '@@ -n +m')가 있거나,
   context에 .diff 파일이 있는데 첫 항목이 아니면 막는다.
 - 결함 리뷰 원문 (review · review_* · perf_* · sub_self · sub_perf · sub_security): context에 docs/plans/ · docs/worklog/ · request.md가 있으면
@@ -31,12 +32,13 @@ import datetime
 import json
 import os
 import re
+import subprocess
 import sys
 import unicodedata
 
 sys.dont_write_bytecode = True  # 훅 폴더에 __pycache__를 남기지 않는다 (저장소에 섞이지 않게)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I는 스크립트 폴더를 경로에 넣지 않는다
-from share_guard import outbound_hits  # noqa: E402
+from push_guard import outbound_hits  # noqa: E402
 from hook_common import warn  # noqa: E402
 
 PLAN_MODES = {'review_main', 'review_high'}
@@ -77,6 +79,16 @@ def plan_dirs(root: str):
             yield cur
         if depth >= MAX_DEPTH:
             dirs[:] = []
+
+
+def main_checkout(root: str) -> str | None:
+    """root가 git 워크트리(또는 그 안 폴더)면 원래 저장소의 같은 폴더, 아니면 None."""
+    r = subprocess.run(['git', '-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-prefix'],
+                       capture_output=True, timeout=20)
+    if r.returncode != 0:
+        return None
+    common, own, prefix = (r.stdout.decode('utf-8').split('\n') + [''])[:3]
+    return os.path.join(os.path.dirname(common), prefix) if common != own and os.path.basename(common) == '.git' else None
 
 
 def recent(day: datetime.date, today: datetime.date) -> bool:
@@ -253,10 +265,12 @@ def check(data: dict, today: datetime.date | None = None) -> None:
         plan = PLAN_TAG.search(reason)
         if plan is None and PLAN_TAG_START.search(reason):
             deny("reason의 [plan:…] 태그 형식이 틀렸다 — [plan:<계획서 파일 이름>.md] (docs/plans/ 안의 파일 이름만, 경로 · 앞뒤 공백 없이, .md 포함).")
+        found = (lambda d: has_named_plan(d, plan.group(1))) if plan else (lambda d: has_recent_plan(d, today or datetime.date.today()))
+        good = found(root) or ((main := main_checkout(root)) is not None and found(main))
         if plan:
-            if not has_named_plan(root, plan.group(1)):
+            if not good:
                 deny(f"reason의 [plan:{plan.group(1)}] 계획서가 프로젝트 안 docs/plans/에 없다 — 파일 이름(확장자 .md 포함)을 확인한다.")
-        elif not has_recent_plan(root, today or datetime.date.today()):
+        elif not good:
             deny(f"'{mode}' 전에 계획서가 필요하다: 프로젝트 안 docs/plans/에 최근 {PLAN_DAYS}일 안의 날짜 이름이거나 {PLAN_DAYS}일 안에 고친 계획서가 없다. "
                  "그보다 오래된 작업이면 reason에 [plan:<계획서 파일 이름>.md]를 붙인다. "
                  "CLAUDE.md '계획서와 작업 로그': 계획서 없이 진행하던 작업이면 리뷰 전에 만들고 맨 위에 '사후 작성'이라고 표시한다.")

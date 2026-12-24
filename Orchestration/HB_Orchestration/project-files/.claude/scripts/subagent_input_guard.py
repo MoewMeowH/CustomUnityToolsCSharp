@@ -18,7 +18,7 @@
   - 위 셋 · direction-reviewer · evidence-collector · harness-editor: .claude/mistakes/<이름>.md에 항목(HTML 주석 밖 '- ' 줄)이
     있으면 폴더에 _SUBAGENT_MISTAKES.md가 있어야 한다.
 - web-searcher 위임 메시지(밖으로 나가는 검색어의 원천)와 모든 SendMessage 글(받는 쪽 종류를 알 수 없음): 비밀 · 개인 값 · 프로젝트 패턴 ·
-  펼친 사용자 폴더 경로가 있으면 막는다 (share_guard.outbound_hits). 다른 서브에이전트의 첫 위임(로컬 작업)은 보지 않는다.
+  펼친 사용자 폴더 경로가 있으면 막는다 (push_guard.outbound_hits). 다른 서브에이전트의 첫 위임(로컬 작업)은 보지 않는다.
 
 입력: stdin JSON {"tool_name": "Agent" | "Task" | "SendMessage", "tool_input": {"prompt" | "message": "...", ...}}.
 exit 2 + stderr면 Claude Code가 이유를 지휘자에게 돌려준다.
@@ -31,7 +31,7 @@ import sys
 
 sys.dont_write_bytecode = True  # 훅 폴더에 __pycache__를 남기지 않는다 (저장소에 섞이지 않게)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I는 스크립트 폴더를 경로에 넣지 않는다
-from share_guard import outbound_hits  # noqa: E402
+from push_guard import outbound_hits  # noqa: E402
 
 INPUT_DIR = 'subagent_in'
 BLOCKED_NAMES = {'claude.md', 'claude.local.md', '.claude'}

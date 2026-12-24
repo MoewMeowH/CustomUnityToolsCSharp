@@ -16,7 +16,7 @@
 
 1. 스크립트 `-Apply`로 규칙서 · 명령을 복사합니다 ([아래](#동기화-스크립트-sync-projectfilesps1)).
 2. `project-files/.mcp.example.json`을 Unity 프로젝트 루트에 **`.mcp.json`으로** 복사하고, `<publish 폴더>`를 실제 publish 폴더로 고칩니다.
-3. `project-files/.claude/settings.example.json`을 `.claude/settings.json`으로 복사합니다. 이미 있으면 `allow` 항목과 `hooks`를 합칩니다.
+3. `project-files/.claude/settings.example.json`을 `.claude/settings.json`으로 복사합니다. 이미 있으면 `python -I tools\add_hooks.py <프로젝트>`로 훅 등록 · 허용 줄을 맞춥니다.
 4. Unity 프로젝트 `.gitignore`에 다음을 넣습니다.
    - 기기별 절대 경로 · 개인 값: `.mcp.json` · `.claude/push_guard.local.txt` · `.claude/share_guard.local.txt`
    - 서브에이전트 입력 사본 · 리뷰 임시 사본 · 사내 시안: `subagent_in/` · `review_tmp/` · `docs/image/`
@@ -41,11 +41,15 @@ powershell -ExecutionPolicy Bypass -File tools\Sync-ProjectFiles.ps1 -UnityProje
 # 모든 대상 비교만 (대상 목록은 tools\sync-targets.local.txt)
 powershell -ExecutionPolicy Bypass -File tools\Sync-ProjectFiles.ps1 -All
 
-# 비교 결과를 확인한 뒤 모든 대상을 한 번에 맞춤 (대상 쪽 '다름'은 -Force로 덮음, 덮기 전 대상마다 백업)
-powershell -ExecutionPolicy Bypass -File tools\Sync-ProjectFiles.ps1 -All -Apply -Force
+# 비교 결과를 확인한 뒤 모든 대상을 한 번에 맞춤 (대상에서 직접 고친 '다름'이 있는 곳은 멈춤 — 버려도 되면 -Force)
+powershell -ExecutionPolicy Bypass -File tools\Sync-ProjectFiles.ps1 -All -Apply
+
+# 파일이 모두 맞은 뒤 훅 등록 · 허용 줄을 맞춤 (settings.json, 백업을 남김)
+python -I tools\add_hooks.py -All
 
 # 스크립트 시험 (임시 폴더만)
 powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
+python -I tools\test_add_hooks.py
 ```
 
 | 종료 코드 | 뜻 |
@@ -65,16 +69,25 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 
 **`-Apply`**
 
-- **Unity 쪽 파일이 원본과 다르면 아무것도 복사하지 않고 멈춥니다.**
-  - Unity에서 고친 내용이 있으면 원본에 먼저 합칩니다.
-  - 버려도 되면 `-Force`로 덮습니다. 덮기 전 파일은 `<Unity>/review_tmp/sync-backup/<시각>/`에 백업됩니다.
+원본과 다른 파일은 원본 git 이력과 견주어 가릅니다 (줄 끝 차이는 보지 않음).
+
+| 상태 | 뜻 | `-Apply` |
+|---|---|---|
+| `옛 판` | 이력의 어느 판과 같음 = 프로젝트에서 고치지 않음 | 새 판으로 바꿈 (이력에 있으므로 백업 없이) |
+| `다름` | 이력에 없음 = 프로젝트에서 직접 고쳤을 수 있음 | **아무것도 복사하지 않고 멈춤** |
+| `원본에서 지움` | Unity에만 있고 이력의 판과 같음 | 지움 |
+| `원본에서 지움-아직 씀` | 위와 같지만 대상 설정에 훅으로 등록됐거나 대상에만 있는 스크립트가 불러 씀 | 그대로 둠. 설정을 맞춘 뒤 다시 하면 지움 |
+
+- `다름`이면 그 내용을 원본에 먼저 합칩니다. 버려도 되면 `-Force`로 덮습니다. 덮기 전 파일은 `<Unity>/review_tmp/sync-backup/<시각>/`에 백업됩니다.
+- git이 없거나 원본이 저장소가 아니면 가르지 못해 모두 `다름`으로 봅니다.
 
 **`-All`**
 
-- 기본은 비교만 합니다. 비교 결과를 확인한 뒤 `-All -Apply`(대상 쪽 '다름'이 있으면 `-Force`)로 모든 대상을 한 번에 맞출 수 있습니다 — 한 대상이 멈추거나 실패해도 다음 대상으로 갑니다.
+- 기본은 비교만 합니다. 비교 결과를 확인한 뒤 `-All -Apply`로 모든 대상을 한 번에 맞출 수 있습니다 — 한 대상이 멈추거나 실패해도 다음 대상으로 갑니다.
 - **원본을 바꾸는 커밋마다 `-All`로 모든 대상을 비교**해 뒤처진 곳을 보고합니다.
-  - 까닭: 사본이 다르면 `-Apply`가 멈추기만 하고 알려 주지 않아서, 비교를 빼먹으면 옛 훅이 그대로 돕니다.
-- 요약은 "맞출 것"과 별도로 참고 항목도 보여 줍니다 (종료 코드에는 넣지 않음): settings.json 다름 · 프로젝트 지침 · 대상에만 있는 파일.
+  - 까닭: 비교를 빼먹으면 옛 훅이 그대로 돕니다.
+- 요약은 "맞출 것"과 별도로 설정(빠진 훅 · 남은 훅 · 바뀐 훅 · 빠진 허용 줄)과 참고(프로젝트 지침 · 대상에만 있는 파일)도 이름으로 보여 줍니다 (종료 코드에는 넣지 않음).
+- 끝에 다음에 돌릴 명령을 하나 보여 줍니다. 파일이 모두 맞은 뒤에만 설정 명령이 나옵니다 — 스크립트가 없는데 훅을 먼저 등록하면 모든 도구 호출이 막히기 때문입니다.
 
 **`REVIEW_GUIDELINES.md` — 없으면 만듦**
 
@@ -92,7 +105,9 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 
 **확인만 하는 파일** (만들거나 덮지 않음, 종료 코드와 무관)
 
-- `.claude/settings.json`: `settings.example.json`과 해시를 비교합니다.
+- `.claude/settings.json`: `settings.example.json`과 훅 등록 · 허용 줄을 비교해 다른 것의 이름을 보여 줍니다. 맞추는 것은 `add_hooks.py`입니다.
+  - 견본에 있는데 없는 훅 등록 · 허용 줄은 더하고, 견본에 없는데 남아 있는 원본 스크립트의 훅 등록은 뺍니다.
+  - 대상에만 있는 훅 · 허용 줄은 건드리지 않습니다. 스크립트가 아직 없는 대상은 건너뜁니다.
 - `.mcp.json`: 기기마다 경로가 달라 해시는 비교하지 않습니다. 없거나 `<publish 폴더>`가 남아 있으면 `[할 일]`로 알립니다.
 - Unity 쪽에 템플릿 이름 파일이 있으면 `Unity에 템플릿 사본`으로 보여 줍니다 (지워도 됩니다).
 
@@ -150,12 +165,13 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 |---|---|
 | `xlsx_dump.py` | `/work-order`의 첨부 읽기 도우미 (아래) |
 | `cleanup_guard.py` | H1 재귀 삭제 |
-| `push_guard.py` | H2 git push |
+| `push_guard.py` | H2 git push · 밖으로 나가는 글의 개인 값 · 절대 경로 검사 (H3 · H6이 함께 씀) |
 | `run_mode_guard.py` | H3 계획서 · H4 ownReview 원문 |
-| `share_guard.py` | 밖으로 나가는 글의 개인 값 · 절대 경로 검사 (H3 · H6이 함께 씀, 훅으로 등록하지 않음) |
+| `commit_gate.py` | H14 커밋 시험. 커밋 뒤 저장소 루트 `commit-gate.json`의 시험을 뒤에서 돌리고 실패만 알림. 통과로 끝나지 않았거나 시험 기록이 없으면(병합 등) push 때 한 번 멈춤 |
 | `subagent_input_guard.py` | H6 서브에이전트 입력 폴더의 CLAUDE.md · .claude 자동 로드 · 폴더 링크 (`Agent` · `SendMessage`) |
 | `hook_common.py` | 훅 공용 셸 해석 |
-| `test_hooks.py` | 훅 시험 |
+| `test_hooks.py` | 훅 시험 (묶음마다 동시에, 하나만은 `--part H14`) |
+| `test_backslash.py` | Bash 도구가 백슬래시를 그대로 넘기는지 재기 — Claude Code 판이 바뀌면 지휘자가 돌림 |
 | `subagent_read_guard.py` | 검토형 서브에이전트의 읽기를 `subagent_in/` 안으로 막는 훅. 서브에이전트 정의 frontmatter에 등록. 시험은 `test_subagent_read_guard.py` |
 | `check_agents.py` | 서브에이전트 정의 · 훅 등록 검사 |
 | `image_prep.py` | `/image-prep`의 collect · shrink |
@@ -184,7 +200,7 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 
 | 템플릿 | Unity 쪽 | 내용 |
 |---|---|---|
-| `.claude/settings.example.json` | `.claude/settings.json` | Unity CLI 조회 · 테스트 명령은 매번 승인 없이 실행 + PreToolUse 훅 등록. 기존 파일이 있으면 `allow` 항목과 `hooks`를 합칩니다 |
+| `.claude/settings.example.json` | `.claude/settings.json` | Unity CLI 조회 · 테스트 명령은 매번 승인 없이 실행 + 훅 등록. 기존 파일이 있으면 `add_hooks.py`로 맞춥니다 |
 | `.mcp.example.json` | `.mcp.json` | dll 경로를 publish 폴더로. env는 `OPENAI_API_KEY` · `GEMINI_API_KEY` · `FIREWORKS_API_KEY`를 넘깁니다 |
 
 `.mcp.json` 안에서는 경로를 `/`로 씁니다. `\`는 JSON에서 특수 문자입니다.
