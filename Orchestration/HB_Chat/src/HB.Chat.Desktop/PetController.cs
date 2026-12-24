@@ -31,6 +31,8 @@ public sealed class PetController : IDisposable
     private HashSet<string> _dismissed = [];
     private string? _faceUrl;
     private bool _dark;
+    /// <summary>펫이 있는 모니터를 덮은 전체 화면 창 — 있는 동안 펫 · 말풍선을 숨긴다 (펫 켬/끔 설정은 그대로).</summary>
+    private ScreenWindow? _covering;
 
     // ---- 늘 위 지키기 (2026-11-03 사용자 확인: 사진 앱을 열면 펫이 모든 창 뒤 바탕화면 쪽으로 밀림, 보이기를 껐다 켜야 돌아옴) ----
     /// <summary>포그라운드 창이 바뀐 뒤 0.3초 · 1.5초에 다시 세운다 (사진 앱은 펫보다 늦게 그려진다 — 사용자 관찰).</summary>
@@ -82,13 +84,14 @@ public sealed class PetController : IDisposable
         _form.ContextMenuStrip = _menu;
 
         Layered.Failed += OnLayeredFailed;
-        _raiseSoon.Tick += (_, _) => { _raiseSoon.Stop(); RaiseTopmost(); };
-        _raiseLater.Tick += (_, _) => { _raiseLater.Stop(); RaiseTopmost(); };
-        _raiseEvery.Tick += (_, _) => RaiseTopmost();
+        _raiseSoon.Tick += (_, _) => { _raiseSoon.Stop(); CheckFullScreen(); RaiseTopmost(); };
+        _raiseLater.Tick += (_, _) => { _raiseLater.Stop(); CheckFullScreen(); RaiseTopmost(); };
+        _raiseEvery.Tick += (_, _) => { CheckFullScreen(); RaiseTopmost(); };
         _raiseEvery.Start();
         _foreground = new ForegroundWatcher(() =>
         {
             if (_disposed) return;
+            CheckFullScreen();
             _raiseSoon.Stop(); _raiseSoon.Start();
             _raiseLater.Stop(); _raiseLater.Start();
         });
@@ -97,9 +100,37 @@ public sealed class PetController : IDisposable
     /// <summary>펫 · 말풍선을 늘 위 맨 앞으로 (말풍선이 펫 위). 오른쪽 메뉴가 떠 있으면 하지 않는다 — 메뉴를 덮지 않게.</summary>
     private void RaiseTopmost()
     {
-        if (_disposed || !_settings.Visible || _menu.Visible) return;
+        if (_disposed || !Showing || _menu.Visible) return;
         Layered.RaiseTopmost(_form);
         Layered.RaiseTopmost(_bubble);
+    }
+
+    /// <summary>펫이 있는 모니터를 전체 화면 창이 덮으면 숨기고, 끝나면 되돌린다.</summary>
+    private void CheckFullScreen()
+    {
+        if (_disposed || !_settings.Visible || _menu.Visible) return;
+        FindCovering();
+        if (_covering is null == _form.Visible) return;
+        if (_covering is null) ShowPet();
+        else HidePet();
+    }
+
+    private void FindCovering() =>
+        _covering = FullScreen.Next(_covering is { } c ? ScreenWindow.Read(c.Handle) : null, ScreenWindow.Foreground(), Screen.FromRectangle(_form.Bounds).Bounds);
+
+    /// <summary>펫과 기다림 말풍선을 보인다 — 전체 화면 창이 덮고 있으면 그 창이 끝난 뒤에.</summary>
+    private void ShowPet()
+    {
+        FindCovering();
+        if (_covering is not null) return;
+        _form.Show();
+        ShowWaiting();
+    }
+
+    private void HidePet()
+    {
+        _form.Hide();
+        _bubble.Quiet();
     }
 
     /// <summary>그림 올리기 실패: 오류 번호를 로그에 (같은 번호는 1분에 한 번).</summary>
@@ -124,7 +155,7 @@ public sealed class PetController : IDisposable
         _form.SetMotion(_settings.Move);
         LoadPet();
         Place();
-        if (_settings.Visible) _form.Show();
+        if (_settings.Visible) ShowPet();
     }
 
     public void SetDark(bool dark)
@@ -151,8 +182,8 @@ public sealed class PetController : IDisposable
     {
         if (_settings.Visible == visible) return;
         Save(_settings with { Visible = visible });
-        if (visible) { Place(); _form.Show(); ShowWaiting(); }
-        else { _form.Hide(); _bubble.Quiet(); }
+        if (visible) { Place(); ShowPet(); }
+        else HidePet();
         VisibleChanged?.Invoke(visible);
     }
 
