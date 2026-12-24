@@ -9,6 +9,9 @@ public sealed partial class RoomHub
     /// <summary>보고를 모아 보내기와 전함 표시를 한 줄로 세운다 — 같은 보고를 두 번 보내지 않게. 잠금 차례: 이것 → _startGate → 방 Gate.</summary>
     private readonly Lock _reportGate = new();
 
+    /// <summary>턴 결과를 받은 뒤 보고를 정리하기 바로 앞 (시험이 그 틈에 끼어든다).</summary>
+    internal Action<string>? TurnSettling { get; init; }
+
     /// <summary>그 총괄 방의 하위 방 (휴지통 빼고).</summary>
     public IReadOnlyList<Room> SubRooms(string leadId) => [.. store.All().Where(r => r.Lead == leadId && r.DeletedAt is null)];
 
@@ -39,7 +42,7 @@ public sealed partial class RoomHub
         {
             if (_disposed || store.Get(leadId) is not { DeletedAt: null, IsSub: false, IsCodexConductor: false } lead) return "총괄 방이 없거나 휴지통에 있습니다.";
             _rooms.TryGetValue(leadId, out var live);
-            if (!force && lead.WakeOff) return null;
+            if (!force && (lead.WakeOff || lead.ReportsStopped)) return null;
             if (!force && live is not null)
                 lock (live.Gate) if (live.Busy || live.ReportHold) return null;
             var waiting = SubRooms(leadId).Where(r => r.Report is { DeliveredAt: null } && (force || !InTurn(r.Id))).OrderBy(r => r.Report!.At).ToList();
@@ -89,25 +92,62 @@ public sealed partial class RoomHub
     }
 
     /// <summary>
-    /// 보고를 실은 턴이 끝났다: 기록에 들어갔으면 전함으로 적는다. 들어가지 않았으면 전하지 않은 채로 둔다.
-    /// 보내지 못한 턴 뒤에는 <see cref="Live.ReportHold"/>를 켜 같은 실패를 되풀이하지 않는다 — 다음에 끝까지 간 턴이 푼다.
+    /// 턴이 끝났다: 실은 보고가 기록에 들어갔으면 전함으로 적는다. 들어가지 않았으면 전하지 않은 채로 둔다.
+    /// 보내지 못했거나 적지 못했으면 <see cref="Live.ReportHold"/>를 켜 같은 보고를 되풀이하지 않는다 — 다음에 끝까지 간 턴이 푼다.
+    /// 턴이 끝난 뒤에라도 중지했으면(세대가 바뀜) 풀지 않는다.
     /// </summary>
-    private void SettleReports(Live live, IReadOnlyList<string>? reports, RunResult result)
+    private void SettleReports(Live live, IReadOnlyList<string>? reports, RunResult result, int generation)
     {
-        bool logged;
-        lock (live.Gate)
-        {
-            logged = live.TurnLogged || !result.NotStarted && !result.Cancelled;
-            if (reports is not null && !logged && result.NotStarted) live.ReportHold = true;
-            else if (!result.NotStarted && !result.Cancelled) live.ReportHold = false;
-        }
-        if (reports is null || !logged) return;
+        var ran = !result.NotStarted && !result.Cancelled;
         lock (_reportGate)
-            foreach (var room in store.All().Where(r => r.Report is { DeliveredAt: null } p && reports.Contains(p.Id)).ToList())
+        {
+            bool logged, release;
+            lock (live.Gate)
             {
-                store.Update(room.Id, r => r.Report is { } p && reports.Contains(p.Id) ? r with { Report = p with { DeliveredAt = DateTimeOffset.Now } } : r);
-                Touch(room.Id);
+                logged = live.TurnLogged || ran;
+                release = ran && live.Generation == generation;
+                if (release) live.ReportHold = false;
+                else if (reports is not null && !logged && result.NotStarted) live.ReportHold = true;
             }
-        Touch(live.Id);
+            if (release) SaveStopped(live.Id, false);
+            if (reports is not null && logged) MarkDelivered(live, reports);
+        }
+    }
+
+    /// <summary>보고를 전함으로 적는다 (이미 적었으면 그대로). 저장하지 못하면 알리고 저절로 깨우기를 멈춘다. 방 잠금 밖에서.</summary>
+    private void MarkDelivered(Live live, IReadOnlyList<string> reports)
+    {
+        lock (_reportGate)
+            try
+            {
+                foreach (var room in store.All().Where(r => r.Report is { DeliveredAt: null } p && reports.Contains(p.Id)).ToList())
+                {
+                    store.Update(room.Id, r => r.Report is { } p && reports.Contains(p.Id) ? r with { Report = p with { DeliveredAt = DateTimeOffset.Now } } : r);
+                    Touch(room.Id);
+                    Touch(live.Id);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                lock (live.Gate) live.ReportHold = true;
+                Notice(live, $"하위 방 보고를 전함으로 적지 못했습니다 — 같은 보고가 다시 올 수 있습니다: {ex.Message}");
+            }
+    }
+
+    /// <summary>총괄 방을 중지했다 — 앱을 다시 켜도 밀린 보고로 깨우지 않게 적는다. 방 잠금 밖에서.</summary>
+    private void KeepStopped(Live live)
+    {
+        lock (_reportGate)
+        {
+            lock (live.Gate) if (!live.ReportHold) return; // 쉬던 방이거나, 그사이 다음 턴이 풀었다
+            if (store.All().Any(r => r.Lead == live.Id)) SaveStopped(live.Id, true);
+        }
+    }
+
+    private void SaveStopped(string roomId, bool stopped)
+    {
+        if (store.Get(roomId) is not { } room || room.ReportsStopped == stopped) return;
+        try { store.Update(roomId, r => r with { ReportsStopped = stopped }); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 앱이 떠 있는 동안은 ReportHold가 지킨다
     }
 }

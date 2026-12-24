@@ -66,6 +66,7 @@ public static class SlashCommands
         Peers = from.Peers,
         IsSub = from.IsSub, // 하위 방의 제한은 새 대화에서도 그대로 (총괄 관계는 RoomHub.MoveRelation이 옮긴다)
         WakeOff = from.WakeOff,
+        ReportsStopped = from.ReportsStopped,
         Worktree = from.Worktree, // 워크트리 방의 /clear는 같은 워크트리
     };
 }

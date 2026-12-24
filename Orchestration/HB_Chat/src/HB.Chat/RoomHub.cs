@@ -201,8 +201,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public ModePick? CurrentPick;
         public bool PickUsed;
 
-        /// <summary>하위 방 보고로 저절로 깨우지 않는다 — 사용자가 중지했거나 보고 턴을 시작하지 못했다. 다음에 끝까지 간 턴이 푼다. 잠금 안에서.</summary>
+        /// <summary>
+        /// 하위 방 보고로 저절로 깨우지 않는다 — 사용자가 중지했거나 보고 턴을 시작하지 못했다. 다음에 끝까지 간 턴이 푼다. 잠금 안에서.
+        /// 중지한 것은 앱을 다시 켜도 남는다 (<see cref="Room.ReportsStopped"/>).
+        /// </summary>
         public bool ReportHold;
+
+        /// <summary>지금 턴의 말이 전하는 하위 방 보고 — 세션 기록에 들어가면 전함으로 적고 비운다. 잠금 안에서.</summary>
+        public IReadOnlyList<string>? Reports;
 
         /// <summary>계획 카드를 허용한 실행의 세대 — 그 뒤로는 계획 모드가 아니다 (앱 단계 쓰기 판정이 계획 중 쓰기를 그 전처럼 거절하게).</summary>
         public int PlanApprovedGeneration = -1;
@@ -673,7 +679,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         lock (live.Gate)
         {
             live.Generation++;
-            if (live.Busy) live.ReportHold = true;
+            if (live.Busy || Resting(live)) live.ReportHold = true;
             if (!keepQueue) live.Pending.Clear();
             live.Cards.SetTrust(false);
             live.Cards.End("중지됨");
@@ -681,6 +687,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             // 쉬는 실행도 끝낸다 — 응답 중이면 위 취소가 이미 정리하고, 쉬는 중이면 남은 백그라운드 작업째 (중지 = 다 멈춤)
             live.Session?.Proc.Stop();
         }
+        KeepStopped(live);
     }
 
     /// <summary>
@@ -809,6 +816,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 }
                 live.PickUsed = false;
                 live.Current = text;
+                live.Reports = reports;
                 ClearPartial(live);
                 live.Tool = null;
                 // 지난 턴의 "앱 밖에서 바뀜" 경고는 지운다 — 이번 턴에도 그렇다면 RunRoomAsync가 다시 낸다. 화면은 start에서 숨긴다.
@@ -837,7 +845,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             }
             catch (Exception ex)
             {
-                result = new RunResult(false, false, $"내부 오류: {ex.Message}", null, null, null, 0, 0, null);
+                // 보고를 실은 턴이면 기록에 들어간 것이 확인된 때만 전한 것으로 친다
+                result = new RunResult(false, false, $"내부 오류: {ex.Message}", null, null, null, 0, 0, null) { NotStarted = reports is not null && !live.TurnLogged };
             }
 
             // 창을 모르는 턴(중지 · result 없음)은 방 색인에 남은 창으로 — 화면 막대가 0%로 떨어지지 않게
@@ -886,7 +895,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
                 SubagentLines(live);
             }
-            SettleReports(live, reports, result);
+            TurnSettling?.Invoke(roomId);
+            SettleReports(live, reports, result, generation);
             DeleteWorkApproval(roomId);
             cts.Dispose();
         }
@@ -1397,6 +1407,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         var fragment = ev is DeltaEvent or TextBlockStartEvent || (ev is OtherEvent other && other.Type.StartsWith("stream_event", StringComparison.Ordinal));
         var steps = fragment ? null : RefreshSteps(room, live, generation);
         IReadOnlyList<ToolUse> called = [];
+        IReadOnlyList<string>? reports = null;
         lock (live.Gate)
         {
             if (live.Generation != generation) return;
@@ -1421,6 +1432,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     Broadcast(live, SetTool(live, tool));
                     if (tool.Name is "TaskCreate" or "TaskUpdate") live.StepsWatch = true; // 목록을 바꾸는 도구만
                 }
+                (reports, live.Reports) = (live.Reports, null);
             }
             if (ev is SubagentToolsEvent subagent)
             {
@@ -1443,6 +1455,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             if (shown is not null) Broadcast(live, shown);
         }
         foreach (var tool in called) LogAppCall(room, tool); // 파일 쓰기 — 잠금 밖에서
+        if (reports is not null) MarkDelivered(live, reports); // 턴 도중에 앱이 꺼져도 다시 전하지 않게
     }
 
     /// <summary>Claude 실행 이벤트를 같은 오류 세기에 넣는다 (잠금 안에서). 이 이벤트로 문턱에 닿은 범위들, 없으면 null.</summary>

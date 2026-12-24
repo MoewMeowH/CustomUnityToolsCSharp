@@ -150,6 +150,10 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool WakeOff { get; init; }
 
+    /// <summary>총괄 방: 사용자가 중지했다 — 끝까지 간 턴이 생길 때까지 하위 방 보고로 깨우지 않는다 (앱을 다시 켜도).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReportsStopped { get; init; }
+
     [JsonIgnore]
     public RoomRole Role => !IsSub ? RoomRole.Normal : Lead is null ? RoomRole.DetachedSub : RoomRole.Sub;
 }

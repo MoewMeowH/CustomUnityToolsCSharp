@@ -15,6 +15,7 @@ public sealed class RoomRelayTests : IDisposable
     private readonly Terminals _terminals = new();
     private volatile bool _broken; // claude를 띄우지 못하게
     private string _sendTo = "";
+    private volatile Action<string>? _settling; // 턴 결과를 받은 뒤, 보고를 정리하기 바로 앞
 
     public RoomRelayTests()
     {
@@ -27,12 +28,20 @@ public sealed class RoomRelayTests : IDisposable
             Workspaces = new(StringComparer.OrdinalIgnoreCase) { ["ws"] = Path.Combine(_dir, "ws") },
             ApprovalTimeoutSeconds = 20,
         };
-        _store = new RoomStore(Path.Combine(_dir, "data", "rooms.json"));
+        _store = new RoomStore(RoomsFile);
+        _hub = NewHub(_store);
+    }
+
+    private string RoomsFile => Path.Combine(_dir, "data", "rooms.json");
+
+    private RoomHub NewHub(RoomStore store)
+    {
         var script = Path.Combine(AppContext.BaseDirectory, "TestData", "fake-claude.ps1");
-        _hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
+        return new RoomHub(store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
         {
             Log = new ApprovalLog(() => _options.DataFolder),
             Terminals = _terminals,
+            TurnSettling = id => _settling?.Invoke(id),
             ProcessFactory = (room, spec, workspace) => _broken
                 ? new ProcessSpec(Path.Combine(_dir, "none.exe"), [], workspace)
                 : new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId], workspace)
@@ -58,10 +67,10 @@ public sealed class RoomRelayTests : IDisposable
     }
 
     /// <summary>보내지 않는다는 확인: 잠깐 기다려도 그 방이 시작하지 않는다.</summary>
-    private async Task StaysIdle(string roomId, Channel<LiveEvent> ch)
+    private async Task StaysIdle(string roomId, Channel<LiveEvent> ch, RoomHub? hub = null)
     {
         await Task.Delay(400);
-        Assert.False(_hub.IsBusy(roomId));
+        Assert.False((hub ?? _hub).IsBusy(roomId));
         while (ch.Reader.TryRead(out var ev)) Assert.NotEqual("start", ev.Kind);
     }
 
@@ -344,6 +353,109 @@ public sealed class RoomRelayTests : IDisposable
             await StaysIdle(lead.Id, ch);
         }
         Assert.StartsWith(RoomRelay.ReportHead, (await Until(ch, e => e.Kind == "start")).Prompt);
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    /// <summary>답이 다 온 뒤, 보고를 정리하기 전에 누른 중지도 지킨다 — 끝난 턴이 중지를 풀지 않는다.</summary>
+    [Fact]
+    public async Task StoppedAsTurnEnds_StaysStopped()
+    {
+        var lead = Lead();
+        var sub = Sub(lead, "하위");
+        var ch = _hub.Subscribe(lead.Id);
+        _settling = id =>
+        {
+            _settling = null;
+            _hub.SaveReport(sub.Id, RoomReportKind.Done, "보고");
+            _hub.Stop(id);
+        };
+        _hub.Send(lead.Id, "go");
+        Assert.True((await Until(ch, e => e.Kind == "end")).Ok);
+        await Until(ch, e => e.Kind == "idle");
+        await StaysIdle(lead.Id, ch);
+        Assert.Null(_store.Get(sub.Id)!.Report!.DeliveredAt);
+    }
+
+    /// <summary>답은 끝나고 백그라운드 작업만 남은 총괄 방을 중지해도 저절로 깨우지 않는다.</summary>
+    [Fact]
+    public async Task StoppedWhileResting_NotWoken()
+    {
+        var lead = Lead();
+        var sub = Sub(lead, "하위");
+        var ch = _hub.Subscribe(lead.Id);
+        _hub.Send(lead.Id, "bghang");
+        await Until(ch, e => e.Kind == "idle");
+        Assert.True(_hub.IsResting(lead.Id));
+        _hub.Stop(lead.Id);
+        _hub.SaveReport(sub.Id, RoomReportKind.Done, "보고");
+        Assert.Null(_hub.DeliverReports(lead.Id));
+        await StaysIdle(lead.Id, ch);
+    }
+
+    /// <summary>중지한 채 앱을 다시 켜도 깨우지 않는다 — 다음에 끝까지 간 턴이 풀고, 그 뒤에는 다시 켜도 전한다.</summary>
+    [Fact]
+    public async Task StoppedLead_StaysStopped_AcrossRestart()
+    {
+        var lead = Lead();
+        var sub = Sub(lead, "하위");
+        var ch = _hub.Subscribe(lead.Id);
+        _hub.Send(lead.Id, "sleep");
+        await Until(ch, e => e.Kind == "start");
+        _hub.SaveReport(sub.Id, RoomReportKind.Done, "보고");
+        _hub.Stop(lead.Id);
+        await Until(ch, e => e.Kind == "idle");
+        _hub.Dispose();
+
+        var store = new RoomStore(RoomsFile);
+        using var again = NewHub(store);
+        ch = again.Subscribe(lead.Id);
+        again.DeliverAllReports();
+        await StaysIdle(lead.Id, ch, again);
+        again.Send(lead.Id, "go");
+        Assert.StartsWith(RoomRelay.ReportHead, (await Until(ch, e => e.Kind == "start" && e.Prompt != "go")).Prompt);
+        await Until(ch, e => e.Kind == "idle");
+        again.SaveReport(sub.Id, RoomReportKind.Done, "둘째");
+        again.Dispose();
+
+        using var third = NewHub(new RoomStore(RoomsFile));
+        ch = third.Subscribe(lead.Id);
+        third.DeliverAllReports();
+        Assert.Contains("> 둘째", (await Until(ch, e => e.Kind == "start")).Prompt);
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    /// <summary>보고는 총괄 방 기록에 들어간 때 전함 — 그 턴이 끝나기 전에 앱이 꺼져도 다시 전하지 않게.</summary>
+    [Fact]
+    public async Task Delivered_BeforeTurnEnds()
+    {
+        var lead = Lead();
+        var sub = Sub(lead, "하위");
+        var ch = _hub.Subscribe(lead.Id);
+        _hub.SaveReport(sub.Id, RoomReportKind.Done, "보고");
+        DateTimeOffset? seen = null;
+        _settling = _ => seen = _store.Get(sub.Id)!.Report!.DeliveredAt;
+        Assert.Null(_hub.DeliverReports(lead.Id));
+        await Until(ch, e => e.Kind == "idle");
+        Assert.NotNull(seen);
+    }
+
+    /// <summary>전함 표시를 저장하지 못해도 방이 멈추지 않고, 같은 보고로 스스로 되풀이하지 않는다.</summary>
+    [Fact]
+    public async Task DeliveredMark_SaveFails_RoomStillWorks()
+    {
+        var lead = Lead();
+        var sub = Sub(lead, "하위");
+        var ch = _hub.Subscribe(lead.Id);
+        _hub.SaveReport(sub.Id, RoomReportKind.Done, "보고");
+        using (new FileStream(RoomsFile, FileMode.Open, FileAccess.Read, FileShare.Read)) // 읽기는 되고 바꿔 쓰기는 안 됨
+        {
+            Assert.Null(_hub.DeliverReports(lead.Id));
+            await Until(ch, e => e.Kind == "idle");
+            await StaysIdle(lead.Id, ch);
+            Assert.Null(_store.Get(sub.Id)!.Report!.DeliveredAt);
+        }
+        _hub.Send(lead.Id, "go");
+        await Until(ch, e => e.Kind == "start" && e.Prompt == "go");
         await Until(ch, e => e.Kind == "idle");
     }
 }
