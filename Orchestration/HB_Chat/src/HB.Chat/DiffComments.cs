@@ -162,16 +162,10 @@ public sealed class DiffComments(Func<string> dataFolder)
     /// <summary>저장된 코멘트 (빈 · 모양이 깨진 항목은 뺌). 파일을 읽지 못하면 빈 목록과 오류 문구 — 그때 덮어쓰면 남은 코멘트를 잃는다.</summary>
     private (IReadOnlyList<DiffComment> List, string? Unreadable) Load(string roomId)
     {
-        if (PathOf(roomId) is not { } file || !File.Exists(file)) return ([], null);
-        try
-        {
-            var list = JsonSerializer.Deserialize<List<DiffComment?>>(File.ReadAllText(file), Json) ?? [];
-            return ([.. list.Where(c => c is { Id: not null, Path: not null, Token: not null, Line: not null, Text: not null }).Select(c => c!)], null);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return ([], $"코멘트 파일을 읽지 못해 바꾸지 않았습니다 ({ex.GetType().Name}) — 잠시 뒤 다시 해 주세요.");
-        }
+        if (PathOf(roomId) is not { } file) return ([], null);
+        var read = new JsonFile<List<DiffComment?>>(file, Json).Read();
+        if (read.Error is { } why) return ([], $"코멘트 파일을 읽지 못해 바꾸지 않았습니다 ({why}) — 잠시 뒤 다시 해 주세요.");
+        return ([.. (read.Value ?? []).Where(c => c is { Id: not null, Path: not null, Token: not null, Line: not null, Text: not null }).Select(c => c!)], null);
     }
 
     private static string? Save(string file, List<DiffComment> list)

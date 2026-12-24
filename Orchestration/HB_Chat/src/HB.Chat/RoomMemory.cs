@@ -28,7 +28,7 @@ public sealed class RoomMemos(Func<string> dataFolder)
         {
             try
             {
-                return File.Exists(path) ? (File.ReadAllText(path), File.GetLastWriteTime(path)) : null;
+                return AtomicFile.ReadAllText(path) is { } text ? (text, File.GetLastWriteTime(path)) : null;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

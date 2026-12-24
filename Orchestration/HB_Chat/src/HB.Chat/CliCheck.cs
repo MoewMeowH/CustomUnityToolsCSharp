@@ -32,19 +32,11 @@ public sealed partial class CliVersions(Func<string> dataFolder)
     /// <summary>모든 인스턴스가 같은 잠금 (시험 · 실행이 따로 만들어도 같은 파일).</summary>
     private static readonly Lock _gate = new();
 
-    private string FilePath() => Path.Combine(dataFolder(), "cli.json");
+    private JsonFile<State> Target() => new(Path.Combine(dataFolder(), "cli.json"), Json);
 
     public State Read()
     {
-        lock (_gate)
-        {
-            try
-            {
-                var path = FilePath();
-                return File.Exists(path) ? JsonSerializer.Deserialize<State>(File.ReadAllText(path), Json) ?? new State() : new State();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return new State(); }
-        }
+        lock (_gate) return Target().Read().Value ?? new State();
     }
 
     /// <summary>본 판을 적는다 — 확인한 판이 아직 없으면(이 기능 전) 그 판을 확인한 것으로 (결정 "지금 판을 확인함으로"). 바뀌었으면 true.</summary>
@@ -73,18 +65,7 @@ public sealed partial class CliVersions(Func<string> dataFolder)
         }
     }
 
-    private void Write(State state)
-    {
-        try
-        {
-            var path = FilePath();
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(state, Json), new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 다음 실행 때 다시 적힌다
-    }
+    private void Write(State state) => _ = Target().TryWrite(state); // 실패하면 다음 실행 때 다시 적힌다
 
     /// <summary>판 글자만 (예 "2.1.312 (Claude Code)" → "2.1.312"). 모양이 아니면 null.</summary>
     public static string? Clean(string? version) => version is not null && VersionShape().Match(version) is { Success: true } m ? m.Value : null;

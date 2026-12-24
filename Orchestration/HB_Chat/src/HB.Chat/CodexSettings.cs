@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -61,9 +60,8 @@ public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>
         {
             lock (_gate)
             {
-                var path = FilePath();
-                if (!File.Exists(path)) return [];
-                return [.. (JsonNode.Parse(File.ReadAllText(path))?["workspaces"]?.AsArray() ?? [])
+                if (AtomicFile.ReadAllText(FilePath()) is not { } text) return [];
+                return [.. (JsonNode.Parse(text)?["workspaces"]?.AsArray() ?? [])
                     .Select(n => n is JsonObject o ? ((string?)o["name"], (string?)o["path"]) : ((string?)n, null))
                     .Where(e => e.Item1 is { Length: > 0 }).Select(e => (e.Item1!, e.Item2))];
             }
@@ -89,14 +87,7 @@ public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>
     {
         var items = workspaces.Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(w => (JsonNode)new JsonObject { ["name"] = w, ["path"] = pathOf?.Invoke(w) }).ToArray();
-        lock (_gate)
-        {
-            var path = FilePath();
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, new JsonObject { ["workspaces"] = new JsonArray(items) }.ToJsonString(), new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
-        }
+        lock (_gate) AtomicFile.WriteAllText(FilePath(), new JsonObject { ["workspaces"] = new JsonArray(items) }.ToJsonString());
     }
 }
 

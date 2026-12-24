@@ -16,7 +16,7 @@ public sealed class Snippets(Func<string> dataFolder)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly Lock _gate = new();
 
-    private string FilePath() => Path.Combine(dataFolder(), "snippets.json");
+    private JsonFile<List<Snippet?>> Target() => new(Path.Combine(dataFolder(), "snippets.json"), Json);
 
     /// <summary>목록 (저장한 차례). 없거나 못 읽으면 빈 목록.</summary>
     public IReadOnlyList<Snippet> All()
@@ -61,31 +61,13 @@ public sealed class Snippets(Func<string> dataFolder)
         }
     }
 
-    private string? Write(List<Snippet> list)
-    {
-        try
-        {
-            AtomicFile.WriteAllText(FilePath(), JsonSerializer.Serialize(list, Json));
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "저장하지 못했습니다: " + ex.Message; }
-    }
+    private string? Write(List<Snippet> list) => Target().TryWrite([.. list]);
 
     /// <summary>_gate 안에서만. 없으면 빈 목록, 깨졌으면 빈 목록과 오류 (저장을 막는다 — 사용자가 손으로 고친 파일을 덮지 않게).</summary>
     private List<Snippet> Load(out string? error)
     {
-        error = null;
-        var path = FilePath();
-        if (!File.Exists(path)) return [];
-        try
-        {
-            return [.. (JsonSerializer.Deserialize<List<Snippet?>>(File.ReadAllText(path), Json) ?? [])
-                .Where(s => s is { Name.Length: > 0, Text.Length: > 0 }).Select(s => s!)];
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
-        {
-            error = "snippets.json을 읽지 못해 저장을 막았습니다 (덮어쓰지 않음): " + ex.Message;
-            return [];
-        }
+        var read = Target().Read();
+        error = read.Error is { } why ? "snippets.json을 읽지 못해 저장을 막았습니다 (덮어쓰지 않음): " + why : null;
+        return [.. (read.Value ?? []).Where(s => s is { Name.Length: > 0, Text.Length: > 0 }).Select(s => s!)];
     }
 }
