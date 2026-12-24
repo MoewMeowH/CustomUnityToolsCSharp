@@ -135,19 +135,31 @@ public static class PetMood
     }
 
     /// <summary>
-    /// 말풍선 글 (결정 "짧게 띄움", 실제 확인 뒤 "글씨 두 단계"): 알림 중 승인 · 질문을 먼저, 없으면 첫 알림 — 상태(굵게) + 방 이름(흐리게). 알림이 없으면 null.
+    /// 잠깐 띄우는 말풍선 글 (결정 "짧게 띄움", 실제 확인 뒤 "글씨 두 단계"): 답 끝 · 실패 중 첫 알림 — 상태(굵게) + 방 이름(흐리게). 없으면 null.
+    /// 승인 · 질문은 답할 때까지 남는 <see cref="Waiting"/>이 보인다.
     /// </summary>
-    public static PetSaying? Bubble(IReadOnlyList<Notice> notices)
-    {
-        if ((notices.FirstOrDefault(n => n.Kind == NoticeKind.Approval) ?? notices.FirstOrDefault()) is not { } n) return null;
-        var status = n.Kind switch
-        {
-            NoticeKind.Approval => n.Question ? "질문" : "승인 요청",
-            NoticeKind.Failed => "실패",
-            _ => "답 끝",
-        };
-        return new(n.Kind, status, n.Title.Length > 40 ? n.Title[..40] + "…" : n.Title, string.IsNullOrWhiteSpace(n.Preview) ? null : n.Preview.Trim());
-    }
+    public static PetSaying? Bubble(IReadOnlyList<Notice> notices) =>
+        notices.FirstOrDefault(n => n.Kind != NoticeKind.Approval) is { } n
+            ? new(n.Kind, n.Kind == NoticeKind.Failed ? "실패" : "답 끝", Cut(n.Title, 40), string.IsNullOrWhiteSpace(n.Preview) ? null : n.Preview.Trim())
+            : null;
+
+    /// <summary>말풍선에 남길 방: 승인 · 질문을 기다리는 방에서 지금 보고 있는 방과 말풍선을 눌러 숨긴 방을 뺀 것.</summary>
+    public static IReadOnlyList<RoomState> WaitingRooms(IReadOnlyList<RoomState> rooms, string? viewing, IReadOnlySet<string> dismissed) =>
+        [.. rooms.Where(r => r.IsApproval && r.Id != viewing && !dismissed.Contains(r.Id))];
+
+    /// <summary>
+    /// 답할 때까지 남는 말풍선 글: 첫 방의 상태 + 이름, 여럿이면 " 외 N개" (한 줄 폭에서 잘리지 않게 이름을 더 짧게). 기다리는 방이 없으면 null.
+    /// </summary>
+    public static PetSaying? Waiting(IReadOnlyList<RoomState> waiting) =>
+        waiting is not [var first, ..] ? null
+            : new(NoticeKind.Approval, first.IsQuestion ? "질문" : "승인 요청",
+                waiting.Count == 1 ? Cut(first.Title, 40) : $"{Cut(first.Title, 14)} 외 {waiting.Count - 1}개");
+
+    /// <summary>눌러서 숨긴 방에서 기다림을 벗어난 것을 뺀다 — 다시 기다리면 또 뜨게.</summary>
+    public static HashSet<string> StillDismissed(IReadOnlySet<string> dismissed, IReadOnlyList<RoomState> rooms) =>
+        [.. rooms.Where(r => r.IsApproval && dismissed.Contains(r.Id)).Select(r => r.Id)];
+
+    private static string Cut(string s, int max) => s.Length > max ? s[..max] + "…" : s;
 }
 
 /// <summary>

@@ -170,6 +170,7 @@ public sealed class MainForm : Form
         _tray.BalloonTipClicked += (_, _) => OpenRoom(_balloonRoom);
         // 작업 표시줄 · Alt-Tab으로 앞에 오면 보고 있는 방의 안 본 실패를 지운다
         Activated += (_, _) => UpdateTray();
+        Deactivate += (_, _) => ViewingChanged();
 
         // 바탕화면 펫 (결정 "기본 켬"): 누르면 그 방 미니 창을 펫 옆에, 오른쪽 메뉴 "미니 창"은 미니 창 토글
         _pet = new PetController(settings.DataFolder, _chatUrl, _http, Trace);
@@ -481,7 +482,7 @@ public sealed class MainForm : Form
         RefreshAppearance();
         var viewing = ViewingRoom();
         var notices = Notices.Diff(_rooms, rooms, viewing);
-        _pet?.Update(_rooms, rooms, notices);
+        _pet?.Update(_rooms, rooms, notices, viewing);
         _rooms = rooms.ToDictionary(r => r.Id);
         _roomList = rooms;
         _mini?.UpdateRooms(rooms);
@@ -636,6 +637,7 @@ public sealed class MainForm : Form
         if (_closing || _rooms is null) return;
         var rooms = _rooms.Values.ToList();
         var viewing = ViewingRoom();
+        _pet?.SetViewing(viewing);
         _unseenFailures.Update([], rooms, viewing);
         // 그 방을 보면 그 방 토스트를 알림 센터에서 지운다
         if (viewing is not null && _toastRooms.Remove(viewing))
@@ -657,6 +659,12 @@ public sealed class MainForm : Form
     }
 
     private TrayLevel _trayLevel = TrayLevel.Idle;
+
+    /// <summary>창이 초점을 잃음 — 다음 앞 창이 정해진 뒤에 보고 있는 방을 다시 본다.</summary>
+    private void ViewingChanged()
+    {
+        if (!_closing && IsHandleCreated) BeginInvoke(UpdateTray);
+    }
 
     /// <summary>
     /// 사용자가 지금 보고 있는 채팅 방: 미니 창이 앞이면 그 방, 큰 창이 앞이고 채팅 탭이면 그 방. 아니면 null — 그 방도 알린다.
@@ -710,6 +718,7 @@ public sealed class MainForm : Form
             mini.OpenInMain += OpenRoom;
             mini.ApplyTheme(_titleBar.Colors, Appearance.IsDark(_theme, Appearance.SystemDark()));
             mini.Activated += (_, _) => UpdateTray();
+            mini.Deactivate += (_, _) => ViewingChanged();
             mini.CreateControl();
             await ConfigureAsync(mini.View, AppTab.Chat, env); // 큰 창과 같은 규칙 (다른 탭 · 밖 주소는 큰 창 · 브라우저로)
             mini.Attach();

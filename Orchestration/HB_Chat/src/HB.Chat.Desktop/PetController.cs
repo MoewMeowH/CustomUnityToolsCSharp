@@ -25,6 +25,10 @@ public sealed class PetController : IDisposable
     private readonly HashSet<string> _fetching = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _failed = new(StringComparer.Ordinal);
     private RoomState? _room;
+    // 기다림 말풍선: 마지막 방 목록(끊기면 빈 목록) · 보고 있는 방 · 말풍선을 눌러 숨긴 방
+    private IReadOnlyList<RoomState> _rooms = [];
+    private string? _viewing;
+    private HashSet<string> _dismissed = [];
     private string? _faceUrl;
     private bool _dark;
 
@@ -60,6 +64,11 @@ public sealed class PetController : IDisposable
         _form.Clicked += () => Clicked?.Invoke(_room?.Id, _form.Bounds);
         _form.Moved += () => Save(_settings with { X = _form.Left, Y = _form.Top });
         _form.Relocated += () => _bubble.Follow(_form.Bounds); // 끌기 중에도 말풍선이 따라온다 (실제 확인 2026-10-29)
+        _bubble.StayDismissed += () =>
+        {
+            _dismissed.UnionWith(PetMood.WaitingRooms(_rooms, _viewing, _dismissed).Select(r => r.Id));
+            ShowWaiting();
+        };
         _menu.Items.Add("미니 창", null, (_, _) => MiniRequested?.Invoke());
         _menu.Items.Add(_petMenu);
         _menu.Items.Add(_sizeMenu);
@@ -118,20 +127,40 @@ public sealed class PetController : IDisposable
         if (_settings.Visible) _form.Show();
     }
 
-    public void SetDark(bool dark) => _dark = dark;
+    public void SetDark(bool dark)
+    {
+        _dark = dark;
+        _bubble.SetDark(dark);
+    }
+
+    /// <summary>사용자가 보고 있는 방이 바뀜 (없으면 null) — 그 방의 기다림은 말풍선에서 뺀다.</summary>
+    public void SetViewing(string? roomId)
+    {
+        if (_viewing == roomId) return;
+        _viewing = roomId;
+        ShowWaiting();
+    }
+
+    /// <summary>승인 · 질문을 기다리는 방이 있는 동안 말풍선을 남긴다.</summary>
+    private void ShowWaiting()
+    {
+        if (Showing) _bubble.Stay(PetMood.Waiting(PetMood.WaitingRooms(_rooms, _viewing, _dismissed)), _form.Bounds, _dark);
+    }
 
     public void SetVisible(bool visible)
     {
         if (_settings.Visible == visible) return;
         Save(_settings with { Visible = visible });
-        if (visible) { Place(); _form.Show(); }
+        if (visible) { Place(); _form.Show(); ShowWaiting(); }
         else { _form.Hide(); _bubble.Quiet(); }
         VisibleChanged?.Invoke(visible);
     }
 
-    /// <summary>방 목록이 왔다 (before = 앞 목록, 처음이면 null). 따라갈 방 · 동작 · 표정 그림 · 말풍선을 맞춘다.</summary>
-    public void Update(IReadOnlyDictionary<string, RoomState>? before, IReadOnlyList<RoomState> rooms, IReadOnlyList<Notice> notices)
+    /// <summary>방 목록이 왔다 (before = 앞 목록, 처음이면 null). 따라갈 방 · 동작 · 표정 그림 · 말풍선을 맞춘다. viewing은 보고 있는 방.</summary>
+    public void Update(IReadOnlyDictionary<string, RoomState>? before, IReadOnlyList<RoomState> rooms, IReadOnlyList<Notice> notices, string? viewing)
     {
+        (_rooms, _viewing) = (rooms, viewing);
+        _dismissed = PetMood.StillDismissed(_dismissed, rooms);
         _form.SetDim(false);
         var room = PetMood.Pick(rooms);
         // 한 번 동작은 따라가던 방 기준 — 그 방의 뒤 상태로 (끝난 방이 목록에서 다른 방에 밀려도 손을 흔든다)
@@ -142,6 +171,7 @@ public sealed class PetController : IDisposable
         if (burst is { } once) _form.PlayOnce(once);
         if (_sprite is null) ShowFace(room);
         if (Showing && PetMood.Bubble(notices) is { } saying) _bubble.Say(saying, _form.Bounds, _dark);
+        ShowWaiting();
     }
 
     /// <summary>방 알림이 아닌 말풍선 하나 (한도 문턱). 펫이 보일 때만.</summary>
@@ -150,9 +180,11 @@ public sealed class PetController : IDisposable
         if (Showing) _bubble.Say(saying, _form.Bounds, _dark);
     }
 
-    /// <summary>채팅 서버와 끊김: 쉬는 흐린 모습.</summary>
+    /// <summary>채팅 서버와 끊김: 쉬는 흐린 모습, 기다림 말풍선도 거둔다.</summary>
     public void Disconnected()
     {
+        _rooms = [];
+        ShowWaiting();
         _room = null;
         _form.SetSteady(PetAction.Idle);
         _form.SetDim(true);

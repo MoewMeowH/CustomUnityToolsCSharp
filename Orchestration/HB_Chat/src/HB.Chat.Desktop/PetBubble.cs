@@ -16,7 +16,8 @@ public sealed class PetBubble : Form
 
     private readonly System.Windows.Forms.Timer _hide = new(), _fade = new() { Interval = 15 };
     private readonly Font _bold = new("Segoe UI", 9.5f, FontStyle.Bold), _plain = new("Segoe UI", 9f);
-    private PetSaying? _saying;
+    /// <summary>지금 그리는 말 · 잠깐 말이 끝나면 돌아갈 계속 보일 말.</summary>
+    private PetSaying? _saying, _stay;
     private bool _dark, _above = true;
     private int _tailX;
     private Rectangle _pet;
@@ -31,7 +32,7 @@ public sealed class PetBubble : Form
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
         Text = "HB Chat 펫 말풍선";
-        _hide.Tick += (_, _) => { _hide.Stop(); FadeOut(); };
+        _hide.Tick += (_, _) => EndNotice();
         _fade.Tick += (_, _) => Step();
     }
 
@@ -54,17 +55,52 @@ public sealed class PetBubble : Form
         : (Color.White, Color.FromArgb(0xe3, 0xe6, 0xec), Color.FromArgb(0x1d, 0x23, 0x30), Color.FromArgb(0x6b, 0x73, 0x85),
             Color.FromArgb(0x3b, 0x6e, 0xf5), Color.FromArgb(0x1f, 0x9d, 0x55), Color.FromArgb(0xd6, 0x45, 0x45));
 
-    /// <summary>펫 위(자리가 없으면 아래)에 보이고 몇 초 뒤 흐려지며 숨는다.</summary>
+    /// <summary>계속 보이는 말(<see cref="Stay"/>)을 눌러 닫음.</summary>
+    public event Action? StayDismissed;
+
+    /// <summary>펫 위(자리가 없으면 아래)에 보이고 몇 초 뒤 계속 보일 말로 돌아가거나 흐려지며 숨는다.</summary>
     public void Say(PetSaying saying, Rectangle pet, bool dark, int milliseconds = 4000)
+    {
+        Show(saying, pet, dark);
+        _hide.Stop();
+        _hide.Interval = milliseconds;
+        _hide.Start();
+    }
+
+    /// <summary>계속 보일 말 (null이면 거둔다). 잠깐 말이 떠 있으면 그것이 끝난 뒤에 바뀐다.</summary>
+    public void Stay(PetSaying? saying, Rectangle pet, bool dark)
+    {
+        _stay = saying;
+        if (_hide.Enabled) return;
+        if (saying is null)
+        {
+            if (Visible && _fadeDir >= 0) FadeOut();
+        }
+        else if (!Visible || _fadeDir < 0 || saying != _saying) Show(saying, pet, dark);
+    }
+
+    /// <summary>테마가 바뀜 — 떠 있으면 새 색으로 다시 그린다.</summary>
+    public void SetDark(bool dark)
+    {
+        if (_dark == dark) return;
+        _dark = dark;
+        if (Visible) Render();
+    }
+
+    private void Show(PetSaying saying, Rectangle pet, bool dark)
     {
         _saying = saying;
         _dark = dark;
         Size = Measure(saying);
         Follow(pet);
         if (!Visible || _fadeDir < 0) FadeIn();
+    }
+
+    private void EndNotice()
+    {
         _hide.Stop();
-        _hide.Interval = milliseconds;
-        _hide.Start();
+        if (_stay is { } stay) Show(stay, _pet, _dark);
+        else FadeOut();
     }
 
     /// <summary>펫 자리가 바뀜 (끌기 중 포함): 보이는 중이면 자리 · 꼬리를 다시 잡는다.</summary>
@@ -79,9 +115,10 @@ public sealed class PetBubble : Form
         if (Visible) Render();
     }
 
-    /// <summary>바로 숨긴다 (펫 숨기기).</summary>
+    /// <summary>바로 숨기고 계속 보일 말도 잊는다 (펫 숨기기).</summary>
     public void Quiet()
     {
+        _stay = null;
         _hide.Stop();
         _fade.Stop();
         _fadeDir = 0;
@@ -229,8 +266,17 @@ public sealed class PetBubble : Form
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button == MouseButtons.Left) FadeOut(); // 눌러서 바로 닫기
+        if (e.Button == MouseButtons.Left) Pressed();
     }
+
+    /// <summary>눌러서 바로 닫기 — 잠깐 말이면 그것만 (가려져 있던 기다림은 못 본 것이라 이어서 보인다).</summary>
+    internal void Pressed()
+    {
+        if (_hide.Enabled) EndNotice();
+        else if (_stay is not null) StayDismissed?.Invoke();
+    }
+
+    internal PetSaying? Saying => _saying;
 
     protected override void Dispose(bool disposing)
     {

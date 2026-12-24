@@ -188,6 +188,7 @@ public sealed class PetForm : Form
         if (Size == size) return;
         Size = size;
         Render();
+        Relocated?.Invoke(); // 말풍선이 떠 있으면 새 크기에 맞춰 자리를 잡는다
     }
 
     private PetAction Current => _once ?? _walkFacing ?? _steady;
