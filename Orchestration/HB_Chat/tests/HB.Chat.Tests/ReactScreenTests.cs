@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using HB.Chat;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit.Abstractions;
 
 namespace HB.Chat.Tests;
 
@@ -60,8 +61,21 @@ public sealed class ReactApiTests(ChatApp app) : IClassFixture<ChatApp>
     }
 }
 
+/// <summary>작업 폴더가 git 저장소가 아닐 때 (저장소 여부는 앱이 기억하므로 앱을 따로 띄운다).</summary>
+public sealed class ReactApiNoRepoTests(ChatApp app) : IClassFixture<ChatApp>
+{
+    [Fact]
+    public async Task ChangesJson_NotARepo_SaysWhy()
+    {
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        var changes = JsonNode.Parse(await client.GetStringAsync($"/Room/{app.Room("없음").Id}?handler=ChangesJson"))!;
+        Assert.Contains("git 저장소가 아니", (string?)changes["error"]);
+        Assert.Empty(changes["files"]!.AsArray());
+    }
+}
+
 /// <summary>React 화면(/v2)을 실제 브라우저로. 빌드 결과는 git에 없으므로 빌드하지 않았거나 브라우저가 없으면 돌지 않는다.</summary>
-public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
+public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutputHelper output) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
 {
     /// <summary>시험 작업 폴더를 저장소로 만들고 f.txt를 고쳐 둔다 (same.txt는 그대로).</summary>
     internal static string Repo(ChatApp app)
@@ -82,7 +96,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     private async Task<bool> ReadyAsync()
     {
         using var client = new HttpClient { BaseAddress = app.BaseAddress };
-        return browser.Available && (await client.GetAsync("/v2")).IsSuccessStatusCode;
+        var why = !browser.Available ? "브라우저 없음" : (await client.GetAsync("/v2")).IsSuccessStatusCode ? null : "화면을 빌드하지 않음 (src/HB.Chat.Web)";
+        if (why is not null) output.WriteLine("건너뜀: " + why);
+        return why is null;
     }
 
     private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
@@ -183,6 +199,52 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         second.AssertNoErrors();
     }
 
+    /// <summary>같은 승인 요청에서 두 화면의 글 · 단추가 같다 — 새 화면이 항목을 빠뜨리면 모르고 허용하게 된다.</summary>
+    [Theory]
+    [InlineData("""{"command":"git push","description":"Push it","timeout":5000}""", true)]
+    [InlineData("""{"command":"npm run dev","run_in_background":true}""", true)]
+    [InlineData("""{"command":"ls","dangerouslyDisableSandbox":true}""", false)]
+    [InlineData("""{"command":"echo a","note":"LONG"}""", false)]
+    public async Task Card_SameTextAndButtonsAsOldScreen(string input, bool canAllow)
+    {
+        if (!await ReadyAsync()) return;
+        var room = CommandRoom("대조");
+        await using var page = await OpenAsync(room);
+        await using var old = await browser.OpenAsync(app.RoomUrl(room));
+        Hub.Send(room.Id, "visit - denied Bash " + input.Replace("LONG", new string('n', ApprovalRequest.MaxExtraValueChars + 100)));
+        await page.WaitForAsync("document.querySelector('.approve-card')", "새 카드", ChatPage.TurnWait);
+        await old.WaitForAsync("document.querySelector('.approval .acts')", "옛 카드");
+        static string Read(string card, string command) => $"JSON.stringify([[...document.querySelectorAll('{card} {command}, {card} .desc, {card} .warn-line')], " +
+            $"[...document.querySelectorAll('{card} .acts button')]].map(l => l.map(e => e.textContent.replace('지금 화면의 ', ''))))";
+        var expected = await old.EvalAsync<string>(Read(".approval", ".cmd"));
+        Assert.Equal(expected, await page.EvalAsync<string>(Read(".approve-card", ".approve-cmd")));
+        Assert.Equal(canAllow, expected.Contains("\"허용\""));
+        await ClickAsync(page, ".acts .btn", "거절");
+        await page.WaitForAsync("document.querySelector('.done-line.denied')", "거절");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>누른 순간 다른 곳에서 이미 답했으면(409) 오류 대신 실제 결과로 닫힌다.</summary>
+    [Fact]
+    public async Task Card_AlreadyAnswered_ShowsRealResult()
+    {
+        if (!await ReadyAsync()) return;
+        var room = CommandRoom("이미 답함");
+        await using var page = await OpenAsync(room);
+        Hub.Send(room.Id, "approve please");
+        await page.WaitForAsync("document.querySelector('[data-card]')", "카드", ChatPage.TurnWait);
+        var card = await page.EvalAsync<string>("document.querySelector('[data-card]').dataset.card");
+        // 누른 요청을 붙잡아 두고 그 사이 다른 곳에서 거절한다
+        await page.EvalAsync("(() => { const real = fetch; window.fetch = async (u, o) => { if (String(u).includes('Approve')) { window.held = true; await new Promise(r => window.release = r); " +
+            "const res = await real(u, o); window.status409 = res.status; return res; } return real(u, o); }; })()");
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync("window.held && window.release", "붙잡은 요청");
+        Assert.Null(Hub.Decide(room.Id, card, ApprovalChoice.Deny, null));
+        await page.EvalAsync("window.release()");
+        await page.WaitForAsync("window.status409 === 409 && document.querySelector('.done-line.denied')?.textContent.startsWith('승인 거절')", "실제 결과");
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.error-line')"));
+    }
+
     [Fact]
     public async Task Changes_CommentDraftSurvivesRefreshAndRoomMove()
     {
@@ -203,7 +265,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         File.WriteAllText(Path.Combine(ws, "f.txt"), "0\na\nB\nc\n");
         await ClickAsync(page, ".diff-view .btn", "다시 받기");
         await page.WaitForAsync("document.querySelectorAll('.dl.add').length === 2", "새 diff");
-        const string kept = "document.querySelector('.diff-form textarea')?.value === '쓰던 글' && document.querySelector('.diff-form').parentElement.querySelector('.code').textContent === '+B'";
+        const string kept = "document.querySelector('.diff-form textarea')?.value === '쓰던 글' && document.querySelector('.diff-form').previousElementSibling.querySelector('.code').textContent === '+B'";
         await page.WaitForAsync(kept, "쓰던 글 (다시 받기)");
         await ClickAsync(page, $"[data-room=\"{next.Id}\"]");
         await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '옆방' && !document.querySelector('.diff-form')", "옆방");

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { errorText, post, roomJson } from "./api";
 import type { ChangeDiffJson, DiffComment, DiffLine } from "./api-types";
 import { CopyButton } from "./Changes";
@@ -127,7 +127,7 @@ const Chunk = memo(function Chunk({ lines, comments, room, path, token, draftKey
   return (
     <div className="chunk" style={{ containIntrinsicHeight: `auto ${lines.length * 18}px` }} onClick={click}>
       {lines.map((l) => (
-        <div key={l.row}>
+        <Fragment key={l.row}>
           {l.anchored ? (
             <div className={`dl ${l.kind.toLowerCase()}`} data-row={l.row}>
               <button type="button" className="dc" aria-label={`${l.new ?? l.old}행에 코멘트`} title="이 줄에 코멘트" />
@@ -136,7 +136,7 @@ const Chunk = memo(function Chunk({ lines, comments, room, path, token, draftKey
           ) : <div className={`dl ${l.kind.toLowerCase()}`}><span className="code">{l.text}</span></div>}
           {comments.length > 0 && comments.filter((c) => c.row === l.row).map((c) => <CommentCard key={c.id} room={room} c={c} current onDeleted={onDeleted} />)}
           {formRow === l.row && <CommentForm key={token} room={room} path={path} token={token} line={l} draftKey={draftKey} box={formBox} onCancel={onCancel} onAdded={onAdded} />}
-        </div>
+        </Fragment>
       ))}
     </div>
   );
