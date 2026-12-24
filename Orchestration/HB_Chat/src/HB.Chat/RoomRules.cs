@@ -107,7 +107,7 @@ public static class RoomRules
             $" 사용자에게 선택지 중 하나를 고르게 할 때는 {ClaudeArgs.AskTool} 도구를 쓴다 — 화면에 질문 카드로 보인다. 답이 없다고 돌아오면 채팅 글로 다시 묻는다." +
             // 모델 선택창: + 요청 창 머리 줄과 run_mode 카드
             (!modeCard ? "" : $" 사용자 말 첫 줄이 \"{ModeCard.HeaderMarker} mode=…\"이면 사용자가 화면의 요청 창에서 고른 외부 에이전트 요청이다 — 그 모드로 run_mode를 부르고 " +
-            "(input · context는 평소 규칙대로 꾸린다), 그 줄에 agents · reasoning이 있으면 그 값을 그대로 넣는다. " +
+            "(input · context는 평소 규칙대로 꾸린다), 그 줄에 kind · second · agents · reasoning이 있으면 그 값을 그대로 넣는다. " +
             "run_mode는 사용자가 카드로 에이전트 · 추론 강도를 바꿔 허가하거나 거절할 수 있다 — 거절되면 다시 부르지 말고 거절 이유를 본다.")) +
         Widgets.Rule + // 위젯 형식 (2-2 f)
         // 첨부 (2-2 d): 말 끝의 [첨부] 줄

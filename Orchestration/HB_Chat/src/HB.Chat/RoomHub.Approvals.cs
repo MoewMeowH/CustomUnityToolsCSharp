@@ -343,7 +343,7 @@ public sealed partial class RoomHub
         var answer = await RequestApprovalAsync(room.Id, live, generation, request, aborted);
         if (answer is not { Allow: true }) return (answer ?? new ApprovalAnswer(false, "실행이 이미 끝나 거절했습니다.")).ToDecisionJson(ask.InputJson);
         if (store.Get(room.Id) is null) return PermissionDecision.Deny("이 방이 없어졌습니다 — 외부 에이전트를 부르지 않습니다.");
-        return PermissionDecision.Allow(card.Apply(ask.InputJson, answer.Picks));
+        return PermissionDecision.Allow(card.Apply(ask.InputJson, answer.Picks, answer.Call));
     }
 
     /// <summary>mcp__서버__도구 → 서버 이름. MCP 도구가 아니면 null.</summary>
@@ -588,8 +588,9 @@ public sealed partial class RoomHub
     /// 카드 단추. 오류 문구(null이면 받음). 잘린 명령은 허용을 받지 않는다 (사용자가 다 보지 못함).
     /// </summary>
     /// <param name="picks">모델 선택 카드에서 고른 값 (원래 에이전트 → 고른 에이전트 · 강도). 다른 카드는 null.</param>
+    /// <param name="call">모델 선택 카드에서 고른 kind · second. 고를 칸이 없으면 null.</param>
     public string? Decide(string roomId, string approvalId, ApprovalChoice choice, string? reason, IReadOnlyDictionary<string, ModeRowPick>? picks = null,
-        RoomOpenSpec? roomPick = null)
+        RoomOpenSpec? roomPick = null, ModeCall? call = null)
     {
         if (!_rooms.TryGetValue(roomId, out var live)) return "없는 방입니다.";
         lock (live.Gate)
@@ -600,7 +601,7 @@ public sealed partial class RoomHub
             // 명령 · 계획 카드는 명령 단계가 아니면. 단계는 이 잠금 안에서 읽는다
             var level = store.Get(roomId)?.Level;
             if (pending.Request.Mode is { } card)
-                return DecideModeCard(pending, card, level, choice, reason, picks);
+                return DecideModeCard(pending, card, level, choice, reason, picks, call);
             if (pending.Request.RoomOpen is { } roomCard)
                 return DecideRoomOpenCard(pending, roomCard, level, choice, reason, roomPick);
             if (choice != ApprovalChoice.Deny && (pending.Request.IsPlan ? level is not { } l || ClaudeArgs.PlanMode(l) is null
@@ -642,23 +643,25 @@ public sealed partial class RoomHub
 
     /// <summary>모델 선택 카드의 답 (잠금 안에서 부른다). 허용 기록에는 바꾼 줄을 적는다.</summary>
     private static string? DecideModeCard(PendingApproval pending, ModeCard card, PermissionLevel? level, ApprovalChoice choice, string? reason,
-        IReadOnlyDictionary<string, ModeRowPick>? picks)
+        IReadOnlyDictionary<string, ModeRowPick>? picks, ModeCall? call)
     {
         if (choice == ApprovalChoice.AllowTurn) return "이 요청에는 '이 턴 동안 묻지 않기'를 쓸 수 없습니다.";
         if (choice == ApprovalChoice.Allow && level is null) return "이 방이 없어져 허가할 수 없습니다 — 거절만 됩니다.";
-        if (choice == ApprovalChoice.Allow && card.Check(picks) is { } bad) return bad;
+        if (choice == ApprovalChoice.Allow && card.Check(picks, call) is { } bad) return bad;
         var message = string.IsNullOrWhiteSpace(reason) ? "사용자가 거절했습니다." : $"사용자가 거절했습니다: {reason.Trim()}";
-        if (!pending.Answer.TrySetResult(new ApprovalAnswer(choice == ApprovalChoice.Allow, choice == ApprovalChoice.Deny ? message : null) { Picks = picks }))
+        if (!pending.Answer.TrySetResult(new ApprovalAnswer(choice == ApprovalChoice.Allow, choice == ApprovalChoice.Deny ? message : null) { Picks = picks, Call = call }))
             return ApprovalDone;
-        pending.Label = choice == ApprovalChoice.Deny ? "거절" : ModeLabel(card, picks);
+        pending.Label = choice == ApprovalChoice.Deny ? "거절" : ModeLabel(card, picks, call);
         return null;
     }
 
-    /// <summary>허가 기록 문구: 바뀐 줄만 "허용 (원래→새것 · 강도)", 없으면 "허용".</summary>
-    public static string ModeLabel(ModeCard card, IReadOnlyDictionary<string, ModeRowPick>? picks)
+    /// <summary>허가 기록 문구: 바뀐 줄만 "허용 (종류 · 둘째 검토자 · 원래→새것 · 강도)", 없으면 "허용".</summary>
+    public static string ModeLabel(ModeCard card, IReadOnlyDictionary<string, ModeRowPick>? picks, ModeCall? call = null)
     {
         var changes = new List<string>();
-        foreach (var row in card.Rows)
+        if ((call ?? card.Call).Kind is { } kind) changes.Add($"종류 {kind}");
+        if ((call ?? card.Call).Second) changes.Add("둘째 검토자");
+        foreach (var row in card.Running(call))
         {
             var pick = card.Final(row, picks);
             var swapped = !string.Equals(pick.Agent, row.Agent, StringComparison.OrdinalIgnoreCase);

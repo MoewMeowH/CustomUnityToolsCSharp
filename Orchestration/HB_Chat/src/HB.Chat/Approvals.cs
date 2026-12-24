@@ -249,6 +249,9 @@ public sealed record ApprovalAnswer(bool Allow, string? Message)
     /// <summary>모델 선택 카드에서 고른 값 (원래 에이전트 → 고른 값). 다른 카드 · 고르지 않음은 null.</summary>
     public IReadOnlyDictionary<string, ModeRowPick>? Picks { get; init; }
 
+    /// <summary>모델 선택 카드에서 고른 kind · second (고를 칸이 없던 카드는 null).</summary>
+    public ModeCall? Call { get; init; }
+
     /// <summary>새 방 열기 카드에서 고친 값 (허용 때만).</summary>
     public RoomOpenSpec? RoomPick { get; init; }
 

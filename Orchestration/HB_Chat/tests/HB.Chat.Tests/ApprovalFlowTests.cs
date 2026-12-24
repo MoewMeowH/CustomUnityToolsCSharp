@@ -1650,6 +1650,24 @@ public sealed class ApprovalFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task RunModeCard_KindAndSecond_ReachTheServer()
+    {
+        var room = ModeRoom();
+        File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), ModeCardTests.KindsModes.Replace("review_main", "design_main")); // 가짜 claude가 부르는 모드 이름
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "runmode");
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.True(card.Mode!.HasSecond);
+        Assert.NotNull(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null, call: new ModeCall("nope", false)));
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null, call: new ModeCall("perf", true)));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.StartsWith("허용 (종류 perf, 둘째 검토자", seen.Single(e => e.Kind == "approval-done").Text);
+        var sent = Allowed(seen.Single(e => e.Kind == "end"));
+        Assert.Equal("perf", (string?)sent["kind"]);
+        Assert.True((bool)sent["second"]!);
+    }
+
+    [Fact]
     public async Task RunModeCard_Deny_PassesReason_SwitchOffKeepsServerAllowed()
     {
         var room = ModeRoom();

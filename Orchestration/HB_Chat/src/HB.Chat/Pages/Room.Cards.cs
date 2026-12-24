@@ -13,8 +13,8 @@ public sealed partial class RoomModel
         return new JsonResult(new { ok = true });
     }
 
-    /// <summary>승인 카드 단추: choice = allow · turn · folder(이 폴더 늘 허용) · deny, reason은 거절 이유 (선택), picks는 모델 선택 카드에서 고른 값 (JSON, 선택).</summary>
-    public IActionResult OnPostApprove(string id, string? approval, string? choice, string? reason, string? picks, string? room)
+    /// <summary>승인 카드 단추: choice = allow · turn · folder(이 폴더 늘 허용) · deny, reason은 거절 이유 (선택), picks는 모델 선택 카드에서 고른 값 (JSON, 선택), kind · second는 그 카드의 종류 · 둘째 검토자 (선택).</summary>
+    public IActionResult OnPostApprove(string id, string? approval, string? choice, string? reason, string? picks, string? room, string? kind, bool? second)
     {
         if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(approval)) return NotFound();
         if (ModeCard.ParsePicks(picks) is not { } chosen) return BadRequest("고른 값을 읽지 못했습니다.");
@@ -30,7 +30,7 @@ public sealed partial class RoomModel
         };
         if (parsed is null) return BadRequest("알 수 없는 선택입니다.");
         if (reason is { Length: > 500 }) reason = reason[..500];
-        return hub.Decide(id, approval, parsed.Value, reason, chosen.Count == 0 ? null : chosen, roomPick) is { } error ? CardError(error) : new JsonResult(new { ok = true });
+        return hub.Decide(id, approval, parsed.Value, reason, chosen.Count == 0 ? null : chosen, roomPick, ModeCall.From(kind, second)) is { } error ? CardError(error) : new JsonResult(new { ok = true });
     }
 
     /// <summary>
