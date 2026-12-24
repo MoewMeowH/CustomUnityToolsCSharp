@@ -50,16 +50,29 @@ public sealed class MainForm : Form
     private readonly WebView2 _dashView = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly AppsPane _apps;
     private bool _appsShown;
-    private readonly Label _message = new() { Dock = DockStyle.Fill, Visible = false, TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(24) };
+    /// <summary>화면 대신 보이는 안내 (서버 준비 중 · 오류) + 서버가 멈춰 있으면 "다시 켜기" 단추.</summary>
+    private readonly TableLayoutPanel _notice = new() { Dock = DockStyle.Fill, Visible = false, ColumnCount = 1, RowCount = 3, Padding = new Padding(24) };
+    private readonly Label _message = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.BottomCenter };
+    private readonly Button _restart = new()
+    {
+        Text = "다시 켜기", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.None, FlatStyle = FlatStyle.Flat,
+        Padding = new Padding(12, 4, 12, 4), Margin = new Padding(3, 14, 3, 3), ForeColor = Color.White,
+    };
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
     private readonly CancellationTokenSource _cts = new();
     private readonly string _placementPath;
     private readonly Lock _traceGate = new();
     private DesktopJob? _job;
-    private LocalServer? _chatServer, _dashServer;
+    private ServerKeeper? _chatServer, _dashServer;
     private AppTab _tab = AppTab.Chat;
-    private string? _chatError = "서버 준비 중…", _dashError = "서버 준비 중…";
+    /// <summary>서버 정보를 만들기 전 · 못 만든 까닭 (저장소 못 찾음 · WebView2 없음). 만든 뒤에는 null — 그때부터 서버마다의 오류를 본다.</summary>
+    private string? _startError = "서버 준비 중…";
+    private string? ChatError => _startError ?? _chatServer?.Error;
+    private string? DashError => _startError ?? _dashServer?.Error;
+    /// <summary>서버가 준비되면 열 주소. 없으면 화면을 건드리지 않는다.</summary>
     private string? _dashPending, _chatPending;
+    /// <summary>마지막 이동이 실패한 화면 — 서버가 돌아오면 이것만 다시 연다.</summary>
+    private readonly HashSet<WebView2> _failedViews = [];
     private volatile bool _closing;
 
     // 트레이 · 알림 (2-3 b)
@@ -125,7 +138,14 @@ public sealed class MainForm : Form
         _titleBar.MaximizeClicked += () => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
         _titleBar.CloseClicked += Close; // 닫기(X)와 같다 — 트레이로 숨김
         _titleBar.RequiredWidthChanged += UpdateMinimumSize;
-        _body.Controls.AddRange([_chatView, _dashView, _apps, _message]);
+        _notice.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        _notice.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _notice.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        _notice.Controls.Add(_message, 0, 0);
+        _notice.Controls.Add(_restart, 0, 1);
+        _restart.FlatAppearance.BorderSize = 0;
+        _restart.Click += (_, _) => _ = (_tab == AppTab.Chat ? _chatServer : _dashServer)?.RestartAsync();
+        _body.Controls.AddRange([_chatView, _dashView, _apps, _notice]);
         Controls.Add(_body);
         Controls.Add(_titleBar);
         UpdateTabs();
@@ -184,7 +204,7 @@ public sealed class MainForm : Form
             or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             if (_closing) return;
-            _chatError = _dashError = "켜지 못했습니다: " + ex.Message;
+            _startError = "켜지 못했습니다: " + ex.Message;
             UpdateTabs();
         }
     }
@@ -194,17 +214,17 @@ public sealed class MainForm : Form
         var layout = RepoLayout.Find(AppContext.BaseDirectory);
         if (layout is null && (_settings.ChatServerExe is null || _settings.DashboardServerExe is null))
         {
-            _chatError = _dashError = "저장소의 HB_Chat 폴더를 찾지 못했습니다 — desktop.json에 ChatServerExe · DashboardServerExe를 적으세요.";
+            _startError = "저장소의 HB_Chat 폴더를 찾지 못했습니다 — desktop.json에 ChatServerExe · DashboardServerExe를 적으세요.";
             UpdateTabs();
             return;
         }
         _job = new DesktopJob();
         var chatExe = _settings.ChatServerExe ?? layout!.ChatServerExe;
         var dashExe = _settings.DashboardServerExe ?? layout!.DashboardServerExe;
-        _chatServer = new LocalServer(ServerKind.Chat, _chatUrl, chatExe, layout?.ChatProjectDir ?? Path.GetDirectoryName(chatExe)!, [],
+        var chat = new LocalServer(ServerKind.Chat, _chatUrl, chatExe, layout?.ChatProjectDir ?? Path.GetDirectoryName(chatExe)!, [],
             Path.Combine(_settings.LogFolder, "desktop-chat-server.log"));
         var publish = _settings.PublishDir ?? layout?.PublishDir();
-        _dashServer = new LocalServer(ServerKind.Dashboard, _dashboardUrl, dashExe, layout?.DashboardProjectDir ?? Path.GetDirectoryName(dashExe)!,
+        var dash = new LocalServer(ServerKind.Dashboard, _dashboardUrl, dashExe, layout?.DashboardProjectDir ?? Path.GetDirectoryName(dashExe)!,
             publish is null ? [] : ["--Dashboard:McpConfigDir=" + publish], Path.Combine(_settings.LogFolder, "desktop-dashboard-server.log"));
 
         var arguments = BrowserArguments + (_settings.DebugPort is { } port ? $" --remote-debugging-port={port}" : "");
@@ -213,48 +233,84 @@ public sealed class MainForm : Form
         await ConfigureAsync(_dashView, AppTab.Dashboard, env);
         // 테마는 설정 화면에서 저장(폼 POST → 다시 열기)할 때 바뀐다 — 채팅 화면이 새로 열릴 때마다 다시 읽는다 (5차 b)
         _chatView.CoreWebView2.NavigationCompleted += (_, _) => RefreshAppearance();
+        TrackFailure(_chatView);
+        TrackFailure(_dashView);
 
-        // 서버마다 따로 기다린다 — 한쪽이 늦거나 실패해도 다른 탭은 준비되는 대로 연다
+        // 서버마다 따로 기다린다 — 한쪽이 늦거나 실패해도 다른 탭은 준비되는 대로 연다. 그 뒤로도 지켜보다 꺼지면 다시 켠다
         var progress = new Progress<string>(SetStatus);
-        await Task.WhenAll(BringUpAsync(_chatServer, progress), BringUpAsync(_dashServer, progress));
-        if (!_closing) SetStatus(string.Join(" · ", Describe(_chatServer, _chatError), Describe(_dashServer, _dashError)));
+        _chatPending ??= _chatUrl.AbsoluteUri;
+        _dashPending ??= _dashboardUrl.AbsoluteUri;
+        _chatServer = new ServerKeeper(chat, _job, _http, progress, Trace, _cts.Token);
+        _dashServer = new ServerKeeper(dash, _job, _http, progress, Trace, _cts.Token);
+        _startError = null;
+        _chatServer.Changed += OnServerChanged;
+        _dashServer.Changed += OnServerChanged;
+        _chatServer.Ready += OnChatReady;
+        _dashServer.Ready += _ =>
+        {
+            Reopen(_dashView, _dashPending);
+            _dashPending = null;
+        };
+        await Task.WhenAll(_chatServer.StartAsync(), _dashServer.StartAsync());
     }
 
-    private async Task BringUpAsync(LocalServer server, IProgress<string> progress)
+    private void OnServerChanged()
     {
-        string? error;
+        UpdateTabs();
+        // 처음에는 둘 다 정해진 뒤에 — 켜는 동안에는 "늦게 뜹니다" 같은 진행 글이 이 줄을 쓴다
+        if (_chatServer!.State != KeeperState.Starting && _dashServer!.State != KeeperState.Starting)
+            SetStatus(string.Join(" · ", Describe(_chatServer), Describe(_dashServer)));
+    }
+
+    private void OnChatReady(bool restarted)
+    {
+        Reopen(_chatView, _chatPending);
+        _chatPending = null;
+        if (_mini is { } mini) Reopen(mini.View, null);
+        // 듣기는 앱에서 하나만 — 서버를 다시 켜도 스스로 다시 붙는다
+        if (_watcher is null)
+        {
+            _watcher = new RoomWatcher(_chatUrl, OnRooms, OnConnection, SynchronizationContext.Current!, OnLimitAlerts);
+            _watcher.Start();
+        }
+        if (restarted) Announce(new PetSaying(NoticeKind.Failed, "서버 다시 켬", "서버가 꺼져 다시 켰습니다", "돌던 턴은 멈췄습니다."), "server");
+    }
+
+    /// <summary>
+    /// 서버가 준비됨: 열 주소가 있으면 열고, 없으면 마지막 이동이 실패한 화면만 다시 연다. 그 밖에는 새로 고치지 않는다 —
+    /// 화면은 스스로 다시 붙고, 새로 고치면 입력칸에 쓰던 글이 사라진다.
+    /// </summary>
+    private void Reopen(WebView2 view, string? pending)
+    {
         try
         {
-            error = await server.EnsureAsync(_job!, _http, progress, _cts.Token);
+            if (pending is not null) view.CoreWebView2.Navigate(pending);
+            else if (_failedViews.Contains(view)) view.CoreWebView2.Navigate(view.CoreWebView2.Source);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or ArgumentException)
         {
-            error = "서버를 확인하지 못했습니다: " + ex.Message;
+            Trace("화면을 다시 열지 못함: " + ex.Message); // 화면 엔진이 끝난 경우 — ProcessFailed가 안내한다
         }
-        if (_closing) return;
-        if (server.Kind == ServerKind.Chat)
-        {
-            _chatError = error;
-            if (error is null)
-            {
-                _chatView.CoreWebView2.Navigate(_chatPending ?? _chatUrl.AbsoluteUri);
-                _chatPending = null;
-                _watcher = new RoomWatcher(_chatUrl, OnRooms, OnConnection, SynchronizationContext.Current!, OnLimitAlerts);
-                _watcher.Start();
-            }
-        }
-        else
-        {
-            _dashError = error;
-            if (error is null) _dashView.CoreWebView2.Navigate(_dashPending ?? _dashboardUrl.AbsoluteUri);
-            _dashPending = null;
-        }
-        UpdateTabs();
     }
 
-    /// <summary>상태 줄: "채팅 5290" (앱이 띄움) · "(붙음)" (이미 떠 있던 것) · "(안 됨)" (오류 — 그 탭에 이유).</summary>
-    private static string Describe(LocalServer? s, string? error) =>
-        s is null ? "" : $"{(s.Kind == ServerKind.Chat ? "채팅" : "대시보드")} {s.BaseUrl.Port}{(error is not null ? " (안 됨)" : s.Owned ? "" : " (붙음)")}";
+    private void TrackFailure(WebView2 view)
+    {
+        view.CoreWebView2.NavigationCompleted += (_, e) =>
+        {
+            if (e.IsSuccess || e.HttpStatusCode != 0) _failedViews.Remove(view); // 서버가 답했으면 오류 화면(404 등)이라도 실패가 아니다
+            // 취소한 이동 · 내려받기는 앞 화면이 그대로 있다
+            else if (e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted)) _failedViews.Add(view);
+        };
+    }
+
+    /// <summary>상태 줄: "채팅 5290" (앱이 띄움) · "(붙음)" (이미 떠 있던 것) · "(다시 켜는 중)" · "(안 됨)" (오류 — 그 탭에 이유).</summary>
+    private static string Describe(ServerKeeper k) =>
+        $"{(k.Server.Kind == ServerKind.Chat ? "채팅" : "대시보드")} {k.Server.BaseUrl.Port}{k.State switch
+        {
+            KeeperState.Up => k.Server.Owned ? "" : " (붙음)",
+            KeeperState.Restarting => " (다시 켜는 중)",
+            _ => " (안 됨)",
+        }}";
 
     private async Task ConfigureAsync(WebView2 view, AppTab tab, CoreWebView2Environment env)
     {
@@ -347,10 +403,11 @@ public sealed class MainForm : Form
     private void ShowTab(AppTab tab, string? url)
     {
         _tab = tab;
+        if (tab == AppTab.Dashboard) _dashServer?.CheckAttached(); // 붙기만 한 대시보드는 따로 듣는 것이 없어 열 때 본다
         if (url is not null && tab != AppTab.Apps)
         {
             var view = tab == AppTab.Chat ? _chatView : _dashView;
-            var ready = (tab == AppTab.Chat ? _chatError : _dashError) is null && view.CoreWebView2 is not null;
+            var ready = (tab == AppTab.Chat ? ChatError : DashError) is null && view.CoreWebView2 is not null;
             if (ready) view.CoreWebView2!.Navigate(url);
             else if (tab == AppTab.Dashboard) _dashPending = url; // 대시보드가 뜨면 그 주소로
             else _chatPending = url; // 채팅 서버가 뜨면 그 방으로 (토스트를 눌러 앱이 켜진 경우)
@@ -369,10 +426,11 @@ public sealed class MainForm : Form
     private void UpdateTabs()
     {
         _titleBar.CheckedTab = OnSettingsPage ? SettingsTabIndex : _tab switch { AppTab.Chat => ChatTabIndex, AppTab.Dashboard => DashTabIndex, _ => AppsTabIndex };
-        _titleBar.SetTabEnabled(SettingsTabIndex, _chatError is null); // 채팅 화면이 준비되기 전에는 주소를 받을 곳이 없다
-        var error = _tab switch { AppTab.Chat => _chatError, AppTab.Dashboard => _dashError, _ => null }; // 앱 탭은 서버가 필요 없다
+        _titleBar.SetTabEnabled(SettingsTabIndex, ChatError is null); // 채팅 화면이 준비되기 전에는 주소를 받을 곳이 없다
+        var error = _tab switch { AppTab.Chat => ChatError, AppTab.Dashboard => DashError, _ => null }; // 앱 탭은 서버가 필요 없다
         _message.Text = error ?? "";
-        _message.Visible = error is not null;
+        _restart.Visible = _startError is null && (_tab == AppTab.Chat ? _chatServer : _dashServer) is { State: KeeperState.Down };
+        _notice.Visible = error is not null;
         _chatView.Visible = _tab == AppTab.Chat && error is null;
         _dashView.Visible = _tab == AppTab.Dashboard && error is null;
         // Visible 읽기는 창이 숨으면(트레이) false라 쓰지 않는다 — 탭에 들어올 때만 연다
@@ -451,14 +509,20 @@ public sealed class MainForm : Form
         if (fresh.Count == 0) return;
         Trace("한도 알림 " + string.Join(", ", fresh.Select(a => a.Id)));
         var (title, text) = LimitNotices.Balloon(fresh);
+        Announce(new PetSaying(NoticeKind.Limit, "한도 알림", title, text), "limits");
+    }
+
+    /// <summary>방이 아닌 알림 하나: 펫이 보이면 말풍선만, 아니면 토스트(같은 Tag로 앞 것을 바꿈), 못 띄우면 트레이 풍선.</summary>
+    private void Announce(PetSaying saying, string tag)
+    {
         if (_pet?.Showing == true)
         {
-            _pet.Say(new PetSaying(NoticeKind.Limit, "한도 알림", title, text));
+            _pet.Say(saying);
             return;
         }
-        if (ShowToasts([new ToastSpec(null, title, text, Tag: "limits")])) return;
+        if (ShowToasts([new ToastSpec(null, saying.Room, saying.Preview ?? "", Tag: tag)])) return;
         _balloonRoom = null;
-        _tray.ShowBalloonTip(5000, title, text, ToolTipIcon.Warning);
+        _tray.ShowBalloonTip(5000, saying.Room, saying.Preview ?? "", ToolTipIcon.Warning);
     }
 
     // ---- 토스트 알림 ----
@@ -549,9 +613,11 @@ public sealed class MainForm : Form
         if (_closing) return;
         if (connected)
         {
+            _chatServer?.Connected();
             RefreshAppearance(); // 서버를 다시 켰으면 테마도 다시 (5차 b)
             return;
         }
+        _ = _chatServer?.DisconnectedAsync();
         if (_rooms is null) return;
         _rooms = null;
         _pet?.Disconnected();
@@ -609,7 +675,7 @@ public sealed class MainForm : Form
     private async void ToggleMini(string? roomId = null, Rectangle? near = null)
     {
         if (_closing) return;
-        if (_chatError is not null || _env is null)
+        if (_env is null || _mini is null && ChatError is not null) // 이미 만든 미니 창은 서버가 꺼져 있어도 숨길 수 있다
         {
             SetStatus("채팅 서버가 준비되면 미니 창을 열 수 있습니다");
             return;
@@ -644,6 +710,7 @@ public sealed class MainForm : Form
             mini.CreateControl();
             await ConfigureAsync(mini.View, AppTab.Chat, env); // 큰 창과 같은 규칙 (다른 탭 · 밖 주소는 큰 창 · 브라우저로)
             mini.Attach();
+            TrackFailure(mini.View);
         }
         catch
         {
@@ -743,8 +810,9 @@ public sealed class MainForm : Form
         var dark = Appearance.IsDark(theme, Appearance.SystemDark());
         var colors = Appearance.Colors(dark);
         _titleBar.Colors = colors;
-        BackColor = _body.BackColor = _message.BackColor = colors.Page;
+        BackColor = _body.BackColor = _notice.BackColor = _message.BackColor = colors.Page;
         _message.ForeColor = colors.Text;
+        _restart.BackColor = colors.Accent;
         _chatView.DefaultBackgroundColor = _dashView.DefaultBackgroundColor = colors.Page; // 화면이 뜨기 전 흰 번쩍임 없게
         if (_chatView.CoreWebView2 is { } core) core.Profile.PreferredColorScheme = Appearance.Scheme(theme); // 두 탭 · 미니 창이 같은 프로필
         _apps.ApplyTheme(colors, Appearance.Scheme(theme)); // 앱 탭은 따로 된 프로필
@@ -759,7 +827,7 @@ public sealed class MainForm : Form
     /// </summary>
     private async void RefreshAppearance()
     {
-        if (_closing || _chatError is not null) return;
+        if (_closing || ChatError is not null) return;
         var read = ++_appearanceRead;
         string json;
         try
@@ -902,7 +970,7 @@ public sealed class MainForm : Form
         }
         // 이 앱이 띄운 채팅 서버에 도는 턴 · 백그라운드 작업이 있거나 있는지 모르면 묻는다 — 끄면 서버와 claude가 같이 끝나 멈춘다.
         // Windows 종료 때 · 서버가 이미 끝났을 때는 묻지 않는다.
-        if (e.CloseReason != CloseReason.WindowsShutDown && _chatServer is { OwnedAlive: true }
+        if (e.CloseReason != CloseReason.WindowsShutDown && _chatServer?.Server is { OwnedAlive: true }
             && RunningWork.ExitQuestion(ReadRunning()) is { } question)
         {
             if (!Visible) BringUp();
@@ -925,6 +993,7 @@ public sealed class MainForm : Form
             }
         }
         _closing = true;
+        _cts.Cancel(); // 서버 지켜보기를 멈춘다 — 끄는 중에 꺼진 서버를 다시 켜지 않게
         _mini?.CloseForExit(); // 미니 창 위치를 남기고 진짜 닫는다
         _pet?.Dispose(); // 펫 창 · 말풍선도 같이 (위치는 끌 때마다 저장)
         _pet = null;

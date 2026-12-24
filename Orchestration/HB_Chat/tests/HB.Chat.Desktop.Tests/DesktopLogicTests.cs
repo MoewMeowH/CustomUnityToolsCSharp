@@ -107,6 +107,33 @@ public sealed class DesktopLogicTests : IDisposable
     }
 
     [Fact]
+    public void ServerLogs_KeepThreeOld_AndNeverBlockStarting()
+    {
+        var path = Path.Combine(_dir, "desktop-chat-server.log");
+        for (var i = 1; i <= 5; i++)
+        {
+            using var log = ServerLogs.Open(path);
+            log.Write(i);
+        }
+        Assert.Equal(["5", "4", "3", "2"], new[] { path, ServerLogs.Old(path, 1), ServerLogs.Old(path, 2), ServerLogs.Old(path, 3) }.Select(File.ReadAllText));
+        Assert.Equal("desktop-chat-server.1.log", Path.GetFileName(ServerLogs.Old(path, 1)));
+        Assert.Equal(4, Directory.GetFiles(_dir, "*.log").Length);
+
+        // .2를 다른 프로그램이 잡고 있으면 밀지 않고 이어 쓴다 — 앞의 것을 잃지 않는다
+        using (new FileStream(ServerLogs.Old(path, 2), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            using var log = ServerLogs.Open(path);
+            log.Write("+");
+        }
+        Assert.Equal(("5+", "4"), (File.ReadAllText(path), File.ReadAllText(ServerLogs.Old(path, 1))));
+
+        // 지금 로그를 잡고 있어도 던지지 않는다
+        using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var none = ServerLogs.Open(path);
+        none.Write("버려짐");
+    }
+
+    [Fact]
     public void RepoLayout_FindsChatRootAndPublishDir()
     {
         var chatRoot = Path.Combine(_dir, "Orchestration", "HB_Chat");
