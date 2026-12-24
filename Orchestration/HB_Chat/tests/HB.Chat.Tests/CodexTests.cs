@@ -96,4 +96,28 @@ public sealed class CodexTests : IDisposable
         }
         Assert.Equal(expected, CodexThreads.RolloutExists(home, thread));
     }
+
+    /// <summary>세션 폴더가 아예 없을 때: 홈을 읽을 수 있으면 기록이 없는 것, 세션 폴더 자리에 끊긴 연결이나 파일이 있으면 알 수 없음.</summary>
+    [Theory]
+    [InlineData("empty", false)]
+    [InlineData("config", false)]
+    [InlineData("broken-link", null)]
+    [InlineData("file", null)]
+    public void RolloutExists_NoSessionFolder_DependsOnHome(string kind, bool? expected)
+    {
+        var home = Directory.CreateDirectory(Path.Combine(_dir, "home")).FullName;
+        if (kind == "config") File.WriteAllText(Path.Combine(home, "config.toml"), "");
+        if (kind == "file") File.WriteAllText(Path.Combine(home, "archived_sessions"), "");
+        if (kind == "broken-link")
+        {
+            var target = Directory.CreateDirectory(Path.Combine(_dir, "moved")).FullName;
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{Path.Combine(home, "sessions")}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false })!;
+            p.WaitForExit();
+            Assert.Equal(0, p.ExitCode);
+            Directory.Delete(target);
+        }
+        var exists = CodexThreads.RolloutExists(home, "01a1872c-63ab-74e1-a6c9-d572c3ed738d");
+        if (kind == "broken-link") Directory.Delete(Path.Combine(home, "sessions")); // 연결만 지운다 — 끊긴 연결은 폴더째 지우기가 막힌다
+        Assert.Equal(expected, exists);
+    }
 }

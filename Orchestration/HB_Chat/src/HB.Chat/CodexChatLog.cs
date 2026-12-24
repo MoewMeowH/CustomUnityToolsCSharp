@@ -40,8 +40,15 @@ public sealed class CodexChatLog(Func<string> dataFolder)
             lock (_gates.GetOrAdd(sessionId, _ => new Lock()))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                var bytes = Encoding.UTF8.GetBytes(line.ToJsonString() + "\n");
+                using var fs = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
+                // 앞 줄이 쓰다 끊겼으면(앱 강제 종료) 줄을 바꾸고 쓴다 — 이어 붙이면 이 줄까지 못 읽는다
+                var cut = false;
+                if (fs.Length > 0)
+                {
+                    fs.Seek(-1, SeekOrigin.End);
+                    cut = fs.ReadByte() != '\n';
+                }
+                var bytes = Encoding.UTF8.GetBytes((cut ? "\n" : "") + line.ToJsonString() + "\n");
                 fs.Write(bytes);
                 fs.Flush();
             }

@@ -42,6 +42,7 @@ public sealed partial class RoomHub
                 if (await worktrees.SyncBeforeRunAsync(room, configDir, ct) is { Notices.Count: > 0 } synced)
                     Notice(live, "워크트리 지시 · 설정 사본: " + string.Join(" / ", synced.Notices.Take(5)) + (synced.Notices.Count > 5 ? $" 외 {synced.Notices.Count - 5}개" : ""));
             }
+            catch (OperationCanceledException) { return new RunResult(false, true, "중지됨", null, null, null, 0, 0, null); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return Refused(Blocked("워크트리 지시 · 설정 사본을 맞추지 못했습니다: " + ex.Message));
@@ -92,6 +93,7 @@ public sealed partial class RoomHub
             var chat = new CodexChatLog(() => o.DataFolder);
             if (chat.Append(room.SessionId, CodexChatLog.User, text) is { } logError)
                 return Refused(Blocked($"대화 기록을 쓰지 못했습니다: {logError}"));
+            if (room.RunStartedAt is not null) Notice(live, "앞 실행이 앱 종료로 끊겼습니다 — 그 턴의 답은 없거나 일부만 남았을 수 있습니다.");
             try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now }); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
 
@@ -108,13 +110,15 @@ public sealed partial class RoomHub
                 with { NotStarted = false };
             await host.FinishAsync(result, !result.Ok && !result.Cancelled ? $"실행 오류: {result.Error}" : null);
             var (inputTokens, outputTokens) = host.Tokens;
+            // 앱을 끄느라 끊긴 턴은 "실행 중" 표시를 남겨 다음 말에 알린다 (Claude 방의 Record와 같음). 스레드 · 토큰은 그때도 저장한다
+            var closedByApp = _disposed && result.Cancelled;
             try
             {
                 store.Update(room.Id, r => r with
                 {
                     LastRunAt = DateTimeOffset.Now,
                     LastError = result.Ok || result.Cancelled ? host.WriteError : result.Error,
-                    RunStartedAt = null,
+                    RunStartedAt = closedByApp ? r.RunStartedAt : null,
                     CodexThread = lost ? null : outcome.Delivered ? outcome.ThreadId ?? r.CodexThread : r.CodexThread,
                     // 규칙을 받은 때: 새 스레드(developerInstructions)나 안내를 붙인 말이 turn/start까지 갔다
                     RulesHash = lost ? null : outcome.Delivered && (thread is null || noted) ? hash : r.RulesHash,
@@ -281,7 +285,13 @@ public sealed partial class RoomHub
             if (room.Level != PermissionLevel.App) return true;
             // 앱 단계: 외부로 보내기 전 허용/거절 카드 (사용자 결정) — 승인 답은 입력을 바꿀 수 없어 모델 선택 카드 대신 그대로 보이기만 한다
             if (ModeCard.Build(input, modes, null) is not { } mode) return Deny("입력을 읽지 못함", "run_mode 입력을 읽지 못해 거절");
-            var summary = mode.Mode + (mode.Files.Count > 0 ? "\n보낼 파일:\n" + string.Join("\n", mode.Files) : "") + "\n\n" + mode.InputHead;
+            var call = mode.Call;
+            var summary = mode.Mode +
+                (mode.Kinds.Count > 0 || call.Kind is not null ? $"\n종류: {call.Kind ?? "기본"}" : "") +
+                (mode.HasSecond || call.Second
+                    ? "\n둘째 검토자: " + (call.Second ? $"함께 부름 ({string.Join(", ", mode.Rows.Where(r => r.Second).Select(r => r.Pick))})" : "안 부름")
+                    : "") +
+                (mode.Files.Count > 0 ? "\n보낼 파일:\n" + string.Join("\n", mode.Files) : "") + "\n\n" + mode.InputHead;
             var card = new ApprovalRequest(label, summary,
                 $"Codex가 외부 에이전트 모드 {mode.Mode}를 부르려고 합니다 (파일 {mode.Files.Count}개 · 그림 {mode.Images}장" +
                 (mode.InputCut ? $" · 입력은 앞 {ModeCard.InputHeadChars:N0}자만 보임" : "") + ")." +

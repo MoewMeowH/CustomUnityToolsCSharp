@@ -12,10 +12,13 @@ public static class RoomEngines
 /// <summary>Codex 스레드의 세션 기록 확인.</summary>
 public static class CodexThreads
 {
+    private static readonly string[] Folders = ["sessions", "archived_sessions"];
+
     /// <summary>
     /// 그 스레드의 세션 기록(rollout-*-&lt;thread&gt;.jsonl)이 Codex 홈에 있는지 — 문구("no rollout found")가 바뀌어도 유실을 알아보려고
     /// (/self-review 9c54e0c54a C1: "연달아 실패"로 보면 계속 나는 설정 오류에도 멀쩡한 대화를 버렸다).
-    /// true 있음 · false 세션 폴더는 있는데 없음 · null 알 수 없음(폴더 없음 · 못 읽음 · 이상한 스레드 ID).
+    /// true 있음 · false 없음(세션 폴더에 없거나, 홈은 읽히는데 세션 폴더가 둘 다 없음 — Codex는 폴더가 없어도 "no rollout found"로만 답한다) ·
+    /// null 알 수 없음(홈이 없음 · 못 읽음 · 세션 폴더 자리에 끊긴 연결 · 파일 · 이상한 스레드 ID).
     /// </summary>
     public static bool? RolloutExists(string codexHome, string thread)
     {
@@ -23,14 +26,16 @@ public static class CodexThreads
         try
         {
             var found = false;
-            foreach (var dir in new[] { "sessions", "archived_sessions" })
+            foreach (var dir in Folders)
             {
                 var path = Path.Combine(codexHome, dir);
                 if (!Directory.Exists(path)) continue;
                 found = true;
                 if (Directory.EnumerateFiles(path, "rollout-*" + thread + ".jsonl", SearchOption.AllDirectories).Any()) return true;
             }
-            return found ? false : null;
+            if (found) return false;
+            return Directory.EnumerateFileSystemEntries(codexHome).Select(Path.GetFileName)
+                .Any(n => n is not null && Folders.Contains(n, StringComparer.OrdinalIgnoreCase)) ? null : false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
     }
