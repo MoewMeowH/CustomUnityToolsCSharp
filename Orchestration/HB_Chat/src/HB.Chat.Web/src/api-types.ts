@@ -65,6 +65,7 @@ export interface ChangesJson {
   hidden: number;
   files: ChangeFileJson[];
   stagedNotMine: ChangeFileJson[];
+  stagedNotMineCount: number;
   orphans: DiffComment[];
   addCommand?: string | null;
 }

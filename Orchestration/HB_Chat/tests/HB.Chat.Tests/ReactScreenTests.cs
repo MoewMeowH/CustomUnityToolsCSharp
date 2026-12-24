@@ -2,8 +2,8 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HB.Chat;
+using HB.Chat.Pages;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit.Abstractions;
 
 namespace HB.Chat.Tests;
 
@@ -61,6 +61,23 @@ public sealed class ReactApiTests(ChatApp app) : IClassFixture<ChatApp>
     }
 }
 
+/// <summary>인덱스에 이 방이 고치지 않은 파일이 많을 때 (다른 시험의 목록과 섞이지 않게 앱을 따로 띄운다).</summary>
+public sealed class ReactApiStagedTests(ChatApp app) : IClassFixture<ChatApp>
+{
+    [Fact]
+    public async Task ChangesJson_StagedNotMine_IsCappedButCountsAll()
+    {
+        var ws = ReactScreenTests.Repo(app);
+        const int many = ChangesJson.MaxStagedNotMine + 5;
+        for (var i = 0; i < many; i++) File.WriteAllText(Path.Combine(ws, $"new{i}.txt"), "x\n");
+        TestGit.Run(ws, "add", ".");
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        var changes = JsonNode.Parse(await client.GetStringAsync($"/Room/{app.Room("많음").Id}?handler=ChangesJson"))!;
+        Assert.Equal(many + 1, (int)changes["stagedNotMineCount"]!); // f.txt도
+        Assert.Equal(ChangesJson.MaxStagedNotMine, changes["stagedNotMine"]!.AsArray().Count);
+    }
+}
+
 /// <summary>작업 폴더가 git 저장소가 아닐 때 (저장소 여부는 앱이 기억하므로 앱을 따로 띄운다).</summary>
 public sealed class ReactApiNoRepoTests(ChatApp app) : IClassFixture<ChatApp>
 {
@@ -74,9 +91,46 @@ public sealed class ReactApiNoRepoTests(ChatApp app) : IClassFixture<ChatApp>
     }
 }
 
-/// <summary>React 화면(/v2)을 실제 브라우저로. 빌드 결과는 git에 없으므로 빌드하지 않았거나 브라우저가 없으면 돌지 않는다.</summary>
-public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutputHelper output) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
+/// <summary>화면 빌드 결과(wwwroot/v2, git 제외)와 원본.</summary>
+internal static class ReactBuild
 {
+    private static readonly string Src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src"));
+    private static readonly string Index = Path.Combine(Src, "HB.Chat", "wwwroot", "v2", "index.html");
+
+    /// <summary>화면 시험을 돌 수 없는 까닭 — 통과가 아니라 '건너뜀'으로 보인다.</summary>
+    public static string? WhyNot => !File.Exists(Index) ? "화면을 빌드하지 않음 (src/HB.Chat.Web에서 npm run build)"
+        : AgentBrowser.FindInstalled() is null ? "브라우저 없음" : null;
+
+    /// <summary>빌드한 뒤에 바뀐 원본 파일.</summary>
+    public static IReadOnlyList<string> Newer()
+    {
+        var web = Path.Combine(Src, "HB.Chat.Web");
+        var built = File.GetLastWriteTimeUtc(Index);
+        return [.. Directory.EnumerateFiles(web).Concat(Directory.EnumerateFiles(Path.Combine(web, "src"), "*", SearchOption.AllDirectories))
+            .Where(f => File.GetLastWriteTimeUtc(f) > built).Select(f => Path.GetRelativePath(web, f))];
+    }
+}
+
+public sealed class ReactFactAttribute : FactAttribute
+{
+    public ReactFactAttribute() => Skip = ReactBuild.WhyNot;
+}
+
+public sealed class ReactTheoryAttribute : TheoryAttribute
+{
+    public ReactTheoryAttribute() => Skip = ReactBuild.WhyNot;
+}
+
+/// <summary>React 화면(/v2)을 실제 브라우저로. 빌드하지 않았거나 브라우저가 없으면 건너뛰고, 빌드가 원본보다 옛것이면 실패한다.</summary>
+public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
+{
+    [ReactFact]
+    public void Build_IsNotOlderThanSource()
+    {
+        var newer = ReactBuild.Newer();
+        Assert.True(newer.Count == 0, "화면 빌드가 원본보다 옛것입니다 — src/HB.Chat.Web에서 npm run build. 바뀐 파일: " + string.Join(", ", newer));
+    }
+
     /// <summary>시험 작업 폴더를 저장소로 만들고 f.txt를 고쳐 둔다 (same.txt는 그대로).</summary>
     internal static string Repo(ChatApp app)
     {
@@ -93,14 +147,6 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
         return ws;
     }
 
-    private async Task<bool> ReadyAsync()
-    {
-        using var client = new HttpClient { BaseAddress = app.BaseAddress };
-        var why = !browser.Available ? "브라우저 없음" : (await client.GetAsync("/v2")).IsSuccessStatusCode ? null : "화면을 빌드하지 않음 (src/HB.Chat.Web)";
-        if (why is not null) output.WriteLine("건너뜀: " + why);
-        return why is null;
-    }
-
     private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
     private Room CommandRoom(string title) => app.Store.Create("ws", PermissionLevel.Command, "opus", title);
 
@@ -112,7 +158,8 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
         return room;
     }
 
-    private Task<ChatPage> OpenAsync(Room room) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+    private Task<ChatPage> OpenAsync(Room room) => OpenAsync(room.Id);
+    private Task<ChatPage> OpenAsync(string id) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + id), 1440, 900, ".hdr-title");
 
     private static string Js(string? text) => JsonSerializer.Serialize(text);
 
@@ -124,10 +171,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
         page.EvalAsync($"(() => {{ const e = document.querySelector({Js(selector)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, {Js(text)}); " +
                        "e.dispatchEvent(new Event('input', { bubbles: true })); })()");
 
-    [Fact]
+    [ReactFact]
     public async Task Card_AllowInNewScreen_ClosesInOldScreen()
     {
-        if (!await ReadyAsync()) return;
         var room = CommandRoom("허용");
         await using var page = await OpenAsync(room);
         await using var old = await browser.OpenAsync(app.RoomUrl(room));
@@ -143,10 +189,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
         page.AssertNoErrors();
     }
 
-    [Fact]
+    [ReactFact]
     public async Task Card_DenyReasonReachesClaude_AndAnswerElsewhereCloses()
     {
-        if (!await ReadyAsync()) return;
         var room = CommandRoom("거절");
         var events = Hub.Subscribe(room.Id);
         await using var page = await OpenAsync(room);
@@ -172,10 +217,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
         second.AssertNoErrors();
     }
 
-    [Fact]
+    [ReactFact]
     public async Task Card_OutsideWriteWaitingBeforeOpen_AndPlan()
     {
-        if (!await ReadyAsync()) return;
         var room = CommandRoom("폴더 밖");
         var events = Hub.Subscribe(room.Id);
         // 시험 앱 폴더 안은 (가짜) claude 자리라 카드 없이 거절된다. 가짜 claude는 실제로 쓰지 않는다
@@ -200,14 +244,13 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
     }
 
     /// <summary>같은 승인 요청에서 두 화면의 글 · 단추가 같다 — 새 화면이 항목을 빠뜨리면 모르고 허용하게 된다.</summary>
-    [Theory]
+    [ReactTheory]
     [InlineData("""{"command":"git push","description":"Push it","timeout":5000}""", true)]
     [InlineData("""{"command":"npm run dev","run_in_background":true}""", true)]
     [InlineData("""{"command":"ls","dangerouslyDisableSandbox":true}""", false)]
     [InlineData("""{"command":"echo a","note":"LONG"}""", false)]
     public async Task Card_SameTextAndButtonsAsOldScreen(string input, bool canAllow)
     {
-        if (!await ReadyAsync()) return;
         var room = CommandRoom("대조");
         await using var page = await OpenAsync(room);
         await using var old = await browser.OpenAsync(app.RoomUrl(room));
@@ -225,10 +268,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
     }
 
     /// <summary>누른 순간 다른 곳에서 이미 답했으면(409) 오류 대신 실제 결과로 닫힌다.</summary>
-    [Fact]
+    [ReactFact]
     public async Task Card_AlreadyAnswered_ShowsRealResult()
     {
-        if (!await ReadyAsync()) return;
         var room = CommandRoom("이미 답함");
         await using var page = await OpenAsync(room);
         Hub.Send(room.Id, "approve please");
@@ -245,10 +287,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
         Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.error-line')"));
     }
 
-    [Fact]
+    [ReactFact]
     public async Task Changes_CommentDraftSurvivesRefreshAndRoomMove()
     {
-        if (!await ReadyAsync()) return;
         var ws = Repo(app);
         var room = app.Room("변경");
         var next = app.Room("옆방");
@@ -288,11 +329,134 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
         page.AssertNoErrors();
     }
 
+    /// <summary>지운 방 · 틀린 주소: 다른 방으로 갈 목록이 보이고, 없는 방에 계속 다시 붙지 않는다.</summary>
+    [ReactFact]
+    public async Task MissingRoom_SaysSoAndListsOthers()
+    {
+        var other = app.Room("다른 방");
+        await using var page = await OpenAsync("0123456789ab");
+        await page.WaitForAsync($"document.querySelector('[data-room=\"{other.Id}\"]')", "방 목록");
+        await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '없는 방' && document.querySelector('.feed').textContent.includes('방을 찾지 못했습니다')", "없는 방 안내");
+        await page.WaitForAsync("!document.querySelector('.hdr-sub').textContent.includes('연결 끊김')", "끊김으로 보이지 않음");
+        var late = app.Room("나중 방");
+        Hub.Send(late.Id, "hello"); // 목록 신호는 계속 받는다
+        await page.WaitForAsync($"document.querySelector('[data-room=\"{late.Id}\"]')", "나중에 생긴 방");
+    }
+
+    /// <summary>'이 턴 동안 묻지 않기'는 켜져 있는 동안 보이고 여기서 끌 수 있다. 끝난 줄은 다음 턴에 치운다.</summary>
+    [ReactFact]
+    public async Task TurnAllow_ShowsAndTurnsOff_DoneLinesClearNextTurn()
+    {
+        var room = CommandRoom("턴 허용");
+        await using var page = await OpenAsync(room);
+        Hub.Send(room.Id, "approve3");
+        await page.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'echo one'", "첫 카드", ChatPage.TurnWait);
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.trust-line')"));
+        await ClickAsync(page, ".acts .btn", "이 턴 동안 묻지 않기");
+        await page.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'git push' && document.querySelector('.trust-line')", "켜짐 줄", ChatPage.TurnWait);
+        await using (var second = await OpenAsync(room)) // 나중에 연 창에도
+            await second.WaitForAsync("document.querySelector('.trust-line')", "나중에 연 창");
+        await ClickAsync(page, ".trust-line .btn", "끄기");
+        await page.WaitForAsync("!document.querySelector('.trust-line')", "꺼짐");
+        Assert.False(Hub.TurnTrusted(room.Id));
+        await ClickAsync(page, ".acts .btn", "거절");
+        await page.WaitForAsync("document.querySelectorAll('.done-line').length === 2 && document.querySelector('.hdr-sub').textContent === '실패'", "턴 끝", ChatPage.TurnWait); // 가짜 claude는 거절되면 실패로 끝난다
+
+        Hub.Send(room.Id, "approve please");
+        await page.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'git status'", "다음 턴 카드", ChatPage.TurnWait);
+        Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('.done-line').length"));
+        Hub.Stop(room.Id);
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Card_AlwaysFolder_EndsAsAllowed()
+    {
+        var outside = app.Dir + "-always";
+        Directory.CreateDirectory(outside);
+        try
+        {
+            var room = app.Store.Create("ws", PermissionLevel.App, "opus", "늘 허용");
+            await using var page = await OpenAsync(room);
+            Hub.Send(room.Id, "writeto " + Path.Combine(outside, "note.txt"));
+            await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+            await ClickAsync(page, ".acts .btn", "이 폴더 늘 허용");
+            await page.WaitForAsync("document.querySelector('.done-line')?.textContent.includes('늘 허용')", "끝난 줄");
+            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.done-line.denied')"));
+            page.AssertNoErrors();
+        }
+        finally
+        {
+            ChatApp.DeleteFolder(outside);
+        }
+    }
+
+    /// <summary>목록에 없는 파일의 코멘트 둘을 잇달아 지워도 먼저 지운 것이 되살아나지 않는다.</summary>
+    [ReactFact]
+    public async Task Changes_DeleteTwoOrphans_BothStayGone()
+    {
+        Repo(app);
+        var room = app.Room("코멘트 둘");
+        var comments = app.Services.GetRequiredService<DiffComments>();
+        const string gone = "@@ -1 +1 @@\n-a\n+b\n";
+        foreach (var text in new[] { "하나", "둘" })
+            Assert.Null(comments.Add(room.Id, "gone.txt", gone, false, DiffLines.Token(gone), 1, text).Error);
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync("document.querySelectorAll('.diff-stale [data-comment]').length === 2", "코멘트 둘");
+        await page.EvalAsync("document.querySelectorAll('.diff-stale [data-comment] .btn').forEach(b => b.click())");
+        await page.WaitForAsync("!document.querySelector('.diff-stale [data-comment]')", "둘 다 지움");
+        Assert.Empty(comments.All(room.Id));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>쓰던 줄이 사라진 글은 새로 연 칸으로 옮겨 가고, 버리기 카드가 같은 글을 같이 쥐고 있지 않는다.</summary>
+    [ReactFact]
+    public async Task Changes_LostDraftMovesToNewForm()
+    {
+        var ws = Repo(app);
+        var room = app.Room("사라진 줄");
+        await using var page = await OpenAsync(room);
+        const string file = "[data-change=\"f.txt\"]";
+        await page.WaitForAsync($"document.querySelector('{file}')", "파일 줄");
+        await ClickAsync(page, file);
+        await page.WaitForAsync("document.querySelector('.dl.add .code')?.textContent === '+B'", "diff");
+        await ClickAsync(page, ".dl.add .dc");
+        await page.WaitForAsync("document.querySelector('.diff-form')", "코멘트 칸");
+        await TypeAsync(page, ".diff-form textarea", "옮길 글");
+        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nZ\nc\n");
+        await ClickAsync(page, ".diff-view .btn", "다시 받기");
+        await page.WaitForAsync("[...document.querySelectorAll('.btn')].some(b => b.textContent === '버리기')", "사라진 줄 카드");
+        await ClickAsync(page, ".dl.add .dc");
+        await page.WaitForAsync("document.querySelector('.diff-form textarea')?.value === '옮길 글'", "새 칸");
+        Assert.False(await page.EvalAsync<bool>("[...document.querySelectorAll('.btn')].some(b => b.textContent === '버리기')"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>add 명령이 바뀌면 '복사함'이 풀린다 — 옛 명령을 최신으로 알고 붙여 넣지 않게.</summary>
+    [ReactFact]
+    public async Task Changes_CopiedLabelResetsWhenCommandChanges()
+    {
+        var ws = Repo(app);
+        File.WriteAllText(Path.Combine(ws, "g.txt"), "g\n");
+        var room = app.Room("복사");
+        var edits = app.Services.GetRequiredService<RoomEdits>();
+        edits.Add(room.Id, Path.Combine(ws, "f.txt"), "Edit", DateTimeOffset.Now);
+        await using var page = await OpenAsync(room);
+        const string add = "[...document.querySelectorAll('.changes-list .btn')].find(b => b.title.includes(' add '))";
+        await page.WaitForAsync(add, "명령 단추");
+        await page.EvalAsync($"(() => {{ navigator.clipboard.writeText = async t => {{ window.copied = t; }}; {add}.click(); }})()");
+        await page.WaitForAsync($"{add}.textContent === '복사함' && window.copied === {add}.title", "복사함");
+        edits.Add(room.Id, Path.Combine(ws, "g.txt"), "Write", DateTimeOffset.Now);
+        await ClickAsync(page, ".changes-list .btn", "다시 받기");
+        await page.WaitForAsync($"{add}.title.includes('g.txt')", "새 명령");
+        Assert.Contains("명령 복사", await page.EvalAsync<string>($"{add}.textContent"));
+        page.AssertNoErrors();
+    }
+
     /// <summary>너비마다 가로로 넘치지 않고 승인 단추 · 머리글 단추가 창 안에 있다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
-    [Fact]
+    [ReactFact]
     public async Task Layout_FitsEveryWidth()
     {
-        if (!await ReadyAsync()) return;
         Repo(app);
         var room = CommandRoom("긴 이름의 방 — 너비가 줄어도 머리글 단추가 밀려나지 않는지 봅니다");
         await using var page = await OpenAsync(room);
@@ -319,6 +483,10 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser, ITestOutp
         }
         await ClickAsync(page, ".list-btn");
         await page.WaitForAsync("getComputedStyle(document.querySelector('.sidebar')).display !== 'none'", "방 목록 열림");
+        await page.ResizeAsync(1000, 800); // 목록이 늘 보이는 너비로 넓히면 가림막은 없다
+        await page.WaitForAsync("innerWidth === 1000 && getComputedStyle(document.querySelector('.shade.list')).display === 'none'", "넓히면 가림막 없음");
+        await page.ResizeAsync(380, 800);
+        await page.WaitForAsync("innerWidth === 380 && getComputedStyle(document.querySelector('.shade.list')).display === 'block'", "좁히면 다시 가림막");
         await ClickAsync(page, ".shade.list");
         await page.WaitForAsync("getComputedStyle(document.querySelector('.sidebar')).display === 'none'", "방 목록 닫힘");
         if (shots is not null)

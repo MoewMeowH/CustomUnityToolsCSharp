@@ -48,6 +48,7 @@ export function DiffView({ room, path, onBack }: { room: string; path: string; o
       return;
     }
     setFormRow(line.row);
+    setLost(null); // 줄이 사라진 글은 새 칸이 넘겨받는다
   }, [draftKey]);
   const closeForm = useCallback(() => { drafts.delete(draftKey); setFormRow(null); }, [draftKey]);
   const added = useCallback((c: DiffComment) => {

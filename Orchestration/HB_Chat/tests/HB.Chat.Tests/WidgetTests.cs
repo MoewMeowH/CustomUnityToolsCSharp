@@ -120,7 +120,7 @@ public sealed class WidgetTests
     }
 
     [Fact]
-    public async Task UseWidgetCsp_SetsFrameSrcNoneOnResponses()
+    public async Task UseWidgetCsp_SetsFrameRulesOnResponses()
     {
         // 상수만이 아니라 미들웨어가 응답에 다는지 (803e5f13eb C7 · abc6cec3a6 C4). Program.cs 연결은 실제 확인(curl 헤더)으로.
         var app = new ApplicationBuilder(new ServiceCollection().BuildServiceProvider());
@@ -128,6 +128,6 @@ public sealed class WidgetTests
         app.Run(ctx => ctx.Response.WriteAsync("ok"));
         var ctx = new DefaultHttpContext();
         await app.Build()(ctx);
-        Assert.Equal("frame-src 'none'", ctx.Response.Headers.ContentSecurityPolicy.ToString());
+        Assert.Equal("frame-src 'none'; frame-ancestors 'none'", ctx.Response.Headers.ContentSecurityPolicy.ToString());
     }
 }

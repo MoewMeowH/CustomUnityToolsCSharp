@@ -11,6 +11,7 @@ export function useLive(url: string, onEvent: (ev: LiveEvent) => void): Connecti
   const [state, setState] = useState<Connection>("connecting");
   const handle = useEffectEvent(onEvent);
   useEffect(() => {
+    setState("connecting"); // 주소가 바뀌면 앞 연결의 '끊김'을 물려받지 않는다
     let source: EventSource;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const open = () => {

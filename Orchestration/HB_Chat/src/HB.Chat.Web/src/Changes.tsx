@@ -31,7 +31,7 @@ export function Changes({ room, refresh, open, onOpen }: { room: string; refresh
       </div>
       {error && <p className="error-line" role="alert">변경 목록을 받지 못했습니다 — {error}</p>}
       {!data && !error && <p className="muted">변경 목록을 받는 중…</p>}
-      {data && <List data={data} room={room} onOpen={onOpen} onDeleted={(id) => setData({ ...data, orphans: data.orphans.filter((c) => c.id !== id) })} />}
+      {data && <List data={data} room={room} onOpen={onOpen} onDeleted={(id) => setData((d) => d && { ...d, orphans: d.orphans.filter((c) => c.id !== id) })} />}
     </div>
   );
 }
@@ -54,10 +54,10 @@ function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: stri
         <>
           <p className="muted mono root" title="저장소 루트">{data.root}</p>
           {data.addCommand && <p><CopyButton text={data.addCommand} label="이 방 파일만 add — 명령 복사" title={data.addCommand} /></p>}
-          {data.stagedNotMine.length > 0 && (
+          {data.stagedNotMineCount > 0 && (
             <div className="warn-line">
-              인덱스(staged)에 이 방이 고치지 않은 파일 {data.stagedNotMine.length}개 — 커밋에 섞일 수 있습니다.
-              <ul>{data.stagedNotMine.slice(0, 20).map((f) => <li key={f.path} className="mono">{f.path}{f.origin === "Other" && ` (${f.otherName})`}</li>)}</ul>
+              인덱스(staged)에 이 방이 고치지 않은 파일 {data.stagedNotMineCount}개 — 커밋에 섞일 수 있습니다.
+              <ul>{data.stagedNotMine.map((f) => <li key={f.path} className="mono">{f.path}{f.origin === "Other" && ` (${f.otherName})`}</li>)}</ul>
             </div>
           )}
           {data.files.length === 0 && <p className="muted">바뀐 파일이 없습니다.</p>}
@@ -100,10 +100,10 @@ function shortTime(at: string): string {
 }
 
 export function CopyButton({ text, label, title }: { text: string; label: string; title?: string }) {
-  const [state, setState] = useState("");
+  const [last, setLast] = useState({ text: "", label: "" }); // 복사할 글이 바뀌면 "복사함"을 물려받지 않는다
   return (
-    <button type="button" className="btn" title={title} onClick={() => navigator.clipboard.writeText(text).then(() => setState("복사함"), () => setState("복사 실패"))}>
-      {state || label}
+    <button type="button" className="btn" title={title} onClick={() => navigator.clipboard.writeText(text).then(() => setLast({ text, label: "복사함" }), () => setLast({ text, label: "복사 실패" }))}>
+      {last.text === text && last.label ? last.label : label}
     </button>
   );
 }

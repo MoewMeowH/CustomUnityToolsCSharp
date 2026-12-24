@@ -12,10 +12,11 @@ public static class Widgets
 {
     /// <summary>
     /// 앱 페이지 CSP: iframe이 주소를 불러오지 못하게 한다 — 위젯이 location을 바꿔 글을 밖으로 보내는 길을 막는다 (srcdoc은 가져오기가 아니라 그대로 그려진다).
+    /// frame-ancestors: 다른 페이지(같은 PC의 다른 localhost 포트 포함)가 앱을 겹쳐 담아 승인 단추를 모르고 누르게 하지 못한다 (srcdoc 틀에는 걸리지 않는다).
     /// 다른 지시어는 넣지 않는다 (지금 화면의 인라인 스크립트 · 스타일을 그대로 두기 위해).
     /// 2-3 WebView2 껍데기도 이 헤더가 붙은 HTTP 응답으로만 화면을 띄운다 (NavigateToString · 파일로 띄우면 빠진다 — abc6cec3a6 C4).
     /// </summary>
-    public const string PageCsp = "frame-src 'none'";
+    public const string PageCsp = "frame-src 'none'; frame-ancestors 'none'";
 
     /// <summary>모든 응답에 <see cref="PageCsp"/> (그림 · 첨부 · SSE에도 붙지만 해가 없다 — 빠뜨리는 쪽이 위험).</summary>
     public static IApplicationBuilder UseWidgetCsp(this IApplicationBuilder app) => app.Use(async (ctx, next) =>
