@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import type { RoomRow } from "./api-types";
+import type { RoomRow } from "../api-types";
 
 export const stateText = (r: RoomRow) =>
   r.activity === "Approval" ? (r.face === "Question" ? "답 기다림" : "승인 기다림") : r.activity === "Busy" ? "실행 중" : r.failed ? "실패" : "";

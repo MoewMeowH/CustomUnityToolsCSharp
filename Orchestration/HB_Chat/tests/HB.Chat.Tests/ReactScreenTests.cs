@@ -98,7 +98,7 @@ internal static class ReactBuild
     private static readonly string Index = Path.Combine(Src, "HB.Chat", "wwwroot", "v2", "index.html");
 
     /// <summary>화면 시험을 돌 수 없는 까닭 — 통과가 아니라 '건너뜀'으로 보인다.</summary>
-    public static string? WhyNot => !File.Exists(Index) ? "화면을 빌드하지 않음 (src/HB.Chat.Web에서 npm run build)"
+    public static string? WhyNot => !File.Exists(Index) ? "화면을 빌드하지 않음 (src/HB.Chat.Web/build.cmd)"
         : AgentBrowser.FindInstalled() is null ? "브라우저 없음" : null;
 
     /// <summary>빌드한 뒤에 바뀐 원본 파일.</summary>
@@ -128,7 +128,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     public void Build_IsNotOlderThanSource()
     {
         var newer = ReactBuild.Newer();
-        Assert.True(newer.Count == 0, "화면 빌드가 원본보다 옛것입니다 — src/HB.Chat.Web에서 npm run build. 바뀐 파일: " + string.Join(", ", newer));
+        Assert.True(newer.Count == 0, "화면 빌드가 원본보다 옛것입니다 — src/HB.Chat.Web/build.cmd를 실행하세요. 바뀐 파일: " + string.Join(", ", newer));
     }
 
     /// <summary>시험 작업 폴더를 저장소로 만들고 f.txt를 고쳐 둔다 (same.txt는 그대로).</summary>
@@ -358,7 +358,11 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
             await second.WaitForAsync("document.querySelector('.trust-line')", "나중에 연 창");
         await ClickAsync(page, ".trust-line .btn", "끄기");
         await page.WaitForAsync("!document.querySelector('.trust-line')", "꺼짐");
-        Assert.False(Hub.TurnTrusted(room.Id));
+        await using (var third = await OpenAsync(room)) // 서버에서도 꺼졌다 — 새로 연 창에 표시가 없다
+        {
+            await third.WaitForAsync("document.querySelector('.approve-cmd')", "꺼진 뒤 연 창");
+            Assert.False(await third.EvalAsync<bool>("!!document.querySelector('.trust-line')"));
+        }
         await ClickAsync(page, ".acts .btn", "거절");
         await page.WaitForAsync("document.querySelectorAll('.done-line').length === 2 && document.querySelector('.hdr-sub').textContent === '실패'", "턴 끝", ChatPage.TurnWait); // 가짜 claude는 거절되면 실패로 끝난다
 

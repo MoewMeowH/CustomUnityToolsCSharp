@@ -1,0 +1,18 @@
+/* 승인 카드 */
+.approve-card { border: 1px solid var(--border-strong); border-left: 3px solid var(--ochre); border-radius: var(--radius-md); background: var(--bg-surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.approve-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 13px; font-weight: 700; color: var(--ochre); }
+.left { font-weight: 500; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.approve-cmd, .plan-text { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-code); border: 1px solid var(--border); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approve-cmd { font-family: var(--mono); font-size: 12px; max-height: 240px; }
+.plan-text { max-height: 50vh; }
+.desc { font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.warn-line { font-size: 12.5px; color: var(--ochre); overflow-wrap: anywhere; }
+.warn-line ul { margin: 4px 0 0; padding-left: 18px; }
+.error-line { font-size: 12.5px; color: var(--rose); overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.deny-box { flex: 1 1 260px; display: flex; gap: 6px; }
+.reason, .diff-form textarea { min-width: 0; padding: 5px 9px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-canvas); color: var(--text-primary); }
+.reason { flex: 1; font-size: 12.5px; }
+.trust-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 14px; border-radius: var(--radius-sm); background: var(--ochre-soft); }
+.done-line { font-size: 12.5px; color: var(--sage); padding: 2px 14px; overflow-wrap: anywhere; }
+.done-line.denied { color: var(--text-muted); }

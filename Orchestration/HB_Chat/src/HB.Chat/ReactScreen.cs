@@ -26,6 +26,6 @@ public static class ReactScreen
         ctx.Response.Headers.CacheControl = "no-cache"; // 빌드할 때마다 스크립트 이름이 바뀐다
         return env.WebRootFileProvider.GetFileInfo("v2/index.html") is { Exists: true, PhysicalPath: { } path }
             ? Results.File(path, "text/html; charset=utf-8")
-            : Results.Text("새 화면을 아직 빌드하지 않았습니다 — src/HB.Chat.Web에서 npm install --ignore-scripts, npm run build", statusCode: StatusCodes.Status404NotFound);
+            : Results.Text("새 화면을 아직 빌드하지 않았습니다 — Node 24를 설치하고 src/HB.Chat.Web/build.cmd를 실행하세요", statusCode: StatusCodes.Status404NotFound);
     }
 }

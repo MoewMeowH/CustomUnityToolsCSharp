@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import type { LiveEvent } from "./api-types";
+import type { LiveEvent } from "../api-types";
 
 export type Connection = "connecting" | "open" | "lost";
 

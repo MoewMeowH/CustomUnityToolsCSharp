@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { errorText, roomJson } from "./api";
-import type { ChangeFileJson, ChangesJson, DiffComment } from "./api-types";
+import { errorText, roomJson } from "../shared/api";
+import type { ChangeFileJson, ChangesJson, DiffComment } from "../api-types";
+import { CopyButton } from "../shared/CopyButton";
 import { CommentCard, DiffView } from "./Diff";
 
 /** 변경 탭: 파일 목록 → 누르면 diff. refresh가 바뀌면(턴 끝 · 다시 붙음) 목록을 다시 받는다 — 보고 있는 diff는 그대로 둔다. */
@@ -97,13 +98,4 @@ function shortTime(at: string): string {
   const d = new Date(at);
   const two = (n: number) => String(n).padStart(2, "0");
   return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
-}
-
-export function CopyButton({ text, label, title }: { text: string; label: string; title?: string }) {
-  const [last, setLast] = useState({ text: "", label: "" }); // 복사할 글이 바뀌면 "복사함"을 물려받지 않는다
-  return (
-    <button type="button" className="btn" title={title} onClick={() => navigator.clipboard.writeText(text).then(() => setLast({ text, label: "복사함" }), () => setLast({ text, label: "복사 실패" }))}>
-      {last.text === text && last.label ? last.label : label}
-    </button>
-  );
 }

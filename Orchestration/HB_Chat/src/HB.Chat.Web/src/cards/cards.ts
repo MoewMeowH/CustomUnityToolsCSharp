@@ -1,6 +1,6 @@
-import type { ApprovalView, LiveEvent, QuestionView } from "./api-types";
+import type { ApprovalView, LiveEvent, QuestionView } from "../api-types";
 
-/** 서버가 보내는 허용 결과 글 (RoomHub.Approvals.cs Decide). */
+/** 서버가 보내는 허용 결과 글 (RoomCards.cs Decide). */
 const allowed = ["허용", "항상 허용", "이 턴 허용", "허용 + 폴더 늘 허용"];
 
 /** 화면의 카드 하나. done이 있으면 끝난 한 줄, stale이면 다시 붙은 뒤 서버가 아직 다시 보내지 않은 것. */

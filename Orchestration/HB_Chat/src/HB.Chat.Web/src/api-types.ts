@@ -139,6 +139,11 @@ export interface ModeAgent {
   reasoning?: string | null;
 }
 
+export interface ModeCall {
+  kind?: string | null;
+  second: boolean;
+}
+
 export interface ModeCard {
   mode: string;
   description?: string | null;
@@ -152,6 +157,9 @@ export interface ModeCard {
   error?: string | null;
   followUp: boolean;
   prefilled: boolean;
+  kinds: ModeKind[];
+  hasSecond: boolean;
+  call: ModeCall;
   efforts: string[];
   inputCut: boolean;
   inputHeadLimit: number;
@@ -160,14 +168,20 @@ export interface ModeCard {
 export interface ModeCardRow {
   agent: string;
   roles: string[];
-  fallback?: string | null;
   pick: string;
   effort?: string | null;
+  second: boolean;
+}
+
+export interface ModeKind {
+  name: string;
+  role: string;
 }
 
 export interface ModePick {
   mode: string;
   rows: Record<string, ModeRowPick>;
+  call: ModeCall;
 }
 
 export interface ModeRowPick {

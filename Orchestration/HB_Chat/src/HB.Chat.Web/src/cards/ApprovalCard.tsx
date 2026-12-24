@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { errorText, HttpError, post } from "./api";
-import type { ApprovalView } from "./api-types";
+import { errorText, HttpError, post } from "../shared/api";
+import type { ApprovalView } from "../api-types";
 import type { Card } from "./cards";
 
 type Choice = "allow" | "turn" | "folder" | "deny";

@@ -1,13 +1,13 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { errorText, post, roomJson } from "./api";
-import type { ChangeDiffJson, DiffComment, DiffLine } from "./api-types";
-import { CopyButton } from "./Changes";
+import { errorText, post, roomJson } from "../shared/api";
+import type { ChangeDiffJson, DiffComment, DiffLine } from "../api-types";
+import { CopyButton } from "../shared/CopyButton";
 
 /** 쓰던 코멘트 — 다시 받기 · 목록으로 · 다른 파일에 다녀와도 남는다 (이 탭 메모리에만, 파일마다 하나). */
 interface Draft { row: number; line: string; text: string }
 const drafts = new Map<string, Draft>();
 
-/** 이만큼씩 묶어 보이지 않는 묶음은 브라우저가 그리지 않게 한다 (style.css .chunk). */
+/** 이만큼씩 묶어 보이지 않는 묶음은 브라우저가 그리지 않게 한다 (side.css .chunk). */
 const ChunkLines = 200;
 
 /** 쓰던 코멘트의 줄: 같은 자리 · 같은 원문, 없으면 같은 원문 첫 줄. */
