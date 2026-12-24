@@ -8,6 +8,7 @@
   --sage: #4ea87e; --sage-soft: rgba(78, 168, 126, .14);
   --ochre: #e2a244; --ochre-soft: rgba(226, 162, 68, .15);
   --rose: #e06363; --rose-soft: rgba(224, 99, 99, .14);
+  --chat-font-size: 14px;
   --radius-sm: 7px; --radius-md: 11px; --radius-pill: 999px;
   --font: Pretendard, "Segoe UI Variable", "Malgun Gothic", system-ui, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", Consolas, "Malgun Gothic", monospace;
@@ -23,6 +24,7 @@
   --sage: #2f7d5b; --sage-soft: rgba(47, 125, 91, .12);
   --ochre: #995510; --ochre-soft: rgba(180, 105, 20, .12);
   --rose: #b83b3b; --rose-soft: rgba(184, 59, 59, .1);
+  --chat-font-size: 14.5px;
 }
 @media (prefers-color-scheme: light) {
   :root[data-theme=system] {
@@ -34,5 +36,6 @@
     --sage: #2f7d5b; --sage-soft: rgba(47, 125, 91, .12);
     --ochre: #995510; --ochre-soft: rgba(180, 105, 20, .12);
     --rose: #b83b3b; --rose-soft: rgba(184, 59, 59, .1);
+    --chat-font-size: 14.5px;
   }
 }

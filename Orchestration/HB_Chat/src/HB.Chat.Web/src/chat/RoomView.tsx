@@ -12,6 +12,7 @@ import { useRepoPeers } from "../side/useRepoPeers";
 import { Banners } from "./Banners";
 import { Composer, type ComposerHandle } from "./Composer";
 import { giveBack } from "./draft";
+import type { FileAt } from "./fileRefs";
 import { Header } from "./Header";
 import { InsertContext } from "./insert";
 import { ChatStore } from "./store";
@@ -83,6 +84,8 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
     setDock({ narrow, open });
     if (!narrow) localStorage.setItem(dockKey, open ? "1" : "0");
   };
+  const [file, setFile] = useState<FileAt | null>(null); // 대화에서 누른 파일 — 곁칸 문서 탭에
+  const openFile = (at: FileAt) => { setFile(at); setDockOpen(true); };
   const dockButton = useRef<HTMLButtonElement>(null);
   const closeDock = () => { setDockOpen(false); dockButton.current?.focus(); };
   const onEscape = useEffectEvent((e: KeyboardEvent) => {
@@ -146,7 +149,7 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
           dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했습니다 — 지웠거나 주소가 틀렸습니다.</p></div> : (
           <>
-            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={reveal} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick}>
+            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={reveal} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile}>
               {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
               {notice && <div className="banner warn" role="status">{notice}</div>}
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}
@@ -161,7 +164,7 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && (
         <InsertContext value={insert}>
-          <Dock room={room} open={dockOpen} refresh={refresh} live={side} peers={peers} askRest={askRest} subscribe={subscribe} onSaved={reloadChat} onClose={closeDock} />
+          <Dock room={room} open={dockOpen} refresh={refresh} live={side} peers={peers} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onClose={closeDock} />
         </InsertContext>
       )}
     </>

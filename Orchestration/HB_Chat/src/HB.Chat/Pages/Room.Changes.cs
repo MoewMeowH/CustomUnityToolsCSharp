@@ -28,6 +28,9 @@ public sealed record ChangesView(string? Root, string? Error, IReadOnlyList<Chan
     /// <summary><see cref="GitChanges.IgnoreFile"/>로 숨긴 미추적 줄 수.</summary>
     public int Hidden { get; init; }
 
+    /// <summary>저장소 설정에만 있어 끄고 읽은 필터 안내 (없으면 null).</summary>
+    public string? FilterNote { get; init; }
+
     /// <summary>변경 목록에 없는 파일(커밋 · 되돌림 · 숨김)의 줄 코멘트 — diff를 열 수 없으니 목록 아래에서 보고 지운다.</summary>
     public IReadOnlyList<DiffComment> Orphans { get; init; } = [];
 
@@ -110,7 +113,12 @@ public sealed partial class RoomModel
         var rows = status.Entries.Select(e => Origin(id, status.Root, status.HeadAt, e, byPath, names))
             .OrderBy(r => r.Origin).ThenBy(r => r.Entry.Path, StringComparer.OrdinalIgnoreCase).ToList();
         var listed = rows.Select(r => r.Entry.Path).ToHashSet(StringComparer.Ordinal);
-        return new(status.Root, null, rows, [], working) { Hidden = status.Hidden, Orphans = [.. comments.All(id).Where(c => !listed.Contains(c.Path))] };
+        return new(status.Root, null, rows, [], working) 
+        {
+            Hidden = status.Hidden,
+            FilterNote = status.FiltersOff.Count > 0 ? $"이 저장소의 필터({string.Join(", ", status.FiltersOff)})를 끄고 봅니다. 실제와 다르게 보일 수 있습니다." : null,
+            Orphans = [.. comments.All(id).Where(c => !listed.Contains(c.Path))],
+        };
     }
 
     /// <summary>

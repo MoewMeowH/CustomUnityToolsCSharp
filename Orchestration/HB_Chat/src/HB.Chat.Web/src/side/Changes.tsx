@@ -49,6 +49,7 @@ function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: stri
       ) : (
         <>
           <p className="muted mono root" title="저장소 루트">{data.root}</p>
+          {data.filterNote && <p className="muted">{data.filterNote}</p>}
           {data.addCommand && (
             <p className="dock-tools">
               <CopyButton text={data.addCommand} label="이 방 파일만 add — 명령 복사" title={data.addCommand} />

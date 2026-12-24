@@ -15,6 +15,7 @@ export const stateText = (r: RoomRow) =>
 
 const dotOf = (r: RoomRow) => (r.activity === "Approval" ? "warn" : r.activity === "Busy" ? "ok" : r.background > 0 ? "rest" : "err");
 const isWaiting = (r: RoomRow) => r.activity === "Approval";
+const isRunning = (r: RoomRow) => r.activity === "Busy";
 const count = (n: number) => (n > 99 ? "99+" : String(n));
 
 interface ListProps {
@@ -80,6 +81,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
   return [...groups].map(([key, list]) => {
     const shut = closed.has(key);
     const waiting = list.filter(isWaiting).length;
+    const running = list.filter(isRunning).length;
     const unread = list.reduce((n, r) => n + r.unread, 0);
     const toggle = () => setClosed((now) => { const next = new Set(now); if (shut) next.delete(key); else next.add(key); return next; });
     return (
@@ -87,6 +89,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
         <button type="button" className="ws-head" aria-expanded={!shut} onClick={toggle}>
           <span aria-hidden="true">{shut ? "▸" : "▾"}</span><span className="cut">{list[0]!.workspace}</span><span className="muted">({list.length})</span>
           {waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
+          {running > 0 && <span className="run-text">실행 중 {running}</span>}
           {unread > 0 && <span className="r-badge push" title="안 읽은 지휘자 말">{count(unread)}</span>}
         </button>
         {list.filter((r) => !shut || isWaiting(r) || r.id === item.current).map((r) => <Room key={r.id} r={r} {...item} />)}
@@ -105,14 +108,15 @@ function Room({ r, current, picked, locked, onPick }: { r: RoomRow } & ItemProps
       </span>
       <span className="r-meta">
         <span className="r-top"><span className="r-name">{r.title}</span>{r.unread > 0 && <span className="r-badge" title="안 읽은 지휘자 말">{count(r.unread)}</span>}<time className="r-time" dateTime={r.lastAt}>{listTime(r.lastAt)}</time></span>
-        <span className="r-sub">{state && <><span className={isWaiting(r) ? "r-state warn" : "r-state"}>{state}</span> </>}{r.preview || (!state && "아직 대화 없음")}</span>
+        <span className="r-sub">{state && <><span className={isWaiting(r) ? "r-state warn" : isRunning(r) ? "r-state run" : "r-state"}>{state}</span> </>}{r.preview || (!state && "아직 대화 없음")}</span>
         {r.statusLine && <span className={r.needsYou ? "r-line warn-text" : "r-line"} title={r.statusLine}>{r.needsYou && "할 일: "}{r.statusLine}</span>}
       </span>
     </>
   );
   const on = r.id === current;
-  if (picked) return <label className={on ? "room on" : "room"} data-room={r.id}><input type="checkbox" aria-label={`${r.title} 고르기`} checked={picked.has(r.id)} disabled={locked} onChange={() => onPick(r.id)} />{inner}</label>;
-  return <a href={`/v2/room/${r.id}`} className={on ? "room on" : "room"} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>;
+  const cls = `room${on ? " on" : ""}${isWaiting(r) ? " waits" : isRunning(r) ? " runs" : ""}`;
+  if (picked) return <label className={cls} data-room={r.id}><input type="checkbox" aria-label={`${r.title} 고르기`} checked={picked.has(r.id)} disabled={locked} onChange={() => onPick(r.id)} />{inner}</label>;
+  return <a href={`/v2/room/${r.id}`} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>;
 }
 
 /** 고른 방들을 휴지통으로. 못 넣은 방(실행 중 등)은 까닭과 함께 고른 채로 남긴다. */

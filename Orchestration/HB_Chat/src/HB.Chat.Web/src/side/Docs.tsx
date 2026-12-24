@@ -1,22 +1,24 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState } from "react";
 import type { DocGroupJson, DocLinkJson, DocRowJson, DocsJson } from "../api-types";
 import { Html } from "../chat/Body";
+import type { FileAt } from "../chat/fileRefs";
 import { errorText, getText, roomUrl } from "../shared/api";
-import { copyCode } from "../shared/copyCode";
 import { useRoomJson } from "../shared/useRoomJson";
+import { followDocLink } from "./docLinks";
+import { FileBody } from "./FileBody";
 import type { TabProps } from "./Runs";
 
 type Open = (path: string) => void;
 
-/** 문서 탭: 이 방에서 다룬 계획서 · 로그와 작업 폴더 최근 것 → 누르면 본문 (읽기 전용). 본문을 읽는 동안 목록은 다시 받지 않는다. */
-export function Docs({ room, shown, refresh, open, onOpen }: TabProps & { open: string | null; onOpen: (path: string | null) => void }) {
-  const { data, error } = useRoomJson<DocsJson>(room, "DocsJson", shown && open === null, refresh);
+/** 문서 탭: 대화에서 누른 파일(file)이 있으면 그것을, 아니면 이 방에서 다룬 계획서 · 로그와 작업 폴더 최근 것 → 누르면 본문 (읽기 전용). 본문을 읽는 동안 목록은 다시 받지 않는다. */
+export function Docs({ room, shown, refresh, open, onOpen, file, onFile }: TabProps & { open: string | null; onOpen: (path: string | null) => void; file: FileAt | null; onFile: (file: FileAt | null) => void }) {
+  const { data, error } = useRoomJson<DocsJson>(room, "DocsJson", shown && open === null && file === null, refresh);
   const [folder, setFolder] = useState<boolean | null>(null); // 사용자가 펴거나 접은 값 — 없으면 방 목록이 비었을 때만 편다
   const handled = data?.room;
   const folderOpen = folder ?? !handled?.length;
   return (
     <>
-      <div className="scroll" hidden={open !== null}>
+      <div className="scroll" hidden={open !== null || file !== null}>
         {error && <p className="error-line" role="alert">문서 목록을 받지 못했습니다 — {error}</p>}
         {!data && !error && <p className="muted">받는 중…</p>}
         {data && !data.hasWorkspace && <p className="muted">이 방에는 작업 폴더가 없습니다.</p>}
@@ -34,7 +36,8 @@ export function Docs({ room, shown, refresh, open, onOpen }: TabProps & { open: 
           </>
         )}
       </div>
-      {open !== null && <DocBody key={open} room={room} path={open} onOpen={onOpen} />}
+      {file && <FileBody key={file.path} room={room} at={file} onOpen={onFile} />}
+      {open !== null && !file && <DocBody key={open} room={room} path={open} onOpen={onOpen} />}
     </>
   );
 }
@@ -79,19 +82,6 @@ function DocBody({ room, path, onOpen }: { room: string; path: string; onOpen: (
     return () => abort.abort();
   }, [room, path]);
 
-  // 앱 화면이 다른 곳으로 넘어가지 않게 본문 링크는 모두 여기서 처리한다: 바깥 주소는 새 창, #은 본문 안, 상대 .md는 같은 칸, 그 밖은 막음
-  const onClick = (e: MouseEvent) => {
-    if (copyCode(e.target as Element)) return;
-    const href = (e.target as Element).closest("a")?.getAttribute("href");
-    if (href == null) return;
-    e.preventDefault();
-    if (/^(https?|mailto):/i.test(href)) window.open(href, "_blank", "noopener");
-    else if (href.startsWith("#")) e.currentTarget.querySelector(`#${CSS.escape(decode(href.slice(1)))}`)?.scrollIntoView({ block: "start" });
-    else {
-      const target = docTarget(path, href);
-      if (target) onOpen(target);
-    }
-  };
   return (
     <div className="scroll">
       <div className="dock-tools">
@@ -101,21 +91,7 @@ function DocBody({ room, path, onOpen }: { room: string; path: string; onOpen: (
       {error && <p className="error-line" role="alert">문서를 열지 못했습니다 — {error}. 작업 폴더 docs의 계획서 · 작업 로그만 열립니다.</p>}
       {html === null && !error && <p className="muted">받는 중…</p>}
       {/* 서버가 SafeMarkdown으로 그린 HTML */}
-      {html !== null && <div className="docs-body" onClick={onClick}><Html className="md body" html={html} /></div>}
+      {html !== null && <div className="docs-body" onClick={(e) => followDocLink(e, path, onOpen)}><Html className="md body" html={html} /></div>}
     </div>
   );
-}
-
-function decode(text: string): string {
-  try { return decodeURIComponent(text); } catch { return text; }
-}
-
-/** 본문 속 상대 .md 링크가 가리키는 문서 (작업 폴더 기준 경로). 다른 링크면 null. */
-function docTarget(base: string, href: string): string | null {
-  const path = href.split(/[?#]/)[0]!;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(href) || !/\.md$/i.test(path)) return null;
-  try {
-    // 폴더 이름의 # · ? · %가 주소 기호로 읽히지 않게
-    return decode(new URL(path, `http://docs/${base.split("/").map(encodeURIComponent).join("/")}`).pathname.slice(1));
-  } catch { return null; }
 }

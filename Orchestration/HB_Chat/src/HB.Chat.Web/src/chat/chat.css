@@ -49,16 +49,17 @@
 .msg.unsaved .body, .msg.narration .body, .sub-line { color: var(--text-muted); font-size: 13px; }
 .sub-line.narration { font-style: italic; } .sub-line + .sub-line { margin-top: 4px; }
 .hit { outline: 2px solid var(--accent); outline-offset: 4px; }
-.reply { padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 11.5px; cursor: pointer; opacity: 0; }
-.msg:hover .reply, .reply:focus-visible { opacity: 1; } .reply:hover { color: var(--accent); }
-@media (hover: none) { .reply { opacity: 1; } }
+.reply, .copy-raw { padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 11.5px; cursor: pointer; opacity: 0; }
+.msg:hover :is(.reply, .copy-raw), :is(.reply, .copy-raw):focus-visible { opacity: 1; } :is(.reply, .copy-raw):hover { color: var(--accent); }
+@media (hover: none) { .reply, .copy-raw { opacity: 1; } }
 .answer-q { font-size: 12px; color: var(--text-muted); } .answer-a { font-weight: 600; white-space: pre-wrap; } div + div > .answer-q { margin-top: 6px; }
 .long > summary { cursor: pointer; color: var(--text-muted); font-size: 12.5px; } .long > .body { margin-top: 6px; }
 .stream { white-space: pre-wrap; }
 
 .body { line-height: 1.65; }
+.msg .body { font-size: var(--chat-font-size); }
 .body > :first-child { margin-top: 0; } .body > :last-child { margin-bottom: 0; }
-.body h1 { font-size: 18px; } .body h2 { font-size: 16px; } .body h3, .body h4 { font-size: 14px; }
+.body h1 { font-size: 18px; } .body h2 { font-size: 16px; } .body h3, .body h4 { font-size: max(14px, 1em); }
 .body p, .body ul, .body ol { margin: 8px 0; } .body ul, .body ol { padding-left: 22px; }
 .body pre { position: relative; margin: 8px 0; padding: 10px 56px 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-code); overflow-x: auto; font: 12px/1.55 var(--mono); } .body pre code { font: inherit; }
 .body :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--bg-elevated); font: 12px var(--mono); }
@@ -70,6 +71,10 @@
 .sticker-text { display: inline-block; margin-top: 6px; padding: 1px 8px; border-radius: var(--radius-pill); border: 1px dashed var(--text-muted); color: var(--text-muted); font-size: 12px; }
 .company .sticker, .company .sticker-text { display: none; }
 .copy { position: absolute; top: 6px; right: 6px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-muted); font: 11.5px var(--font); cursor: pointer; }
+.body pre.cmd { padding-right: 126px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-cmd { position: absolute; top: 6px; right: 58px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--accent); background: var(--bg-surface); color: var(--accent); font: 11.5px var(--font); cursor: pointer; }
+.run-cmd::after { content: "▶ 실행"; } .run-cmd:disabled { opacity: .45; cursor: default; }
+.file-ref { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; } .file-ref:hover { color: var(--accent); }
 .copy::after { content: "복사"; } .copy.copied::after { content: "복사됨"; }
 .attach-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .attach { display: inline-flex; flex-direction: column; gap: 2px; max-width: 220px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-surface); color: var(--text-primary); font-size: 12px; text-decoration: none; }
@@ -98,7 +103,7 @@
 .composer > * { max-width: 860px; margin-inline: auto; }
 .composer > .warn-line, .queue { margin-bottom: 6px; }
 .queue, .attach-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
-.queued, .attach-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 320px; }
+.queued, .attach-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 320px; } .queued .link { flex: none; }
 .attach-chip img { width: 22px; height: 22px; object-fit: cover; border-radius: 4px; flex: none; }
 .chip-x { flex: none; padding: 0 2px; border: 0; background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; } .chip-x:hover { color: var(--rose); }
 .island { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-surface); }

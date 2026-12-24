@@ -72,7 +72,8 @@ public sealed class WorktreeGit(string? git = null)
     /// </summary>
     public async Task<(IReadOnlyList<GitEntry>? Entries, string? Error)> StatusAsync(string root, CancellationToken ct)
     {
-        var status = await RunAsync(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"], ReadTimeout, ct);
+        // fsmonitor: 저장소 설정에 적힌 프로그램을 돌리지 않게
+        var status = await RunAsync(root, ["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"], ReadTimeout, ct);
         return status.Ok ? (GitChanges.Parse(status.Output), null) : (null, "git status 실패: " + status.FirstError);
     }
 

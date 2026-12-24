@@ -354,6 +354,10 @@ public sealed class TerminalsTests : IDisposable
         Assert.NotNull(_terminals.Start("r1", "x", "echo a\necho b", _dir, out _));
         Assert.NotNull(_terminals.Start("r1", "x", "", _dir, out _));
         Assert.NotNull(_terminals.Start("r1", "x", "echo safe\u202Etxt.exe", _dir, out _)); // 양방향 재배열 — 카드와 실행 글이 달라질 수 있다
+        // 대리쌍으로 된 서식 문자 · 빈칸처럼 보이는 글자 · 폭 없는 글자. 그림 글자와 한글은 받는다
+        foreach (var hidden in new[] { "\U000E0041", "\u3164", "\uFFA0", "\u2800", "\u034F", "\uFE00", "\U000E0100" })
+            Assert.NotNull(Terminals.WhyBadCommand($"run{hidden}.bat"));
+        Assert.Null(Terminals.WhyBadCommand("git commit -m \"한글 😀 ❤\uFE0F\""));
         Assert.NotNull(_terminals.Start("r1", "x", "echo a\u200Bb", _dir, out _)); // 폭 0
         Assert.NotNull(_terminals.OpenShell("r1", "bash", _dir, out _)); // 모르는 셸
         var running = Enumerable.Range(1, Terminals.MaxPerRoom).Select(i => Agent("r1", "p" + i, "ping -n 60 127.0.0.1")).ToList();

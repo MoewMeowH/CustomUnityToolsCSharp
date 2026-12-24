@@ -13,14 +13,14 @@ public sealed record ChangeFileJson(string Path, string? OldPath, char Status, b
 
 /// <summary>변경 목록 (JSON) — <see cref="ChangesView"/>에서 화면이 쓰는 것만. Files는 <see cref="RoomModel.MaxChanges"/>개, StagedNotMine은 <see cref="MaxStagedNotMine"/>개까지, 개수는 전부 기준.</summary>
 public sealed record ChangesJson(string? Root, string? Error, IReadOnlyList<string> Working, IReadOnlyList<RoomEdit> MyEdits,
-    int Mine, int Other, int Unknown, bool Truncated, int Hidden, IReadOnlyList<ChangeFileJson> Files, IReadOnlyList<ChangeFileJson> StagedNotMine,
+    int Mine, int Other, int Unknown, bool Truncated, int Hidden, string? FilterNote, IReadOnlyList<ChangeFileJson> Files, IReadOnlyList<ChangeFileJson> StagedNotMine,
     int StagedNotMineCount, IReadOnlyList<DiffComment> Orphans, string? AddCommand)
 {
     /// <summary>경고에 이름을 보일 개수 — 지금 화면(_RoomChanges.cshtml)과 같다.</summary>
     public const int MaxStagedNotMine = 20;
 
     public static ChangesJson From(ChangesView v) => new(v.Root, v.Error, [.. v.Working.Select(p => p.Name)], v.MyEdits,
-        v.Count(ChangeOrigin.Mine), v.Count(ChangeOrigin.Other), v.Count(ChangeOrigin.Unknown), v.Truncated, v.Hidden,
+        v.Count(ChangeOrigin.Mine), v.Count(ChangeOrigin.Other), v.Count(ChangeOrigin.Unknown), v.Truncated, v.Hidden, v.FilterNote,
         [.. v.Shown.Select(ChangeFileJson.From)], [.. v.StagedNotMine.Take(MaxStagedNotMine).Select(ChangeFileJson.From)], v.StagedNotMine.Count, v.Orphans, v.Add?.Command);
 }
 

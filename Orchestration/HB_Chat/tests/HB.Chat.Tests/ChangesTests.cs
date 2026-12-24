@@ -145,6 +145,119 @@ public sealed class ChangesTests : IDisposable
         Assert.Equal("git을 찾지 못했습니다.", (await new GitChanges(Path.Combine(_dir, "no-git.exe")).StatusAsync(repo)).Error);
     }
 
+    /// <summary>변경 탭은 저절로 도니, 저장소 설정에 적힌 프로그램이 돌면 안 된다. 막지 않은 git으로는 정말 도는지도 본다.</summary>
+    [Theory]
+    [InlineData("clean", false), InlineData("process", false), InlineData("textconv", true), InlineData("gpg", false), InlineData("ssh", true)]
+    [InlineData("submodule", false), InlineData("submoduleDiff", true)]
+    public async Task Git_DoesNotRunProgramsFromRepoConfig(string kind, bool byDiff)
+    {
+        var marker = Path.Combine(_dir, "ran.txt");
+        string Program(string rest)
+        {
+            var file = Path.Combine(_dir, "hook.sh").Replace('\\', '/');
+            File.WriteAllText(file, $"#!/bin/sh\necho ran >> '{marker.Replace('\\', '/')}'\n{rest}\n");
+            return file;
+        }
+        void Commit(string dir) => TestGit.Run(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c");
+        string Repo(string name)
+        {
+            var dir = TestGit.Init(Path.Combine(_dir, name));
+            TestGit.Run(dir, "config", "core.autocrlf", "false");
+            File.WriteAllText(Path.Combine(dir, "a.txt"), "one\n");
+            File.WriteAllText(Path.Combine(dir, ".gitattributes"), "*.txt filter=x=y diff=x\n"); // 이름에 '='가 든 필터
+            TestGit.Run(dir, "add", ".");
+            Commit(dir);
+            return dir;
+        }
+        var repo = Repo("repo");
+        File.WriteAllText(Path.Combine(repo, "a.txt"), "two\n"); // 크기가 같아야 status가 내용(필터)까지 본다
+        var path = "a.txt";
+        string[] plain = byDiff ? ["diff", "HEAD"] : ["status", "--porcelain"];
+        switch (kind)
+        {
+            case "clean":
+                TestGit.Run(repo, "config", "filter.x=y.clean", Program("cat"));
+                TestGit.Run(repo, "config", "filter.x=y.required", "true");
+                break;
+            case "process":
+                TestGit.Run(repo, "config", "filter.x=y.process", Program("exit 1"));
+                break;
+            case "textconv":
+                TestGit.Run(repo, "config", "diff.x.textconv", Program("cat \"$1\""));
+                break;
+            case "gpg":
+                var tree = TestGit.Output(repo, "rev-parse", "HEAD^{tree}").Trim();
+                var signed = Path.Combine(_dir, "signed");
+                File.WriteAllText(signed, $"tree {tree}\nauthor t <t@t> 1700000000 +0000\ncommitter t <t@t> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\nm\n");
+                TestGit.Run(repo, "update-ref", "HEAD", TestGit.Output(repo, "hash-object", "-t", "commit", "-w", signed).Trim());
+                TestGit.Run(repo, "config", "log.showSignature", "true");
+                TestGit.Run(repo, "config", "gpg.program", Program("exit 1"));
+                plain = ["log", "-1", "--format=%ct"];
+                break;
+            case "ssh":
+                var blob = TestGit.Output(repo, "rev-parse", "HEAD:a.txt").Trim();
+                foreach (var (key, value) in new[] { ("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"), ("remote.origin.url", "ssh://x/y"), ("remote.origin.promisor", "true"), ("core.sshCommand", Program("exit 1")) })
+                    TestGit.Run(repo, "config", key, value);
+                var loose = Path.Combine(repo, ".git", "objects", blob[..2], blob[2..]);
+                File.SetAttributes(loose, FileAttributes.Normal);
+                File.Delete(loose);
+                break;
+            default:
+                var parent = Repo("parent");
+                TestGit.Run(parent, "-c", "core.autocrlf=false", "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", repo.Replace('\\', '/'), "sub");
+                Commit(parent);
+                var sub = Path.Combine(parent, "sub");
+                File.WriteAllText(Path.Combine(sub, "a.txt"), "six\n");
+                if (byDiff) // 가리키는 커밋이 바뀐 서브모듈을 diff.submodule=diff로 — 서브모듈 안에서 git diff가 돈다
+                {
+                    TestGit.Run(sub, "add", ".");
+                    Commit(sub);
+                    TestGit.Run(parent, "config", "diff.submodule", "diff");
+                    TestGit.Run(sub, "config", "diff.x.textconv", Program("cat \"$1\""));
+                }
+                else TestGit.Run(sub, "config", "filter.x=y.clean", Program("cat"));
+                (repo, path) = (parent, "sub");
+                break;
+        }
+        File.Delete(marker);
+        TestGit.Output(repo, plain);
+        Assert.True(File.Exists(marker)); // 막지 않으면 정말 돈다
+        File.Delete(marker);
+
+        var git = new GitChanges();
+        var status = await git.StatusAsync(repo);
+        Assert.Null(status.Error);
+        Assert.False(File.Exists(marker));
+        Assert.Equal(kind is "clean" or "process" ? ["x=y"] : Array.Empty<string>(), status.FiltersOff);
+        Assert.Equal(kind == "submodule" ? [] : [path], status.Entries.Select(e => e.Path)); // 커밋이 바뀐 서브모듈은 나온다
+        var (diff, note) = await git.DiffAsync(status.Root!, new GitEntry(' ', 'M', path));
+        Assert.False(File.Exists(marker));
+        if (kind is "clean" or "process" or "textconv" or "gpg") Assert.Contains("\n+two", diff);
+        else if (kind == "submoduleDiff") Assert.Contains("+Subproject commit", diff);
+        else if (kind == "ssh") Assert.Contains("git diff 실패", note);
+    }
+
+    [Fact]
+    public void FilterOverrides_RepoValuesReplacedByUserOnes()
+    {
+        static string Z(params string[] lines) => string.Concat(lines.Select(l => l.Split('|') is var p ? $"{p[0]}\0{p[1]}\n{p[2]}\0" : ""));
+        string[] lfs = ["system|filter.lfs.clean|old", "global|filter.lfs.clean|git-lfs clean -- %f", "global|filter.lfs.process|git-lfs filter-process", "global|filter.lfs.required|true"];
+
+        var (config, off) = GitChanges.FilterOverrides(Z(lfs)); // 저장소에 없으면 그대로
+        Assert.Empty(config);
+        Assert.Empty(off);
+
+        // 저장소가 바꿔치기한 LFS는 사용자 것으로
+        (config, off) = GitChanges.FilterOverrides(Z([.. lfs, "local|filter.lfs.clean|evil", "worktree|filter.lfs.process|evil", "local|filter.lfs.required|false"]));
+        Assert.Equal([("filter.lfs.clean", "git-lfs clean -- %f"), ("filter.lfs.process", "git-lfs filter-process"), ("filter.lfs.required", "true")], config);
+        Assert.Empty(off);
+
+        // 저장소에만 있는 필터 · 사용자 설정에 clean만 있는데 저장소가 process를 더한 필터는 끈다. 점 · 줄바꿈 든 값, 이름만 적은 설정도
+        (config, off) = GitChanges.FilterOverrides(Z("local|filter.a.b.clean|x\ny", "global|filter.c.clean|mine", "global|filter.c.required|true", "local|filter.c.process|evil") + "local\0filter.d.required\0");
+        Assert.Equal([("filter.a.b.clean", ""), ("filter.a.b.required", "false"), ("filter.c.process", ""), ("filter.c.required", "false"), ("filter.d.required", "false")], config);
+        Assert.Equal(["a.b", "c"], off);
+    }
+
     // ---- 출처 판정 (/self-review sub C1) ----
 
     [Fact]
@@ -279,6 +392,10 @@ public sealed class ChangesPageTests(ChatApp app) : IClassFixture<ChatApp>
 
         var peers = JsonNode.Parse(await client.GetStringAsync($"/Room/{me.Id}?handler=RepoPeers"))!["working"]!.AsArray();
         Assert.Empty(peers); // 옆 방은 쉬는 중
+
+        Assert.DoesNotContain("끄고 봅니다", html);
+        TestGit.Run(ws, "config", "filter.mine.clean", "cat");
+        Assert.Contains("이 저장소의 필터(mine)를 끄고 봅니다.", WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{me.Id}?handler=Changes")));
     }
 }
 
@@ -294,13 +411,22 @@ internal static class TestGit
 
     public static void Run(string dir, params string[] args)
     {
+        var (exit, _, err) = Start(dir, args);
+        Assert.True(exit == 0, $"git {string.Join(' ', args)}: {err}");
+    }
+
+    /// <summary>표준 출력 (실패해도 — 프로그램이 도는지만 볼 때도 쓴다).</summary>
+    public static string Output(string dir, params string[] args) => Start(dir, args).Output;
+
+    private static (int Exit, string Output, string Error) Start(string dir, string[] args)
+    {
         var psi = new ProcessStartInfo("git") { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEnd();
-        p.StandardOutput.ReadToEnd();
+        var output = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
-        Assert.True(p.ExitCode == 0, $"git {string.Join(' ', args)}: {err}");
+        return (p.ExitCode, output, err);
     }
 
     /// <summary>.git 안 읽기 전용 파일까지 지운다.</summary>

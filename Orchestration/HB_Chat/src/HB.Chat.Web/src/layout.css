@@ -5,6 +5,11 @@
   .rooms-hidden .sidebar { display: none; }
   .rooms-hidden .btn.list-btn { display: inline-flex; }
 }
+/* 나란히 놓일 때: 대화 칸은 480px를 지키고, 모자라면 넓은 곁칸이 줄어든다 */
+@media (min-width: 1121px) {
+  .main { min-width: 480px; }
+  .dock-host.wide { flex-shrink: 1; min-width: 0; }
+}
 /* 셋이 나란한 가장 좁은 창: 대화 칸이 눌리지 않게 곁칸을 줄인다 */
 @media (min-width: 1121px) and (max-width: 1360px) {
   .dock-host:not(.wide) { width: 340px; }

@@ -322,6 +322,22 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
     }
 
     [ReactFact]
+    public async Task Queue_LongText_CutsTextNotButton()
+    {
+        var room = app.Room("긴 기다리는 말", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "sleep");
+        await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
+        await SendAsync(page, string.Concat(Enumerable.Repeat("길게 이어지는 말 ", 30)));
+        await page.WaitForAsync(Count(".queued", 1), "기다리는 말");
+        // 단추 글자가 한 줄이고, 글은 …로 잘린다
+        Assert.Equal(1, await page.EvalAsync<int>("(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.queued .link')); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; })()"));
+        Assert.True(await page.EvalAsync<bool>("(() => { const q = document.querySelector('.queued'), t = q.querySelector('.cut'); return q.offsetWidth <= 320 && q.offsetHeight < 30 && t.scrollWidth > t.clientWidth; })()"));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "queued.png"));
+        app.Services.GetRequiredService<RoomHub>().Stop(room.Id);
+    }
+
+    [ReactFact]
     public async Task Queue_CancelAndSendNow_InterruptStops()
     {
         var room = app.Room("큐", ChatApp.User("q", 0));
@@ -617,6 +633,12 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         ChatLines.Note(app, room, "백그라운드 작업 1개를 정리했습니다");
         await using var page = await OpenAsync(room);
         await ReactScreenTests.AssertCodeFontAsync(page, ".msg.conductor .body");
+        foreach (var (theme, size) in new[] { ("light", "14.5px"), ("dark", "14px") })
+        {
+            await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
+            foreach (var at in new[] { ".msg.user .body", ".msg.conductor .body p" })
+                Assert.Equal(size, await page.EvalAsync<string>($"getComputedStyle(document.querySelector('{at}')).fontSize"));
+        }
         await SendAsync(page, "sleep");
         await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
         await SendAsync(page, "다음에 할 말");
@@ -650,6 +672,9 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await using var page = await OpenAsync(room);
         await page.WaitForAsync("document.querySelector('.hdr .menu')", "방 메뉴");
         await page.EvalAsync("window.confirm = () => true");
+        await page.EvalAsync("window.open = (...a) => { window.opened = a.join(' '); return null; }");
+        await ClickAsync(page, ".hdr > .btn", "놀이방");
+        Assert.StartsWith($"/House/{room.Id} hb-house-{room.Id} ", await page.EvalAsync<string>("window.opened"));
         await page.EvalAsync("document.querySelector('.hdr-title').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
         await page.WaitForAsync("document.activeElement?.matches('.rename')", "이름 칸");
         await TypeAsync(page, ".rename", "새 이름");
