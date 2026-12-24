@@ -55,15 +55,13 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> ShellEnv = new Dictionary<string, string> { ["NoDefaultCurrentDirectoryInExePath"] = "1" };
 
-    /// <summary>파이프 한 스트림의 바이트 → 줄 글. UTF-8이 아니면 그 스트림은 시스템 ANSI로 (터미널 탭과 같은 규칙). 줄이 끝난 부분만 정리해 내보낸다.</summary>
+    /// <summary>파이프 한 스트림의 바이트 → 줄 글. 글자 가리기는 터미널 탭과 같은 <see cref="ConsoleDecoder"/>. 줄이 끝난 부분만 정리해 내보낸다.</summary>
     internal sealed class ShellStream
     {
         /// <summary>줄바꿈 없이 이만큼 쌓이면 줄이 안 끝났어도 내보낸다 (진행 막대 등).</summary>
         internal const int MaxPendingChars = 4096;
 
-        private Decoder _decoder = new UTF8Encoding(false, throwOnInvalidBytes: true).GetDecoder();
-        private bool _ansi;
-        private readonly List<byte> _undecoded = [];
+        private readonly ConsoleDecoder _decoder = new(Terminals.AnsiEncoding);
         private readonly StringBuilder _line = new();
 
         /// <summary>
@@ -72,7 +70,7 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
         /// </summary>
         public string Feed(byte[] chunk)
         {
-            _line.Append(Decode(chunk));
+            _line.Append(_decoder.Feed(chunk));
             var s = _line.ToString();
             var cut = s.LastIndexOf('\n') + 1;
             var cr = s.LastIndexOf('\r');
@@ -86,54 +84,10 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
         /// <summary>끝: 디코더에 남은 바이트 · 마지막 줄 조각.</summary>
         public string Finish()
         {
-            try { _line.Append(DecodeWith([], flush: true)); }
-            catch (DecoderFallbackException) { }
+            _line.Append(_decoder.Finish());
             var rest = _line.ToString();
             _line.Clear();
             return rest.Length == 0 ? "" : Terminals.PlainText(rest);
-        }
-
-        private string Decode(byte[] chunk)
-        {
-            try
-            {
-                var text = DecodeWith(chunk, flush: false);
-                // 끝의 덜 된 UTF-8 글자(디코더가 들고 있는 바이트) — ANSI로 바꿀 때 다시 읽게 따로 둔다
-                _undecoded.Clear();
-                var held = IncompleteUtf8Tail(chunk);
-                for (var i = chunk.Length - held; i < chunk.Length; i++) _undecoded.Add(chunk[i]);
-                return text;
-            }
-            catch (DecoderFallbackException) when (!_ansi)
-            {
-                _ansi = true;
-                _decoder = Terminals.AnsiEncoding.GetDecoder();
-                // 앞 조각 끝에 디코더가 들고 있던 바이트도 함께 (C4 — 바꿀 때 버리지 않게)
-                var all = new byte[_undecoded.Count + chunk.Length];
-                _undecoded.CopyTo(all);
-                chunk.CopyTo(all, _undecoded.Count);
-                _undecoded.Clear();
-                return DecodeWith(all, flush: false);
-            }
-        }
-
-        /// <summary>조각 끝에서 아직 끝나지 않은 UTF-8 글자의 바이트 수 (0~3).</summary>
-        internal static int IncompleteUtf8Tail(byte[] chunk)
-        {
-            for (var i = 1; i <= Math.Min(3, chunk.Length); i++)
-            {
-                var b = chunk[^i];
-                if ((b & 0xC0) == 0x80) continue; // 이어지는 바이트
-                var need = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
-                return need > i ? i : 0;
-            }
-            return 0;
-        }
-
-        private string DecodeWith(byte[] chunk, bool flush)
-        {
-            var chars = new char[_decoder.GetCharCount(chunk, 0, chunk.Length, flush)];
-            return new string(chars, 0, _decoder.GetChars(chunk, 0, chunk.Length, chars, 0, flush));
         }
     }
 

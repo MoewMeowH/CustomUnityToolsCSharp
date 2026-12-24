@@ -153,8 +153,8 @@ public sealed class RoomRestTests : IDisposable
         Assert.Equal("", s.Feed(han[..4]));             // "2m" + '초'의 앞 두 바이트
         Assert.Equal("초록\n", s.Feed(han[4..]));
         Assert.Equal("끝", s.Feed(utf8.GetBytes("끝")) + s.Finish());
-        Assert.Equal(2, ShellCommands.ShellStream.IncompleteUtf8Tail(han[..4]));
-        Assert.Equal(0, ShellCommands.ShellStream.IncompleteUtf8Tail(han));
+        Assert.Equal(2, ConsoleDecoder.IncompleteUtf8Tail(han[..4]));
+        Assert.Equal(0, ConsoleDecoder.IncompleteUtf8Tail(han));
     }
 
     [Fact]

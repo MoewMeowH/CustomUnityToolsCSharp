@@ -99,6 +99,70 @@ public sealed class TerminalsTests : IDisposable
         Assert.Equal("한\r\n", text);
     }
 
+    /// <summary>터미널 탭과 '!' 명령이 같은 바이트를 같은 글로 — 두 곳을 한 자료로 본다. 조각마다 (스트림, 바이트).</summary>
+    private static void SameText(string expected, params (int Stream, byte[] Chunk)[] chunks)
+    {
+        var term = new TerminalSession("r1", TerminalKind.Agent, "mix", "x");
+        var shown = string.Concat(chunks.Select(c => Encoding.UTF8.GetString(term.Normalize(c.Stream, c.Chunk))));
+        Assert.Equal(expected, shown.Replace("\r\n", "\n"));
+        var streams = new[] { new ShellCommands.ShellStream(), new ShellCommands.ShellStream() };
+        var bang = string.Concat(chunks.Select(c => streams[c.Stream].Feed(c.Chunk))) + streams[0].Finish() + streams[1].Finish();
+        Assert.Equal(expected, bang);
+    }
+
+    private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
+    private static byte[] Cp949(string s) => Terminals.AnsiEncoding.GetBytes(s);
+
+    [Fact]
+    public void Decoder_MixedEncodings_EachLineOnItsOwn()
+    {
+        // cmd 자체의 글은 cp949, 그 안에서 띄운 git · dotnet · node는 UTF-8 — 앞 줄이 cp949였다고 뒤 줄까지 깨지지 않는다
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        SameText("한글 출력\n커밋 메시지\n다시 한글\n", (0, Cp949("한글 출력\r\n")), (0, Utf8("커밋 메시지\n")), (0, Cp949("다시 한글\r\n")));
+        SameText("한글 출력\n커밋 메시지\n다시 한글\n", (0, [.. Cp949("한글 출력\r\n"), .. Utf8("커밋 메시지\n"), .. Cp949("다시 한글\r\n")])); // 한 조각에
+        SameText("오류입니다\n커밋 메시지\n", (1, Cp949("오류입니다\n")), (0, Utf8("커밋 메시지\n"))); // 스트림은 따로
+    }
+
+    [Fact]
+    public void Decoder_MixedEncodings_AnyChunkBoundary()
+    {
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        byte[] all = [.. Cp949("한글 출력\r\n"), .. Utf8("커밋 😀 글\n"), .. Cp949("똠방 끝\r\n"), .. Utf8("완료\n")];
+        const string text = "한글 출력\n커밋 😀 글\n똠방 끝\n완료\n";
+        SameText(text, [.. all.Select(b => (0, new[] { b }))]); // 한 바이트씩
+        for (var cut = 1; cut < all.Length; cut++) SameText(text, (0, all[..cut]), (0, all[cut..]));
+    }
+
+    [Fact]
+    public void Decoder_ProgressBarWithoutNewline_ShownAtOnce_ThenUtf8()
+    {
+        // 줄바꿈 없이 \r로 고쳐 쓰는 진행 막대: 조각을 받은 대로 바로 보이고, \r 뒤는 새로 가린다
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        var s = new TerminalSession("r1", TerminalKind.Agent, "bar", "x");
+        Assert.Equal("받는 중 10%", Encoding.UTF8.GetString(s.Normalize(0, Cp949("받는 중 10%"))));
+        Assert.Equal("\r받는 중 20%", Encoding.UTF8.GetString(s.Normalize(0, Cp949("\r받는 중 20%"))));
+        Assert.Equal("\r완료", Encoding.UTF8.GetString(s.Normalize(0, Utf8("\r완료"))));
+    }
+
+    [Fact]
+    public void Decoder_LastCharHeldAsUtf8_NotLost()
+    {
+        // 3바이트 UTF-8 글자의 앞부분처럼 보이는 cp949 글자(E8 B0)로 줄바꿈 없이 끝나도 버리지 않는다
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        var last = Terminals.AnsiEncoding.GetString([0xE8, 0xB0]);
+        var s = new ShellCommands.ShellStream();
+        Assert.Equal("ok " + last, s.Feed([.. Utf8("ok "), 0xE8, 0xB0]) + s.Finish());
+    }
+
+    [Fact]
+    public void Decoder_ShortAnsiLineThatIsAlsoUtf8_OnlyThatLine()
+    {
+        // cp949 바이트가 우연히 바른 UTF-8이면 가릴 길이 없다 — 그 줄만 다르게 보이고 다음 줄은 제대로
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        byte[] both = [0xC3, 0xAB];
+        SameText("\u00EB\n한글\n", (0, [.. both, 0x0A]), (0, Cp949("한글\n")));
+    }
+
     [Fact]
     public async Task Shell_Names_ReuseSmallestFreeNumber()
     {
