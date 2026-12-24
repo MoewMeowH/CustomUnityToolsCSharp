@@ -27,9 +27,9 @@ export function RoomOpenCardView({ room, id, expires, r, onClose }: { room: stri
         )}
         <Field label="모델"><Select values={r.models} value={v.model} onChange={(model) => change({ model })} /></Field>
         <Field label="추론 강도"><Select values={["", ...r.efforts]} value={v.effort} name={(e) => e || "기본"} onChange={(effort) => change({ effort })} /></Field>
-        <Field label="하위 방"><input type="checkbox" checked={v.sub} onChange={(e) => change({ sub: e.target.checked })} /></Field>
+        <label className="opt"><input type="checkbox" checked={v.sub} onChange={(e) => change({ sub: e.target.checked })} />하위 방</label>
         {v.sub && <div className="desc">끝나거나 막히면 이 방에 보고가 오고, 그때 이 방 지휘자가 이어서 일합니다. 승인 카드는 그 방에서 직접 답합니다.</div>}
-        <Field label="워크트리"><input type="checkbox" checked={v.worktree} onChange={(e) => change({ worktree: e.target.checked })} /></Field>
+        <label className="opt"><input type="checkbox" checked={v.worktree} onChange={(e) => change({ worktree: e.target.checked })} />워크트리</label>
         {v.worktree && (
           <div className="desc">
             {r.fromBranch ? `이 방 브랜치(${r.fromBranch})가 아니라 원래 폴더의 지금 커밋에서` : "작업 폴더의 지금 커밋에서"} 새 브랜치로 갈라집니다. 커밋하지 않은 변경은 따라가지 않습니다.
