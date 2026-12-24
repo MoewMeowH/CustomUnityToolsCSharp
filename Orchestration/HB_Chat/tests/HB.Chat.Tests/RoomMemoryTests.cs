@@ -30,6 +30,12 @@ public sealed class RoomMemorySideTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.DoesNotContain("<b>굵게", after);
         Assert.Contains("결정: <b>굵게</b> 아님", WebUtility.HtmlDecode(after));
 
+        // Codex 읽기 방에는 room_open이 붙지 않는다 — 설명에도 없다
+        var codex = app.Store.Create("ws", PermissionLevel.Read, "gpt-test", "코덱스 읽기 방", shape: r => r with { Engine = RoomEngines.Codex });
+        var codexSide = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{codex.Id}?handler=Side"));
+        Assert.Contains("이 앱 (방 기억 도구", codexSide);
+        Assert.DoesNotContain("새 방 열기", codexSide);
+
         var command = app.Store.Create("ws", PermissionLevel.Command, "opus", "명령 방");
         var side = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{command.Id}?handler=Side"));
         Assert.Contains("터미널 · 지휘자 브라우저 · 방 기억 도구", side);
