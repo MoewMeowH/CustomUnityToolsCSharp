@@ -29,6 +29,12 @@ public sealed class AgentBrowserTests : IDisposable
         "<a id=tab style='position:absolute;left:300px;top:320px' href='/' target='_blank'>newtab</a>" +
         "<button id=d style='position:absolute;left:600px;top:200px;width:200px;height:80px' onclick=\"alert('hello dialog')\">alert</button></body></html>";
 
+    /// <summary>처음 폭(1280) 밖에 단추가 하나 있는 페이지.</summary>
+    private const string WidePage =
+        "<html><head><title>wide</title></head><body style='margin:0;font:40px sans-serif'><h1 id=t>HB42</h1>" +
+        "<button style='position:absolute;left:20px;top:200px;width:200px;height:80px' onclick=\"document.getElementById('t').textContent='CLICKED'\">press</button>" +
+        "<button style='position:absolute;left:1500px;top:200px;width:200px;height:80px' onclick=\"document.getElementById('t').textContent='FARCLICK'\">far</button></body></html>";
+
     private const string FramePage = "<html><head><title>frame</title></head><body><iframe src='https://example.com/'></iframe></body></html>";
 
     public AgentBrowserTests()
@@ -72,7 +78,7 @@ public sealed class AgentBrowserTests : IDisposable
     }
 
     /// <summary>
-    /// 아주 작은 HTTP 서버: /frame이면 다른 사이트 iframe 페이지, 그 밖은 시험 페이지. 연결마다 따로 — Chrome이 미리 열어 두고 요청을 안 보내는 연결이
+    /// 아주 작은 HTTP 서버: /frame이면 다른 사이트 iframe 페이지, /wide면 넓은 페이지, 그 밖은 시험 페이지. 연결마다 따로 — Chrome이 미리 열어 두고 요청을 안 보내는 연결이
     /// 있으면 하나씩 받는 서버는 다음 요청을 못 받았다(동시 시험에서 시간 초과).
     /// </summary>
     private async Task Serve(TcpListener listener)
@@ -98,7 +104,8 @@ public sealed class AgentBrowserTests : IDisposable
             var n = await stream.ReadAsync(buffer, _stop.Token);
             if (n == 0) return;
             var request = Encoding.ASCII.GetString(buffer, 0, n);
-            var body = Encoding.UTF8.GetBytes(request.StartsWith("GET /frame", StringComparison.Ordinal) ? FramePage : MainPage);
+            var body = Encoding.UTF8.GetBytes(request.StartsWith("GET /frame", StringComparison.Ordinal) ? FramePage
+                : request.StartsWith("GET /wide", StringComparison.Ordinal) ? WidePage : MainPage);
             var head = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n");
             await stream.WriteAsync(head, _stop.Token);
             await stream.WriteAsync(body, _stop.Token);
@@ -174,7 +181,7 @@ public sealed class AgentBrowserTests : IDisposable
         Assert.Contains("밖에서 온 글", opened); // 제목 표시 (8b11177bd5 C4)
         Assert.Equal("probe", b.View(Room).Title);
 
-        var png = await b.ScreenshotAsync(Room, default);
+        var (png, _, _) = await b.ScreenshotAsync(Room, default);
         Assert.Equal((AgentBrowser.Width, AgentBrowser.Height), PngSize(png));
 
         var read = await b.ReadAsync(Room, default);
@@ -218,6 +225,85 @@ public sealed class AgentBrowserTests : IDisposable
         await Task.Delay(4500);
         Assert.False(b.View(Room).Open);
         Assert.True(changes > 0);
+    }
+
+    [Fact]
+    public async Task Resize_KeepsPage_ClicksInNewSize_FramesGoOn_ResetsOnClose()
+    {
+        if (AgentBrowser.FindInstalled() is null) return;
+        var b = NewBrowser();
+        // 범위 밖은 브라우저를 띄우지도 않고 거절
+        foreach (var (w, h) in new[] { (319, 800), (1921, 800), (1000, 399), (1000, 1201) })
+            Assert.StartsWith("[거절]", await b.ResizeAsync(Room, w, h, default));
+        Assert.False(b.View(Room).Open);
+
+        await b.OpenAsync(Room, $"http://127.0.0.1:{Port}/wide", default);
+        await b.ClickAsync(Room, 120, 240, default);
+        Assert.StartsWith("[거절]", await b.ClickAsync(Room, 1550, 240, default)); // 처음 크기 밖
+        Assert.Equal((960, 600), await FrameSize(b, 960, 600));
+
+        Assert.StartsWith("화면 크기: 1600×1000", await b.ResizeAsync(Room, 1600, 1000, default));
+        var (wide, width, height) = await b.ScreenshotAsync(Room, default);
+        Assert.Equal((1600, 1000), (width, height));
+        Assert.Equal((1600, 1000), PngSize(wide));
+        var read = await b.ReadAsync(Room, default);
+        Assert.Contains("CLICKED", read); // 페이지를 다시 열지 않았다
+        // 단추(1500~1700)가 오른쪽 끝에 걸쳐도 좌표는 보이는 부분의 가운데 — 그대로 누를 수 있다
+        Assert.Contains("\"far\" (1550,240)", read);
+        await b.ClickAsync(Room, 1550, 240, default);
+        Assert.Contains("FARCLICK", await b.ReadAsync(Room, default));
+
+        // 좁고 긴 화면: 곁칸 실시간 화면도 줄이지 않고 온다
+        Assert.StartsWith("화면 크기: 380×1000", await b.ResizeAsync(Room, 380, 1000, default));
+        Assert.Equal((380, 1000), PngSize((await b.ScreenshotAsync(Room, default)).Png));
+        Assert.Equal((380, 1000), await FrameSize(b, 380, 1000));
+        Assert.StartsWith("[거절]", await b.ClickAsync(Room, 380, 10, default)); // 화면 안은 0~379
+        Assert.StartsWith("[거절]", await b.ClickAsync(Room, 10, 1000, default));
+        Assert.StartsWith("클릭", await b.ClickAsync(Room, 379, 999, default));
+
+        await b.OpenAsync(Room, $"http://127.0.0.1:{Port}/", default); // 다른 주소를 열어도 크기는 남는다
+        Assert.Equal((380, 1000), PngSize((await b.ScreenshotAsync(Room, default)).Png));
+
+        b.Close(Room, "시험");
+        await b.OpenAsync(Room, $"http://127.0.0.1:{Port}/wide", default);
+        Assert.Equal((AgentBrowser.Width, AgentBrowser.Height), PngSize((await b.ScreenshotAsync(Room, default)).Png));
+    }
+
+    [Fact]
+    public async Task Resize_Cancelled_KeepsKnownSizeSameAsScreen()
+    {
+        if (AgentBrowser.FindInstalled() is null) return;
+        var b = NewBrowser();
+        await b.OpenAsync(Room, $"http://127.0.0.1:{Port}/", default);
+        // 명령을 보낸 뒤 답을 받기 전에 취소가 걸리도록 조금씩 늦춰 가며
+        for (var i = 0; i < 5; i++)
+        {
+            using var cts = new CancellationTokenSource();
+            var resize = b.ResizeAsync(Room, 700 + i * 10, 600, cts.Token);
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed < TimeSpan.FromMilliseconds(i * 0.5)) { }
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resize);
+            var (png, width, height) = await b.ScreenshotAsync(Room, default);
+            Assert.Equal((width, height), PngSize(png));
+        }
+    }
+
+    /// <summary>곁칸 프레임(jpeg)의 크기 — 기대한 값이 될 때까지 기다린 뒤의 값.</summary>
+    private static async Task<(int W, int H)> FrameSize(AgentBrowser b, int width, int height)
+    {
+        for (var until = DateTime.UtcNow.AddSeconds(20); ; await Task.Delay(50))
+        {
+            var size = b.LastFrame(Room) is { } jpeg ? JpegSize(jpeg) : default;
+            if (size == (width, height) || DateTime.UtcNow >= until) return size;
+        }
+    }
+
+    private static (int W, int H) JpegSize(byte[] jpeg)
+    {
+        var i = 2;
+        while (jpeg[i + 1] is not (0xC0 or 0xC1 or 0xC2)) i += 2 + (jpeg[i + 2] << 8 | jpeg[i + 3]); // 크기가 든 조각(SOF)까지
+        return (jpeg[i + 7] << 8 | jpeg[i + 8], jpeg[i + 5] << 8 | jpeg[i + 6]);
     }
 
     [Fact]
