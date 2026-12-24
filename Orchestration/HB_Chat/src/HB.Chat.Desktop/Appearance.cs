@@ -8,10 +8,10 @@ namespace HB.Chat.Desktop;
 public enum AppTheme { System, Light, Discord }
 
 /// <summary>
-/// 창 틀 색 (5차 b): 맨 위 줄(Back · 글 · 누름 · 고름) + 화면이 뜨기 전 바탕(Page — 웹 화면의 --bg와 같아 흰 번쩍임이 없게).
-/// 디코 다크는 HB_Chat _Layout의 디코 색, 밝게는 그 밝은 색과 맞춘다.
+/// 창 틀 색 (5차 b): 맨 위 줄(Back · 글 · 누름 · 고름) + 화면이 뜨기 전 바탕(Page — 웹 화면 바탕과 같아 흰 번쩍임이 없게).
+/// 채팅 화면 theme.css의 색과 같다 (Back = 방 목록 바탕, Page = 대화 바탕).
 /// </summary>
-public sealed record FrameColors(Color Back, Color Text, Color Muted, Color Hover, Color Selected, Color Accent, Color Page);
+public sealed record FrameColors(Color Back, Color Text, Color Muted, Color Hover, Color Selected, Color Accent, Color OnAccent, Color Page);
 
 /// <summary>
 /// 테마 → WebView2 색 설정 · 맨 위 줄 색 (5차 b). 화면 없는 로직 — 시험에서 부른다.
@@ -22,14 +22,14 @@ public static class Appearance
     public const AppTheme Default = AppTheme.Discord;
 
     public static readonly FrameColors Dark = new(
-        Back: Color.FromArgb(0x1e, 0x1f, 0x22), Text: Color.FromArgb(0xdb, 0xde, 0xe1), Muted: Color.FromArgb(0x94, 0x9b, 0xa4),
-        Hover: Color.FromArgb(0x2e, 0x30, 0x35), Selected: Color.FromArgb(0x40, 0x42, 0x49), Accent: Color.FromArgb(0x58, 0x65, 0xf2),
-        Page: Color.FromArgb(0x31, 0x33, 0x38));
+        Back: Color.FromArgb(0x1c, 0x1a, 0x17), Text: Color.FromArgb(0xef, 0xec, 0xe6), Muted: Color.FromArgb(0xb7, 0xb0, 0xa3),
+        Hover: Color.FromArgb(0x2a, 0x27, 0x22), Selected: Color.FromArgb(0x32, 0x2e, 0x28), Accent: Color.FromArgb(0xd9, 0x77, 0x57),
+        OnAccent: Color.FromArgb(0x1d, 0x12, 0x0d), Page: Color.FromArgb(0x17, 0x16, 0x14));
 
     public static readonly FrameColors Light = new(
-        Back: Color.FromArgb(0xe9, 0xeb, 0xef), Text: Color.FromArgb(0x1d, 0x23, 0x30), Muted: Color.FromArgb(0x6b, 0x73, 0x85),
-        Hover: Color.FromArgb(0xdc, 0xdf, 0xe5), Selected: Color.FromArgb(0xcf, 0xd3, 0xdb), Accent: Color.FromArgb(0x3b, 0x6e, 0xf5),
-        Page: Color.FromArgb(0xf6, 0xf7, 0xf9));
+        Back: Color.FromArgb(0xf3, 0xf0, 0xe9), Text: Color.FromArgb(0x1f, 0x1d, 0x1a), Muted: Color.FromArgb(0x5a, 0x54, 0x4a),
+        Hover: Color.FromArgb(0xea, 0xe5, 0xdb), Selected: Color.FromArgb(0xe4, 0xdf, 0xd4), Accent: Color.FromArgb(0xb5, 0x53, 0x2f),
+        OnAccent: Color.FromArgb(0xff, 0xff, 0xff), Page: Color.FromArgb(0xfa, 0xf8, 0xf4));
 
     /// <summary>`/api/appearance` 응답 `{ "theme": "discord" }` → 테마. 모양이 틀리거나 모르는 이름이면 null (앞 값을 그대로 둔다).</summary>
     public static AppTheme? Parse(string? json)
