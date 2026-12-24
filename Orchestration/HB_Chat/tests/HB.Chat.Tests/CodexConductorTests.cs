@@ -248,6 +248,44 @@ public sealed class CodexConductorTests
         Assert.Empty(server().Requests("turn/interrupt"));
     }
 
+    /// <summary>turn/start를 보낸 뒤 응답 전에 멈춤: 응답을 기다려 그 턴을 멈추고, 전달된 것으로 친다 (Codex는 이미 턴을 시작했다).</summary>
+    [Fact]
+    public async Task Stop_AfterTurnStartSent_WaitsForAnswer_ThenInterrupts()
+    {
+        var (start, server) = Fake(s => s.Hold.Add("turn/start"));
+        using var stop = new CancellationTokenSource();
+        var run = CodexConductor.RunAsync(Spec(), new Host(), start, stop.Token);
+        await server().HeldSeen.Task.WaitAsync(Wait);
+        stop.Cancel();
+        await server().ReleaseAsync("turn/start");
+        var outcome = await run.WaitAsync(Wait);
+        Assert.True(outcome.Result.Cancelled);
+        Assert.False(outcome.Result.NotStarted);
+        Assert.True(outcome.Delivered);
+        Assert.Equal("th-new", outcome.ThreadId);
+        Assert.Equal("tu-1", (string?)server().Requests("turn/interrupt").Single()["params"]!["turnId"]);
+    }
+
+    /// <summary>끝내 응답이 없으면 전달됐을 수 있는 것으로 보고 스레드를 남긴다. 턴 번호를 몰라 멈춤 요청은 보내지 못한다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // 기다리는 사이 프로세스가 끝남
+    public async Task Stop_AfterTurnStartSent_NoAnswer_KeepsThread(bool dies)
+    {
+        var (start, server) = Fake(s => s.Hold.Add("turn/start"));
+        using var stop = new CancellationTokenSource();
+        var run = CodexConductor.RunAsync(Spec(), new Host(), start, stop.Token);
+        await server().HeldSeen.Task.WaitAsync(Wait);
+        stop.Cancel();
+        if (dies) server().Die();
+        var outcome = await run.WaitAsync(Wait);
+        Assert.True(outcome.Result.Cancelled);
+        Assert.False(outcome.Result.NotStarted);
+        Assert.True(outcome.Delivered);
+        Assert.Equal("th-new", outcome.ThreadId);
+        Assert.Empty(server().Requests("turn/interrupt"));
+    }
+
     [Fact]
     public async Task StartupLimit_NoAnswer_Fails()
     {

@@ -191,7 +191,24 @@ public static class CodexConductor
                     };
                     if (!string.IsNullOrWhiteSpace(spec.Effort)) turnParams["effort"] = spec.Effort;
                     if (!string.IsNullOrWhiteSpace(spec.Model)) turnParams["model"] = spec.Model;
-                    var turn = await session.CallAsync("turn/start", turnParams, startup.Token);
+                    startup.Token.ThrowIfCancellationRequested();
+                    var starting = session.CallAsync("turn/start", turnParams, CancellationToken.None);
+                    JsonNode turn;
+                    try { turn = await starting.WaitAsync(startup.Token); }
+                    catch (OperationCanceledException) when (stop.IsCancellationRequested)
+                    {
+                        // 이미 보낸 뒤의 중지: Codex는 턴을 시작했을 수 있다 — 턴 번호를 받아야 멈출 수 있으니 응답을 잠깐 기다린다 (그사이 온 요청은 거절)
+                        await session.DeclinePendingAsync();
+                        try { turn = await starting.WaitAsync(InterruptWait); }
+                        catch (Exception ex) when (ex is TimeoutException or CodexClosedException or CodexRpcException)
+                        {
+                            _ = starting.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                            // 오류 응답이면 받지 않은 것, 응답이 없으면 전달됐을 수 있는 것으로 본다 (스레드를 남긴다)
+                            var refused = ex is CodexRpcException;
+                            return new CodexTurnOutcome(new RunResult(false, true, "중지됨", session.LastAnswer, null, refused ? null : newThread, 0, 0, null) { NotStarted = refused },
+                                refused ? null : newThread, !refused, null);
+                        }
+                    }
                     turnId = (string?)turn["turn"]?["id"] ?? "";
                     thread = newThread;
                     delivered = true;

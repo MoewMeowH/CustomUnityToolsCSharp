@@ -46,6 +46,12 @@ public sealed class FakeAppServer : ICodexProcess
 
     /// <summary>답하지 않고 붙잡을 요청 — 받으면 <see cref="HeldSeen"/>이 완료된다.</summary>
     public HashSet<string> Hold { get; } = [];
+    private readonly ConcurrentDictionary<string, JsonNode> _heldIds = new();
+
+    /// <summary>붙잡아 둔 요청에 이제 기본 답을 보낸다.</summary>
+    public Task ReleaseAsync(string method) =>
+        SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = _heldIds[method].DeepClone(), ["result"] = Default(method, []) });
+
     public TaskCompletionSource HeldSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public bool Killed => _killed.IsCancellationRequested;
@@ -131,6 +137,7 @@ public sealed class FakeAppServer : ICodexProcess
             if (method == "initialize" && Silent) continue;
             if (Hold.Contains(method))
             {
+                _heldIds[method] = id;
                 HeldSeen.TrySetResult();
                 continue;
             }
