@@ -20,7 +20,9 @@ public sealed record BrowserView(bool Open, string? Url, string? Title, string? 
 public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>? findBrowser = null, Func<IReadOnlyCollection<int>>? blockedPorts = null)
     : IDisposable
 {
+    /// <summary>처음 화면 크기 — 띄울 때마다 이 크기로 시작한다. 띄운 뒤에는 <see cref="ResizeAsync"/>로 바꾼다.</summary>
     public const int Width = 1280, Height = 800;
+    public const int MinWidth = 320, MaxWidth = 1920, MinHeight = 400, MaxHeight = 1200;
     public const int ReadMaxChars = 8000;
     public const int TitleMaxChars = 200;
     private static readonly TimeSpan LoadWait = TimeSpan.FromSeconds(15);
@@ -141,7 +143,7 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
     public Task<string> ClickAsync(string roomId, double x, double y, CancellationToken ct) =>
         WithSession(roomId, ct, async s =>
         {
-            if (x is < 0 or > Width || y is < 0 or > Height) return $"[거절] 좌표는 화면({Width}×{Height}) 안이어야 합니다.";
+            if (x < 0 || x >= s.Width || y < 0 || y >= s.Height) return $"[거절] 좌표는 화면({s.Width}×{s.Height}) 안이어야 합니다.";
             foreach (var type in new[] { "mouseMoved", "mousePressed", "mouseReleased" })
                 await s.Cdp.CallAsync("Input.dispatchMouseEvent", new JsonObject { ["type"] = type, ["x"] = x, ["y"] = y, ["button"] = "left", ["clickCount"] = 1 }, ct);
             await Settle(ct);
@@ -174,17 +176,37 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
         WithSession(roomId, ct, async s =>
         {
             dy = Math.Clamp(dy, -5000, 5000);
-            await s.Cdp.CallAsync("Input.dispatchMouseEvent", new JsonObject { ["type"] = "mouseWheel", ["x"] = Width / 2, ["y"] = Height / 2, ["deltaX"] = 0, ["deltaY"] = dy }, ct);
+            await s.Cdp.CallAsync("Input.dispatchMouseEvent", new JsonObject { ["type"] = "mouseWheel", ["x"] = s.Width / 2, ["y"] = s.Height / 2, ["deltaX"] = 0, ["deltaY"] = dy }, ct);
             await Settle(ct);
             return $"스크롤: {dy}" + Where(s);
         });
 
-    /// <summary>지금 화면 PNG (뷰포트 {Width}×{Height}).</summary>
-    public Task<byte[]> ScreenshotAsync(string roomId, CancellationToken ct) =>
+    /// <summary>화면 크기를 바꾼다 — 페이지를 다시 열지 않아 누르던 상태가 남는다. 브라우저가 닫히면 처음 크기로 돌아간다.</summary>
+    public async Task<string> ResizeAsync(string roomId, int width, int height, CancellationToken ct)
+    {
+        if (width is < MinWidth or > MaxWidth || height is < MinHeight or > MaxHeight)
+            return $"[거절] 폭은 {MinWidth}~{MaxWidth}, 높이는 {MinHeight}~{MaxHeight}이어야 합니다.";
+        return await WithSession(roomId, ct, async s =>
+        {
+            await SetSize(s, width, height);
+            await Settle(ct);
+            return $"화면 크기: {width}×{height}" + Where(s);
+        });
+    }
+
+    private static async Task SetSize(Session s, int width, int height)
+    {
+        // 취소로 끊지 않는다 — 보낸 뒤 답 전에 끊으면 화면만 바뀌고 기억한 크기는 옛 값으로 남는다 (20초 제한은 CdpClient)
+        await s.Cdp.CallAsync("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = width, ["height"] = height, ["deviceScaleFactor"] = 1, ["mobile"] = false });
+        (s.Width, s.Height) = (width, height);
+    }
+
+    /// <summary>지금 화면 PNG와 그 크기.</summary>
+    public Task<(byte[] Png, int Width, int Height)> ScreenshotAsync(string roomId, CancellationToken ct) =>
         WithSession(roomId, ct, async s =>
         {
             var shot = await s.Cdp.CallAsync("Page.captureScreenshot", new JsonObject { ["format"] = "png" }, ct);
-            return Convert.FromBase64String((string)shot["data"]!);
+            return (Convert.FromBase64String((string)shot["data"]!), s.Width, s.Height);
         });
 
     /// <summary>보이는 글 + 누를 수 있는 것(링크 · 단추 · 입력칸)과 그 가운데 좌표 — 클릭 좌표를 고를 때.</summary>
@@ -203,9 +225,11 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
           let n = 0;
           for (const e of els) {
             const r = e.getBoundingClientRect();
-            if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+            // 화면에 보이는 부분만 — 걸친 것도 좌표가 화면 안이어야 누를 수 있다
+            const left = Math.max(r.left, 0), right = Math.min(r.right, innerWidth), top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight);
+            if (right - left < 2 || bottom - top < 2) continue;
             const label = (e.innerText || e.value || e.placeholder || e.getAttribute('aria-label') || e.title || e.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
-            out.push(`${e.tagName.toLowerCase()}${e.type ? '[' + e.type + ']' : ''} "${label}" (${Math.round(r.left + r.width / 2)},${Math.round(r.top + r.height / 2)})`);
+            out.push(`${e.tagName.toLowerCase()}${e.type ? '[' + e.type + ']' : ''} "${label}" (${Math.round((left + right) / 2)},${Math.round((top + bottom) / 2)})`);
             if (++n >= 60) break;
           }
           return out.join('\n');
@@ -307,9 +331,10 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
             await root.CallAsync("Browser.setDownloadBehavior", new JsonObject { ["behavior"] = "deny" }, ct);
             await root.CallAsync("Target.setDiscoverTargets", new JsonObject { ["discover"] = true }, ct);
             await cdp.CallAsync("Page.enable", ct: ct);
-            await cdp.CallAsync("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = Width, ["height"] = Height, ["deviceScaleFactor"] = 1, ["mobile"] = false }, ct);
+            await SetSize(session, Width, Height);
             await cdp.CallAsync("Fetch.enable", new JsonObject { ["patterns"] = new JsonArray(new JsonObject { ["urlPattern"] = "*", ["resourceType"] = "Document" }) }, ct);
-            await cdp.CallAsync("Page.startScreencast", new JsonObject { ["format"] = "jpeg", ["quality"] = 60, ["maxWidth"] = 960, ["maxHeight"] = 600 }, ct);
+            // 높이는 좁고 긴 화면이 줄어 흐려지지 않게 가장 큰 화면까지 — 처음 크기는 폭에 걸려 960×600이다
+            await cdp.CallAsync("Page.startScreencast", new JsonObject { ["format"] = "jpeg", ["quality"] = 60, ["maxWidth"] = 960, ["maxHeight"] = MaxHeight }, ct);
             session.Idle = new Timer(_ => OnIdle(session), null, IdleClose, Timeout.InfiniteTimeSpan);
             session.IdleAfter = IdleClose;
             lock (_gate)
@@ -529,6 +554,9 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
         public SemaphoreSlim Busy { get; } = new(1, 1);
         public Timer? Idle { get; set; }
         public TimeSpan IdleAfter { get; set; }
+        /// <summary>지금 화면 크기 — 띄울 때와 도구 차례(<see cref="Busy"/>) 안에서만 바꾸고 읽는다.</summary>
+        public int Width { get; set; }
+        public int Height { get; set; }
         public volatile string? Url;
         public volatile string? Title;
         public volatile string? Blocked;

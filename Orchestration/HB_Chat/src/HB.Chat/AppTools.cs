@@ -34,6 +34,7 @@ public static class AppTools
         new("browser_type", Commands: true, Card: false),
         new("browser_key", Commands: true, Card: false),
         new("browser_scroll", Commands: true, Card: false),
+        new("browser_resize", Commands: true, Card: false),
         new("browser_screenshot", Commands: true, Card: false),
         new("browser_read", Commands: true, Card: false),
         new("agy_run", Commands: true, Card: true), // 설정에서 켠 방만 (Hidden의 agy)

@@ -11,7 +11,7 @@ public sealed class AppToolsTests
 {
     private const string Head = "mcp__hb-chat__";
     private static readonly string[] Terminal =
-        ["terminal_list", "terminal_read", "terminal_stop", "browser_click", "browser_type", "browser_key", "browser_scroll", "browser_screenshot", "browser_read"];
+        ["terminal_list", "terminal_read", "terminal_stop", "browser_click", "browser_type", "browser_key", "browser_scroll", "browser_resize", "browser_screenshot", "browser_read"];
     private static readonly string[] Memory = ["room_search", "room_read", "room_memo_read", "room_memo_write"];
 
     private static RunSpec Spec(PermissionLevel level, bool agy) =>

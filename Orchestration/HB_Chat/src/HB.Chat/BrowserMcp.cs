@@ -22,13 +22,13 @@ public sealed class BrowserTools(AgentBrowser browser, RunTokens tokens, RoomSto
     private const string NotHere = "[거절] 명령 방 실행에서만 쓸 수 있습니다.";
 
     [McpServerTool(Name = "browser_open")]
-    [Description("지휘자 전용 브라우저(사용자 브라우저와 따로, 화면 1280×800)에서 주소를 연다. localhost는 바로, 다른 사이트는 사용자 승인 카드를 거친다. " +
+    [Description("지휘자 전용 브라우저(사용자 브라우저와 따로, 화면은 처음 1280×800)에서 주소를 연다. localhost는 바로, 다른 사이트는 사용자 승인 카드를 거친다. " +
                  "사용자는 곁칸 브라우저 탭에서 실시간으로 본다. 연 뒤에는 browser_screenshot · browser_read로 보고 browser_click 등으로 조작한다.")]
     public async Task<string> Open([Description("http · https 주소. 예: http://localhost:5173/")] string url, CancellationToken ct) =>
         CurrentRoom is not { } room ? NotHere : await Run(() => browser.OpenAsync(room.Id, url, ct));
 
     [McpServerTool(Name = "browser_click")]
-    [Description("화면 좌표(마지막 스크린샷 · browser_read 기준, 0~1280 × 0~800)를 왼쪽 클릭한다.")]
+    [Description("화면 좌표(마지막 스크린샷 · browser_read 기준, 지금 화면 크기 안)를 왼쪽 클릭한다. 화면이 처음 크기(1280×800)보다 크면 좌표는 browser_read에서 고른다.")]
     public async Task<string> Click([Description("x (픽셀)")] double x, [Description("y (픽셀)")] double y, CancellationToken ct) =>
         CurrentRoom is not { } room ? NotHere : await Run(() => browser.ClickAsync(room.Id, x, y, ct));
 
@@ -47,21 +47,27 @@ public sealed class BrowserTools(AgentBrowser browser, RunTokens tokens, RoomSto
     public async Task<string> Scroll([Description("굴릴 양 (예: 600)")] int dy, CancellationToken ct) =>
         CurrentRoom is not { } room ? NotHere : await Run(() => browser.ScrollAsync(room.Id, dy, ct));
 
+    [McpServerTool(Name = "browser_resize")]
+    [Description("화면 크기를 바꾼다 (폭 320~1920 · 높이 400~1200, 픽셀) — 폭에 따라 모양이 바뀌는 화면을 볼 때. 페이지를 다시 열지 않아 누르던 상태가 남는다. " +
+                 "브라우저가 닫히면(30분 안 쓰면) 다음에는 1280×800으로 시작한다.")]
+    public async Task<string> Resize([Description("폭 (예: 1000)")] int width, [Description("높이 (예: 800)")] int height, CancellationToken ct) =>
+        CurrentRoom is not { } room ? NotHere : await Run(() => browser.ResizeAsync(room.Id, width, height, ct));
+
     [McpServerTool(Name = "browser_screenshot")]
-    [Description("지금 화면을 그림으로 본다 (1280×800). 그림은 방 기록에도 남아 사용자가 나중에 볼 수 있다.")]
+    [Description("지금 화면을 그림으로 본다 (처음 1280×800, browser_resize로 바꾼다). 그림은 방 기록에도 남아 사용자가 나중에 볼 수 있다.")]
     public async Task<IEnumerable<ContentBlock>> Screenshot(CancellationToken ct)
     {
         if (CurrentRoom is not { } room) return [new TextContentBlock { Text = NotHere }];
         try
         {
-            var png = await browser.ScreenshotAsync(room.Id, ct);
+            var (png, width, height) = await browser.ScreenshotAsync(room.Id, ct);
             var view = browser.View(room.Id);
             // 방 기록에 그림으로 (결정 "기록에 그림으로 남김") — 기록 줄의 요약 칸에 파일 이름
             var name = browser.SaveShot(room.Id, png);
             hub.Log?.Write(room.Id, new ApprovalRequest(RoomNotes.BrowserShotTool, name, null), "스크린샷 — " + (view.Url ?? "빈 화면"));
             return
             [
-                new TextContentBlock { Text = $"[{view.Url ?? "빈 화면"} · {Untrusted}]" },
+                new TextContentBlock { Text = $"[{view.Url ?? "빈 화면"} · {width}×{height} · {Untrusted}]" },
                 ImageContentBlock.FromBytes(png, "image/png"),
             ];
         }
