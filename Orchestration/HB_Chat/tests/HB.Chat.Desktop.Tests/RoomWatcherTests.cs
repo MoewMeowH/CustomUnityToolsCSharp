@@ -33,10 +33,10 @@ public sealed class RoomWatcherTests
 
     private static HttpResponseMessage Rooms() => new(HttpStatusCode.OK) { Content = new StringContent(Ok) };
 
-    private static RoomWatcher Watch(FakeServer server, ConcurrentQueue<IReadOnlyList<RoomState>> got) =>
+    private static RoomWatcher Watch(FakeServer server, ConcurrentQueue<IReadOnlyList<RoomState>> got, int retryMs = 20) =>
         new(new Uri("http://localhost:1"), got.Enqueue, _ => { }, new SynchronizationContext(), _ => { }, server)
         {
-            Retries = [TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20)],
+            Retries = [.. Enumerable.Repeat(TimeSpan.FromMilliseconds(retryMs), 3)],
         };
 
     private static async Task Until(Func<bool> done)
@@ -71,13 +71,27 @@ public sealed class RoomWatcherTests
         using var watcher = Watch(server, got);
         watcher.Start();
         await server.Signal();
-        await Until(() => server.AlertCalls == 1);
+        await Until(() => server.RoomCalls == 4);
         await Task.Delay(150);
+        Assert.Equal(1, server.AlertCalls);
         Assert.Equal(4, server.RoomCalls); // 처음 + 세 번
         Assert.Empty(got);
 
         await server.Signal();
         await Until(() => !got.IsEmpty);
         Assert.Equal(5, server.RoomCalls);
+    }
+
+    [Fact]
+    public async Task RoomsKeepFailing_AlertsComeWithEachSignal()
+    {
+        var server = new FakeServer(_ => new(HttpStatusCode.InternalServerError));
+        using var watcher = Watch(server, new(), retryMs: 60_000);
+        watcher.Start();
+        for (var i = 1; i <= 3; i++)
+        {
+            await server.Signal();
+            await Until(() => server.AlertCalls == i); // 방 목록을 다시 받을 때까지 기다리지 않는다
+        }
     }
 }

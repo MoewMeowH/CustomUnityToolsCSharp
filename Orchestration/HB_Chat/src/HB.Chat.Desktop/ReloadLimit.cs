@@ -17,7 +17,6 @@ public sealed class ReloadLimit
         return true;
     }
 
-    /// <summary>페이지를 그리는 프로세스가 끝났거나 멈췄다. 그 밖(GPU · 보조 프로세스)은 엔진이 스스로 다시 띄우고 페이지는 살아 있어, 새로 고치면 쓰던 글만 잃는다.</summary>
-    public static bool BreaksPage(CoreWebView2ProcessFailedKind kind) => kind is CoreWebView2ProcessFailedKind.RenderProcessExited
-        or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive or CoreWebView2ProcessFailedKind.FrameRenderProcessExited;
+    /// <summary>페이지를 그리는 프로세스가 끝났다. 그 밖(페이지 안 틀 · GPU · 보조 프로세스 · 응답 없음)은 페이지가 살아 있어, 새로 고치면 쓰던 글만 잃는다.</summary>
+    public static bool BreaksPage(CoreWebView2ProcessFailedKind kind) => kind == CoreWebView2ProcessFailedKind.RenderProcessExited;
 }

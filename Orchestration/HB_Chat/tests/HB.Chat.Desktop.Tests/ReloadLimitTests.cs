@@ -19,10 +19,10 @@ public sealed class ReloadLimitTests
 
     [Theory]
     [InlineData(CoreWebView2ProcessFailedKind.RenderProcessExited, true)]
-    [InlineData(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive, true)]
-    [InlineData(CoreWebView2ProcessFailedKind.FrameRenderProcessExited, true)]
+    [InlineData(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive, false)]
+    [InlineData(CoreWebView2ProcessFailedKind.FrameRenderProcessExited, false)]
     [InlineData(CoreWebView2ProcessFailedKind.BrowserProcessExited, false)]
     [InlineData(CoreWebView2ProcessFailedKind.GpuProcessExited, false)]
     [InlineData(CoreWebView2ProcessFailedKind.UtilityProcessExited, false)]
-    public void BreaksPage_OnlyRenderProcesses(CoreWebView2ProcessFailedKind kind, bool breaks) => Assert.Equal(breaks, ReloadLimit.BreaksPage(kind));
+    public void BreaksPage_OnlyWhenPageIsGone(CoreWebView2ProcessFailedKind kind, bool breaks) => Assert.Equal(breaks, ReloadLimit.BreaksPage(kind));
 }

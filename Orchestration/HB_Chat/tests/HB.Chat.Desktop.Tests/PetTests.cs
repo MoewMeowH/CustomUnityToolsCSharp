@@ -95,6 +95,19 @@ public sealed class PetTests : IDisposable
     }
 
     [Fact]
+    public void Click_OpensRoomTheBubbleShows()
+    {
+        RoomState[] rooms = [R("a", "Busy"), R("b", "Approval"), R("c", "Approval")];
+        string? Room(string? viewing, params string[] dismissed) => PetMood.ClickRoom(rooms, viewing, dismissed.ToHashSet(), PetMood.Pick(rooms));
+
+        Assert.Equal("b", Room(null));
+        Assert.Equal("c", Room("b"));
+        Assert.Equal("c", Room(null, "b"));
+        Assert.Equal("b", Room(null, "b", "c")); // 말풍선이 없으면 따라가는 방
+        Assert.Null(PetMood.ClickRoom([], null, new HashSet<string>(), null));
+    }
+
+    [Fact]
     public void WaitingBubble_StaysAfterNotice_ClickClosesOnlyWhatIsShown()
     {
         Exception? error = null;
@@ -117,9 +130,21 @@ public sealed class PetTests : IDisposable
                 Assert.True(bubble.Visible);
 
                 bubble.Say(done, pet, false, 60_000);
-                bubble.Pressed(); // 잠깐 말을 누르면 그것만 닫힌다
+                bubble.PressDown(1); // 잠깐 말을 누르면 그것만 닫힌다
+                bubble.PressUp();
                 Assert.Equal((waiting, 0), (bubble.Saying, dismissed));
-                bubble.Pressed();
+                bubble.PressDown(2); // 두 번 누르기의 두 번째는 막 바뀌어 나온 기다림을 닫지 않는다
+                bubble.PressUp();
+                Assert.Equal((waiting, 0), (bubble.Saying, dismissed));
+
+                bubble.Say(done, pet, false, 200);
+                bubble.PressDown(1); // 누르고 있는 사이 바뀐 말도 닫지 않는다
+                Pump(() => bubble.Saying == waiting);
+                bubble.PressUp();
+                Assert.Equal(0, dismissed);
+
+                bubble.PressDown(1);
+                bubble.PressUp();
                 Assert.Equal(1, dismissed);
                 Pump(() => !bubble.Visible);
 

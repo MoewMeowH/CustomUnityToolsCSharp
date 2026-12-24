@@ -963,13 +963,21 @@ public sealed class MainForm : Form
         Close();
     }
 
+    private Process? _rebuild;
+
     /// <summary>새 콘솔의 배치가 `--exit`로 이 앱을 끄고 빌드한 뒤 다시 켠다. 도는 일이 있으면 그때 OnFormClosing이 묻는다.</summary>
     private void Rebuild(string batch, IReadOnlyList<string> args)
     {
+        if (_rebuild is { HasExited: false })
+        {
+            SetStatus("이미 다시 빌드하는 중입니다 — 열린 콘솔 창을 보세요"); // 배치가 둘 돌면 같은 폴더를 함께 빌드한다
+            return;
+        }
         Trace("다시 빌드하고 켜기");
         try
         {
-            using var _ = Process.Start(RebuildCommand.Create(batch, args, _settings));
+            _rebuild?.Dispose(); _rebuild = null;
+            _rebuild = Process.Start(RebuildCommand.Create(batch, args, _settings));
         }
         catch (Win32Exception ex)
         {

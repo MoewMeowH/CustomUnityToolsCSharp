@@ -77,13 +77,15 @@ rem A window app: only "start /wait" waits for it and passes its exit code on.
 if not exist "%DESK_EXE%" goto :wait_port
 echo [Info] 떠 있는 앱을 끄는 중... (도는 일이 있으면 앱이 묻습니다)
 start "" /wait "%DESK_EXE%" --exit %*
-if errorlevel 1 (
+rem A crash gives a negative code, which "if errorlevel 1" would take as success.
+if not "%errorlevel%"=="0" (
     echo [ERROR] 앱이 끝나지 않아 멈췄습니다.
     pause
     exit /b 1
 )
+rem Both ports: a server still closing would look "in use" and not be rebuilt.
 :wait_port
-powershell -NoProfile -Command "for ($i = 0; $i -lt 20 -and (Get-NetTCPConnection -State Listen -LocalPort %CHAT_PORT% -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }" >nul 2>nul
+powershell -NoProfile -Command "for ($i = 0; $i -lt 20 -and (Get-NetTCPConnection -State Listen -LocalPort %CHAT_PORT%,%DASH_PORT% -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }" >nul 2>nul
 goto :build
 
 rem %1 = port, %2 = project, %3 = name. Skips the build when something already listens on the port.

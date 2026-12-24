@@ -1,3 +1,5 @@
+using System.ComponentModel;
+
 namespace HB.Chat.Desktop;
 
 /// <summary>자동으로 다시 켜기의 횟수 · 간격: 2초 · 10초 · 30초 뒤, 10분 안에 3번까지. 켤 때마다 죽는 서버를 끝없이 켜지 않게.</summary>
@@ -34,7 +36,7 @@ public enum KeeperState
 }
 
 /// <summary>
-/// 서버 하나를 켜고 지켜본다: 앱이 띄운 서버가 뜻밖에 끝나면 <see cref="RestartBudget"/>만큼 다시 켜고, 안 되면 이유와 함께 멈춘다.
+/// 서버 하나를 켜고 지켜본다: 앱이 띄운 서버가 뜻밖에 끝나면 <see cref="RestartBudget"/>만큼 다시 켜고(켜지 못한 것도 한 번으로 센다), 안 되면 이유와 함께 멈춘다.
 /// 붙기만 한 서버(배치로 띄운 것)는 자동으로 켜지 않고 꺼진 것만 알린다. ct가 취소되면(앱을 끄는 중) 아무것도 하지 않는다.
 /// 한 스레드(UI)에서만 부른다 — 이벤트도 그 스레드로 온다.
 /// </summary>
@@ -128,7 +130,8 @@ public sealed class ServerKeeper(LocalServer server, DesktopJob job, HttpClient 
         {
             return; // 앱을 끄는 중
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
+            or Win32Exception or AggregateException) // 포트 목록 읽기 · 프로세스 끝내기 실패
         {
             error = "서버를 확인하지 못했습니다: " + ex.Message;
         }
@@ -136,7 +139,8 @@ public sealed class ServerKeeper(LocalServer server, DesktopJob job, HttpClient 
         if (error is not null)
         {
             log($"{Name} 서버를 켜지 못함: {error}");
-            Set(KeeperState.Down, error);
+            if (restarted) await RetryAsync(error, $"{error}\n{Tries} 다시 켜 봤지만 켜지지 않았습니다.");
+            else Set(KeeperState.Down, error);
             return;
         }
         if (restarted) log($"{Name} 서버를 다시 켬");
@@ -149,14 +153,23 @@ public sealed class ServerKeeper(LocalServer server, DesktopJob job, HttpClient 
         var code = await exited;
         if (ct.IsCancellationRequested) return;
         var text = $"서버가 꺼졌습니다 (종료 코드 {code})";
+        log($"{Name} {text}");
+        await RetryAsync(text, $"{text} — {Tries} 다시 켰는데 또 꺼졌습니다.\n로그: {server.LogPath}");
+    }
+
+    private static string Tries => $"{RestartBudget.Window.TotalMinutes:0}분 안에 {RestartBudget.Delays.Count}번";
+
+    /// <summary>횟수가 남았으면 기다렸다 다시 켜고, 다 썼으면 gaveUp을 보이며 멈춘다.</summary>
+    private async Task RetryAsync(string reason, string gaveUp)
+    {
         if (_budget.Next(DateTimeOffset.Now) is not { } delay)
         {
-            log($"{Name} {text} — 횟수를 넘겨 다시 켜지 않음");
-            Set(KeeperState.Down, $"{text} — {RestartBudget.Window.TotalMinutes:0}분 안에 {RestartBudget.Delays.Count}번 다시 켰는데 또 꺼졌습니다.\n로그: {server.LogPath}");
+            log($"{Name} 서버 — 횟수를 넘겨 다시 켜지 않음");
+            Set(KeeperState.Down, gaveUp);
             return;
         }
-        log($"{Name} {text} — {delay.TotalSeconds:0}초 뒤 다시 켬");
-        Set(KeeperState.Restarting, text + " — 다시 켜는 중…");
+        log($"{Name} 서버 — {delay.TotalSeconds:0}초 뒤 다시 켬");
+        Set(KeeperState.Restarting, reason + " — 다시 켜는 중…");
         try
         {
             await Delay(delay, ct);

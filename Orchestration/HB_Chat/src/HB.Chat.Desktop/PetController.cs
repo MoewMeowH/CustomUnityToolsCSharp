@@ -43,7 +43,7 @@ public sealed class PetController : IDisposable
     private DateTime _lastFailLog = DateTime.MinValue;
     private int _lastFailCode;
 
-    /// <summary>펫을 눌렀다 — 따라가는 방(없으면 null)과 펫 자리.</summary>
+    /// <summary>펫을 눌렀다 — 열 방(<see cref="PetMood.ClickRoom"/>, 없으면 null)과 펫 자리.</summary>
     public event Action<string?, Rectangle>? Clicked;
 
     /// <summary>"펫 보이기"가 바뀜 (트레이 메뉴 체크를 맞추라고).</summary>
@@ -63,7 +63,7 @@ public sealed class PetController : IDisposable
         _log = log;
         _settings = PetSettings.Load(_settingsPath);
 
-        _form.Clicked += () => Clicked?.Invoke(_room?.Id, _form.Bounds);
+        _form.Clicked += () => Clicked?.Invoke(PetMood.ClickRoom(_rooms, _viewing, _dismissed, _room), _form.Bounds);
         _form.Moved += () => Save(_settings with { X = _form.Left, Y = _form.Top });
         _form.Relocated += () => _bubble.Follow(_form.Bounds); // 끌기 중에도 말풍선이 따라온다 (실제 확인 2026-10-29)
         _bubble.StayDismissed += () =>
@@ -105,10 +105,10 @@ public sealed class PetController : IDisposable
         Layered.RaiseTopmost(_bubble);
     }
 
-    /// <summary>펫이 있는 모니터를 전체 화면 창이 덮으면 숨기고, 끝나면 되돌린다.</summary>
+    /// <summary>펫이 있는 모니터를 전체 화면 창이 덮으면 숨기고, 끝나면 되돌린다. 펫을 잡고 있는 동안은 미룬다 — 끌던 펫이 손에서 사라지지 않게.</summary>
     private void CheckFullScreen()
     {
-        if (_disposed || !_settings.Visible || _menu.Visible) return;
+        if (_disposed || !_settings.Visible || _menu.Visible || _form.Held) return;
         FindCovering();
         if (_covering is null == _form.Visible) return;
         if (_covering is null) ShowPet();

@@ -263,15 +263,29 @@ public sealed class PetBubble : Form
         Render();
     }
 
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left) PressDown(e.Clicks);
+    }
+
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button == MouseButtons.Left) Pressed();
+        if (e.Button == MouseButtons.Left) PressUp();
     }
 
-    /// <summary>눌러서 바로 닫기 — 잠깐 말이면 그것만 (가려져 있던 기다림은 못 본 것이라 이어서 보인다).</summary>
-    internal void Pressed()
+    private PetSaying? _pressedOn;
+
+    /// <summary>누른 말을 기억한다. 두 번 누르기의 두 번째는 첫 번째가 바꾼 말 위라 치지 않는다.</summary>
+    internal void PressDown(int clicks) => _pressedOn = clicks == 1 ? _saying : null;
+
+    /// <summary>누른 말을 바로 닫기 — 잠깐 말이면 그것만 (가려져 있던 기다림은 못 본 것이라 이어서 보인다). 누른 사이 말이 바뀌었으면 그대로 둔다.</summary>
+    internal void PressUp()
     {
+        var on = _pressedOn;
+        _pressedOn = null;
+        if (on is null || on != _saying) return;
         if (_hide.Enabled) EndNotice();
         else if (_stay is not null) StayDismissed?.Invoke();
     }

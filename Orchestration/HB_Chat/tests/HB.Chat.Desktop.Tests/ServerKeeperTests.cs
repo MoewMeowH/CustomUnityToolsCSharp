@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
 using HB.Chat.Desktop;
@@ -159,6 +160,41 @@ public sealed class ServerKeeperTests : IDisposable
         Assert.Contains("종료 코드 7", keeper.Error);
         Assert.Contains(server.LogPath, keeper.Error);
         Assert.Empty(_delays);
+    }
+
+    [Fact]
+    public async Task RestartFails_UsesRemainingTries_ThenStops()
+    {
+        var broken = false;
+        var server = Server(Stay, s => broken ? throw new Win32Exception(5) : Alive(s));
+        var keeper = Keeper(server);
+        await keeper.StartAsync();
+        broken = true;
+        Kill(server);
+        await Until(() => keeper.State == KeeperState.Down);
+        Assert.Equal(RestartBudget.Delays, _delays);
+        Assert.StartsWith("서버를 확인하지 못했습니다: ", keeper.Error);
+
+        broken = false;
+        await keeper.RestartAsync();
+        Assert.Equal((KeeperState.Up, null), (keeper.State, keeper.Error));
+    }
+
+    [Fact]
+    public async Task RestartFailsOnce_NextTryBringsItBack()
+    {
+        var broken = false;
+        var ready = new List<bool>();
+        var server = Server(Stay, s => broken && _delays.Count < 2 ? throw new Win32Exception(5) : Alive(s));
+        var keeper = Keeper(server);
+        keeper.Ready += ready.Add;
+        await keeper.StartAsync();
+        broken = true;
+        Kill(server);
+        await Until(() => ready.Count == 2);
+        Assert.Equal(KeeperState.Up, keeper.State);
+        Assert.Equal([TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10)], _delays);
+        Assert.True(ready[^1]);
     }
 
     [Fact]

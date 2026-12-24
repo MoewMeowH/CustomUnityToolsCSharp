@@ -91,25 +91,18 @@ public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> on
                 while (_dirty)
                 {
                     _dirty = false;
-                    for (var i = 0; !await FetchRoomsAsync(ct) && i < Retries.Count; i++)
+                    var got = await FetchRoomsAsync(ct);
+                    await FetchAlertsAsync(ct); // 방 목록을 다시 받기 전에 — 목록만 실패하는 동안에도 알림이 오게
+                    for (var i = 0; !got && i < Retries.Count; i++)
                     {
-                        // 기다리는 동안 새 신호 · hello가 오면 바로, 횟수도 처음부터
+                        // 기다리는 동안 새 신호 · hello가 오면 그 신호로 처음부터
                         if (await _wake.WaitAsync(Retries[i], ct))
                         {
                             await Task.Delay(Gather, ct);
-                            i = -1;
+                            _dirty = true;
+                            break;
                         }
-                        _dirty = false;
-                    }
-                    if (onAlerts is null) continue;
-                    try
-                    {
-                        var json = await _http.GetStringAsync(new Uri(chatUrl, "/api/limits/alerts"), ct);
-                        if (LimitNotices.Parse(json) is { } alerts && !ct.IsCancellationRequested) ui.Post(_ => onAlerts(alerts), null);
-                    }
-                    catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested)
-                    {
-                        // 옛 서버(404) · 끊김 — 다음 신호 때 다시
+                        got = await FetchRoomsAsync(ct);
                     }
                 }
             }
@@ -133,6 +126,21 @@ public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> on
         catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             return false;
+        }
+    }
+
+    /// <summary>한도 알림을 한 번 받아 넘긴다.</summary>
+    private async Task FetchAlertsAsync(CancellationToken ct)
+    {
+        if (onAlerts is null) return;
+        try
+        {
+            var json = await _http.GetStringAsync(new Uri(chatUrl, "/api/limits/alerts"), ct);
+            if (LimitNotices.Parse(json) is { } alerts && !ct.IsCancellationRequested) ui.Post(_ => onAlerts(alerts), null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            // 옛 서버(404) · 끊김 — 다음 신호 때 다시
         }
     }
 

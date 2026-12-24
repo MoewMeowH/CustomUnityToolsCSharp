@@ -155,6 +155,10 @@ public static class PetMood
             : new(NoticeKind.Approval, first.IsQuestion ? "질문" : "승인 요청",
                 waiting.Count == 1 ? Cut(first.Title, 40) : $"{Cut(first.Title, 14)} 외 {waiting.Count - 1}개");
 
+    /// <summary>펫을 누르면 열 방: 기다림 말풍선이 가리키는 방, 없으면 따라가는 방.</summary>
+    public static string? ClickRoom(IReadOnlyList<RoomState> rooms, string? viewing, IReadOnlySet<string> dismissed, RoomState? following) =>
+        (WaitingRooms(rooms, viewing, dismissed).FirstOrDefault() ?? following)?.Id;
+
     /// <summary>눌러서 숨긴 방에서 기다림을 벗어난 것을 뺀다 — 다시 기다리면 또 뜨게.</summary>
     public static HashSet<string> StillDismissed(IReadOnlySet<string> dismissed, IReadOnlyList<RoomState> rooms) =>
         [.. rooms.Where(r => r.IsApproval && dismissed.Contains(r.Id)).Select(r => r.Id)];
