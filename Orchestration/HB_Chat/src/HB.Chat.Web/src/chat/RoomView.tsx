@@ -50,7 +50,9 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
 
   useEffect(() => {
     store.open();
-    store.onReturned = (prompt) => giveBack(room, prompt);
+    store.onReturned = (prompt, id) => {
+      if (giveBack(room, prompt) && id) post(room, "DropUnsent", { queued: id }).catch(() => { /* 목록에도 남는다 — 거기서 지울 수 있다 */ });
+    };
     void store.load().then(() => setReady(true));
     return () => store.close();
   }, [store, room]);
@@ -99,6 +101,10 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
     if (narrow) setDockOpen(false); // 좁으면 곁칸이 대화를 덮는다
     setSpot({ from: reveal, to });
   };
+  const openFind = () => {
+    if (narrow) setDockOpen(false); // 좁으면 곁칸이 띠를 덮는다
+    setFinding((n) => n + 1);
+  };
   const dockButton = useRef<HTMLButtonElement>(null);
   const closeDock = () => { setDockOpen(false); dockButton.current?.focus(); };
   const onEscape = useEffectEvent((e: KeyboardEvent) => {
@@ -111,7 +117,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
     if (e.code !== "KeyF" || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || gone || document.querySelector("dialog[open]")) return; // 한글 입력 중에도 되게 code로
     if (e.target instanceof Element && e.target.closest(".term-host, .find")) return; // 터미널 속 프로그램의 입력 · 띠에서 한 번 더 누르면 브라우저 찾기
     e.preventDefault();
-    if (!e.repeat) setFinding((n) => n + 1);
+    if (!e.repeat) openFind();
   });
   useEffect(() => {
     const key = (e: KeyboardEvent) => { onEscape(e); onFindKey(e); };
@@ -168,10 +174,10 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}>
         {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
           waiting={waiting.length} onShowCard={showCard} others={othersBadge}
-          onFind={() => setFinding((n) => n + 1)} dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />}
+          onFind={openFind} dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />}
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
-            {finding > 0 && <Find room={room} focus={finding} onGo={(to) => setSpot({ from: reveal, to })} onClose={closeFind} />}
+            {finding > 0 && <Find room={room} focus={finding} onGo={goTo} onClose={closeFind} />}
             <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile} onRun={openRun}>
               {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
               {notice && <div className="banner warn" role="status">{notice}</div>}

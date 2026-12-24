@@ -132,9 +132,45 @@ public sealed class RoomQueueTests : IDisposable
         Assert.Null(hub.SendUnsent(_room.Id, left[3].Id));
         Assert.StartsWith("총괄 방 글을 넘기지 않았습니다", (await Until(ch, e => e.Kind == "end")).Text);
         await Until(ch, e => e.Kind == "idle");
+        var back = Files.Read(_room.Id)!; // 막힌 글은 목록으로 돌아온다 — 입력칸으로는 가지 않으므로
+        Assert.Equal([(left[2].Text, false), (left[3].Text, true)], back.Select(m => (m.Text, m.FromLead)));
 
-        Assert.Null(hub.DropUnsent(_room.Id, left[2].Id));
+        foreach (var m in back) Assert.Null(hub.DropUnsent(_room.Id, m.Id));
         Assert.False(File.Exists(QueueFile)); // 남은 것이 없으면 파일도 없다
+    }
+
+    /// <summary>실행을 시작하지 못한 말은 목록과 파일에 남는다 (end의 Unsent). 시작한 말은 남지 않는다.</summary>
+    [Fact]
+    public async Task BlockedBeforeRun_StaysInListAndFile()
+    {
+        var room = _store.Create("없는폴더", PermissionLevel.Read, "opus", null);
+        var hub = Start();
+        var ch = hub.Subscribe(room.Id);
+        Assert.Null(hub.Send(room.Id, "막힌 말"));
+        var end = await Until(ch, e => e.Kind == "end");
+        Assert.Equal(("막힌 말", "막힌 말", null), (end.Prompt, Assert.Single(end.Unsent!).Text, end.Unsent![0].Unsure));
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(end.Unsent![0].Id, Assert.Single(Files.Read(room.Id)!).Id);
+        Assert.Equal(end.Unsent![0].Id, Assert.Single(UnsentOf(Start(), room.Id)).Id);
+
+        var ok = hub.Subscribe(_room.Id);
+        Assert.Null(hub.Send(_room.Id, "hello"));
+        Assert.Null((await Until(ok, e => e.Kind == "end")).Unsent);
+        await Until(ok, e => e.Kind == "idle");
+    }
+
+    /// <summary>뺀 말을 파일에서 지우지 못하면 "사라질 수 있다"가 아니라 "다시 보일 수 있다"고 알린다.</summary>
+    [Fact]
+    public async Task RemovingFails_SaysItMayComeBack()
+    {
+        var hub = await BusyHub();
+        var ch = hub.Subscribe(_room.Id);
+        Assert.True(ch.Reader.TryRead(out var now));
+        using (new FileStream(QueueFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Null(hub.CancelQueued(_room.Id, now.PendingItems![0].Id));
+            Assert.Contains("다시 보일 수 있습니다", (await Until(ch, e => e.Kind == "notice")).Text);
+        }
     }
 
     [Fact]
@@ -174,6 +210,9 @@ public sealed class RoomQueueTests : IDisposable
         File.WriteAllText(QueueFile, """{"version":99,"items":[]}""");
         var hub = Start();
         var ch = hub.Subscribe(_room.Id);
+        Assert.Contains("보내지 못한 말을 읽지 못했습니다", (await Until(ch, e => e.Kind == "notice")).Text);
+        Assert.Contains("읽지 못했습니다", hub.SendUnsent(_room.Id, "a1"));
+        Assert.Contains("읽지 못했습니다", hub.DropUnsent(_room.Id, "a1"));
         Assert.Null(hub.Send(_room.Id, "hello"));
         Assert.Contains("기다리는 말을 파일에 남기지 못했습니다", (await Until(ch, e => e.Kind == "notice")).Text);
         await Until(ch, e => e.Kind == "idle");

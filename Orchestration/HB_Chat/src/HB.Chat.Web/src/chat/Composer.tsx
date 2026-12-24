@@ -190,12 +190,12 @@ function StepsTray({ steps }: { steps: StepItem[] }) {
   );
 }
 
-/** 앱이 꺼지기 전에 보내지 못한 말: 하나씩 보내기 · 지우기. */
+/** 앱이 꺼졌거나 실행을 시작하지 못해 남은 말: 하나씩 보내기 · 지우기. */
 function Unsent({ room, items }: { room: string; items: QueuedMessage[] }) {
   const { busy, error, run } = useAction(room);
   return (
     <section className="unsent" aria-label="보내지 못한 말">
-      <div className="muted">보내지 못한 말 {items.length} — 앱이 꺼지기 전에 남은 말이에요. 저절로 보내지 않아요.</div>
+      <div className="muted">보내지 못한 말 {items.length} — 앱이 꺼졌거나 시작하지 못해 남은 말이에요. 저절로 보내지 않아요.</div>
       <ul>
         {items.map((q) => {
           const text = displayText(q.text);

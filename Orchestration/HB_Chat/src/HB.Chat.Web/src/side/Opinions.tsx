@@ -5,6 +5,7 @@ import type { Spot } from "../chat/Find";
 import { Avatar } from "../chat/Messages";
 import { shortTime } from "../shared/format";
 import { useRoomJson } from "../shared/useRoomJson";
+import { followDocLink } from "./docLinks";
 import type { TabProps } from "./Runs";
 
 const severe = ["critical", "major", "high"];
@@ -23,7 +24,7 @@ export function Opinions({ room, run, shown, refresh, onBack, onGo }: TabProps &
       {!data && !error && <p className="muted">받는 중…</p>}
       {data?.reason && <p className="muted">{data.reason}</p>}
       {data && (
-        <div className={data.answers.length > 1 ? "ops many" : "ops"}>
+        <div className={data.answers.length > 1 ? "ops many" : "ops"} onClick={(e) => followDocLink(e, "", () => {})}>
           {data.answers.map((a) => <Answer key={a.step} a={a} verdicts={data.verdicts} />)}
           <Judged data={data} onGo={onGo} />
         </div>

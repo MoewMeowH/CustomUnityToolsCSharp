@@ -13,6 +13,7 @@ export function Find({ room, focus, onGo, onClose }: { room: string; focus: numb
   const word = text.trim();
   const [found, setFound] = useState<{ word: string; json: FindJson } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const [at, setAt] = useState(-1);
   const box = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -32,7 +33,7 @@ export function Find({ room, focus, onGo, onClose }: { room: string; focus: numb
   });
   useEffect(() => {
     setAt(-1);
-    early.current = false;
+    unpaint();
     if (!word) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
@@ -40,13 +41,17 @@ export function Find({ room, focus, onGo, onClose }: { room: string; focus: numb
         (json) => arrived(json), (e: unknown) => { if (!abort.signal.aborted) setError(errorText(e)); });
     }, 250);
     return () => { clearTimeout(timer); abort.abort(); };
-  }, [room, word]);
+  }, [room, word, tries]);
   useEffect(() => { list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }); }, [at]);
 
   const json = found && found.word === word ? found.json : null;
   const hits = json?.hits ?? [];
   const step = (by: number) => {
-    if (!json) { early.current = !!word; return; }
+    if (!json) {
+      early.current = !!word;
+      if (error) { setError(null); setTries(tries + 1); } // 다시 찾기
+      return;
+    }
     if (hits.length) go(at < 0 ? (by > 0 ? 0 : hits.length - 1) : (at + by + hits.length) % hits.length, hits);
   };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -58,7 +63,7 @@ export function Find({ room, focus, onGo, onClose }: { room: string; focus: numb
   return (
     <div className="find" role="search" aria-label="이 방에서 찾기" onKeyDown={onKeyDown}>
       <div className="find-bar">
-        <input ref={box} className="field" type="text" aria-label="찾을 말" placeholder="이 방에서 찾기" maxLength={100} value={text} onChange={(e) => { setText(e.target.value); setError(null); }} />
+        <input ref={box} className="field" type="text" aria-label="찾을 말" placeholder="이 방에서 찾기" maxLength={100} value={text} onChange={(e) => { setText(e.target.value); setError(null); early.current = false; }} />
         <span className="find-count muted" role="status">{count}</span>
         <button type="button" className="btn" title="이전 (Shift+Enter) — 더 최근 말" aria-label="이전" disabled={!hits.length} onClick={() => step(-1)}><Icon name="chevronUp" /></button>
         <button type="button" className="btn" title="다음 (Enter) — 더 앞선 말" aria-label="다음" disabled={!hits.length} onClick={() => step(1)}><Icon name="chevronDown" /></button>

@@ -54,14 +54,16 @@ export const countUpload = (room: string, by: 1 | -1) => put(room, { uploading: 
 const sentKey = (text: string) => { const { body, files } = splitAttached(text); return [body.trim(), ...files].join("\n"); };
 export const rememberSent = (room: string, text: string, draft: Draft) => put(room, { sent: [...boxOf(room).sent, { key: sentKey(text), draft }].slice(-MaxSent) });
 
-/** 실행 전에 막혀 돌아온 말을 첨부 · 인용 · 외부 요청까지 되살린다. 이 탭이 보낸 것이고 (다른 탭까지 채우면 두 번 보낼 수 있다) 입력칸이 비었을 때만. */
-export function giveBack(room: string, prompt: string) {
+/** 실행 전에 막혀 돌아온 말을 첨부 · 인용 · 외부 요청까지 되살린다. 이 탭이 보낸 것이고 (다른 탭까지 채우면 두 번 보낼 수 있다) 입력칸이 비었을 때만. 되살렸으면 true. */
+export function giveBack(room: string, prompt: string): boolean {
   const { sent, draft } = boxOf(room);
   const key = sentKey(prompt);
   const mine = sent.find((s) => s.key === key || (s.draft.request && key.startsWith("[외부 요청]") && key.endsWith(s.key))); // 서버가 요청 줄을 앞에 붙인다
-  if (!mine) return;
+  if (!mine) return false;
   put(room, { sent: sent.filter((s) => s !== mine) });
-  if (!draft.text && !draft.quote && draft.attached.length === 0 && !draft.request) changeDraft(room, () => mine.draft);
+  if (draft.text || draft.quote || draft.attached.length > 0 || draft.request) return false;
+  changeDraft(room, () => mine.draft);
+  return true;
 }
 
 export const quoteBlock = (q: Quote) => `> ${q.who}${q.when ? ` (${q.when})` : ""}:\n${q.text.split("\n").map((l) => `> ${l}`).join("\n")}`;

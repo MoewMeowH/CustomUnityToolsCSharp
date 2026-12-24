@@ -181,7 +181,11 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         {
             await page.ResizeAsync(width, 900);
             await page.WaitForAsync($"innerWidth === {width}", $"{width}");
-            if (width is 1120) await ClickAsync(page, ".dock-btn"); // 좁은 구간에 들어서면 닫힌 채 시작한다
+            if (width is 1120) // 좁은 구간에 들어서면 닫힌 채 시작한다 — 닫히기 전에 누르면 여는 것이 아니라 닫는다
+            {
+                await page.WaitForAsync("document.querySelector('.dock-btn').getAttribute('aria-expanded') === 'false'", "저절로 닫힌 곁칸");
+                await ClickAsync(page, ".dock-btn");
+            }
             await page.WaitForAsync("document.querySelector('.op')?.offsetParent", $"{width} 비교 화면");
             await page.WaitForAsync($"{Tops} === {rows}", $"{width}: 답이 {rows}줄로 놓임");
             Assert.True(await page.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#panel-runs .scroll, .op')].every(e => e.scrollWidth <= e.clientWidth)"), $"{width}: 가로로 넘침");
@@ -204,6 +208,27 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('.run-start.hit')", "대화의 그 자리");
         await ClickAsync(page, "#panel-runs .btn", "← 목록");
         await page.WaitForAsync("document.querySelector('#panel-runs .rows .link')?.offsetParent && !document.querySelector('.dock-host.wide')", "목록");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>비교 화면 본문도 문서처럼: 코드 복사, 바깥 링크는 새 창, 목차는 그 답 안에서, 상대 경로는 넘어가지 않는다.</summary>
+    [ReactFact]
+    public async Task Opinions_BodyLinksAndCopy()
+    {
+        var room = app.Room("본문", ChatApp.User("리뷰해 줘", 0), ChatApp.Tool("mcp__hb-orchestration__run_mode", new System.Text.Json.Nodes.JsonObject { ["mode"] = "review_main" }, 1),
+            ChatLines.Result("t1", "runId: aa00000005\n### 1. 답", 50));
+        await ChatLines.RunRecordAsync(app, "aa00000005", "[안](#there) [옆](docs/a.md) [밖](https://example.com/)\n\n```cs\nvar x = 1;\n```\n\n## there", ChatApp.Base.AddSeconds(5));
+        await using var page = await OpenAsync(room, "runs");
+        await page.WaitForAsync("document.querySelector('#panel-runs .rows .link')", "실행 목록");
+        await ClickAsync(page, "#panel-runs .rows .link");
+        await page.WaitForAsync("document.querySelector('.op .copy')", "코드 복사 단추");
+        await page.EvalAsync("(() => { window.opened = []; window.open = (u) => { opened.push(u); }; navigator.clipboard.writeText = (t) => { window.copied = t; return Promise.resolve(); }; window.here = 1; })()");
+        await ClickAsync(page, ".op .copy");
+        Assert.Equal("var x = 1;", await page.EvalAsync<string>("(window.copied ?? '').trim()"));
+        foreach (var name in new[] { "안", "옆", "밖" }) await ClickAsync(page, ".op .body a", name);
+        await Task.Delay(300);
+        Assert.Equal("https://example.com/", await page.EvalAsync<string>("(window.opened ?? ['넘어감']).join()"));
+        Assert.True(await page.EvalAsync<bool>("window.here === 1 && location.pathname.startsWith('/Room/')"));
         page.AssertNoErrors();
     }
 

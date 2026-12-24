@@ -16,6 +16,8 @@ import type { ChatState, ChatStore, Kept } from "./store";
 const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300;
 const NotYet = "아직 진행 중인 답 안에 있어요. 답이 끝난 뒤 다시 누르세요.";
 
+const findSpot = (box: Element, to: Spot) => box.querySelector(to.key ? `[data-key="${to.key}"]` : `[data-line="${to.line}"]`);
+
 /** 대화 상태의 한 칸만 본다 — 글이 흐르는 동안 그 칸이 그대로면 다시 그리지 않는다. */
 export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
   return useSyncExternalStore(store.subscribe, () => pick(store.snapshot()));
@@ -98,7 +100,8 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     let gone = false;
     setMissed(null);
     const { line } = reveal;
-    const here = line == null ? Promise.resolve(true) : store.reach(line);
+    // 진행 칸에 이미 보이는 실행의 line은 아직 화면에 없는 다음 말의 줄이다
+    const here = line == null || (reveal.key && findSpot(inner.current!, reveal)) ? Promise.resolve(true) : store.reach(line);
     void here.then((ok) => {
       if (gone) return;
       if (ok) setTarget(reveal);
@@ -109,9 +112,11 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const hitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const showTarget = useEffectEvent(() => {
     if (!target) return;
-    const el = inner.current!.querySelector(target.key ? `[data-key="${target.key}"]` : `[data-line="${target.line}"]`);
+    const el = findSpot(inner.current!, target);
     if (!el) {
-      if (target.key) { setTarget(null); setMissed(NotYet); } // 방금 고른 답은 턴이 끝나야 말풍선이 된다
+      if (!target.key || (target.line != null && !s.items.some((m) => m.line === target.line))) return; // 받아 온 앞 쪽이 아직 그려지지 않았다 — 그린 뒤 다시 온다
+      setTarget(null); // 방금 고른 답은 턴이 끝나야 말풍선이 된다
+      setMissed(NotYet);
       return;
     }
     setTarget(null);

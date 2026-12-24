@@ -102,6 +102,7 @@ public sealed partial class RoomHub
             var chat = new CodexChatLog(() => o.DataFolder);
             if (chat.Append(room.SessionId, CodexChatLog.User, text) is { } logError)
                 return Refused(Blocked($"대화 기록을 쓰지 못했습니다: {logError}"));
+            lock (live.Gate) ClearRunning(live);
             if (room.RunStartedAt is not null) Notice(live, "앞 실행이 앱 종료로 끊겼습니다 — 그 턴의 답은 없거나 일부만 남았을 수 있습니다.");
             try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now }); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }

@@ -371,6 +371,25 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>시작하지 못한 말: 보낸 탭은 입력칸에 돌려받고 목록에서는 빠진다. 목록에서 보낸 것이 또 막히면 목록에 남는다.</summary>
+    [ReactFact]
+    public async Task Blocked_BackToInput_OrStaysInList()
+    {
+        var room = app.Store.Create("없는폴더", PermissionLevel.Read, "opus", "막힌 방");
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "막힌 말");
+        await page.WaitForAsync("document.querySelector('#text').value === '막힌 말' && document.querySelector('.msg.user.failed')", "입력칸으로", ChatPage.TurnWait);
+        await page.WaitForAsync(Count(".unsent li", 0), "목록에는 없음");
+
+        await TypeAsync(page, "#text", "");
+        app.Services.GetRequiredService<RoomHub>().Send(room.Id, "다른 곳의 말"); // 이 탭이 보낸 것이 아니다
+        await page.WaitForAsync("document.querySelector('.unsent li')?.textContent.includes('다른 곳의 말')", "목록에 남음", ChatPage.TurnWait);
+        await ClickAsync(page, ".unsent li button", "보내기");
+        await page.WaitForAsync("document.querySelectorAll('.msg.user.failed').length === 3 && document.querySelectorAll('.unsent li').length === 1", "또 막혀도 남음", ChatPage.TurnWait);
+        Assert.Equal("", await page.EvalAsync<string>("document.querySelector('#text').value"));
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task Queue_LongText_CutsTextNotButton()
     {
@@ -541,9 +560,18 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
     public async Task ExternalRun_ShownMidTurnThenOnceInPlace_AndLateRecord()
     {
         await ChatLines.RunRecordAsync(app, "0a1b2c3d4e", "live external reply", DateTimeOffset.UtcNow.AddSeconds(5));
-        await using var page = await OpenAsync(CommandRoom("외부"));
+        var room = CommandRoom("외부");
+        await using var page = await OpenAsync(room);
         await SendAsync(page, "runbubble");
         await page.WaitForAsync(Has(".feed-in > .msg.external .body", "live external reply"), "진행 칸의 외부 응답", ChatPage.TurnWait);
+        // 답하는 중에도 보이는 실행 줄로 간다 — 그 줄의 자리(다음 말)는 아직 화면에 없다
+        var said = JsonNode.Parse(ChatApp.Conductor("지나가는 말", 0))!;
+        said["timestamp"] = DateTimeOffset.UtcNow.AddSeconds(20).ToString("O"); // 위 호출 기록보다 뒤
+        File.AppendAllText(app.TranscriptPath(app.Store.Get(room.Id)!.SessionId), said.ToJsonString() + "\n");
+        await ClickAsync(page, ".feed-in > .run-start [data-run]");
+        await page.WaitForAsync("document.querySelector('.judged header .link')", "비교 화면");
+        await ClickAsync(page, ".judged header .link");
+        await page.WaitForAsync("document.querySelector('.feed-in > .run-start.hit') && !document.querySelector('.reach-fail')", "진행 칸의 실행 줄");
         await ClickAsync(page, ".acts .btn", "허용");
         await page.WaitForAsync(Has(".history .msg.external .body", "live external reply"), "기록의 외부 응답", ChatPage.TurnWait);
         await OverAsync(page);
@@ -709,6 +737,35 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('.find-count').textContent === '없어요'", "없음");
         await Key("Escape");
         await page.WaitForAsync("!document.querySelector('.find') && document.activeElement.id === 'text' && !CSS.highlights.has('find')", "닫고 입력칸으로");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>앞 쪽에 있는 질문 답(줄 번호 없음)까지 간다. 낱말을 바꾸면 앞 칠이 없어지고, 실패한 찾기는 Enter로 다시 한다. 좁은 창에서는 덮던 곁칸이 닫힌다.</summary>
+    [ReactFact]
+    public async Task Find_FarAnswer_ClearsPaint_RetriesAndUncovers()
+    {
+        var room = app.Room("먼 답",
+        [
+            ChatApp.User("q", 0), ChatLines.Ask("어느 색?", 1), ChatLines.Result("t1", "ok", 2, ChatLines.Answers("어느 색?", "보물 파랑")),
+            .. Enumerable.Range(3, 200).Select(i => i % 2 == 0 ? ChatApp.User($"물음 {i}", i) : ChatApp.Conductor($"답 {i}", i)),
+        ]);
+        await using var page = await OpenAsync(room);
+        await page.ResizeAsync(1000, 800);
+        await page.WaitForAsync("innerWidth === 1000 && document.querySelector('.dock-btn')", "좁은 창");
+        await ClickAsync(page, ".dock-btn");
+        await page.WaitForAsync("document.querySelector('.shade.dock')", "덮은 곁칸");
+        await CtrlFAsync(page);
+        await page.WaitForAsync("document.querySelector('.find .field') && !document.querySelector('.shade.dock')", "찾기 띠와 닫힌 곁칸");
+
+        Task Enter() => page.EvalAsync("document.querySelector('.find .field').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+        await page.EvalAsync("(() => { const real = fetch; window.fails = 1; window.fetch = (u, o) => String(u).includes('handler=FindJson') && fails-- > 0 ? Promise.reject(new TypeError('x')) : real(u, o); })()");
+        await TypeAsync(page, ".find .field", "보물");
+        await page.WaitForAsync("document.querySelector('.find .error-line')", "찾기 실패");
+        await Enter();
+        await page.WaitForAsync("document.querySelector('.find-count').textContent === '1 / 1' && document.querySelector('.hit')?.textContent.includes('보물 파랑') && CSS.highlights.has('find')", "다시 찾아 먼 답까지");
+        Assert.True(await page.EvalAsync<bool>("!document.querySelector('.reach-fail')"));
+        await TypeAsync(page, ".find .field", "물음 4");
+        await page.WaitForAsync("!CSS.highlights.has('find')", "앞 칠 없음");
         page.AssertNoErrors();
     }
 
