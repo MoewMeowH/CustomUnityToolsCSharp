@@ -19,15 +19,15 @@ export function Docs({ room, shown, refresh, open, onOpen, file, onFile }: TabPr
   return (
     <>
       <div className="scroll" hidden={open !== null || file !== null}>
-        {error && <p className="error-line" role="alert">문서 목록을 받지 못했습니다 — {error}</p>}
+        {error && <p className="error-line" role="alert">문서 목록을 받지 못했어요 — {error}</p>}
         {!data && !error && <p className="muted">받는 중…</p>}
-        {data && !data.hasWorkspace && <p className="muted">이 방에는 작업 폴더가 없습니다.</p>}
-        {data?.hasWorkspace && data.recent.length === 0 && <p className="muted">이 방 작업 폴더에 docs/plans · docs/worklog가 없습니다.</p>}
+        {data && !data.hasWorkspace && <p className="muted">이 방에는 작업 폴더가 없어요.</p>}
+        {data?.hasWorkspace && data.recent.length === 0 && <p className="muted">이 방 작업 폴더에 계획서(docs/plans) · 작업 로그(docs/worklog)가 없어요.</p>}
         {data && data.recent.length > 0 && (
           <>
             {(handled || data.roomFailed) && <h3 className="side-h">이 방에서 다룬 문서</h3>}
-            {data.roomFailed && <p className="muted">세션 기록을 읽지 못했습니다.</p>}
-            {handled?.length === 0 && <p className="muted">이 방에서 다룬 계획서 · 로그가 없습니다.</p>}
+            {data.roomFailed && <p className="muted">세션 기록을 읽지 못했어요.</p>}
+            {handled?.length === 0 && <p className="muted">이 방에서 다룬 계획서 · 로그가 없어요.</p>}
             {handled?.map((g) => <Group key={g.folder} g={g} named={handled.length > 1} onOpen={onOpen} />)}
             <details className="docs-folder" open={folderOpen}>
               <summary className="side-h" onClick={(e) => { e.preventDefault(); setFolder(!folderOpen); }}>작업 폴더 최근</summary>
@@ -88,7 +88,7 @@ function DocBody({ room, path, onOpen }: { room: string; path: string; onOpen: (
         <button type="button" className="btn" autoFocus onClick={() => onOpen(null)}>← 목록</button>
         <span className="path mono" title={path}><bdi>{path}</bdi></span>
       </div>
-      {error && <p className="error-line" role="alert">문서를 열지 못했습니다 — {error}. 작업 폴더 docs의 계획서 · 작업 로그만 열립니다.</p>}
+      {error && <p className="error-line" role="alert">문서를 열지 못했어요 — {error}. 작업 폴더 docs의 계획서 · 작업 로그만 열려요.</p>}
       {html === null && !error && <p className="muted">받는 중…</p>}
       {/* 서버가 SafeMarkdown으로 그린 HTML */}
       {html !== null && <div className="docs-body" onClick={(e) => followDocLink(e, path, onOpen)}><Html className="md body" html={html} /></div>}

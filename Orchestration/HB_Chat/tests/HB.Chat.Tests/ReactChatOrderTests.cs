@@ -170,7 +170,7 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         await using var page = await OpenAsync("...Array.from({ length: 120 }, (_, i) => say('conductor', 1 + i, `old ${i}`))");
         await page.EvalAsync("window.failing = 'before='");
         await page.EvalAsync("document.querySelector('.older').click()");
-        await page.WaitForAsync("document.querySelector('.older').textContent.includes('받지 못했습니다')", "실패 표시");
+        await page.WaitForAsync("document.querySelector('.older').textContent.includes('받지 못했어요')", "실패 표시");
         await page.EvalAsync("(() => { window.failing = null; window.rec = Array.from({ length: 60 }, (_, i) => say('conductor', 1 + i, `new ${i}`)); document.querySelector('.older').click(); })()");
         await page.WaitForAsync("[...document.querySelectorAll('.history .body')].some((b) => b.textContent === 'new 59')", "새 기록");
         await SettleAsync(page);

@@ -128,7 +128,7 @@ public sealed class ReactMessageToolsTests(ChatApp app, ChatBrowser browser) : I
         await Open("링크");
         await page.WaitForAsync("document.querySelector('.file-mark')?.style.getPropertyValue('--line') === '11'", "Markdown 링크의 줄");
         await Open("code/긴.cs:9999");
-        await page.WaitForAsync("document.querySelector('#panel-docs').textContent.includes('9999줄이 없습니다')", "없는 줄");
+        await page.WaitForAsync("document.querySelector('#panel-docs').textContent.includes('9999줄이 없어요')", "없는 줄");
 
         await Open("code/page.html");
         await page.WaitForAsync("document.querySelector('.file-code pre')?.textContent.startsWith('<img')", "HTML도 글로");

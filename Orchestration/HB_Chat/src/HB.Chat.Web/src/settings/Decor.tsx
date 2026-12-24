@@ -15,8 +15,8 @@ export function Decor({ active }: TabProps) {
     <>
       <Loading has error={error} onRetry={reload} />
       <Section title="스티커 팩" save={pack}>
-        <p className="muted note">스티커 폴더 아래 폴더 하나가 팩 하나입니다 (안의 그림 이름은 기본과 같게, 팩에 없는 그림은 기본 것으로). 폴더에 pack.json(<span className="mono">{'{"name": "보이는 이름"}'}</span>)을 두면 그 이름으로 보입니다. 방마다 다르게 하려면 방의 곁칸 → 정보.</p>
-        {data.packs.length === 0 ? <p className="muted note">팩 폴더가 없습니다 — 기본 그림만 씁니다.</p> : (
+        <p className="muted note">스티커 폴더 아래 폴더 하나가 팩 하나예요 (안의 그림 이름은 기본과 같게, 팩에 없는 그림은 기본 것으로). 폴더에 pack.json(<span className="mono">{'{"name": "보이는 이름"}'}</span>)을 두면 그 이름으로 보여요. 방마다 다르게 하려면 방의 곁칸 → 방 정보에서 골라요.</p>
+        {data.packs.length === 0 ? <p className="muted note">팩 폴더가 없어요 — 기본 그림만 써요.</p> : (
           <select className="field" name="pack" aria-label="전체 스티커 팩" value={data.pack} onChange={(e) => void saveShown(pack, setData, { pack: data.pack }, { pack: e.target.value }, "StickerPack", { pack: e.target.value })}>
             {data.packs.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
           </select>

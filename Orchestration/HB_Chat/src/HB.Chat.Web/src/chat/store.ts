@@ -178,7 +178,7 @@ export class ChatStore {
       if (!ok) unsavedTalk(live, after(items, this.talkLine)).forEach(keep);
       rest = afterTurn(live, ok, (key) => items.some((m) => m.key === key) || trailing.some((m) => m.key === key));
     } else {
-      rest = [item({ kind: "line", text: "말풍선을 다시 받지 못했습니다 — 새로고침하면 보입니다.", warn: true }), ...live];
+      rest = [item({ kind: "line", text: "말풍선을 다시 받지 못했어요 — 새로고침하면 보여요.", warn: true }), ...live];
     }
     if (!ok && ev.text) rest = [item({ kind: "line", text: ev.text, warn: true }), ...rest];
     if (!ok && ev.prompt) { // claude를 띄우기 전에 막힌 말

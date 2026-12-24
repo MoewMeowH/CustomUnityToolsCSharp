@@ -14,7 +14,7 @@ export function Info({ room, info: { data, error, setData, reload }, askRest }: 
   const patch: Patch = (saved) => setData((d) => d && { ...d, ...saved });
   return (
     <div className="scroll">
-      {error && <p className="error-line" role="alert">방 정보를 받지 못했습니다 — {error}</p>}
+      {error && <p className="error-line" role="alert">방 정보를 받지 못했어요 — {error}</p>}
       {!data && !error && <p className="muted">받는 중…</p>}
       {data && (
         <>
@@ -104,7 +104,7 @@ function Settings({ room, info, askRest, patch, onSaved }: { room: string; info:
       <LevelHelp level={info.levels.find((l) => l.value === level)} />
       <button type="submit" className="btn" disabled={busy || !changed}>설정 바꾸기</button>
       {error && <p className="error-line" role="alert">{error}</p>}
-      <p className="muted note">다음 말부터 적용됩니다. 명령 아래로 내리면 실행 중인 턴의 명령도 바로 거절되고, 앱 단계에서 내리면 지금 턴을 멈춥니다.</p>
+      <p className="muted note">다음 말부터 적용돼요. 명령 아래로 내리면 돌던 명령이 바로 거절되고, 앱에서 내리면 지금 턴이 멈춰요.</p>
     </form>
   );
 }
@@ -114,17 +114,17 @@ function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJso
   return (
     <dl className="facts">
       <Fact name="작업 폴더">{info.workspace} <span className="mono muted">{info.folder ?? "(허용 목록에 없음)"}</span></Fact>
-      {info.branch && <Fact name="워크트리" title={`원래 저장소와 시작 커밋: ${info.branchFrom}. git 밖 지시 · 설정은 실행 전에 원래 작업 폴더에서 복사`}><span className="mono">{info.branch}</span></Fact>}
+      {info.branch && <Fact name="워크트리" title={`시작: ${info.branchFrom} · git 밖 설정은 실행 전에 원래 폴더에서 복사해요`}><span className="mono">{info.branch}</span></Fact>}
       {info.codex ? (
         <>
-          <Fact name="Codex 대화" title="Codex 스레드 — 다음 말부터 이어 간다 (/clear는 새 방)"><span className="mono">{info.session ?? "첫 말 뒤에 생깁니다"}</span></Fact>
-          <Fact name="토큰" title="이 방 턴마다 Codex가 알려 준 모델 호출 몫의 합 (ChatGPT 구독 — 비용 대신)">입력 {tokens(info.inputTokens)} · 출력 {tokens(info.outputTokens)}</Fact>
+          <Fact name="Codex 대화" title="다음 말이 이어 갈 Codex 스레드 (/clear는 새 방)"><span className="mono">{info.session ?? "첫 말 뒤에 생겨요"}</span></Fact>
+          <Fact name="토큰" title="이 방 누적 토큰 (ChatGPT 구독이라 비용 대신)">입력 {tokens(info.inputTokens)} · 출력 {tokens(info.outputTokens)}</Fact>
         </>
       ) : (
         <>
-          <Fact name="세션" title="이 앱 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요"><span className="mono">{info.session}</span></Fact>
+          <Fact name="세션" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요"><span className="mono">{info.session}</span></Fact>
           <Fact name="컨텍스트">{info.contextTokens == null ? "—" : tokens(info.contextTokens)}{info.contextTokens != null && !!info.contextWindow && ` / ${tokens(info.contextWindow)}`}</Fact>
-          <Fact name="비용" title="claude가 알려 준 세션 누적 비용 (클라이언트 추정)">{info.costUsd == null ? "—" : `≈$${info.costUsd.toFixed(3)}`}</Fact>
+          <Fact name="비용" title="이 방 누적 예상 비용 (claude 추정)">{info.costUsd == null ? "—" : `≈$${info.costUsd.toFixed(3)}`}</Fact>
         </>
       )}
       <Fact name="만든 때">{longTime(info.createdAt)}</Fact>
@@ -135,8 +135,8 @@ function Facts({ room, info, patch, onSaved }: { room: string; info: RoomInfoJso
           {error && <p className="error-line" role="alert">{error}</p>}
         </Fact>
       )}
-      {info.allowsAgents && <Fact name="서브에이전트">{info.agents?.length ? info.agents.join(" · ") : "이 방이 한 번 돈 뒤에 보입니다"} <span className="muted">(이 방 권한 안에서만)</span></Fact>}
-      {!info.allowsAgents && !info.codex && info.level === "Command" && <Fact name="서브에이전트"><span className="muted">명령 방에서는 쓰지 않습니다 — 에이전트 정의가 명령 승인을 건너뛸 수 있어서 (읽기 방에서 쓰세요)</span></Fact>}
+      {info.allowsAgents && <Fact name="서브에이전트">{info.agents?.length ? info.agents.join(" · ") : "이 방이 한 번 돈 뒤에 보여요"} <span className="muted">(이 방 권한 안에서만)</span></Fact>}
+      {!info.allowsAgents && !info.codex && info.level === "Command" && <Fact name="서브에이전트"><span className="muted">명령 방에서는 쓰지 않아요 — 에이전트가 명령 승인을 건너뛸 수 있어서예요 (읽기 · 앱 방에서 써요).</span></Fact>}
       {info.dashboard && <Fact name="대시보드"><a href={info.dashboard} target="_blank" rel="noopener">채팅방 열기</a></Fact>}
     </dl>
   );

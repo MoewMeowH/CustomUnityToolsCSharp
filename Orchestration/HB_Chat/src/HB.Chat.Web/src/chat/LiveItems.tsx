@@ -50,7 +50,7 @@ export const Item = memo(function Item({ i, room, people }: { i: LiveItem; room:
     case "talk":
       return (
         <Bubble cls={`conductor${i.narration ? " narration" : ""}${i.unsaved ? " unsaved" : ""}`} who={people?.conductor ?? nobody("지휘자", "C")} note={
-          i.narration ? <NarrationNote /> : i.unsaved && <span className="detail" title="멈춘 턴의 글이라 세션 기록에 없습니다 — 새로 열면 사라집니다">기록에 없음</span>
+          i.narration ? <NarrationNote /> : i.unsaved && <span className="detail" title="멈춘 턴의 글이라 새로 열면 사라져요">기록에 없음</span>
         }>
           {i.chips.length > 0 && <div className="chips"><Chips chips={i.chips} /></div>}
           {i.text && <div className="body stream">{hideTags(i.text)}</div>}
@@ -115,8 +115,8 @@ export function BackgroundLine({ room, bg }: { room: string; bg: { count: number
   return (
     <div className="bg-wait" role="status">
       <span>
-        {bg.count ? `백그라운드 작업 ${bg.count}개가 돌고 있습니다 — 그동안 말을 보낼 수 있고, 끝나면 지휘자가 이어 답합니다` : "백그라운드 작업이 끝나 지휘자가 이어 답하는 중입니다"}
-        {` — ${clock(bg.until)}까지 안 끝나면 정리합니다`}
+        {bg.count ? `백그라운드 작업 ${bg.count}개가 돌고 있어요. 그동안 말을 보낼 수 있고, 끝나면 지휘자가 이어 답해요` : "백그라운드 작업이 끝나 지휘자가 이어 답하는 중이에요"}
+        {` — ${clock(bg.until)}까지 안 끝나면 정리해요`}
       </span>
       <button type="button" className="btn" disabled={busy} onClick={() => void run("WrapUp")}>지금 끝내기</button>
       {bg.tasks.map((t) => <BgTask key={t.id} room={room} t={t} />)}

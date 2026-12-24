@@ -21,7 +21,7 @@ export function Trash({ count, onPick, onRooms, go }: { count: number | undefine
     onRooms();
   };
   const remove = (ids: string[], ask: string) => {
-    if (!confirm(`${ask} 방 목록 · 첨부가 지워지고 되돌릴 수 없습니다 (세션 기록은 남습니다).`)) return;
+    if (!confirm(`${ask}\n방과 첨부가 지워지고 되돌릴 수 없어요. 세션 기록은 남아요.`)) return;
     void act("DeleteTrash", { ids }, () => setData((d) => d && { rooms: d.rooms.filter((r) => !ids.includes(r.id)) }));
   };
   const rooms = data?.rooms ?? [];
@@ -33,10 +33,10 @@ export function Trash({ count, onPick, onRooms, go }: { count: number | undefine
     <>
       {home.data && <StoreNotice data={home.data} />}
       {home.data && <Notices notices={home.data.notices} onChanged={home.reload} />}
-      <p className="muted">넣은 지 30일이 지나면 방 목록 · 첨부를 지웁니다. 세션 기록(대시보드에서 보이는 대화)은 남습니다.</p>
-      {(error ?? failed) && <p className="error-line" role="alert">{failed ?? `휴지통을 받지 못했습니다 — ${error}`}</p>}
+      <p className="muted">넣은 지 30일이 지나면 방과 첨부를 지워요. 세션 기록은 남아요.</p>
+      {(error ?? failed) && <p className="error-line" role="alert">{failed ?? `휴지통을 받지 못했어요 — ${error}`}</p>}
       {!data && !error && <p className="muted">받는 중…</p>}
-      {data && rooms.length === 0 && <p className="muted">비어 있습니다.</p>}
+      {data && rooms.length === 0 && <p className="muted">비어 있어요.</p>}
       {rooms.length > 0 && <p><button type="button" className="btn danger" disabled={busy} onClick={() => remove(rooms.map((r) => r.id), `휴지통의 방 ${rooms.length}개를 지금 지울까요?`)}>휴지통 비우기 ({rooms.length})</button></p>}
       <ul className="trash-list">
         {rooms.map((r) => (

@@ -232,7 +232,7 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         await Select(page, ".room-field:nth-of-type(2) select", "read");
         await page.WaitForAsync("!" + allowOff, "단계를 내리면 허용 켜짐");
         await page.EvalAsync("document.querySelectorAll('.room-fields input[type=checkbox]')[1].click()");
-        await page.WaitForAsync("document.querySelector('.room-fields').textContent.includes('커밋하지 않은 변경은 따라가지 않습니다')", "워크트리 안내");
+        await page.WaitForAsync("document.querySelector('.room-fields').textContent.includes('커밋하지 않은 변경은 따라가지 않아요')", "워크트리 안내");
         await Select(page, ".room-field:nth-of-type(4) select", "high");
         await Click(page, ".acts .btn", "허용");
         var input = await AllowedInput(events);

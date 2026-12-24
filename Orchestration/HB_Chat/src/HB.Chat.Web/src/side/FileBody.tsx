@@ -42,7 +42,7 @@ function Lines({ text, at }: { text: string; at: FileAt }) {
   useEffect(() => { mark.current?.scrollIntoView({ block: "center" }); }, [at, shown]); // 같은 줄을 다시 눌러도 그 줄로
   return (
     <>
-      {line !== null && shown === null && <p className="muted">{line}줄이 없습니다 — 지금은 {count.toLocaleString()}줄입니다.</p>}
+      {line !== null && shown === null && <p className="muted">{line}줄이 없어요 — 지금은 {count.toLocaleString()}줄이에요.</p>}
       <div className="file-text">
         <pre className="file-lines" aria-hidden="true">{Array.from({ length: count }, (_, i) => i + 1).join("\n")}</pre>
         <div className="file-code">

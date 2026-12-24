@@ -120,7 +120,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await KeyAsync(page, "[data-tab=steps]", "ArrowRight"); // 세로 줄이라 옆 화살표는 받지 않는다
         Assert.Equal("steps", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
         await ClickAsync(page, "[data-tab=runs]");
-        await page.WaitForAsync("document.querySelector('#panel-runs')?.textContent.includes('실행(run_mode)이 없습니다')", "외부 실행");
+        await page.WaitForAsync("document.querySelector('#panel-runs')?.textContent.includes('실행(run_mode)이 없어요')", "외부 실행");
         Assert.Equal("SideRunsJson", await page.EvalAsync<string>($"{Calls}.filter(h => ['SideRunsJson', 'AttachmentsJson', 'DocsJson', 'ChangesJson', 'ConnectionsJson'].includes(h)).join()"));
 
         // 닫고 다른 방을 열어도 닫힌 채 · 같은 탭
@@ -415,7 +415,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         var room = CommandRoom("브라우저");
         var conductor = app.Services.GetRequiredService<AgentBrowser>();
         await using var page = await OpenAsync(room, "browser");
-        await page.WaitForAsync("document.querySelector('.browser-state').textContent.includes('닫혀 있습니다')", "닫힘");
+        await page.WaitForAsync("document.querySelector('.browser-state').textContent.includes('닫혀 있어요')", "닫힘");
         try
         {
             await conductor.OpenAsync(room.Id, $"http://127.0.0.1:{port}/", default);

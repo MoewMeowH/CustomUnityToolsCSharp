@@ -17,7 +17,7 @@ export function SearchHits({ query, onPick }: { query: string; onPick: (id: stri
   }, [query]);
   return (
     <div className="rooms search-hits" role="region" aria-label="검색 결과">
-      {error && <p className="error-line" role="alert">찾지 못했습니다 — {error}</p>}
+      {error && <p className="error-line" role="alert">검색하지 못했어요 — {error}</p>}
       {!found && !error && <p className="muted">찾는 중…</p>}
       {found?.hits.map((h) => (
         <button key={`${h.roomId}:${h.line ?? ""}`} type="button" className="hit-row" onClick={() => onPick(h.roomId, h.line ?? undefined)}>
@@ -25,8 +25,8 @@ export function SearchHits({ query, onPick }: { query: string; onPick: (id: stri
           <span className="hit-text">{h.line == null ? <span className="badge">방 이름</span> : <b>{h.who}:</b>} {h.snippet}</span>
         </button>
       ))}
-      {found?.hits.length === 0 && <p className="muted">찾은 것이 없습니다.</p>}
-      {!!found && found.hits.length >= found.max && <p className="muted">최근 {found.max}개만 보입니다 — 검색어를 더 좁혀 보세요.</p>}
+      {found?.hits.length === 0 && <p className="muted">찾은 것이 없어요.</p>}
+      {!!found && found.hits.length >= found.max && <p className="muted">최근 {found.max}개만 보여요. 검색어를 더 좁혀 보세요.</p>}
     </div>
   );
 }

@@ -23,7 +23,7 @@ export function Limits({ limits }: { limits: LimitsJson | null }) {
   if (!limits) return null;
   return (
     <details className="limits">
-      <summary title="구독 사용량 한도 — 누르면 자세히">
+      <summary title="구독 사용량 · 눌러서 자세히 보기">
         {limits.sources.map((s) => (
           <span key={s.name} className={s.stale ? "limit-sum stale" : "limit-sum"}>
             <b>{s.name}</b> {s.missing ? <span className="muted">—</span> : s.summary.length === 0 ? "0%" : s.summary.map((w) => <span key={w.label} className={tone(w.level)}>{w.label} {w.text} </span>)}
@@ -39,7 +39,7 @@ export function Limits({ limits }: { limits: LimitsJson | null }) {
             {s.at && <p className="muted">받은 시각 {shortTime(s.at)}{s.stale && " (지난 값)"}{s.from && ` · ${s.from}`}</p>}
           </section>
         ))}
-        <p className="muted">Claude는 HB_Chat에서 Claude를 돌릴 때마다, Codex는 5분마다 계정에서, AGY는 agy를 띄워 둔 동안 갱신됩니다. 7일 창이 80 · 95%를 넘으면 한 번씩 알립니다.</p>
+        <p className="muted">Claude는 HB_Chat에서 돌릴 때마다, Codex는 5분마다, AGY는 agy를 띄워 둔 동안 새로 받아요. 7일 창이 80 · 95%를 넘으면 한 번씩 알려요.</p>
       </div>
     </details>
   );

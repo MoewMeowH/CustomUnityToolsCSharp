@@ -20,9 +20,9 @@ export function ModeCardView({ room, id, expires, m, onClose }: { room: string; 
       </details>
       {m.files.length > 0 && <div className="desc">보낼 파일: {m.files.slice(0, MaxFiles).join(", ")}{more > 0 && ` 외 ${more}개`}</div>}
       {m.images > 0 && <div className="desc">그림 {m.images}장</div>}
-      {m.followUp && <div className="desc">자료 보충 재질문 — 원래 단계의 에이전트 · 강도로 보냅니다.</div>}
+      {m.followUp && <div className="desc">자료 보충 재질문 — 원래 단계의 에이전트 · 강도로 보내요.</div>}
       {m.error && <div className="warn-line">{m.error}</div>}
-      {m.prefilled && <div className="desc">요청 창에서 고른 값으로 채웠습니다.</div>}
+      {m.prefilled && <div className="desc">요청 창에서 고른 값으로 채웠어요.</div>}
       {m.rows.length > 0 && <ModeRows choices={m} value={value} disabled={locked} onChange={setValue} />}
       <ErrorLine text={error} />
       <div className="acts">

@@ -392,7 +392,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await PickAsync(page, "[name=theme]", theme == "light" ? ProfileStore.ThemeDiscord : "light");
         await page.WaitForAsync($"document.querySelector('.set-box .error-line') && document.querySelector('[name=theme]').value === {Js(theme)}", "실패하면 앞 값으로");
         Assert.Equal("theme", await page.EvalAsync<string>("document.activeElement.name")); // 초점은 그대로
-        await page.WaitForAsync("[...document.querySelectorAll('#tab-general > .error-line')].some(e => e.textContent.includes('새로 받지 못했습니다'))", "옛 값이라는 알림");
+        await page.WaitForAsync("[...document.querySelectorAll('#tab-general > .error-line')].some(e => e.textContent.includes('새로 받지 못했어요'))", "옛 값이라는 알림");
         await page.EvalAsync("(() => { window.fetch = window.realFetch; window.confirm = (t) => { asked.push(t); return false; }; })()");
 
         await ClickAsync(page, "#tab-btn-work");

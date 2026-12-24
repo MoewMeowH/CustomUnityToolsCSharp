@@ -280,7 +280,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         second.AssertNoErrors();
     }
 
-    /// <summary>같은 승인 요청에서 두 화면의 글 · 단추가 같다 — 새 화면이 항목을 빠뜨리면 모르고 허용하게 된다.</summary>
+    /// <summary>같은 승인 요청에서 두 화면의 글 · 단추가 같다 (경고의 말투만 다름) — 새 화면이 항목을 빠뜨리면 모르고 허용하게 된다.</summary>
     [ReactTheory]
     [InlineData("""{"command":"git push","description":"Push it","timeout":5000}""", true)]
     [InlineData("""{"command":"npm run dev","run_in_background":true}""", true)]
@@ -296,7 +296,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await old.WaitForAsync("document.querySelector('.approval .acts')", "옛 카드");
         static string Read(string card, string command) => $"JSON.stringify([[...document.querySelectorAll('{card} {command}, {card} .desc, {card} .warn-line')], " +
             $"[...document.querySelectorAll('{card} .acts button')]].map(l => l.map(e => e.textContent.replace('지금 화면의 ', ''))))";
-        var expected = await old.EvalAsync<string>(Read(".approval", ".cmd"));
+        var expected = (await old.EvalAsync<string>(Read(".approval", ".cmd")))
+            .Replace("보이지 않습니다 — 거절만", "보이지 않아요. 거절만").Replace("할 수 있습니다.", "할 수 있어요.")
+            .Replace("계속 돕니다 — 대화", "계속 돌아요. 대화").Replace("먼저 정리할", "먼저 끝낼");
         Assert.Equal(expected, await page.EvalAsync<string>(Read(".approve-card", ".approve-cmd")));
         Assert.Equal(canAllow, expected.Contains("\"허용\""));
         await ClickAsync(page, ".acts .btn", "거절");
@@ -373,7 +375,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         var other = app.Room("다른 방");
         await using var page = await OpenAsync("0123456789ab");
         await page.WaitForAsync($"document.querySelector('[data-room=\"{other.Id}\"]')", "방 목록");
-        await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '없는 방' && document.querySelector('.feed').textContent.includes('방을 찾지 못했습니다')", "없는 방 안내");
+        await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '없는 방' && document.querySelector('.feed').textContent.includes('방을 찾지 못했어요')", "없는 방 안내");
         await page.WaitForAsync("!document.querySelector('.hdr-sub').textContent.includes('연결 끊김')", "끊김으로 보이지 않음");
         Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.dock-btn, .shade.dock')")); // 열 곁칸이 없다
         var late = app.Room("나중 방");

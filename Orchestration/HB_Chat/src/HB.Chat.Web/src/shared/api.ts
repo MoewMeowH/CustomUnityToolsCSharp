@@ -23,7 +23,7 @@ export class HttpError extends Error {
   }
 }
 
-export const errorText = (e: unknown) => (e instanceof HttpError ? e.message : "서버에 닿지 못했습니다 — 연결을 확인하세요.");
+export const errorText = (e: unknown) => (e instanceof HttpError ? e.message : "서버에 닿지 못했어요 — 연결을 확인하세요.");
 
 let token: Promise<string> | null = null;
 function getToken(): Promise<string> {

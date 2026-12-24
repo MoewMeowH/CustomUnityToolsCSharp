@@ -114,7 +114,7 @@ export function Dock({ room, open, narrow, refresh, live, peers, subs, onPick, a
 const stepMarks: Record<string, [ReactNode, string]> = { completed: [<Icon name="check" size={13} />, "끝남"], in_progress: ["▸", "하는 중"] };
 
 function Steps({ live }: { live: SideLive }) {
-  if (live.steps.length === 0) return <div className="scroll"><p className="muted">지휘자가 할 일 도구로 단계를 만들면 여기에 보입니다.</p></div>;
+  if (live.steps.length === 0) return <div className="scroll"><p className="muted">지휘자가 작업 단계를 만들면 여기에 보여요.</p></div>;
   return (
     <div className="scroll">
       <p className="muted">{live.steps.filter((s) => s.status === "completed").length} / {live.steps.length} 끝남</p>

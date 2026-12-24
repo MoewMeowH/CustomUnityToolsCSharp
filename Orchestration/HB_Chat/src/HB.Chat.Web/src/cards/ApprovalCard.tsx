@@ -34,14 +34,14 @@ function CommandCard({ room, a, onClose }: CardProps) {
     <Frame id={a.id} title={`승인 요청 · ${a.tool}${a.fromAgent ? " · 서브에이전트" : ""}`} expires={a.expiresAt}>
       <div className="approve-cmd" tabIndex={0}>{a.summary}</div>
       {a.description && <div className="desc">{fromApp ? "" : "Claude 설명: "}{a.description}</div>}
-      {a.outsideWrite && <div className="warn-line">작업 폴더 밖 파일 쓰기입니다 — 허용하면 위 경로의 파일이 만들어지거나 바뀝니다.</div>}
+      {a.outsideWrite && <div className="warn-line">작업 폴더 밖 파일 쓰기예요. 허용하면 위 경로의 파일이 만들어지거나 바뀌어요.</div>}
       {a.alwaysFolder && <div className="desc">'이 폴더 늘 허용' 대상: {a.alwaysFolder} (하위 폴더 포함 · 모든 앱 단계 방 · 설정 화면에서 뺌)</div>}
       {a.extra && <div className="approve-cmd" tabIndex={0}>{a.outsideWrite ? "쓸 내용: " : "추가 입력: "}{a.extra}</div>}
       {!!a.backgroundMinutes && (
-        <div className="warn-line">백그라운드: 답이 끝난 뒤에도 최대 {a.backgroundMinutes}분 계속 돕니다 — 대화 아래 '지금 끝내기'로 먼저 정리할 수 있습니다.</div>
+        <div className="warn-line">백그라운드: 답이 끝난 뒤에도 최대 {a.backgroundMinutes}분 계속 돌아요. 대화 아래 '지금 끝내기'로 먼저 끝낼 수 있어요.</div>
       )}
-      {a.risky ? <div className="warn-line">위험한 입력(dangerously · bypass)이 있어 거절만 할 수 있습니다.</div>
-        : a.truncated && <div className="warn-line">명령이나 입력이 너무 길어 끝까지 보이지 않습니다 — 거절만 할 수 있습니다.</div>}
+      {a.risky ? <div className="warn-line">위험한 입력(dangerously · bypass)이 있어 거절만 할 수 있어요.</div>
+        : a.truncated && <div className="warn-line">명령이나 입력이 너무 길어 끝까지 보이지 않아요. 거절만 할 수 있어요.</div>}
       <ErrorLine text={error} />
       <div className="acts">
         {!a.risky && !a.truncated && (
@@ -62,13 +62,13 @@ function PlanCard({ room, a, onClose }: CardProps) {
   return (
     <Frame id={a.id} title="계획 승인" expires={a.expiresAt}>
       <div className="plan-text" tabIndex={0}>{a.summary}</div>
-      {a.truncated && <div className="warn-line">계획이 길어 끝부분이 잘려 보입니다 — 지휘자는 전체 계획대로 진행합니다.</div>}
-      {a.extra && <div className="warn-line">보이지 않는 추가 입력({a.extra})은 빼고 승인합니다.</div>}
-      <div className="desc">승인하면 지휘자가 지금 바로 이 계획대로 진행합니다. 명령은 따로 명령 카드로 묻습니다.</div>
+      {a.truncated && <div className="warn-line">계획이 길어 끝부분이 잘려 보여요. 지휘자는 전체 계획대로 진행해요.</div>}
+      {a.extra && <div className="warn-line">보이지 않는 추가 입력({a.extra})은 빼고 승인해요.</div>}
+      <div className="desc">승인하면 바로 이 계획대로 진행해요. 명령은 따로 카드로 물어요.</div>
       <ErrorLine text={error} />
       <div className="acts">
         <button type="button" className="btn primary" disabled={locked} onClick={() => allow()}>승인하고 진행</button>
-        <DenyBox id={a.id} locked={locked} label="고쳐 달라고 거절" placeholder="고칠 점 (지휘자가 계획을 고쳐 다시 묻습니다)" onDeny={deny} />
+        <DenyBox id={a.id} locked={locked} label="고쳐 달라고 거절" placeholder="고칠 점 (지휘자가 계획을 고쳐 다시 물어요)" onDeny={deny} />
       </div>
     </Frame>
   );
