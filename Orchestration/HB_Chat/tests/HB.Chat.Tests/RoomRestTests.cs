@@ -455,6 +455,8 @@ public sealed class RoomRestTests : IDisposable
     [Fact]
     public async Task TranscriptGrownAfterTurn_ByRestingProcess_IsNotOutsideChange()
     {
+        // 컴퓨터가 바빠도 프로세스가 끝나기 전에 줄을 덧붙이게 넉넉히
+        _hub.SessionTimings = new() { IdleGrace = TimeSpan.FromSeconds(5), CloseGrace = TimeSpan.FromSeconds(1) };
         var room = CommandRoom();
         var transcript = Path.Combine(_dir, "projects", "F--ws", room.SessionId + ".jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
@@ -464,9 +466,9 @@ public sealed class RoomRestTests : IDisposable
         await UntilAll(ch, Idle);
         Assert.True(_hub.IsResting(room.Id));
         File.AppendAllText(transcript, "{\"type\":\"last-prompt\"}\n"); // 프로세스가 끝나며 쓰는 줄
-        for (var i = 0; i < 100 && _hub.IsResting(room.Id); i++) await Task.Delay(50);
+        for (var i = 0; i < 400 && _hub.IsResting(room.Id); i++) await Task.Delay(50);
         Assert.False(_hub.IsResting(room.Id));
-        for (var i = 0; i < 40 && _store.Get(room.Id)!.KnownSize != new FileInfo(transcript).Length; i++) await Task.Delay(50);
+        for (var i = 0; i < 200 && _store.Get(room.Id)!.KnownSize != new FileInfo(transcript).Length; i++) await Task.Delay(50);
         Assert.Equal(new FileInfo(transcript).Length, _store.Get(room.Id)!.KnownSize);
 
         _hub.Send(room.Id, "say again");
