@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace HB.Chat;
 
@@ -20,7 +21,7 @@ namespace HB.Chat;
 /// <param name="temps">임시 폴더 목록 (시험용, 비우면 <see cref="TempFolders"/>).</param>
 /// <param name="guarded">deny가 덮어야 하는 그 밖의 폴더 — 앱 · 저장소 · Claude 설정(<see cref="WorkspaceStore.GuardedFolders"/>) · Codex 홈 · 호출 기록.</param>
 /// <param name="runAgy">agy 프로세스 실행 (시험용, 비우면 <see cref="RunProcessAsync"/>).</param>
-public sealed class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPath = null, Func<string, Task<string?>>? askVersion = null, Func<string>? profile = null,
+public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPath = null, Func<string, Task<string?>>? askVersion = null, Func<string>? profile = null,
     Func<IReadOnlyList<string>>? temps = null, Func<IEnumerable<string>>? guarded = null, AgyRunner? runAgy = null)
 {
     public const string RequestFile = "request.md", OutputFile = "output.md", FilesFolder = "files";
@@ -601,16 +602,23 @@ public sealed class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPa
 
     /// <summary>
     /// 비밀이 든 것처럼 보이는 파일 이름: .env* · .mcp*.json(서버 env에 키) · *.local.json · appsettings.*.json · 키 · 인증서 ·
-    /// 확장자 없는 SSH 키 · 패키지 관리자 자격 증명 · credentials* · secrets.json. 지휘자가 고르는 경계라 이름만 본다.
+    /// 확장자 없는 SSH 키 · 패키지 관리자 · git 자격 증명 · credentials* · secrets.json, 그리고 이것들의 백업본(.bak · .old · .orig …). 지휘자가 고르는 경계라 이름만 본다.
     /// </summary>
     internal static bool LooksSecret(string name) =>
+        IsSecretName(name) || BackupRegex().Match(name) is { Success: true } backup && IsSecretName(name[..backup.Index]);
+
+    [GeneratedRegex(@"\.(?:bak|old|orig)(?![a-z])", RegexOptions.IgnoreCase)]
+    private static partial Regex BackupRegex();
+
+    private static bool IsSecretName(string name) =>
         name.StartsWith(".env", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".env", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith(".mcp", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".local.json", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("appsettings.", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
            && !name.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
         || new[] { ".pem", ".key", ".pfx", ".p12" }.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
-        || new[] { "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".npmrc", ".netrc", ".pypirc", "secrets.json" }.Contains(name, StringComparer.OrdinalIgnoreCase)
+        || new[] { "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".npmrc", ".netrc", ".pypirc", ".git-credentials", "secrets.json" }.Contains(name, StringComparer.OrdinalIgnoreCase)
         || name.StartsWith("credentials", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>폴더 안을 비운다 (폴더는 남김). 링크는 따라가지 않고 링크만 지운다.</summary>

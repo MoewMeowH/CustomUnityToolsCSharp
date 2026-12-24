@@ -50,6 +50,7 @@ public sealed class WorkspaceFilesTests : IDisposable
         Assert.Equal("run.bat", await FindAsync("run.bat"));
         Assert.Equal("-", await FindAsync("src"));
         Assert.Equal("-", await FindAsync("src/none.cs"));
+        Assert.Equal("-", await FindAsync("run.bat:３")); // 전각 숫자는 줄 번호가 아니다 (예외도 아니다)
     }
 
     [Fact]
@@ -76,11 +77,15 @@ public sealed class WorkspaceFilesTests : IDisposable
         Write(".env");
         Write("sub/server.pem");
         Write(".git/config");
+        Write(".ssh/config");
+        Write("sub/.codex/auth.json");
+        Write(".mcp.json.bak-20261020");
+        Write(".claude/commands/mode.md");
         var outside = Path.Combine(_root, "out");
         Run("cmd.exe", Ws, "/c", "mklink", "/J", Path.Combine(Ws, "link"), outside);
         Assert.True(File.Exists(Path.Combine(Ws, "link", "secret.txt"))); // junction은 정말 만들어졌다
         foreach (var bad in new[] { "../out/secret.txt", "sub/../../out/secret.txt", "link/secret.txt", Path.Combine(outside, "secret.txt"), "/a.txt", "a.txt.", "a.txt ::$DATA", "a.txt::$DATA",
-                     ".env", "sub/server.pem", ".git/config", ".GIT/config", "NUL.txt", @"\\?\" + Path.Combine(Ws, "a.txt"), new string('a', 5000) + ".txt" })
+                     ".env", "sub/server.pem", ".git/config", ".GIT/config", ".ssh/config", "sub/.codex/auth.json", ".mcp.json.bak-20261020", "NUL.txt", @"\\?\" + Path.Combine(Ws, "a.txt"), new string('a', 5000) + ".txt" })
         {
             Assert.Equal("-", await FindAsync(bad, "link/secret.txt", "../out/secret.txt", ".env", "sub/server.pem"));
             Assert.Null(WorkspaceFiles.Open(Ws, bad));
@@ -88,6 +93,7 @@ public sealed class WorkspaceFilesTests : IDisposable
         Assert.Equal("-", await FindAsync("secret.txt", "link/secret.txt"));
         Assert.Equal("-", await FindAsync("server.pem", "sub/server.pem"));
         Assert.NotNull(WorkspaceFiles.Open(Ws, "a.txt"));
+        Assert.NotNull(WorkspaceFiles.Open(Ws, ".claude/commands/mode.md")); // 규칙 문서는 연다
         Assert.Null(WorkspaceFiles.Open(null, "a.txt"));
     }
 
@@ -122,5 +128,36 @@ public sealed class WorkspaceFilesTests : IDisposable
         Assert.Equal([".gitignore", "new.cs", "sub/한글.cs"], (await git.FilesAsync(Ws))!.Order(StringComparer.Ordinal));
         Assert.Equal(["한글.cs"], (await git.FilesAsync(Path.Combine(Ws, "sub")))!); // 저장소 하위 폴더면 그 폴더 기준
         Assert.Null(await git.FilesAsync(_root));
+    }
+
+    /// <summary>파일 목록 · 변경 탭은 저절로 도니, 저장소 설정(core.fsmonitor)이 시키는 프로그램이 돌면 안 된다.</summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task Git_DoesNotRunProgramFromRepoConfig(bool bareShape)
+    {
+        var marker = Path.Combine(_root, "ran.txt");
+        Write("a.txt");
+        Write("../hook.sh", $"#!/bin/sh\necho ran >> '{marker.Replace('\\', '/')}'\nexit 1\n");
+        var hook = Path.Combine(_root, "hook.sh").Replace('\\', '/');
+        if (bareShape) // .git이라는 이름 없이 저장소 모양만 갖춘 폴더
+        {
+            Directory.CreateDirectory(Path.Combine(Ws, "objects"));
+            Directory.CreateDirectory(Path.Combine(Ws, "refs"));
+            Write("HEAD", "ref: refs/heads/main\n");
+            Write("config", $"[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = {hook}\n");
+        }
+        else
+        {
+            Run("git", Ws, "init", "-q");
+            Run("git", Ws, "config", "core.fsmonitor", hook);
+        }
+        Run("git", Ws, "ls-files", "-co");
+        Assert.True(File.Exists(marker)); // 막지 않으면 정말 돈다
+        File.Delete(marker);
+
+        var files = await new GitChanges().FilesAsync(Ws);
+        Assert.False(File.Exists(marker));
+        if (bareShape) Assert.Null(files);
+        else Assert.Equal(["a.txt"], files!);
     }
 }

@@ -5,7 +5,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// 대화 글에 적힌 파일 경로를 방 작업 폴더의 실제 파일로 찾고, 글로만 읽는다 (프로그램을 띄우지 않는다).
-/// 글은 믿을 수 없다 — 작업 폴더 밖 · 링크나 junction을 지나는 경로 · .git 안 · 비밀이 든 것처럼 보이는 이름은 없는 파일로 친다.
+/// 글은 믿을 수 없다 — 작업 폴더 밖 · 링크나 junction을 지나는 경로 · .git · .ssh · .codex 안 · 비밀이 든 것처럼 보이는 이름은 없는 파일로 친다.
 /// </summary>
 public static partial class WorkspaceFiles
 {
@@ -18,7 +18,7 @@ public static partial class WorkspaceFiles
     public sealed record Found(string Path, int? Line);
 
     /// <summary>끝의 :줄 · :줄:칸 · :줄-줄 · #L줄.</summary>
-    [GeneratedRegex(@"(?::(\d{1,7})(?:[:\-–]\d{1,7})?|#L(\d{1,7})(?:-L?\d{1,7})?)$")]
+    [GeneratedRegex(@"(?::([0-9]{1,7})(?:[:\-–][0-9]{1,7})?|#L([0-9]{1,7})(?:-L?[0-9]{1,7})?)$")]
     private static partial Regex LineRegex();
 
     /// <summary>
@@ -73,9 +73,12 @@ public static partial class WorkspaceFiles
     private static bool EndsWithPath(string file, string tail) =>
         file.EndsWith(tail, StringComparison.OrdinalIgnoreCase) && (file.Length == tail.Length || file[file.Length - tail.Length - 1] == '/');
 
+    /// <summary>안의 파일을 보이지 않는 폴더 (저장소 내부 · 로그인 정보).</summary>
+    private static readonly string[] HiddenFolders = [".git", ".ssh", ".codex"];
+
     /// <summary>화면에 내주어도 되는 파일이면 그 파일. 찾을 때와 열 때 모두 이것으로 본다.</summary>
     public static FileInfo? Open(string? workspace, string? rel) =>
-        Inside(workspace, rel) is { } file && !rel!.Split('/').Contains(".git", StringComparer.OrdinalIgnoreCase) && !AgyRelay.LooksSecret(file.Name) ? file : null;
+        Inside(workspace, rel) is { } file && !rel!.Split('/').Intersect(HiddenFolders, StringComparer.OrdinalIgnoreCase).Any() && !AgyRelay.LooksSecret(file.Name) ? file : null;
 
     /// <summary>
     /// 작업 폴더 기준 '/' 경로가 가리키는 있는 파일. 작업 폴더 밖 · 경로 중간의 링크나 junction · Windows가 다르게 읽는 이름이면 null.

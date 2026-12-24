@@ -169,6 +169,7 @@ public sealed class ReactMessageToolsTests(ChatApp app, ChatBrowser browser) : I
         foreach (var level in Enum.GetValues<PermissionLevel>())
         {
             Assert.Contains("```cmd 코드 블록", RoomRules.For(level));
+            Assert.Contains("인용(>)", RoomRules.For(level));
             Assert.Contains("```cmd 코드 블록", CodexRoomRules.For(level, terminal: true, memory: true, agy: false));
         }
     }

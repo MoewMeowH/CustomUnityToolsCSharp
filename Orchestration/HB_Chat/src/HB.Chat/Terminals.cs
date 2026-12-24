@@ -195,11 +195,15 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
         if (string.IsNullOrWhiteSpace(command)) return "명령이 비었습니다.";
         if (command.Length > MaxCommandChars) return $"명령은 {MaxCommandChars}자까지입니다.";
         if (command.IndexOfAny(['\r', '\n', '\0']) >= 0) return "명령에 줄바꿈을 넣을 수 없습니다 — 한 줄로 쓰세요 (여러 명령은 && 로 잇기).";
-        foreach (var ch in command)
-            if (char.IsControl(ch) || CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.Format)
-                return $"명령에 보이지 않는 제어 · 서식 문자(U+{(int)ch:X4})가 있습니다 — 카드에 보이는 글과 실행되는 글이 달라질 수 있어 받지 않습니다.";
+        foreach (var ch in command.EnumerateRunes()) // char로 보면 대리쌍으로 된 서식 문자를 놓친다
+            if (Rune.IsControl(ch) || Rune.GetUnicodeCategory(ch) == UnicodeCategory.Format || LooksBlank(ch.Value))
+                return $"명령에 보이지 않는 제어 · 서식 문자(U+{ch.Value:X4})가 있습니다 — 카드에 보이는 글과 실행되는 글이 달라질 수 있어 받지 않습니다.";
         return null;
     }
+
+    /// <summary>서식 문자로 분류되지 않지만 화면에 아무것도 안 보이는 글자: 한글 채움 · 점자 빈칸 · 결합 이음 · 변형 선택자 (그림 글자에 흔한 U+FE0F는 받는다).</summary>
+    private static bool LooksBlank(int c) =>
+        c is 0x115F or 0x1160 or 0x3164 or 0xFFA0 or 0x2800 or 0x034F or (>= 0xFE00 and <= 0xFE0E) or (>= 0xE0100 and <= 0xE01EF);
 
     // ---- 터미널 ----
 

@@ -490,11 +490,12 @@ public sealed class AgyTests : IDisposable
 
     [Theory]
     [InlineData(".env.local"), InlineData(".mcp.json"), InlineData(".mcp.local.json"), InlineData("appsettings.local.json"), InlineData("appsettings.Development.json"),
-     InlineData("id_ed25519"), InlineData(".npmrc"), InlineData("credentials.json"), InlineData("server.pfx")]
+     InlineData("id_ed25519"), InlineData(".npmrc"), InlineData("credentials.json"), InlineData("server.pfx"),
+     InlineData(".mcp.json.bak-20261020"), InlineData("server.pem.old"), InlineData("prod.env"), InlineData(".git-credentials")]
     public void LooksSecret_Blocks(string name) => Assert.True(AgyRelay.LooksSecret(name));
 
     [Theory]
-    [InlineData("appsettings.json"), InlineData("TerminalProcess.cs"), InlineData("README.md"), InlineData("id_rsa.pub.txt")]
+    [InlineData("appsettings.json"), InlineData("TerminalProcess.cs"), InlineData("README.md"), InlineData("id_rsa.pub.txt"), InlineData("notes.bak"), InlineData("Environment.cs")]
     public void LooksSecret_Allows(string name) => Assert.False(AgyRelay.LooksSecret(name));
 
     [Fact]
