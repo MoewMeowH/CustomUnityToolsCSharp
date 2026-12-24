@@ -7,7 +7,7 @@ namespace HB.Chat;
 
 /// <summary>
 /// 방 메모: 지휘자가 이 방에서 이어 갈 것(결정 · 기다리는 일)을 적는 한 장. 데이터 폴더 room-memo/&lt;방 ID&gt;.md.
-/// 방을 완전히 지울 때 같이 지운다 (<see cref="Trash"/>) — 휴지통에 있는 동안은 남긴다.
+/// 방을 완전히 지울 때 같이 지운다 (<see cref="RoomFiles"/>) — 휴지통에 있는 동안은 남긴다.
 /// </summary>
 public sealed class RoomMemos(Func<string> dataFolder)
 {
@@ -55,16 +55,6 @@ public sealed class RoomMemos(Func<string> dataFolder)
             {
                 return $"저장하지 못했습니다: {ex.Message}";
             }
-        }
-    }
-
-    /// <summary>방을 완전히 지울 때. 못 지우면 둔다.</summary>
-    public void Delete(string roomId)
-    {
-        if (PathOf(roomId) is not { } path) return;
-        lock (_gate)
-        {
-            try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 

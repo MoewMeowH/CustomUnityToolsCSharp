@@ -9,7 +9,7 @@ namespace HB.Chat.Pages;
 /// ?handler=RoomList: 앱 전체 알림을 받은 화면이 목록 부분만 다시 받는다.
 /// </summary>
 public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options, CodexSettings codexSettings, UsageLimits limits,
-    WorktreeService worktrees) : PageModel
+    WorktreeService worktrees, RoomRemover remover) : PageModel
 {
     /// <summary>Codex 모델 목록 (이 계정 — ~/.codex/models_cache.json). 비면 "Codex 기본"만.</summary>
     public IReadOnlyList<CodexModels.Model> CodexModelList => CodexModels.Available();
@@ -111,11 +111,7 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
         if (targets.Length == 0 || !targets.All(RoomStore.IsRoomId)) return NotFound();
         try
         {
-            foreach (var removed in Trash.DeleteNow(store, options.Value.DataFolder, targets, worktrees))
-            {
-                hub.ForgetCommands(removed);
-                hub.Touch(removed);
-            }
+            remover.DeleteNow(targets);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {

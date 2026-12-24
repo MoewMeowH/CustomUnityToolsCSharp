@@ -149,16 +149,6 @@ public sealed class DiffComments(Func<string> dataFolder)
         }
     }
 
-    /// <summary>방을 완전히 지울 때. 못 지우면 둔다.</summary>
-    public void Delete(string roomId)
-    {
-        if (PathOf(roomId) is not { } file) return;
-        lock (_gate)
-        {
-            try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-    }
-
     /// <summary>저장된 코멘트 (빈 · 모양이 깨진 항목은 뺌). 파일을 읽지 못하면 빈 목록과 오류 문구 — 그때 덮어쓰면 남은 코멘트를 잃는다.</summary>
     private (IReadOnlyList<DiffComment> List, string? Unreadable) Load(string roomId)
     {

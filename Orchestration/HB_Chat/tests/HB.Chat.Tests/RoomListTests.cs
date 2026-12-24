@@ -352,6 +352,48 @@ public sealed class RoomListTests : IDisposable
         Assert.Equal([alive.Id, late.Id], new RoomStore(Path.Combine(data, "rooms.json")).All().Select(r => r.Id));
     }
 
+    /// <summary>방에 딸릴 수 있는 것을 모두 만들고 그 자리들을 준다 (데이터 폴더 기준).</summary>
+    internal static IReadOnlyList<string> WriteRoomFiles(string data, Room room)
+    {
+        string[] folders = ["attachments", "browser", "browser-shots"];
+        string[] files =
+        [
+            $"room-edits/{room.Id}.json", $"room-memo/{room.Id}.md", $"diff-comments/{room.Id}.json", $"work-approvals/{room.Id}.json",
+            $"codex-chat/{room.SessionId}.jsonl", $"mcp-room-{room.Id}.json", $"mcp-terminal-{room.Id}.json",
+        ];
+        string[] all = [.. folders.Select(f => $"{f}/{room.Id}/x.txt"), .. files];
+        foreach (var file in all)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(data, file))!);
+            File.WriteAllText(Path.Combine(data, file), "x");
+        }
+        return [.. folders.Select(f => Path.Combine(data, f, room.Id)), .. files.Select(f => Path.Combine(data, f))];
+    }
+
+    [Fact]
+    public void Trash_BothWays_RemoveEveryRoomFile_AndNothingElse()
+    {
+        var data = Path.Combine(_dir, "data");
+        var store = new RoomStore(Path.Combine(data, "rooms.json"));
+        Room New() => store.Create("ws", PermissionLevel.Read, "haiku", null, shape: r => r with { Engine = RoomEngines.Codex });
+        Room now = New(), old = New(), alive = New();
+        var files = new[] { now, old, alive }.ToDictionary(r => r.Id, r => WriteRoomFiles(data, r));
+        store.Update(now.Id, r => r with { DeletedAt = DateTimeOffset.Now });
+        store.Update(old.Id, r => r with { DeletedAt = DateTimeOffset.Now.AddDays(-31) });
+
+        var released = new List<string>();
+        void Release(Room r)
+        {
+            Assert.True(Path.Exists(files[r.Id][0])); // 파일을 지우기 전에 놓는다
+            released.Add(r.SessionId);
+        }
+        Assert.Equal([old.Id], Trash.Purge(store, data, DateTimeOffset.Now, release: Release));
+        Assert.Equal([now.Id], Trash.DeleteNow(store, data, [now.Id, alive.Id], release: Release));
+        Assert.Equal([old.SessionId, now.SessionId], released);
+        Assert.All([.. files[old.Id], .. files[now.Id]], f => Assert.False(Path.Exists(f), f));
+        Assert.All(files[alive.Id], f => Assert.True(Path.Exists(f), f));
+    }
+
     [Fact]
     public void Export_Markdown_AndFileName()
     {

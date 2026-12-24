@@ -79,6 +79,7 @@ builder.Services.AddSingleton(sp => new WorktreeStateStore(sp.GetRequiredService
 builder.Services.AddSingleton(sp => new WorktreeOverlay(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 builder.Services.AddSingleton(_ => new WorktreeGit());
 builder.Services.AddSingleton<WorktreeService>();
+builder.Services.AddSingleton<RoomRemover>();
 builder.Services.AddHostedService<WorktreeCleanupWorker>();
 // 지시 상용구 (입력칸 ';' 목록, 설정 화면에서 고침)
 builder.Services.AddSingleton(sp => new Snippets(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
@@ -218,18 +219,9 @@ void PurgeTrash()
 {
     try
     {
-        var removed = Trash.Purge(app.Services.GetRequiredService<RoomStore>(),
-            app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, DateTimeOffset.Now,
-            app.Services.GetRequiredService<WorktreeService>()); // 마지막 방이 지워진 워크트리는 정리 대기로 (정리는 백그라운드)
-        // 지운 방의 터미널 목록(끝난 것의 버퍼 포함)도 버린다
-        foreach (var id in removed)
-        {
-            app.Services.GetRequiredService<Terminals>().Forget(id);
-            app.Services.GetRequiredService<AgentBrowser>().Close(id, "방 삭제");
-            app.Services.GetRequiredService<RoomEdits>().Forget(id);
-        }
+        var removed = app.Services.GetRequiredService<RoomRemover>().Purge(DateTimeOffset.Now);
         if (removed.Count > 0)
-            app.Logger.LogWarning("휴지통에서 30일 지난 방 {Count}개를 지웠습니다 (방 색인 · 첨부, 세션 기록은 남김): {Ids}", removed.Count, string.Join(", ", removed));
+            app.Logger.LogWarning("휴지통에서 30일 지난 방 {Count}개를 지웠습니다 (방 색인 · 딸린 파일, 세션 기록은 남김): {Ids}", removed.Count, string.Join(", ", removed));
     }
     catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
     {

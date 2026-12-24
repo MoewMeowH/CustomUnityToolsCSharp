@@ -21,6 +21,13 @@ public sealed class ChatTranscripts(Func<string> projectsRoot, Func<string>? dat
     private readonly ConcurrentDictionary<string, string> _paths = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Entry> _cache = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>지운 방의 읽어 둔 기록을 버린다.</summary>
+    public void Forget(string sessionId)
+    {
+        _paths.TryRemove(sessionId, out _);
+        _cache.TryRemove(sessionId, out _);
+    }
+
     /// <summary>세션 기록 파일. 아직 없으면(첫 말 전) null.</summary>
     public string? Find(string sessionId)
     {

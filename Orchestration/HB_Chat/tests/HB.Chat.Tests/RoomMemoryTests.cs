@@ -205,7 +205,6 @@ public sealed class RoomMemoryTests : IDisposable
     {
         Assert.NotNull(_memos.Write("../x", "글"));
         Assert.Null(_memos.Read("../x"));
-        _memos.Delete("../x");
         Assert.False(Directory.Exists(Path.Combine(_data, "room-memo")));
     }
 
