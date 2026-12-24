@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace HB.Chat;
 
 /// <summary>실행 설정 한 자리: 방 · 앱 설정에서 정해지는 실행 값을 한 번 계산해 규칙 재료 · CLI 인자 · 이어 쓰기 열쇠가 같은 값을 쓴다.</summary>
@@ -21,11 +24,20 @@ public sealed partial class RoomHub
         public required PermissionLevel Level { get; init; }
         public required string Workspace { get; init; }
         public required string? UnityProject { get; init; }
+
+        /// <summary>연결한 Unity 프로젝트의 경로 — 이름이 같아도 설정에서 경로를 바꾸면 다른 에디터에 붙는다. 명령 이상 단계에서만.</summary>
+        public required string? UnityPath { get; init; }
         public required IReadOnlyList<string> McpOff { get; init; }
         public required IReadOnlyList<string> McpExtra { get; init; }
 
         /// <summary>모든 방 기본 켬 앱 서버.</summary>
         public required IReadOnlyList<string> AlwaysOn { get; init; }
+
+        /// <summary>이 방이 쓰는 앱 서버의 내용 지문 (이름=지문) — 설정에서 주소 · 명령을 바꾸면 새로 붙게. 값에 키가 있을 수 있어 지문만 둔다.</summary>
+        public required IReadOnlyList<string> AppServers { get; init; }
+
+        /// <summary>agy 켬 — 명령 이상 단계에서만. 카나리 통과 여부는 넣지 않는다 (여러 파일을 읽어 정하는 값이라 잠깐 실패해도 작업이 끝난다).</summary>
+        public required bool Agy { get; init; }
         public required bool AskRunMode { get; init; }
 
         /// <summary>Chrome · 다른 세션과 대화 · 폴더 밖 쓰기 묻기 — 앱 단계에서만 켜진다.</summary>
@@ -52,6 +64,7 @@ public sealed partial class RoomHub
         public string Key => string.Join("\n",
             SessionId, Level, Workspace, UnityProject ?? "",
             string.Join(",", McpOff), string.Join(",", McpExtra), string.Join(",", AlwaysOn),
+            UnityPath ?? "", string.Join(",", AppServers), Agy,
             AskRunMode, Chrome, Peers, AskWrites, SubagentEffort ?? "",
             HasAttachFolder, string.Join(",", AttachFrom),
             string.Join(",", ProtectedWorkspaces),
@@ -63,15 +76,22 @@ public sealed partial class RoomHub
     {
         var o = options.Value;
         var app = room.Level == PermissionLevel.App;
+        var commands = ClaudeArgs.RunsCommands(room.Level);
+        var alwaysOn = o.AppMcp?.AlwaysOn() ?? [];
         return new()
         {
             SessionId = room.SessionId,
             Level = room.Level,
             Workspace = room.Workspace,
             UnityProject = room.UnityProject,
+            UnityPath = commands ? o.UnityProjectPath(room.UnityProject) : null,
             McpOff = [.. room.McpOff.Order(StringComparer.Ordinal)],
             McpExtra = [.. room.McpExtra.Order(StringComparer.Ordinal)],
-            AlwaysOn = o.AppMcp?.AlwaysOn() ?? [],
+            AlwaysOn = alwaysOn,
+            // 작업 폴더 .mcp.json에 같은 이름이 있으면 그쪽을 쓰지만, 그 파일은 여기서 읽지 않는다 (읽기가 잠깐 실패해도 작업이 끝나지 않게)
+            AppServers = [.. room.McpExtra.Concat(alwaysOn.Except(room.McpOff)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
+                .Select(n => o.AppMcp?.Get(n) is { } entry ? n + "=" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(entry.ToJsonString()))) : null).OfType<string>()],
+            Agy = commands && AgyKnownOn(),
             AskRunMode = room.AskRunMode,
             Chrome = app && room.Chrome,
             Peers = app && room.Peers,
@@ -84,6 +104,17 @@ public sealed partial class RoomHub
             WorktreeRoot = room.Worktree?.Root,
             WorktreeRevision = Worktrees?.Revision(room),
         };
+    }
+
+    private volatile bool _agyOn;
+
+    /// <summary>agy를 켰는가. agy.json을 읽지 못하면 앞에 읽은 값 — 읽기가 잠깐 실패해도 도는 작업이 끝나지 않게.</summary>
+    private bool AgyKnownOn()
+    {
+        if (Agy is null) return false;
+        var on = Agy.ReadEnabled(out var error);
+        if (error is null) _agyOn = on;
+        return _agyOn;
     }
 
     /// <summary>

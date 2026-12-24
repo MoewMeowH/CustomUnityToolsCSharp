@@ -93,6 +93,75 @@ public sealed class RunSettingsTests : IDisposable
         Assert.Equal(commandBefore, Key(command));
     }
 
+    /// <summary>연결한 Unity 프로젝트: 이름은 그대로여도 경로를 바꾸면 달라진다.</summary>
+    [Fact]
+    public void UnityPath_ChangesKey_OnlyForTheConnectedProject()
+    {
+        _options.UnityProjects["U"] = @"C:\one";
+        var room = _store.Create("ws", PermissionLevel.Command, "opus", null);
+        var other = _store.Create("ws", PermissionLevel.Command, "opus", null);
+        _store.Update(room.Id, r => r with { UnityProject = "U" });
+        var (before, otherBefore) = (Key(room), Key(other));
+        _options.UnityProjects["U"] = @"C:\two";
+        Assert.NotEqual(before, Key(room));
+        Assert.Equal(otherBefore, Key(other));
+    }
+
+    /// <summary>앱 서버를 같은 이름으로 다시 등록해 내용이 바뀌면, 그 서버를 쓰는 방만 달라진다. 열쇠에 내용(키 값)은 들어가지 않는다.</summary>
+    [Fact]
+    public void AppServerContent_ChangesKey_OnlyWhereUsed()
+    {
+        var app = _options.AppMcp = new AppMcpStore(Path.Combine(_dir, "data", "mcp-servers.json"), ["hb-orchestration", "hb-chat", "unity"]);
+        void Register(string token)
+        {
+            app.Remove("Rider");
+            Assert.Null(app.Add("Rider", new() { ["type"] = "http", ["url"] = "http://127.0.0.1:1/s", ["headers"] = new System.Text.Json.Nodes.JsonObject { ["Authorization"] = token } }));
+        }
+        Register("token-one");
+        var user = _store.Create("ws", PermissionLevel.Read, "opus", null);
+        var other = _store.Create("ws", PermissionLevel.Read, "opus", null);
+        _store.Update(user.Id, r => r with { McpExtra = ["Rider"] });
+        var (before, otherBefore) = (Key(user), Key(other));
+        Assert.DoesNotContain("token-one", before);
+        Register("token-one");
+        Assert.Equal(before, Key(user));
+        Register("token-two");
+        Assert.NotEqual(before, Key(user));
+        Assert.Equal(otherBefore, Key(other));
+
+        // 모든 방 기본 켬이면 끈 방만 그대로
+        Assert.Null(app.SetAlwaysOn("Rider", true));
+        _store.Update(user.Id, r => r with { McpExtra = [], McpOff = ["Rider"] });
+        var (offBefore, onBefore) = (Key(user), Key(other));
+        Register("token-three");
+        Assert.Null(app.SetAlwaysOn("Rider", true));
+        Assert.Equal(offBefore, Key(user));
+        Assert.NotEqual(onBefore, Key(other));
+    }
+
+    /// <summary>agy를 켜고 끄면 명령 이상 방이 달라진다. agy.json을 잠깐 읽지 못하면 앞 값 그대로.</summary>
+    [Fact]
+    public void AgySwitch_ChangesKey_ButUnreadableFileDoesNot()
+    {
+        var state = Path.Combine(_dir, "data", "agy.json");
+        void Write(bool on) => File.WriteAllText(state, $$"""{"enabled":{{(on ? "true" : "false")}},"telemetryOffAt":"2026-01-01T00:00:00+09:00"}""");
+        var agy = new AgyRelay(() => _options, () => Path.Combine(_dir, "agy-settings.json"), _ => Task.FromResult<string?>(null), () => _dir, () => []);
+        using var hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options)) { Agy = agy };
+        string Of(Room r) => hub.SettingsOf(_store.Get(r.Id)!).Key;
+        var command = _store.Create("ws", PermissionLevel.Command, "opus", null);
+        var read = _store.Create("ws", PermissionLevel.Read, "opus", null);
+        Write(false);
+        var (off, readOff) = (Of(command), Of(read));
+        Write(true);
+        var on = Of(command);
+        Assert.NotEqual(off, on);
+        Assert.Equal(readOff, Of(read));
+        using (new FileStream(state, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal(on, Of(command));
+        Write(false);
+        Assert.Equal(off, Of(command));
+    }
+
     /// <summary>일부러 뺀 값은 바꿔도 그대로 — 백그라운드 작업이 끝나지 않는다.</summary>
     [Fact]
     public void LeftOutValues_KeepKey()
