@@ -21,7 +21,7 @@ namespace HB.Chat.Tests;
 public sealed class ChatApp : IDisposable
 {
     /// <summary>시험이 만드는 기록 줄의 시각 기준 — 지금보다 앞이라 지금 쓰는 방 기록 줄 · 가짜 claude 줄이 뒤에 온다.</summary>
-    private static readonly DateTimeOffset Base = new(2026, 10, 29, 0, 0, 0, TimeSpan.Zero);
+    internal static readonly DateTimeOffset Base = new(2026, 10, 29, 0, 0, 0, TimeSpan.Zero);
 
     public string Dir { get; } = Path.Combine(Path.GetTempPath(), "hbchat-app-" + Guid.NewGuid().ToString("N")[..12]);
     public WebApplicationFactory<Program> Factory { get; }

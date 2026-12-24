@@ -51,6 +51,22 @@ button.f-row:hover { border-color: var(--accent); }
 .steps .completed { color: var(--text-muted); } .steps .completed [role=img] { color: var(--sage); } .steps .in_progress { font-weight: 600; } .steps .in_progress [role=img] { color: var(--accent); }
 .rows { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12.5px; }
 .rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+/* 외부 의견 비교: 칸이 넓으면 나란히. 답이 여럿이면 판정은 아래 한 줄을 다 쓴다 */
+.ops { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 10px; align-items: start; font-size: 12.5px; }
+.op { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); overflow-wrap: anywhere; }
+.op.failed { border-color: var(--rose); } .op.judged { border-color: var(--border-strong); background: var(--bg-elevated); } .ops.many .judged { grid-column: 1 / -1; }
+.op header { display: flex; align-items: center; gap: 8px; } .op header .avatar { width: 24px; height: 24px; } .op header .push, .dock-tools a.push { flex: none; }
+.op-detail { margin-top: 4px !important; font-size: 11.5px; }
+.op-row { padding: 6px 0; border-top: 1px solid var(--border); } .op-row p { margin: 2px 0 0; }
+.op-row summary { cursor: pointer; list-style: none; } .op-row summary:hover .op-line { color: var(--accent); }
+.op-line { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .op-row[open] .op-line { white-space: normal; }
+.op-where { display: block; font-size: 11px; } summary .op-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .op-row[open] .op-where { white-space: normal; }
+.op-why { color: var(--text-secondary); }
+.op-text { padding-top: 6px; } .op-row + .op-text { border-top: 1px solid var(--border); }
+.op-text.part { max-height: 260px; overflow: hidden; mask-image: linear-gradient(#000 75%, transparent); }
+.sev, .mark { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--bg-hover); color: var(--text-secondary); font-size: 11px; }
+.sev.high, .mark.rejected { background: var(--rose-soft); color: var(--rose); } .mark.adopted, .mark.supplied { background: var(--sage-soft); color: var(--sage); }
+.mark.partial, .mark.deferred { background: var(--ochre-soft); color: var(--ochre); }
 .sub-rooms { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
 .sub-rooms li { padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); overflow-wrap: anywhere; }
 .sub-top { display: flex; align-items: center; gap: 8px; } .sub-top > span { flex: none; }

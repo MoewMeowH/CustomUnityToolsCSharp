@@ -513,6 +513,7 @@ export interface MessageJson {
   head?: string | null;
   raw?: string | null;
   link?: string | null;
+  run?: string | null;
   sticker?: string | null;
   answers?: AnswerJson[] | null;
   shot?: string | null;
@@ -582,6 +583,52 @@ export interface ModePick {
 export interface ModeRowPick {
   agent: string;
   effort?: string | null;
+}
+
+export interface OpinionFindingJson {
+  id: string;
+  severity: string;
+  location?: string | null;
+  problem: string;
+  html: string;
+}
+
+export interface OpinionJson {
+  step: number;
+  who: PersonJson;
+  class: string;
+  detail?: string | null;
+  link?: string | null;
+  failed: boolean;
+  findings?: OpinionFindingJson[] | null;
+  html: string;
+  chars: number;
+  fold: boolean;
+}
+
+export interface OpinionVerdictJson {
+  key: string;
+  verdict: string;
+  label: string;
+  steps: number[];
+  findingIds: string[];
+  summary: string;
+  reason?: string | null;
+  severity?: string | null;
+  file?: string | null;
+  request: boolean;
+}
+
+export interface OpinionsJson {
+  runId: string;
+  mode: string;
+  reason?: string | null;
+  at: string;
+  link?: string | null;
+  line?: number | null;
+  key: string;
+  answers: OpinionJson[];
+  verdicts: OpinionVerdictJson[];
 }
 
 export interface OptionJson {

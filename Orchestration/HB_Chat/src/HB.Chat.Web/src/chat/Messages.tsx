@@ -2,7 +2,7 @@ import { memo, useState, type ReactNode } from "react";
 import type { ChipJson, MessageJson, PersonJson } from "../api-types";
 import { roomUrl } from "../shared/api";
 import { clock, fullTime } from "../shared/format";
-import { roomPage } from "../shared/nav";
+import { mini, roomPage } from "../shared/nav";
 import { Html } from "./Body";
 import { hideTags, relayName } from "./live";
 import { ConductorBody } from "./RunCmd";
@@ -60,8 +60,8 @@ export const Relay = ({ name, cls = "", at, line, children }: { name: string; cl
 export const NarrationNote = () => <span className="detail" title="중간 글을 요약한 것이라 지휘자 원문이 아니에요">요약</span>;
 
 /** 가운데 작은 줄. */
-function Line({ m, cls = "", children }: { m: MessageJson; cls?: string; children: ReactNode }) {
-  return <div className={`system ${cls}`}>{children}{m.at && <span className="when">{clock(m.at)}</span>}</div>;
+function Line({ m, cls = "", id, children }: { m: MessageJson; cls?: string; id?: string; children: ReactNode }) {
+  return <div className={`system ${cls}`} data-key={id}>{children}{m.at && <span className="when">{clock(m.at)}</span>}</div>;
 }
 
 const Long = ({ m, label }: { m: MessageJson; label: string }) => m.fold
@@ -76,8 +76,9 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
     case "system": return <div className="system" data-line={m.line}><Html className="body" html={m.html ?? ""} />{m.at && <span className="when">{clock(m.at)}</span>}</div>;
     case "run-start":
       return (
-        <Line m={m} cls="run-start">
+        <Line m={m} cls="run-start" id={m.key}>
           <Html className="body" html={m.html ?? ""} /><span>{m.detail}</span>
+          {!mini && <button type="button" className="link" data-run={m.run}>나란히 비교 보기</button>}
           {m.link && <a href={m.link} target="_blank" rel="noopener">호출 상세</a>}
         </Line>
       );

@@ -23,11 +23,11 @@ export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
 
 interface TalkProps {
   store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: Spot | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
-  onClose: (id: string) => void; onQuote: (q: Quote) => void; onPick: (id: string) => void; onFile: (at: FileAt) => void;
+  onClose: (id: string) => void; onQuote: (q: Quote) => void; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
 }
 
 /** 대화 칸: 기록 → 진행 중인 턴. 맨 아래를 보고 있으면 따라 내려가고, 위로 올리면 앞 말을 이어 받는다. */
-export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onPick, onFile }: TalkProps) {
+export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onPick, onFile, onRun }: TalkProps) {
   const s = useSyncExternalStore(store.subscribe, store.snapshot);
   const inner = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // 맨 아래를 보고 있다
@@ -146,6 +146,8 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     if (copyCode(at)) return;
     const reply = at.closest(".reply")?.closest(".msg");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
+    const run = at.closest<HTMLElement>("[data-run]")?.dataset.run;
+    if (run) { onRun(run); return; }
     const file = fileAt(at);
     if (file) { e.preventDefault(); if (getSelection()?.isCollapsed !== false) onFile(file); return; } // 글을 끌어 고른 것은 누르기가 아니다
     const link = at.closest("a");

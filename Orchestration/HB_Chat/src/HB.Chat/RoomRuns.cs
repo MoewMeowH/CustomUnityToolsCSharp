@@ -115,6 +115,9 @@ public sealed class RoomRuns(IOptions<ChatOptions> options)
         }
     }
 
+    /// <summary>실행 하나의 호출들. 이 방의 실행인지는 부르는 쪽이 For로 확인한다.</summary>
+    public IReadOnlyList<CallRecord> Calls(string runId) => CallsFor([runId]) is [var run] ? run.Value : [];
+
     /// <summary>그 runId들의 호출 (기록에 있는 것만, 세션 차례). 덧붙은 줄을 먼저 읽고, 잠금 안에서 목록을 복사해 돌려준다.</summary>
     private List<KeyValuePair<string, List<CallRecord>>> CallsFor(IReadOnlyList<string> runIds)
     {

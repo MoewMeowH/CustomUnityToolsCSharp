@@ -93,6 +93,12 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   };
   const [file, setFile] = useState<FileAt | null>(null); // 대화에서 누른 파일 — 곁칸 문서 탭에
   const openFile = (at: FileAt) => { setFile(at); if (!mini) setDockOpen(true); };
+  const [run, setRun] = useState<{ id: string } | null>(null); // 곁칸에서 나란히 볼 외부 실행
+  const openRun = (id: string) => { setRun({ id }); setDockOpen(true); };
+  const goTo = (to: Spot) => {
+    if (narrow) setDockOpen(false); // 좁으면 곁칸이 대화를 덮는다
+    setSpot({ from: reveal, to });
+  };
   const dockButton = useRef<HTMLButtonElement>(null);
   const closeDock = () => { setDockOpen(false); dockButton.current?.focus(); };
   const onEscape = useEffectEvent((e: KeyboardEvent) => {
@@ -166,7 +172,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
         {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
             {finding > 0 && <Find room={room} focus={finding} onGo={(to) => setSpot({ from: reveal, to })} onClose={closeFind} />}
-            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile}>
+            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={spot.to} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile} onRun={openRun}>
               {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
               {notice && <div className="banner warn" role="status">{notice}</div>}
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}
@@ -182,7 +188,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && !mini && (
         <InsertContext value={insert}>
-          <Dock room={room} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
+          <Dock room={room} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
         </InsertContext>
       )}
     </>
