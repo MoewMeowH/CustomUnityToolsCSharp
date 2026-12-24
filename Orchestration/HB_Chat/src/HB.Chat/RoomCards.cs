@@ -315,7 +315,7 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
     private static string? DecideModeCard(PendingApproval pending, ModeCard card, PermissionLevel? level, ApprovalChoice choice, string? reason,
         IReadOnlyDictionary<string, ModeRowPick>? picks, ModeCall? call)
     {
-        if (choice == ApprovalChoice.AllowTurn) return "이 요청에는 '이 턴 동안 묻지 않기'를 쓸 수 없습니다.";
+        if (choice is ApprovalChoice.AllowTurn or ApprovalChoice.AllowFolder) return "이 요청에는 그 단추를 쓸 수 없습니다.";
         if (choice == ApprovalChoice.Allow && level is null) return "이 방이 없어져 허가할 수 없습니다 — 거절만 됩니다.";
         if (choice == ApprovalChoice.Allow && card.Check(picks, call) is { } bad) return bad;
         var message = string.IsNullOrWhiteSpace(reason) ? "사용자가 거절했습니다." : $"사용자가 거절했습니다: {reason.Trim()}";

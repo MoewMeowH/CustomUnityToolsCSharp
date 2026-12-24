@@ -230,13 +230,15 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
                + (reasoning.Count > 0 ? $" · reasoning={string.Join(", ", reasoning)}" : "");
     }
 
-    /// <summary>+ 요청 창에서 고른 값 검사 (null이면 괜찮음): 모드가 쓰는 에이전트 줄만, 켜진 에이전트 · 정해진 강도만, 모드가 받는 kind · second만.</summary>
+    /// <summary>+ 요청 창에서 고른 값 검사 (null이면 괜찮음): 모드가 쓰는 에이전트 줄만, 켜진 에이전트 · 정해진 강도만, 모드가 받는 kind · second만. 돌지 않는 둘째 검토자 줄은 보지 않는다.</summary>
     public static string? CheckPick(ModeInfo mode, ModeList list, IReadOnlyDictionary<string, ModeRowPick> rows, ModeCall? call = null)
     {
         if (call is not null && CheckCall(mode.Kinds, mode.Steps.Any(s => s.Second), call) is { } bad) return bad;
         foreach (var (row, pick) in rows)
         {
-            if (!mode.Steps.Any(s => string.Equals(s.Agent, row, StringComparison.OrdinalIgnoreCase))) return $"이 모드는 '{row}'를 쓰지 않습니다.";
+            var steps = mode.Steps.Where(s => string.Equals(s.Agent, row, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (steps.Count == 0) return $"이 모드는 '{row}'를 쓰지 않습니다.";
+            if (steps.All(s => s.Second) && call?.Second != true) continue;
             if (list.Agent(pick.Agent) is null) return $"'{pick.Agent}'는 켜진 에이전트가 아닙니다.";
             if (!string.IsNullOrEmpty(pick.Effort) && !ModeCatalog.Efforts.Contains(pick.Effort)) return $"추론 강도 '{pick.Effort}'는 쓸 수 없습니다.";
         }

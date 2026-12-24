@@ -370,6 +370,10 @@ public sealed class ModeCardTests : IDisposable
         var oldList = Read();
         Assert.Contains("둘째", ModeCard.Build("""{"mode":"review_main","input":"x"}""", oldList, null)!.Check(null, new ModeCall(null, true)));
         Assert.Contains("둘째", ModeCard.CheckPick(oldList.Find("review_main")!, oldList, new Dictionary<string, ModeRowPick>(), new ModeCall(null, true)));
+        // 요청 창: 끈 둘째 검토자 줄은 꺼진 에이전트여도 막지 않는다
+        var off = new Dictionary<string, ModeRowPick> { ["gemini_main_flash"] = new("off_agent", null) };
+        Assert.Null(ModeCard.CheckPick(list.Find("review_main")!, list, off, ModeCall.Default));
+        Assert.Contains("켜진 에이전트", ModeCard.CheckPick(list.Find("review_main")!, list, off, new ModeCall(null, true)));
         // 지휘자가 넣은 모르는 종류를 그대로 허가하면 서버가 거절하게 둔다
         var odd = ModeCard.Build("""{"mode":"review_main","input":"x","kind":"nope"}""", list, null)!;
         Assert.Null(odd.Check(null, new ModeCall("nope", false)));

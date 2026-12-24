@@ -1805,6 +1805,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
         Assert.True(card.Mode!.HasSecond);
         Assert.NotNull(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null, call: new ModeCall("nope", false)));
+        Assert.NotNull(_hub.Decide(room.Id, card.Id, ApprovalChoice.AllowFolder, null)); // 이 카드에 없는 단추
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null, call: new ModeCall("perf", true)));
         var seen = await Until(ch, e => e.Kind == "idle");
         Assert.StartsWith("허용 (종류 perf, 둘째 검토자", seen.Single(e => e.Kind == "approval-done").Text);

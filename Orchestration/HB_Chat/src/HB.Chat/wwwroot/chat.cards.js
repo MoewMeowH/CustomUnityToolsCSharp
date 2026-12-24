@@ -5,7 +5,7 @@
     if (!hb) return;
     const { el } = hb;
     // 모델 선택 줄 (결정 "에이전트 + 강도"): 모드가 쓰는 에이전트마다 교체 · 추론 강도 고르기.
-    // rows: [{agent, roles, fallback, pick, effort}], agents: [{name, model, reasoning}]. read()는 {원래 에이전트: {agent, effort}} — run_mode 카드 · + 요청 창이 같이 쓴다.
+    // rows: [{agent, roles, second, pick, effort}], agents: [{name, model, reasoning}]. read()는 이번에 도는 줄만 {원래 에이전트: {agent, effort}} — run_mode 카드 · + 요청 창이 같이 쓴다.
     // call: { kinds: [{name, role}], kind, hasSecond, second } — 모드가 받을 때만 종류 고르기 · 둘째 검토자 칸을 보인다
     function modeRows(rows, agents, efforts, call) {
         const box = el("div", "mode-rows");
@@ -68,11 +68,11 @@
             box.append(line);
             labels.push([label, label.textContent]);
             if (r.second) secondLines.push(line);
-            reads.push(() => [r.agent, { agent: pick.value, effort: effort.value || null }]);
+            reads.push(() => r.second && !second?.checked ? null : [r.agent, { agent: pick.value, effort: effort.value || null }]);
         }
         showCall();
         return {
-            el: box, read: () => Object.fromEntries(reads.map(f => f())),
+            el: box, read: () => Object.fromEntries(reads.map(f => f()).filter(Boolean)),
             // 고를 칸이 없으면 null
             readCall: () => kind || second ? { kind: kind?.value || "", second: !!second?.checked } : null,
         };
