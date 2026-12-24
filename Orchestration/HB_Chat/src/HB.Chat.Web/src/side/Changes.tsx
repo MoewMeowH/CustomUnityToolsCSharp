@@ -1,39 +1,31 @@
-import { useEffect, useState } from "react";
-import { errorText, roomJson } from "../shared/api";
 import type { ChangeFileJson, ChangesJson, DiffComment } from "../api-types";
 import { CopyButton } from "../shared/CopyButton";
+import { shortTime } from "../shared/format";
+import { useRoomJson } from "../shared/useRoomJson";
 import { CommentCard, DiffView } from "./Diff";
+import type { TabProps } from "./Runs";
 
-/** 변경 탭: 파일 목록 → 누르면 diff. refresh가 바뀌면(턴 끝 · 다시 붙음) 목록을 다시 받는다 — 보고 있는 diff는 그대로 둔다. */
-export function Changes({ room, refresh, open, onOpen }: { room: string; refresh: number; open: string | null; onOpen: (path: string | null) => void }) {
-  const [data, setData] = useState<ChangesJson | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [again, setAgain] = useState(0);
-  useEffect(() => {
-    const abort = new AbortController();
-    roomJson<ChangesJson>(room, "ChangesJson", abort.signal).then(
-      (d) => { setData(d); setError(null); },
-      (e: unknown) => { if (!abort.signal.aborted) setError(errorText(e)); },
-    );
-    return () => abort.abort();
-  }, [room, refresh, again]);
-
-  if (open !== null) return <DiffView key={open} room={room} path={open} onBack={() => { onOpen(null); setAgain((n) => n + 1); }} />;
+/** 변경 탭: 파일 목록 → 누르면 diff. diff를 보는 동안 목록은 다시 받지 않고, 보고 있는 diff도 그대로 둔다. */
+export function Changes({ room, shown, refresh, open, onOpen }: TabProps & { open: string | null; onOpen: (path: string | null) => void }) {
+  const { data, error, setData, reload } = useRoomJson<ChangesJson>(room, "ChangesJson", shown && open === null, refresh);
   return (
-    <div className="changes-list">
-      <div className="dock-tools">
-        {data && !data.error && (
-          <span className="changes-sum">
-            이 방 <b>{data.mine}</b> · 다른 방 <b>{data.other}</b> · 출처 모름 <b>{data.unknown}</b>
-            {data.truncated && ` (앞 ${data.files.length}개만)`}{data.hidden > 0 && ` · 숨김 ${data.hidden}개 (.hbchatignore)`}
-          </span>
-        )}
-        <button type="button" className="btn push" onClick={() => setAgain((n) => n + 1)}>다시 받기</button>
+    <>
+      <div className="scroll changes-list" hidden={open !== null}>
+        <div className="dock-tools">
+          {data && !data.error && (
+            <span className="changes-sum">
+              이 방 <b>{data.mine}</b> · 다른 방 <b>{data.other}</b> · 출처 모름 <b>{data.unknown}</b>
+              {data.truncated && ` (앞 ${data.files.length}개만)`}{data.hidden > 0 && ` · 숨김 ${data.hidden}개 (.hbchatignore)`}
+            </span>
+          )}
+          <button type="button" className="btn push" onClick={reload}>다시 받기</button>
+        </div>
+        {error && <p className="error-line" role="alert">변경 목록을 받지 못했습니다 — {error}</p>}
+        {!data && !error && <p className="muted">변경 목록을 받는 중…</p>}
+        {data && <List data={data} room={room} onOpen={onOpen} onDeleted={(id) => setData((d) => d && { ...d, orphans: d.orphans.filter((c) => c.id !== id) })} />}
       </div>
-      {error && <p className="error-line" role="alert">변경 목록을 받지 못했습니다 — {error}</p>}
-      {!data && !error && <p className="muted">변경 목록을 받는 중…</p>}
-      {data && <List data={data} room={room} onOpen={onOpen} onDeleted={(id) => setData((d) => d && { ...d, orphans: d.orphans.filter((c) => c.id !== id) })} />}
-    </div>
+      {open !== null && <div className="scroll"><DiffView key={open} room={room} path={open} onBack={() => onOpen(null)} /></div>}
+    </>
   );
 }
 
@@ -92,10 +84,4 @@ function Orphans({ room, list, onDeleted }: { room: string; list: DiffComment[];
       {list.map((c) => <CommentCard key={c.id} room={room} c={c} current={false} onDeleted={onDeleted} />)}
     </div>
   );
-}
-
-function shortTime(at: string): string {
-  const d = new Date(at);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }

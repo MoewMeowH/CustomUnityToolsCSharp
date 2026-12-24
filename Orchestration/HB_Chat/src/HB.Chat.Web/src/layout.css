@@ -1,6 +1,6 @@
 .app { display: flex; height: 100dvh; overflow: hidden; position: relative; }
 
-/* 좁은 창: 변경 칸(1120px) · 방 목록(760px)이 겹쳐 열린다 */
+/* 좁은 창: 곁칸(1120px) · 방 목록(760px)이 겹쳐 열린다 */
 .shade { display: none; }
 @media (max-width: 1120px) {
   .dock-host, .dock-host.wide { position: absolute; inset: 0 0 0 auto; width: min(560px, 100%); z-index: 3; box-shadow: -8px 0 24px rgba(0, 0, 0, .3); }
@@ -13,10 +13,13 @@
   .shade.list { display: block; }
   .btn.list-btn { display: inline-flex; }
 }
+/* 배지 둘(기다림 · 다른 방)까지 한 줄에 들어가지 않는 너비 — 제목을 윗줄로 */
+@media (max-width: 560px) {
+  .hdr { flex-wrap: wrap; }
+  .hdr-text { flex-basis: 100%; order: -1; }
+}
 @media (max-width: 420px) {
   .hdr { padding: 6px 10px; gap: 5px; }
   .hdr .btn { padding: 5px 8px; }
-  .hdr-text { flex-basis: 100%; order: -1; }
-  .hdr { flex-wrap: wrap; }
   .feed { padding: 10px; }
 }

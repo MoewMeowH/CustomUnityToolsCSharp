@@ -19,6 +19,19 @@ export interface ApprovalView {
   alwaysFolder?: string | null;
 }
 
+export interface AttachmentJson {
+  name: string;
+  bytes: number;
+  at: string;
+  image: boolean;
+}
+
+export interface AttachmentsJson {
+  files: AttachmentJson[];
+  more: boolean;
+  max: number;
+}
+
 export interface BgTaskView {
   id: string;
   kind: string;
@@ -70,6 +83,33 @@ export interface ChangesJson {
   addCommand?: string | null;
 }
 
+export interface ConnectionJson {
+  name: string;
+  kind: string;
+  transport: string;
+  command?: string | null;
+  on: boolean;
+  applies: boolean;
+  note?: string | null;
+  init?: string | null;
+  probe?: ProbeJson | null;
+  probing: boolean;
+  shadowed: boolean;
+  alwaysOn: boolean;
+  needsLogin: boolean;
+  toolCount: number;
+  tools: ToolJson[];
+}
+
+export interface ConnectionsJson {
+  connections: ConnectionJson[];
+  statusAt?: string | null;
+  codex: boolean;
+  runsCommands: boolean;
+  unity: string;
+  unityProjects: OptionJson[];
+}
+
 export interface DiffComment {
   id: string;
   path: string;
@@ -90,6 +130,41 @@ export interface DiffLine {
   old?: number | null;
   new?: number | null;
   anchored: boolean;
+}
+
+export interface DocGroupJson {
+  name: string;
+  folder: string;
+  index?: DocLinkJson | null;
+  indexAt?: string | null;
+  rows: DocRowJson[];
+  looseLogs: DocRowJson[];
+}
+
+export interface DocLinkJson {
+  path: string;
+  title: string;
+}
+
+export interface DocRowJson {
+  doc: DocLinkJson;
+  isLog: boolean;
+  log?: DocLinkJson | null;
+  note: string;
+  status?: string | null;
+}
+
+export interface DocsJson {
+  hasWorkspace: boolean;
+  roomFailed: boolean;
+  room?: DocGroupJson[] | null;
+  recent: DocGroupJson[];
+}
+
+export interface LevelJson {
+  value: string;
+  label: string;
+  description: string;
 }
 
 export interface LiveEvent {
@@ -189,6 +264,21 @@ export interface ModeRowPick {
   effort?: string | null;
 }
 
+export interface OptionJson {
+  value: string;
+  label: string;
+  disabled: boolean;
+}
+
+export interface ProbeJson {
+  ok: boolean;
+  needsLogin: boolean;
+  error?: string | null;
+  tools: number;
+  millis: number;
+  at: string;
+}
+
 export interface QuestionItem {
   question: string;
   header?: string | null;
@@ -217,6 +307,39 @@ export interface RoomEdit {
   path: string;
   at: string;
   tool: string;
+}
+
+export interface RoomInfoJson {
+  title?: string | null;
+  firstWords: string;
+  codex: boolean;
+  runsCommands: boolean;
+  model: string;
+  models: OptionJson[];
+  effort: string;
+  efforts: OptionJson[];
+  level: string;
+  levels: LevelJson[];
+  workspace: string;
+  folder?: string | null;
+  branch?: string | null;
+  branchFrom?: string | null;
+  session?: string | null;
+  contextTokens?: number | null;
+  contextWindow?: number | null;
+  costUsd?: number | null;
+  inputTokens: number;
+  outputTokens: number;
+  createdAt: string;
+  lastRunAt?: string | null;
+  pack: string;
+  packs: OptionJson[];
+  allowsAgents: boolean;
+  agents?: string[] | null;
+  dashboard?: string | null;
+  memo?: string | null;
+  memoAt?: string | null;
+  shells: OptionJson[];
 }
 
 export interface RoomOpenCard {
@@ -256,6 +379,15 @@ export interface ShellView {
   command: string;
   startedAt: string;
   output: string;
+}
+
+export interface SideRun {
+  runId: string;
+  mode: string;
+  at: string;
+  replies: number;
+  errors: number;
+  link?: string | null;
 }
 
 export interface StepItem {
@@ -304,6 +436,11 @@ export interface TerminalView {
   startedAt: string;
   endedAt?: string | null;
   stoppedBy?: string | null;
+}
+
+export interface ToolJson {
+  name: string;
+  description?: string | null;
 }
 
 export interface VisitView {

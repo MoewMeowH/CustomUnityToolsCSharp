@@ -17,7 +17,8 @@ public sealed class ReactTypesTests
     public void TypeScriptTypes_MatchCSharp()
     {
         var file = Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..", "src", "HB.Chat.Web", "src", "api-types.ts");
-        var want = TsTypes.Write(typeof(LiveEvent), typeof(RoomRow), typeof(ChangesJson), typeof(ChangeDiffJson));
+        var want = TsTypes.Write(typeof(LiveEvent), typeof(RoomRow), typeof(ChangesJson), typeof(ChangeDiffJson),
+            typeof(RoomInfoJson), typeof(RoomModel.SideRun), typeof(AttachmentsJson), typeof(ConnectionsJson), typeof(DocsJson));
         if (Environment.GetEnvironmentVariable("HB_WRITE_TS") == "1")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);

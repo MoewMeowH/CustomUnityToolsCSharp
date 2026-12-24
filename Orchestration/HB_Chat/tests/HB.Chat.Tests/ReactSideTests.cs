@@ -1,0 +1,357 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using HB.Chat;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HB.Chat.Tests;
+
+/// <summary>곁칸 JSON: 지금 화면의 HTML 조각과 같은 값, 비밀 값은 보내지 않는다.</summary>
+public sealed class ReactSideApiTests(ChatApp app) : IClassFixture<ChatApp>
+{
+    private static readonly string[] Handlers = ["InfoJson", "SideRunsJson", "AttachmentsJson", "ConnectionsJson", "DocsJson"];
+
+    private async Task<JsonNode> GetAsync(HttpClient client, Room room, string handler)
+    {
+        var res = await client.GetAsync($"/Room/{room.Id}?handler={handler}");
+        Assert.True(res.IsSuccessStatusCode, $"{handler}: {res.StatusCode}");
+        Assert.True(res.Headers.CacheControl!.NoStore, handler);
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
+    }
+
+    [Fact]
+    public async Task EveryHandler_AnswersForClaudeAndCodexRooms_NotFoundForMissingRoom()
+    {
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        var codex = app.Store.Create("ws", PermissionLevel.Command, "", "코덱스", shape: r => r with { Engine = RoomEngines.Codex });
+        foreach (var handler in Handlers)
+        {
+            await GetAsync(client, app.Room("클로드"), handler);
+            await GetAsync(client, codex, handler);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/Room/000000000000?handler={handler}")).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Info_SameChoicesAsOldSide()
+    {
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        var room = app.Store.Create("ws", PermissionLevel.Command, "gone-model", "정보");
+        var info = await GetAsync(client, room, "InfoJson");
+        var old = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{room.Id}?handler=Side"));
+        foreach (var (name, list) in new[] { ("model", "models"), ("effort", "efforts"), ("level", "levels") })
+        {
+            var select = Regex.Match(old, $"<select name=\"{name}\">(.*?)</select>", RegexOptions.Singleline).Groups[1].Value;
+            var expected = Regex.Matches(select, "<option value=\"([^\"]*)\"[^>]*>([^<]*)</option>").Select(m => (m.Groups[1].Value, m.Groups[2].Value.Trim())).ToList();
+            Assert.NotEmpty(expected);
+            Assert.Equal(expected, info[list]!.AsArray().Select(o => ((string)o!["value"]!, (string)o["label"]!)));
+        }
+        Assert.Equal(("gone-model", "", "Command"), ((string)info["model"]!, (string)info["effort"]!, (string)info["level"]!));
+        Assert.True((bool)info["models"]!.AsArray().Single(o => (string)o!["value"]! == "gone-model")!["disabled"]!);
+        Assert.Contains((string)info["folder"]!, old);
+        Assert.Contains((string)info["session"]!, old);
+    }
+
+    [Fact]
+    public async Task Connections_NeverSendSecretValues()
+    {
+        var file = Path.Combine(app.Dir, "ws", ".mcp.json");
+        var before = File.ReadAllText(file);
+        File.WriteAllText(file, """
+            {"mcpServers":{"hb-orchestration":{"command":"dotnet","args":["x.dll"]},
+            "local":{"command":"node","args":["a.js"],"env":{"KEY":"SECRET-ENV"}},
+            "web":{"type":"http","url":"https://example.com/mcp","headers":{"Authorization":"SECRET-HEADER"}}}}
+            """);
+        try
+        {
+            using var client = new HttpClient { BaseAddress = app.BaseAddress };
+            var data = await GetAsync(client, app.Room("연결"), "ConnectionsJson");
+            var names = data["connections"]!.AsArray().Select(c => (string)c!["name"]!).ToList();
+            Assert.Contains("local", names);
+            Assert.Contains("web", names);
+            Assert.DoesNotContain("SECRET", data.ToJsonString());
+        }
+        finally { File.WriteAllText(file, before); }
+    }
+}
+
+/// <summary>React 화면의 곁칸을 실제 브라우저로.</summary>
+public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
+{
+    private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
+    private Room CommandRoom(string title) => app.Store.Create("ws", PermissionLevel.Command, "opus", title);
+
+    private async Task<ChatPage> OpenAsync(Room room, string tab)
+    {
+        var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+        await ReactScreenTests.TabAsync(page, tab);
+        return page;
+    }
+
+    private static Task ClickAsync(ChatPage page, string selector, string? text = null) => ReactScreenTests.ClickAsync(page, selector, text);
+
+    private static Task SelectAsync(ChatPage page, string selector, string value) =>
+        page.EvalAsync($"(() => {{ const e = document.querySelector({ReactScreenTests.Js(selector)}); e.value = {ReactScreenTests.Js(value)}; e.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()");
+
+    private static Task KeyAsync(ChatPage page, string selector, string key) =>
+        page.EvalAsync($"document.querySelector({ReactScreenTests.Js(selector)}).dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}))");
+
+    /// <summary>지금까지 부른 처리기 이름들 (받기만 — POST도 들어간다).</summary>
+    private const string Calls = "performance.getEntriesByType('resource').map(e => new URL(e.name).searchParams.get('handler')).filter(Boolean)";
+
+    [ReactFact]
+    public async Task Tabs_KeysMove_RememberedAndOnlyShownTabLoads()
+    {
+        var room = CommandRoom("탭");
+        await using var page = await OpenAsync(room, "steps");
+        await page.WaitForAsync("document.querySelector('[data-tab=browser]')", "명령 방의 브라우저 탭");
+        await page.EvalAsync("performance.clearResourceTimings()");
+        await KeyAsync(page, "[data-tab=steps]", "ArrowLeft"); // 맨 앞에서 왼쪽은 맨 뒤
+        Assert.Equal("browser", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
+        await KeyAsync(page, "[data-tab=browser]", "ArrowRight");
+        await KeyAsync(page, "[data-tab=steps]", "ArrowRight");
+        await KeyAsync(page, "[data-tab=info]", "ArrowRight");
+        await page.WaitForAsync("document.querySelector('#panel-runs')?.textContent.includes('실행(run_mode)이 없습니다')", "외부 실행");
+        Assert.Equal("SideRunsJson", await page.EvalAsync<string>($"{Calls}.filter(h => h !== 'RepoPeers').join()"));
+
+        // 닫고 다른 방을 열어도 닫힌 채 · 같은 탭
+        await page.EvalAsync("document.querySelector('[data-tab=runs]').focus()");
+        await KeyAsync(page, "[data-tab=runs]", "Escape");
+        await page.WaitForAsync("document.querySelector('.dock-host').hidden && document.activeElement.matches('.dock-btn')", "Esc로 닫고 초점은 단추로");
+        await using var read = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + app.Room("읽기 방").Id), 1440, 900, ".hdr-title");
+        Assert.True(await read.EvalAsync<bool>("document.querySelector('.dock-host').hidden"));
+        await ClickAsync(read, ".dock-btn");
+        await read.WaitForAsync("document.querySelector('[data-tab=runs]').ariaSelected === 'true' && !document.querySelector('#panel-runs').hidden", "기억한 탭");
+        Assert.False(await read.EvalAsync<bool>("!!document.querySelector('[data-tab=browser]')")); // 읽기 방에는 없다
+        page.AssertNoErrors();
+        read.AssertNoErrors();
+    }
+
+    /// <summary>설정을 바꿔도 방을 다시 열지 않고, 쓰던 글은 턴이 끝나 다시 받아도 남는다.</summary>
+    [ReactFact]
+    public async Task Info_SaveKeepsScreen_DraftSurvivesTurnEnd_StaleLevelRefused()
+    {
+        var room = CommandRoom("설정");
+        await using var page = await OpenAsync(room, "info");
+        await page.WaitForAsync("document.querySelector('[name=level]')?.value === 'Command'", "방 정보");
+        await page.EvalAsync("document.querySelector('.hdr-title').mark = 1; performance.clearResourceTimings()");
+        await ReactScreenTests.TypeAsync(page, "[name=title]", "쓰던 제목");
+        Hub.Send(room.Id, "hello");
+        await page.WaitForAsync($"{Calls}.includes('InfoJson')", "턴 끝에 다시 받음", ChatPage.TurnWait);
+        Assert.Equal("쓰던 제목", await page.EvalAsync<string>("document.querySelector('[name=title]').value"));
+        await ClickAsync(page, ".side-form .btn", "제목 바꾸기");
+        await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '쓰던 제목'", "새 제목");
+
+        await SelectAsync(page, "[name=effort]", "high");
+        await SelectAsync(page, "[name=level]", "Read");
+        await ClickAsync(page, ".side-form .btn", "설정 바꾸기");
+        await page.WaitForAsync("!document.querySelector('[data-tab=browser]') && document.querySelector('[name=level]').value === 'Read'", "읽기로 내려감");
+        Assert.Equal((PermissionLevel.Read, "high"), (app.Store.Get(room.Id)!.Level, app.Store.Get(room.Id)!.Effort));
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('.hdr-title').mark === 1")); // 같은 화면 그대로
+
+        // 고르는 사이 다른 곳에서 단계가 바뀌었으면 거절하고 지금 값을 보인다
+        await SelectAsync(page, "[name=level]", "App");
+        app.Store.Update(room.Id, r => r with { Level = PermissionLevel.Command });
+        await ClickAsync(page, ".side-form .btn", "설정 바꾸기");
+        await page.WaitForAsync("document.querySelector('#panel-info .error-line')?.textContent.includes('다른 곳에서') && document.querySelector('[name=level]').value === 'Command'", "거절과 지금 값");
+        Assert.Equal(PermissionLevel.Command, app.Store.Get(room.Id)!.Level);
+    }
+
+    [ReactFact]
+    public async Task Connections_ToggleSaves()
+    {
+        var room = app.Room("켜고 끄기");
+        await using var page = await OpenAsync(room, "mcp");
+        const string box = "[data-mcp=hb-orchestration] .switch";
+        await page.WaitForAsync($"document.querySelector('{box}')?.checked", "켜져 있음");
+        await ClickAsync(page, box);
+        await page.WaitForAsync($"!document.querySelector('{box}').checked && !document.querySelector('{box}').disabled", "꺼짐");
+        Assert.Contains("hb-orchestration", app.Store.Get(room.Id)!.McpOff);
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Docs_OpenFollowLinkAndBack()
+    {
+        var docs = Path.Combine(app.Dir, "ws", "docs");
+        Directory.CreateDirectory(Path.Combine(docs, "plans"));
+        Directory.CreateDirectory(Path.Combine(docs, "worklog"));
+        File.WriteAllText(Path.Combine(docs, "plans", "2026-01-02_일감.md"), "# 일감 계획\n\n[끝으로](#the-end)\n\n" + string.Concat(Enumerable.Repeat("줄\n\n", 100)) + "## The end\n");
+        File.WriteAllText(Path.Combine(docs, "worklog", "2026-01-02_일감.md"), "# 일감 로그\n\n[계획](../plans/2026-01-02_일감.md) <script>window.bad = 1</script> [위험](javascript:alert(1))\n");
+        await using var page = await OpenAsync(app.Room("문서"), "docs");
+        await page.WaitForAsync("document.querySelector('.docs-folder[open] [data-doc$=\"plans/2026-01-02_일감.md\"]')", "문서 목록");
+        await ClickAsync(page, "[data-doc$=\"worklog/2026-01-02_일감.md\"]");
+        await page.WaitForAsync("document.querySelector('.md h1')?.textContent === '일감 로그' && document.querySelector('.dock-host.wide')", "로그 본문");
+        await ClickAsync(page, ".md a", "계획");
+        await page.WaitForAsync("document.querySelector('.md h1')?.textContent === '일감 계획'", "링크로 연 계획서");
+        await ClickAsync(page, ".md a", "끝으로");
+        await page.WaitForAsync("document.querySelector('.md').parentElement.scrollTop > 100", "본문 안 이동");
+        // 다른 탭에 다녀와도 읽던 자리 그대로
+        await ReactScreenTests.TabAsync(page, "runs");
+        await page.WaitForAsync("!document.querySelector('.dock-host.wide')", "다른 탭");
+        await ReactScreenTests.TabAsync(page, "docs");
+        await page.WaitForAsync("document.querySelector('.md').parentElement.scrollTop > 100", "읽던 자리");
+        await ClickAsync(page, "#panel-docs .btn", "← 목록");
+        await page.WaitForAsync("!document.querySelector('.md') && document.querySelector('.docs-folder').offsetParent", "목록");
+        await ClickAsync(page, ".docs-folder summary");
+        await page.WaitForAsync("!document.querySelector('.docs-folder').open", "접음");
+        Assert.False(await page.EvalAsync<bool>("!!window.bad"));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Attachments_ImageOpensLarge_EscClosesOnlyImage()
+    {
+        var room = app.Room("첨부");
+        var folder = Attachments.Folder(Path.Combine(app.Dir, "data"), room.Id);
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "그림 1.png"), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
+        File.WriteAllText(Path.Combine(folder, "글.txt"), "글");
+        await using var page = await OpenAsync(room, "files");
+        await page.WaitForAsync("document.querySelectorAll('#panel-files li').length === 2", "첨부 둘");
+        await ClickAsync(page, "#panel-files a", "그림 1.png");
+        await page.WaitForAsync("document.querySelector('dialog[open] img')?.naturalWidth === 1", "크게 보기");
+        await KeyAsync(page, "dialog", "Escape"); // 곁칸은 그대로 (브라우저가 dialog를 닫는 일은 진짜 키에서만 한다)
+        Assert.False(await page.EvalAsync<bool>("document.querySelector('.dock-host').hidden"));
+        await ClickAsync(page, ".shot-x");
+        await page.WaitForAsync("!document.querySelector('dialog')", "닫힘");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>진짜 PowerShell: 치고 · 숨겼다 다시 보고 · 중지하고 · 닫는다.</summary>
+    [ReactFact]
+    public async Task Terminal_TypeHideStopClose()
+    {
+        var room = CommandRoom("터미널");
+        await using var page = await OpenAsync(room, "term");
+        await page.WaitForAsync("document.querySelector('[data-shell=powershell]')", "셸 단추");
+        await page.EvalAsync("document.querySelector('[data-shell=powershell]').focus()");
+        await ClickAsync(page, "[data-shell=powershell]");
+        await page.WaitForAsync("document.activeElement.matches('.xterm-helper-textarea')", "터미널에 초점", ChatPage.TurnWait);
+        const string text = "[...document.querySelectorAll('.xterm-rows > div')].map(d => d.textContent).join('\\n')";
+        await page.WaitForAsync($"{text}.includes('PS ')", "프롬프트", ChatPage.TurnWait);
+        // 붙여넣기 — 1,000자가 넘는 글도 차례대로 (한글 · 이모지 포함)
+        var line = "'가😀" + new string('x', 1500) + "'.Length\r";
+        await page.EvalAsync($"(() => {{ const d = new DataTransfer(); d.setData('text/plain', {ReactScreenTests.Js(line)}); " +
+            "document.querySelector('.xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); })()");
+        await page.WaitForAsync($"/^1503\\s*$/m.test({text})", "길이", ChatPage.TurnWait);
+        await page.WaitForAsync("document.querySelector('[data-tab=term]').textContent === '터미널 1'", "도는 수");
+
+        await KeyAsync(page, ".xterm-helper-textarea", "Escape"); // 터미널 속 Esc는 곁칸을 닫지 않는다
+        Assert.False(await page.EvalAsync<bool>("document.querySelector('.dock-host').hidden"));
+        await page.EvalAsync("document.querySelector('.xterm').mark = 1");
+        await ReactScreenTests.TabAsync(page, "steps");
+        await ReactScreenTests.TabAsync(page, "term");
+        await page.WaitForAsync($"document.querySelector('.xterm').mark === 1 && /^1503\\s*$/m.test({text})", "숨겼다 보여도 그대로");
+
+        await ClickAsync(page, "#panel-term .btn", "중지");
+        await page.WaitForAsync("[...document.querySelectorAll('#panel-term .btn')].some(b => b.textContent === '닫기')", "중지됨", ChatPage.TurnWait);
+        await ClickAsync(page, "#panel-term .btn", "닫기");
+        await page.WaitForAsync("!document.querySelector('.xterm') && !document.querySelector('[data-term]')", "닫힘");
+    }
+
+    /// <summary>버퍼를 못 받으면 한 번만 알리고, 출력이 와도 요청을 되풀이하지 않는다.</summary>
+    [ReactFact]
+    public async Task Terminal_BufferFailure_AsksOnceUntilRetry()
+    {
+        var room = CommandRoom("터미널 실패");
+        await using var page = await OpenAsync(room, "steps");
+        var terminals = app.Services.GetRequiredService<Terminals>();
+        Assert.Null(terminals.OpenShell(room.Id, "cmd", Path.Combine(app.Dir, "ws"), out var shell));
+        await page.WaitForAsync("document.querySelector('[data-tab=term]').textContent === '터미널 1'", "도는 수");
+        await page.EvalAsync("(() => { const real = fetch; window.tries = 0; window.broken = true; window.fetch = (u, o) => " +
+            "String(u).includes('handler=Terminal&') && window.broken ? (window.tries++, Promise.reject(new TypeError('x'))) : real(u, o); })()");
+        await ReactScreenTests.TabAsync(page, "term");
+        await page.WaitForAsync("document.querySelector('.term-pane .error-line')", "못 받음 알림");
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True(terminals.Write(room.Id, shell!.Id, Encoding.UTF8.GetBytes($"echo again{i}\r")));
+            await Task.Delay(400);
+        }
+        Assert.Equal(1, await page.EvalAsync<int>("window.tries"));
+        await page.EvalAsync("window.broken = false");
+        await ClickAsync(page, ".term-pane .btn", "다시");
+        await page.WaitForAsync("document.querySelector('.xterm-rows')?.textContent.includes('again2') && !document.querySelector('.term-pane .error-line')", "다시 받음", ChatPage.TurnWait);
+        Assert.Null(terminals.Stop(room.Id, shell!.Id, "시험"));
+        page.AssertNoErrors();
+    }
+
+    [ReactFact]
+    public async Task Browser_ShowsConductorPage()
+    {
+        using var site = new HttpListener();
+        var port = FreePort();
+        site.Prefixes.Add($"http://127.0.0.1:{port}/");
+        site.Start();
+        _ = Task.Run(async () =>
+        {
+            while (site.IsListening)
+            {
+                HttpListenerContext c;
+                try { c = await site.GetContextAsync(); } catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException) { return; }
+                c.Response.ContentType = "text/html; charset=utf-8";
+                c.Response.Close(Encoding.UTF8.GetBytes("<title>시험 쪽</title><h1>안녕</h1>"), false);
+            }
+        });
+        var room = CommandRoom("브라우저");
+        var conductor = app.Services.GetRequiredService<AgentBrowser>();
+        await using var page = await OpenAsync(room, "browser");
+        await page.WaitForAsync("document.querySelector('.browser-state').textContent.includes('닫혀 있습니다')", "닫힘");
+        try
+        {
+            await conductor.OpenAsync(room.Id, $"http://127.0.0.1:{port}/", default);
+            await page.WaitForAsync("document.querySelector('.browser-state').textContent.includes('시험 쪽') && document.querySelector('.browser-frame')?.naturalWidth > 100", "실시간 화면", ChatPage.TurnWait);
+            await ReactScreenTests.TabAsync(page, "steps");
+            await ReactScreenTests.TabAsync(page, "browser");
+            await page.WaitForAsync("document.querySelector('.browser-frame')?.naturalWidth > 100", "다시 열어도 마지막 화면");
+        }
+        finally { conductor.Close(room.Id, "시험 끝"); }
+        await page.WaitForAsync("!document.querySelector('.browser-frame')", "닫으면 사라짐");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>탭마다 · 너비마다 가로로 넘치지 않고, 곁칸 단추가 창 안에 있다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
+    [ReactFact]
+    public async Task Layout_EveryTabFits()
+    {
+        var room = CommandRoom("긴 이름의 방 — 곁칸을 열어도 머리글이 밀려나지 않는지 봅니다");
+        Hub.Send(room.Id, "approve please");
+        Hub.Send(CommandRoom("다른 방").Id, "approve please"); // 머리글에 배지 둘
+        await using var page = await OpenAsync(room, "info");
+        await page.WaitForAsync("document.querySelectorAll('.wait-badge').length === 2", "배지 둘", ChatPage.TurnWait);
+        var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
+        foreach (var width in new[] { 1440, 1200, 1000, 760, 570, 550, 430, 380 })
+        {
+            await page.ResizeAsync(width, 800);
+            await page.WaitForAsync($"innerWidth === {width}", $"{width}");
+            const string cut = "[...document.querySelectorAll('.hdr > *')].filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).map(e => e.textContent).join('|')";
+            Assert.True(await page.EvalAsync<string>(cut) == "", $"{width}: 머리글이 창 밖");
+            if (width is not (1440 or 1000 or 380)) continue; // 곁칸 너비가 달라지는 곳에서만 탭을 모두 본다
+            if (width <= 1120) // 좁아지면 저절로 닫힌다
+            {
+                await page.WaitForAsync("document.querySelector('.dock-host').hidden", $"{width}: 닫힘");
+                await ClickAsync(page, ".dock-btn");
+            }
+            foreach (var tab in new[] { "steps", "info", "runs", "files", "docs", "changes", "mcp", "term", "browser" })
+            {
+                await ReactScreenTests.TabAsync(page, tab);
+                await page.WaitForAsync($"document.querySelector('#panel-{tab}')?.offsetParent && !document.querySelector('#panel-{tab}').textContent.includes('받는 중')", $"{width} {tab}");
+                var wide = await page.EvalAsync<string>("[...document.querySelectorAll('.dock-host *')].filter(e => e.offsetParent && !e.closest('.sr-only, .mono, pre')).filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).join('|')");
+                Assert.True(wide == "", $"{width} {tab}: 넘침 {wide}");
+                if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"side-{width}-{tab}.png"));
+            }
+            if (width <= 1120) await ClickAsync(page, "[aria-label=\"곁칸 닫기\"]");
+        }
+        Hub.Stop(room.Id);
+        page.AssertNoErrors();
+    }
+
+    private static int FreePort()
+    {
+        using var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        return ((IPEndPoint)l.LocalEndpoint).Port;
+    }
+}

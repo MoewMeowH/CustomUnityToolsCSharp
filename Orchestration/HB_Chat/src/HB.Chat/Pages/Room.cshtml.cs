@@ -152,13 +152,18 @@ public sealed partial class RoomModel(
     public IActionResult OnGetDocs(string id)
     {
         Response.Headers.CacheControl = "no-store";
-        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
+        return LoadDocs(id) ? Partial("_RoomDocs", this) : NotFound();
+    }
+
+    private bool LoadDocs(string id)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return false;
         Room = room;
         // 세션 기록은 ChatTranscripts가 기억해 둔 데서 붙은 줄만 더 읽는다 (Load와 달리 말 목록은 만들지 않음)
         var transcript = room.Engine == RoomEngines.Codex ? null : transcripts.Read(room.SessionId);
         RoomDocsState = transcript is null ? null : transcript.FormatError is null ? "ok" : "error";
         (DocProjects, RoomDocs) = ProjectDocs.Find(WorkspacePath, RoomDocsState == "ok" ? transcript!.FileMentions : null);
-        return Partial("_RoomDocs", this);
+        return true;
     }
 
     /// <summary>문서 하나를 SafeMarkdown으로 그린 HTML 조각 — 경로는 <see cref="ProjectDocs.Resolve"/>가 허락한 것만.</summary>

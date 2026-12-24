@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import type { LiveEvent, RoomRow } from "../api-types";
 import { CardView } from "../cards/ApprovalCard";
 import { cardReducer } from "../cards/cards";
@@ -6,20 +6,27 @@ import { TrustLine } from "../cards/TrustLine";
 import { WaitBar } from "../cards/WaitBar";
 import { stateText } from "../rooms/RoomList";
 import { useLive, useMedia } from "../shared/useLive";
-import { Changes } from "../side/Changes";
+import { Dock } from "../side/Dock";
+import { noSideLive, sideLiveReducer, type Subscribe } from "../side/live";
+
+const dockKey = "hbchat.side"; // 곁칸 열림 — 넓은 창에서만 기억한다 (좁으면 대화를 덮으므로 닫힌 채 시작)
 
 interface RoomProps { room: string; row: RoomRow | undefined; missing: boolean; others: RoomRow[]; onPick: (id: string) => void; onList: () => void; onRooms: () => void; onTheme: () => void }
 
 export function RoomView({ room, row, missing, others, onPick, onList, onRooms, onTheme }: RoomProps) {
   const [cards, dispatch] = useReducer(cardReducer, []);
-  const [refresh, setRefresh] = useState(0);
-  const [diffPath, setDiffPath] = useState<string | null>(null);
+  const [side, sideDispatch] = useReducer(sideLiveReducer, noSideLive);
+  const [refresh, setRefresh] = useState(0); // 바뀌면 곁칸의 보이는 탭이 다시 받는다
   const [trust, setTrust] = useState(false); // '이 턴 동안 묻지 않기'가 켜져 있다
   const staleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [listeners] = useState(() => new Set<(ev: LiveEvent) => void>());
+  const subscribe = useCallback<Subscribe>((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, [listeners]);
   // 없는 방의 SSE는 404라 다시 붙어도 소용없다 — 방 목록 알림만 받는다 (휴지통에서 되살리면 돌아온다)
   const connection = useLive(missing ? "/events" : `/events/${room}`, (ev: LiveEvent) => {
     if (missing) { onRooms(); return; }
     dispatch({ type: "event", ev });
+    sideDispatch(ev);
+    listeners.forEach((f) => f(ev));
     if (ev.kind === "snapshot" || ev.kind === "trust") setTrust(ev.trust === true);
     if (ev.kind === "snapshot") {
       clearTimeout(staleTimer.current);
@@ -27,17 +34,28 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
       onTheme();
     }
     if (ev.kind === "snapshot" || ev.kind === "rooms") onRooms();
-    if (ev.kind === "snapshot" || ev.kind === "end") setRefresh((n) => n + 1);
+    if (["snapshot", "end", "mcp", "profiles"].includes(ev.kind)) setRefresh((n) => n + 1);
     if (ev.kind === "profiles") onTheme();
   });
   useEffect(() => () => clearTimeout(staleTimer.current), []);
 
   const narrow = useMedia("(max-width: 1120px)");
-  const [dock, setDock] = useState({ narrow, open: !narrow });
-  if (dock.narrow !== narrow) setDock({ narrow, open: !narrow }); // 너비 구간이 바뀌면 그 구간 기본으로
+  const startOpen = () => !narrow && localStorage.getItem(dockKey) !== "0";
+  const [dock, setDock] = useState(() => ({ narrow, open: startOpen() }));
+  if (dock.narrow !== narrow) setDock({ narrow, open: startOpen() }); // 너비 구간이 바뀌면 그 구간 기본으로
   const dockOpen = dock.open;
-  const setDockOpen = (open: boolean) => setDock({ narrow, open });
-  const onEscape = useEffectEvent((e: KeyboardEvent) => { if (e.key === "Escape" && narrow && dockOpen) setDockOpen(false); });
+  const setDockOpen = (open: boolean) => {
+    setDock({ narrow, open });
+    if (!narrow) localStorage.setItem(dockKey, open ? "1" : "0");
+  };
+  const dockButton = useRef<HTMLButtonElement>(null);
+  const closeDock = () => { setDockOpen(false); dockButton.current?.focus(); };
+  const onEscape = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.isComposing || !dockOpen || document.querySelector("dialog[open]")) return;
+    const at = e.target instanceof Element ? e.target : null;
+    if (at?.closest(".term-host")) return; // 터미널 속 프로그램의 Esc
+    if (narrow || at?.closest(".dock-host")) closeDock();
+  });
   useEffect(() => {
     const key = (e: KeyboardEvent) => onEscape(e);
     addEventListener("keydown", key);
@@ -66,7 +84,7 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
             <button type="button" className="wait-badge other" title={others.map((r) => r.title).join(", ")} onClick={() => onPick(others[0]!.id)}>다른 방 {others.length}</button>
           )}
           <a className="btn" href={`/Room/${room}`} title="대화는 지금 화면에서">지금 화면</a>
-          <button type="button" className={dockOpen ? "btn on" : "btn"} aria-expanded={dockOpen} onClick={() => setDockOpen(!dockOpen)}>변경</button>
+          <button type="button" ref={dockButton} className={dockOpen ? "btn on dock-btn" : "btn dock-btn"} aria-expanded={dockOpen} onClick={() => setDockOpen(!dockOpen)}>곁칸</button>
         </header>
         <div className="feed">
           {trust && <TrustLine room={room} />}
@@ -76,15 +94,8 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
         </div>
         <WaitBar waiting={waiting} onShow={showCard} />
       </main>
-      {dockOpen && (
-        <>
-          <button type="button" className="shade dock" aria-label="변경 닫기" onClick={() => setDockOpen(false)} />
-          <aside className={diffPath === null ? "dock-host" : "dock-host wide"} aria-label="변경">
-            <div className="dock-head"><b>변경</b><button type="button" className="btn push" onClick={() => setDockOpen(false)}>닫기</button></div>
-            <div className="dock-body"><Changes room={room} refresh={refresh} open={diffPath} onOpen={setDiffPath} /></div>
-          </aside>
-        </>
-      )}
+      {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
+      {!missing && <Dock room={room} open={dockOpen} refresh={refresh} live={side} subscribe={subscribe} onClose={closeDock} />}
     </>
   );
 }

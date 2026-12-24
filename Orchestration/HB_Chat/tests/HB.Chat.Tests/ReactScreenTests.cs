@@ -171,6 +171,20 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         page.EvalAsync($"(() => {{ const e = document.querySelector({Js(selector)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, {Js(text)}); " +
                        "e.dispatchEvent(new Event('input', { bubbles: true })); })()");
 
+    /// <summary>곁칸 탭 고르기 (고른 탭은 브라우저가 기억해 다른 시험에서도 이어진다).</summary>
+    internal static async Task TabAsync(ChatPage page, string tab)
+    {
+        await page.WaitForAsync($"document.querySelector('[data-tab=\"{tab}\"]')", tab + " 탭");
+        await ClickAsync(page, $"[data-tab=\"{tab}\"]");
+    }
+
+    private async Task<ChatPage> OpenChangesAsync(Room room)
+    {
+        var page = await OpenAsync(room);
+        await TabAsync(page, "changes");
+        return page;
+    }
+
     [ReactFact]
     public async Task Card_AllowInNewScreen_ClosesInOldScreen()
     {
@@ -293,7 +307,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         var ws = Repo(app);
         var room = app.Room("변경");
         var next = app.Room("옆방");
-        await using var page = await OpenAsync(room);
+        await using var page = await OpenChangesAsync(room);
         const string file = "[data-change=\"f.txt\"]";
         await page.WaitForAsync($"document.querySelector('{file}')", "파일 줄");
         await ClickAsync(page, file);
@@ -405,7 +419,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         const string gone = "@@ -1 +1 @@\n-a\n+b\n";
         foreach (var text in new[] { "하나", "둘" })
             Assert.Null(comments.Add(room.Id, "gone.txt", gone, false, DiffLines.Token(gone), 1, text).Error);
-        await using var page = await OpenAsync(room);
+        await using var page = await OpenChangesAsync(room);
         await page.WaitForAsync("document.querySelectorAll('.diff-stale [data-comment]').length === 2", "코멘트 둘");
         await page.EvalAsync("document.querySelectorAll('.diff-stale [data-comment] .btn').forEach(b => b.click())");
         await page.WaitForAsync("!document.querySelector('.diff-stale [data-comment]')", "둘 다 지움");
@@ -419,7 +433,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     {
         var ws = Repo(app);
         var room = app.Room("사라진 줄");
-        await using var page = await OpenAsync(room);
+        await using var page = await OpenChangesAsync(room);
         const string file = "[data-change=\"f.txt\"]";
         await page.WaitForAsync($"document.querySelector('{file}')", "파일 줄");
         await ClickAsync(page, file);
@@ -445,7 +459,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         var room = app.Room("복사");
         var edits = app.Services.GetRequiredService<RoomEdits>();
         edits.Add(room.Id, Path.Combine(ws, "f.txt"), "Edit", DateTimeOffset.Now);
-        await using var page = await OpenAsync(room);
+        await using var page = await OpenChangesAsync(room);
         const string add = "[...document.querySelectorAll('.changes-list .btn')].find(b => b.title.includes(' add '))";
         await page.WaitForAsync(add, "명령 단추");
         await page.EvalAsync($"(() => {{ navigator.clipboard.writeText = async t => {{ window.copied = t; }}; {add}.click(); }})()");
@@ -463,14 +477,14 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     {
         Repo(app);
         var room = CommandRoom("긴 이름의 방 — 너비가 줄어도 머리글 단추가 밀려나지 않는지 봅니다");
-        await using var page = await OpenAsync(room);
+        await using var page = await OpenChangesAsync(room);
         Hub.Send(room.Id, "approve please");
         await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
         var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
         foreach (var width in new[] { 1440, 1200, 1000, 760, 380 })
         {
             await page.ResizeAsync(width, 800);
-            await page.WaitForAsync($"innerWidth === {width} && !!document.querySelector('.dock-host') === {(width > 1120 ? "true" : "false")}", $"{width} 배치");
+            await page.WaitForAsync($"innerWidth === {width} && !document.querySelector('.dock-host').hidden === {(width > 1120 ? "true" : "false")}", $"{width} 배치");
             var outside = await page.EvalAsync<string>("[...document.querySelectorAll('.hdr > *, .acts .btn, .reason')].filter(e => e.offsetParent)" +
                 ".filter(e => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight; }).map(e => e.textContent).join('|')");
             Assert.True(outside == "", $"{width}: 창 밖 {outside}");
@@ -478,12 +492,12 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
             Assert.Equal(width <= 760, await page.EvalAsync<bool>("!!document.querySelector('.list-btn').offsetParent")); // 방 목록이 접힌 너비에서만
             if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"card-{width}.png"));
             if (width > 1120) continue;
-            await ClickAsync(page, ".hdr .btn", "변경"); // 좁으면 겹쳐 열린다
+            await ClickAsync(page, ".dock-btn"); // 좁으면 겹쳐 열린다
             await page.WaitForAsync("document.querySelector('[data-change]')", $"{width} 변경 칸");
             Assert.True(await page.EvalAsync<bool>("document.querySelector('.dock-host').getBoundingClientRect().left >= 0"), $"{width}: 변경 칸이 넘침");
             if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"changes-{width}.png"));
             await page.EvalAsync("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
-            await page.WaitForAsync("!document.querySelector('.dock-host')", $"{width} Esc로 닫힘");
+            await page.WaitForAsync("document.querySelector('.dock-host').hidden", $"{width} Esc로 닫힘");
         }
         await ClickAsync(page, ".list-btn");
         await page.WaitForAsync("getComputedStyle(document.querySelector('.sidebar')).display !== 'none'", "방 목록 열림");

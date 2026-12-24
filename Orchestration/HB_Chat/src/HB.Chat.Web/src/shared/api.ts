@@ -1,12 +1,15 @@
 // 서버와 주고받기. 읽기는 JSON, 쓰기는 지금 화면과 같은 Razor 처리기(폼 + 위조 방지 토큰)를 쓴다.
 
-const roomUrl = (room: string, handler: string) => `/Room/${room}?handler=${handler}`;
+export const roomUrl = (room: string, handler: string) => `/Room/${room}?handler=${handler}`;
 
-export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+async function get(url: string, signal?: AbortSignal): Promise<Response> {
   const res = await fetch(url, { cache: "no-store", signal });
   if (!res.ok) throw new HttpError(res.status, await res.text());
-  return (await res.json()) as T;
+  return res;
 }
+
+export const getJson = async <T>(url: string, signal?: AbortSignal) => (await (await get(url, signal)).json()) as T;
+export const getText = async (url: string, signal?: AbortSignal) => (await get(url, signal)).text();
 
 export const roomJson = <T>(room: string, handler: string, signal?: AbortSignal) => getJson<T>(roomUrl(room, handler), signal);
 
