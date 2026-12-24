@@ -586,8 +586,8 @@ public sealed partial class RoomHub
                 // 화면 턴이 돌고 있으면 그 끝(LoopAsync)이 카드 · 이 턴 허용을 정리한다
                 if (!live.Busy)
                 {
-                    EndApprovals(live, "실행 끝남");
-                    SetTrust(live, false);
+                    live.Cards.End("실행 끝남");
+                    live.Cards.SetTrust(false);
                 }
                 // 작업 줄이 떠 있었으면 지운다 — 중지로 세대가 바뀌었어도 (지우기만 하는 알림). 작업이 없던 실행은 알리지 않는다
                 if (live.BackgroundCount > 0 || live.BackgroundUntil is not null)

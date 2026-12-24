@@ -78,35 +78,4 @@ public sealed partial class RoomHub
         ApproveRoomOpen(room.Id, pick);
         return PermissionDecision.Allow(RoomOpen.Input(pick));
     }
-
-    /// <summary>새 방 카드의 답 (잠금 안에서). 허용은 고른 값이 있어야 하고 새 방 화면과 같은 검사를 지나야 한다.</summary>
-    private string? DecideRoomOpenCard(PendingApproval pending, RoomOpenCard card, PermissionLevel? level, ApprovalChoice choice, string? reason,
-        RoomOpenSpec? pick)
-    {
-        if (choice is ApprovalChoice.AllowTurn or ApprovalChoice.AllowFolder) return "이 요청에는 그 단추를 쓸 수 없습니다.";
-        if (choice == ApprovalChoice.Allow)
-        {
-            if (level is null) return "이 방이 없어져 허용할 수 없습니다 — 거절만 됩니다.";
-            if (pick is null) return "카드 값을 읽지 못했습니다.";
-            if (RoomOpen.Check(pick, options.Value) is { } bad) return bad;
-        }
-        var message = string.IsNullOrWhiteSpace(reason) ? "사용자가 거절했습니다." : $"사용자가 거절했습니다: {reason.Trim()}";
-        if (!pending.Answer.TrySetResult(new ApprovalAnswer(choice == ApprovalChoice.Allow, choice == ApprovalChoice.Deny ? message : null)
-            { RoomPick = choice == ApprovalChoice.Allow ? pick : null }))
-            return ApprovalDone;
-        pending.Label = choice == ApprovalChoice.Deny ? "거절" : RoomOpenLabel(card, pick!);
-        return null;
-    }
-
-    /// <summary>허용 기록 문구: 고친 것이 있으면 "허용 (고침: …)".</summary>
-    public static string RoomOpenLabel(RoomOpenCard card, RoomOpenSpec pick)
-    {
-        var changes = new List<string>();
-        if (pick.Workspace != card.Workspace) changes.Add("폴더 " + pick.Workspace);
-        if (RoomOpen.LevelName(pick.Level) != card.Level) changes.Add("단계 " + RoomOpen.LevelName(pick.Level));
-        if (pick.Model != card.Model) changes.Add("모델 " + pick.Model);
-        if (pick.Title != card.Title) changes.Add("제목");
-        if (pick.Prompt != card.Prompt) changes.Add("첫 말");
-        return changes.Count == 0 ? "허용" : $"허용 (고침: {string.Join(", ", changes)})";
-    }
 }

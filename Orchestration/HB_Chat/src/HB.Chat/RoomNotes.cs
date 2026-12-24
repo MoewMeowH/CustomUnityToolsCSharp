@@ -150,7 +150,7 @@ public sealed class RoomNotes(Func<string> dataFolder)
                 _ => summary.Length > 0 ? $"승인 {decision} — {tool}: {summary}" : $"승인 {decision} — {tool}",
             };
             // "항상 허용"은 없앤 단추의 옛 기록. 고쳐 허용한 카드(모델 선택 · 새 방)는 "허용 (…)"로 남는다
-            var denied = tool is not (BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool) && decision is not ("허용" or "항상 허용" or RoomHub.TurnAllowLabel)
+            var denied = tool is not (BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool) && decision is not ("허용" or "항상 허용" or RoomCards.TurnAllowLabel)
                 && !decision.StartsWith("허용 (", StringComparison.Ordinal);
             return (room, new RoomNote(at, text, denied));
         }

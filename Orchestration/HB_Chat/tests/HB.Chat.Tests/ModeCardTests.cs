@@ -399,8 +399,8 @@ public sealed class ModeCardTests : IDisposable
         Assert.True((bool)sent["second"]!);
         Assert.Equal(["gemini_main_flash=gpt_main_sol"], Items(sent, "agents"));
         Assert.Equal(["gpt_main_sol=high"], Items(sent, "reasoning"));
-        Assert.Equal("허용 (종류 perf, 둘째 검토자, gemini_main_flash→gpt_main_sol · high)", RoomHub.ModeLabel(card, null));
-        Assert.Equal("허용", RoomHub.ModeLabel(card, null, ModeCall.Default));
+        Assert.Equal("허용 (종류 perf, 둘째 검토자, gemini_main_flash→gpt_main_sol · high)", RoomCards.ModeLabel(card, null));
+        Assert.Equal("허용", RoomCards.ModeLabel(card, null, ModeCall.Default));
     }
 
     [Fact]
@@ -418,9 +418,9 @@ public sealed class ModeCardTests : IDisposable
     public void Label_ShowsChangedRowsOnly()
     {
         var card = ModeCard.Build("""{"mode":"design_main","input":"x"}""", Read(), null)!;
-        Assert.Equal("허용", RoomHub.ModeLabel(card, null));
+        Assert.Equal("허용", RoomCards.ModeLabel(card, null));
         Assert.Equal("허용 (gpt_main_sol→codex_cli_sol · high)",
-            RoomHub.ModeLabel(card, new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("codex_cli_sol", "high"), ["gemini_main_flash"] = new("gemini_main_flash", null) }));
+            RoomCards.ModeLabel(card, new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("codex_cli_sol", "high"), ["gemini_main_flash"] = new("gemini_main_flash", null) }));
     }
 
     [Fact]

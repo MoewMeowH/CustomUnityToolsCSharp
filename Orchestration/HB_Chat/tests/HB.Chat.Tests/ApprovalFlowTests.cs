@@ -873,7 +873,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.False(_hub.TurnTrusted(room.Id));
         var log = Log();
         Assert.Contains("echo two", log);
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(log, "\"decision\":\"" + RoomHub.TurnAllowLabel + "\""));
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(log, "\"decision\":\"" + RoomCards.TurnAllowLabel + "\""));
         var (_, note) = RoomNotes.Parse(log.Split('\n').First(l => l.Contains("echo two")))!.Value;
         Assert.False(note.Denied); // 방 기록에서 거절 줄로 보이지 않는다
 
@@ -1242,7 +1242,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var (room, ch, card) = await CardOpen();
         _hub.Send(room.Id, "waiting one");
         _hub.Stop(room.Id);
-        Assert.Equal(RoomHub.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.AllowTurn, null));
+        Assert.Equal(RoomCards.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.AllowTurn, null));
         Assert.Null(_hub.Send(room.Id, "after stop"));
         var seen = await Until(ch, e => e.Kind == "idle");
         Assert.Equal("중지됨", seen.Single(e => e.Kind == "approval-done").Text);
@@ -1272,7 +1272,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var (room, ch, card) = await CardOpen();
         _hub.Send(room.Id, "waiting one");
         _hub.Interrupt(room.Id, "right now");
-        Assert.Equal(RoomHub.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        Assert.Equal(RoomCards.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var seen = await Until(ch, e => e.Kind == "idle");
         Assert.Equal("끼어들기", seen.Single(e => e.Kind == "approval-done").Text);
         Assert.Equal(["right now", "waiting one"], Prompts(seen));
@@ -1445,7 +1445,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Equal(WorkspaceStore.FinalFolder(outside), card.AlwaysFolder);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.AllowFolder, null));
         seen = await Until(ch, e => e.Kind == "idle");
-        Assert.Equal(RoomHub.AlwaysFolderLabel, seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.Equal(RoomCards.AlwaysFolderLabel, seen.Single(e => e.Kind == "approval-done").Text);
         Assert.True(seen.Single(e => e.Kind == "end").Ok);
         Assert.Contains(_options.AppWrites.Folders(), f => string.Equals(f, card.AlwaysFolder, StringComparison.OrdinalIgnoreCase));
 

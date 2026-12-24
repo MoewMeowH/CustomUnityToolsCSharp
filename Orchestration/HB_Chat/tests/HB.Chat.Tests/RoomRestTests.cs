@@ -250,7 +250,7 @@ public sealed class RoomRestTests : IDisposable
         File.WriteAllText(gate, "");
         var card = (await UntilAll(ch, e => e.Kind == "approval")).Single(e => e.Kind == "approval").Approval!;
         _hub.Stop(room.Id);
-        Assert.Equal(RoomHub.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        Assert.Equal(RoomCards.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         await UntilAll(ch, e => e.Kind == "approval-done" && e.Text == "중지됨");
         _hub.Send(room.Id, "hello");
         var seen = await UntilAll(ch, e => e.Kind == "start" && e.Prompt == "hello", e => e.Kind == "end" && e.Ok == true, Idle);

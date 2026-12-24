@@ -38,7 +38,7 @@ public sealed partial class RoomModel
     /// 그 밖의 실패는 지금처럼 400(오류 창).
     /// </summary>
     private IActionResult CardError(string error) =>
-        error is RoomHub.QuestionDone or RoomHub.ApprovalDone
+        error is RoomCards.QuestionDone or RoomCards.ApprovalDone
             ? new ContentResult { StatusCode = StatusCodes.Status409Conflict, Content = error, ContentType = "text/plain; charset=utf-8" }
             : BadRequest(error);
 

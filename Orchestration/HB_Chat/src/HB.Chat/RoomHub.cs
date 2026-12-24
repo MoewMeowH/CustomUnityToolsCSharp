@@ -152,10 +152,19 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <summary>진행 중 흘림 글을 화면용으로 들고 있는 상한 (글자). 넘으면 앞을 버린다 (끝나면 세션 기록으로 바뀐다).</summary>
     private const int MaxPartialChars = 200_000;
 
-    private sealed class Live(string id)
+    private sealed class Live
     {
-        public readonly string Id = id;
+        public Live(string id, RoomHub hub)
+        {
+            Id = id;
+            Cards = new RoomCards(id, Gate, new CardHost(hub, this));
+        }
+
+        public readonly string Id;
         public readonly Lock Gate = new();
+
+        /// <summary>승인 · 질문 카드.</summary>
+        public readonly RoomCards Cards;
         public int Generation;
         public bool Busy;
         public readonly List<QueuedMessage> Pending = [];
@@ -192,16 +201,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public ModePick? CurrentPick;
         public bool PickUsed;
 
-        /// <summary>
-        /// "이 턴 동안 묻지 않기": 켜져 있으면 명령을 카드 없이 허용한다. 저장하지 않는다 — 턴이 끝날 때 · 중지 · 명령 아래로 내릴 때 · 화면의 끄기로 꺼진다.
-        /// 바꿀 때는 <see cref="SetTrust"/>로 (화면 표시).
-        /// </summary>
-        public bool TrustCommands;
-
         /// <summary>계획 카드를 허용한 실행의 세대 — 그 뒤로는 계획 모드가 아니다 (앱 단계 쓰기 판정이 계획 중 쓰기를 그 전처럼 거절하게).</summary>
         public int PlanApprovedGeneration = -1;
-        public readonly Dictionary<string, PendingApproval> Approvals = [];
-        public readonly Dictionary<string, PendingQuestion> Questions = [];
 
         /// <summary>
         /// 지휘자 할 일 목록 (마지막으로 읽은 것, 3차 b). 이번 턴에 할 일 도구를 썼으면(StepsWatch) 그 뒤 글 조각이 아닌 출력마다 · 턴 끝에 다시 읽는다 —
@@ -231,59 +232,22 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         /// <summary>visit 알림의 열린 외부 에이전트 호출 (호출 id → 계열) · 백그라운드로 넘어간 호출 (작업 id → 호출 id). 잠금 안에서.</summary>
         public readonly Dictionary<string, IReadOnlyList<string>> Visits = new(StringComparer.Ordinal);
         public readonly Dictionary<string, string> VisitTasks = new(StringComparer.Ordinal);
-
-        /// <summary>답을 기다리는 카드(승인 · 질문)가 있는지.</summary>
-        public bool Waiting => Approvals.Values.Any(p => !p.Answer.Task.IsCompleted) || Questions.Values.Any(q => !q.Answer.Task.IsCompleted);
     }
 
-    private sealed class PendingApproval(ApprovalRequest request, DateTimeOffset expiresAt)
+    private sealed class CardHost(RoomHub hub, Live live) : ICardHost
     {
-        public readonly string Id = Guid.NewGuid().ToString("N")[..10];
-        public readonly ApprovalRequest Request = request;
-        public readonly DateTimeOffset ExpiresAt = expiresAt;
-        public readonly TaskCompletionSource<ApprovalAnswer> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        /// <summary>카드에 남길 결정 (허용 · 이 턴 허용 · 거절 …). 답을 정한 쪽이 적는다.</summary>
-        public string? Label;
-        /// <summary>화면 턴 도중 뜬 카드인지 — 쉬는 동안(턴 없음) 뜬 카드는 "이 턴 동안 묻지 않기"를 받지 않는다(턴 경계가 없어 쉬는 시간 전체로 넓어짐, self C8).</summary>
-        public bool InTurn;
-
-        /// <summary>백그라운드가 사는 최대 분(상한) — 카드에 보인다 (self C3).</summary>
-        public int RestMinutes;
-
-        /// <summary>결정을 기록하고 approval-done을 알린 뒤 끝난다 — 실행 끝 알림(end)이 그 뒤에 나가게 기다린다.</summary>
-        public readonly TaskCompletionSource Settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public ApprovalView View => new(Id, Request.Tool, Request.Summary, Request.Description, ExpiresAt, Request.Truncated)
-        {
-            Mode = Request.Mode,
-            RoomOpen = Request.RoomOpen,
-            Extra = Request.Extra,
-            OutsideWrite = Request.OutsideWrite,
-            Risky = Request.Risky,
-            Plan = Request.IsPlan,
-            FromAgent = Request.FromAgent,
-            TurnAllow = Request.TurnAllowable && InTurn,
-            AlwaysFolder = Request.DenyOnly ? null : Request.AlwaysFolder,
-            BackgroundMinutes = Request.Background ? RestMinutes : null,
-        };
-    }
-
-    /// <summary>질문 카드 하나 (3차 a). 답은 질문 글 → 답, null이면 답하지 않음(거절 — Label에 이유).</summary>
-    private sealed class PendingQuestion(QuestionRequest request, DateTimeOffset expiresAt)
-    {
-        public readonly string Id = Guid.NewGuid().ToString("N")[..10];
-        public readonly QuestionRequest Request = request;
-        public readonly DateTimeOffset ExpiresAt = expiresAt;
-        public readonly TaskCompletionSource<IReadOnlyDictionary<string, string>?> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public string? Label;
-
-        public QuestionView View => new(Id, Request.Items, ExpiresAt);
+        public void Show(LiveEvent ev) => hub.Broadcast(live, ev);
+        public void SetFace(Face face) => hub.SetFace(live, face);
+        public bool RunAlive(int generation) => RoomHub.RunAlive(live, generation);
+        public bool InTurn => live.Cts is not null;
+        public PermissionLevel? Level => hub.store.Get(live.Id)?.Level;
+        public int RestMinutes => (int)(hub.SessionTimings ?? ClaudeSession.DefaultTimings).Cap.TotalMinutes;
+        public string? CheckRoomOpen(RoomOpenSpec pick) => RoomOpen.Check(pick, hub.options.Value);
+        public TimeSpan Timeout => TimeSpan.FromSeconds(Math.Max(1, hub.options.Value.ApprovalTimeoutSeconds));
+        public ApprovalLog? Log => hub.Log;
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Live> _rooms = new();
-
-    /// <summary>승인 기록에 남길 계획 글 길이 (글자).</summary>
-    public const int PlanLogChars = 2_000;
 
     /// <summary>터미널 시작 카드 · 기록 줄의 도구 이름 (방 기록 줄: "승인 허용 — 터미널: 명령").</summary>
     public const string TerminalTool = "터미널";
@@ -555,11 +519,11 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
     void IShellRooms.InRoom(string roomId, Func<LiveEvent> change)
     {
-        var live = _rooms.GetOrAdd(roomId, id => new Live(id));
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
         lock (live.Gate) Broadcast(live, change());
     }
 
-    void IShellRooms.Notice(string roomId, string text) => Notice(_rooms.GetOrAdd(roomId, id => new Live(id)), text);
+    void IShellRooms.Notice(string roomId, string text) => Notice(_rooms.GetOrAdd(roomId, id => new Live(id, this)), text);
 
     public bool IsBusy(string roomId) => _rooms.TryGetValue(roomId, out var live) && live.Busy;
 
@@ -568,7 +532,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     {
         if (!_rooms.TryGetValue(roomId, out var live)) return RoomActivity.Idle;
         lock (live.Gate)
-            return live.Waiting ? RoomActivity.Approval
+            return live.Cards.Waiting ? RoomActivity.Approval
                 : live.Busy ? RoomActivity.Busy
                 : RoomActivity.Idle;
     }
@@ -608,9 +572,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     private static Face? LiveFace(Live live, bool transient)
     {
         if (live.Busy)
-            return live.Approvals.Values.Any(p => !p.Answer.Task.IsCompleted) ? Face.Approval
-                : live.Questions.Values.Any(q => !q.Answer.Task.IsCompleted) ? Face.Question
-                : live.Phase;
+            return live.Cards.WaitingFace ?? live.Phase;
         if (transient && live.LastEnd is { } end && DateTimeOffset.Now - live.LastEndAt < EndFaceFor) return end;
         return null;
     }
@@ -730,7 +692,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (room.DeletedAt is not null) return "휴지통에 있는 방입니다 — 되살린 뒤 보내세요.";
         if (store.LoadError is not null) return "방 색인을 읽지 못해 보내지 않습니다.";
 
-        var live = _rooms.GetOrAdd(roomId, id => new Live(id));
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
         lock (_startGate) // 잠금 차례: _startGate → 방 Gate (TryHoldStarts와 같다)
         lock (live.Gate)
         {
@@ -786,8 +748,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             live.Generation++;
             if (!keepQueue) live.Pending.Clear();
-            SetTrust(live, false);
-            EndApprovals(live, "중지됨");
+            live.Cards.SetTrust(false);
+            live.Cards.End("중지됨");
             live.Cts?.Cancel();
             // 쉬는 실행도 끝낸다 — 응답 중이면 위 취소가 이미 정리하고, 쉬는 중이면 남은 백그라운드 작업째 (중지 = 다 멈춤)
             live.Session?.Proc.Stop();
@@ -803,23 +765,23 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     {
         if (live.Cts is not { } running)
         {
-            EndApprovals(live, "끼어들기");
+            live.Cards.End("끼어들기");
             return;
         }
         live.Interrupted = true;
         if (TryInterruptRest(live))
         {
-            EndApprovals(live, "끼어들기", keepAgents: true);
+            live.Cards.End("끼어들기", keepAgents: true);
             return;
         }
-        EndApprovals(live, "끼어들기");
+        live.Cards.End("끼어들기");
         running.Cancel();
     }
 
     /// <summary>SSE 구독. 먼저 지금 상태(snapshot)를 넣어 준다. 끝나면 <see cref="Unsubscribe"/>.</summary>
     public Channel<LiveEvent> Subscribe(string roomId)
     {
-        var live = _rooms.GetOrAdd(roomId, id => new Live(id));
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
         var ch = Channel.CreateUnbounded<LiveEvent>(new UnboundedChannelOptions { SingleReader = true });
         var room = store.Get(roomId);
         // 처음 여는 방의 할 일 목록은 파일에서 (실행 중이면 들고 있는 것) — 잠금 밖에서 읽는다 (3차 b)
@@ -844,7 +806,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 BackgroundUntil = live.Busy || Resting(live) ? live.BackgroundUntil : null,
                 Tasks = Resting(live) && live.BackgroundUntil is not null ? live.BgTasks : null,
                 Subagents = SnapshotSubagents(live),
-                Trust = live.TrustCommands,
+                Trust = live.Cards.Trusted,
                 Terminals = _terminals?.List(roomId), // 곁칸 터미널 탭 — 출력은 탭을 열 때 버퍼로 받는다
                 Browser = _browser?.View(roomId), // 곁칸 브라우저 탭 — 마지막 화면은 탭을 열 때 받는다
                 Shell = Shell.Snapshot(roomId),
@@ -852,10 +814,10 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             });
             if (live.Busy && live.Tool is { } tool) ch.Writer.TryWrite(new LiveEvent("tool") { Text = tool.Name, Detail = tool.Detail });
             if (live.Notice is { } notice) ch.Writer.TryWrite(new LiveEvent("notice") { Text = notice });
-            foreach (var p in live.Approvals.Values.Where(p => !p.Answer.Task.IsCompleted))
-                ch.Writer.TryWrite(new LiveEvent("approval") { Approval = p.View });
-            foreach (var q in live.Questions.Values.Where(q => !q.Answer.Task.IsCompleted))
-                ch.Writer.TryWrite(new LiveEvent("question") { Question = q.View });
+            foreach (var card in live.Cards.OpenApprovals)
+                ch.Writer.TryWrite(new LiveEvent("approval") { Approval = card });
+            foreach (var card in live.Cards.OpenQuestions)
+                ch.Writer.TryWrite(new LiveEvent("question") { Question = card });
             live.Subscribers.Add(ch);
         }
         lock (_appGate)
@@ -883,7 +845,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             CancellationTokenSource cts;
             lock (live.Gate)
             {
-                SetTrust(live, false); // 턴마다 다시 — 다음 말로 넘어가지 않는다
+                live.Cards.SetTrust(false); // 턴마다 다시 — 다음 말로 넘어가지 않는다
                 if (auto is not null && (live.Generation != generation || _disposed)) auto = null;
                 // 앞 턴이 끝나는 사이 쉬는 실행이 스스로 시작한 턴 — 기다리는 말보다 먼저 화면 턴으로 (안 열면 그 답이 화면에 안 보인다)
                 if (auto is null && !_disposed && live.Generation == generation) auto = TakeAutoTurn(live, generation);
@@ -960,8 +922,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 // 쉬는 실행이 살아 있으면 카드를 닫지 않는다 — 쉬는 동안 백그라운드 서브에이전트가 낸 승인도 받는다. 끝나면 WatchRunAsync가 닫는다
                 if (!Resting(live))
                 {
-                    EndApprovals(live, "실행 끝남");
-                    settling = [.. live.Approvals.Values.Select(p => p.Settled.Task)];
+                    live.Cards.End("실행 끝남");
+                    settling = live.Cards.Settling;
                 }
             }
             if (settling.Length > 0)
@@ -977,7 +939,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     live.BgTasks = [];
                     live.BackgroundUntil = null;
                     live.Subagents.Clear();
-                    EndApprovals(live, "실행 끝남");
+                    live.Cards.End("실행 끝남");
                 }
                 else KeepRunningSubagents(live);
                 EndVisits(live, keepBackground: Resting(live)); // end보다 먼저 — 놀이방이 턴 끝에 남은 손님을 보낸다
@@ -1749,7 +1711,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             {
                 live.Generation++;
                 live.Pending.Clear();
-                EndApprovals(live, "앱 종료");
+                live.Cards.End("앱 종료");
                 live.Cts?.Cancel();
                 live.Session?.Proc.Stop(); // 쉬는 실행 · 그 백그라운드 작업도 (앱을 끄면 같이 끝난다 — 계획 위험)
                 foreach (var ch in live.Subscribers) ch.Writer.TryComplete();
