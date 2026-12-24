@@ -50,7 +50,7 @@ public sealed class AppToolsTests
     public void AppLevel_CardTools_AreAskRules(bool agy)
     {
         // auto 모드는 ask 규칙이 없으면 호스트에 묻지 않는다 — 카드 도구가 빠지면 카드 없이 돈다
-        string[] cards = ["terminal_start", "browser_open", "room_open", .. agy ? ["agy_run"] : Array.Empty<string>()];
+        string[] cards = ["terminal_start", "browser_open", "room_open", "room_send", .. agy ? ["agy_run"] : Array.Empty<string>()];
         Assert.Equal(cards.Order().Select(c => Head + c), ClaudeArgs.AppAskTools(Spec(PermissionLevel.App, agy)).Where(t => t.StartsWith(Head, StringComparison.Ordinal)).Order());
     }
 
@@ -63,11 +63,11 @@ public sealed class AppToolsTests
     {
         var set = CodexMcp.Build(level, ("http://127.0.0.1:5290", "t"), agy, null, []);
         string[] hidden = level == PermissionLevel.Read ? ["room_open", "terminal_start", "browser_open", .. Terminal, "agy_run"] : agy ? ["room_open"] : ["room_open", "agy_run"];
-        hidden = [.. hidden, "room_report"];
+        hidden = [.. hidden, "room_send", "room_report"];
         Assert.Equal(hidden.Order(), ((JsonArray)set.Servers["hb-chat"]!["disabled_tools"]!).Select(t => (string)t!).Order());
     }
 
-    /// <summary>방 열기는 보통 방에만 보인다 — 하위 방과 총괄이 사라진 하위 방은 어느 단계에서도 못 본다.</summary>
+    /// <summary>방 열기 · 하위 방에 보내기는 보통 방에만 보인다 — 하위 방과 총괄이 사라진 하위 방은 어느 단계에서도 못 본다.</summary>
     [Theory]
     [InlineData(PermissionLevel.Read)]
     [InlineData(PermissionLevel.Command)]
@@ -76,8 +76,11 @@ public sealed class AppToolsTests
     {
         foreach (var role in new[] { RoomRole.Sub, RoomRole.DetachedSub })
         {
-            Assert.Contains("room_open", Section(ClaudeArgs.Build(Spec(level, false) with { Role = role }, ["opus"]), "--disallowedTools"));
-            Assert.DoesNotContain("room_open", RoomRules.For(level, terminal: true, memory: true, role: role));
+            foreach (var tool in new[] { "room_open", "room_send" })
+            {
+                Assert.Contains(tool, Section(ClaudeArgs.Build(Spec(level, false) with { Role = role }, ["opus"]), "--disallowedTools"));
+                Assert.DoesNotContain(tool, RoomRules.For(level, terminal: true, memory: true, role: role));
+            }
         }
         // 보고는 총괄 방이 있는 하위 방에서만, 묻지 않고
         var sub = ClaudeArgs.Build(Spec(level, false) with { Role = RoomRole.Sub }, ["opus"]);
@@ -108,9 +111,9 @@ public sealed class AppToolsTests
     [Fact]
     public void Constants_PointAtTable()
     {
-        foreach (var name in new[] { TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, AgyTools.RunTool, RoomOpen.Tool })
+        foreach (var name in new[] { TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, AgyTools.RunTool, RoomOpen.Tool, RoomRelay.SendToolFull })
             Assert.True(AppTools.All.Single(t => t.Full == name).Card, name);
-        Assert.Equal(4, AppTools.All.Count(t => t.Card)); // 카드 도구를 더하면 ToolGate에 처리도 — 없으면 늘 거절된다
+        Assert.Equal(5, AppTools.All.Count(t => t.Card)); // 카드 도구를 더하면 ToolGate에 처리도 — 없으면 늘 거절된다
     }
 
     [Fact]

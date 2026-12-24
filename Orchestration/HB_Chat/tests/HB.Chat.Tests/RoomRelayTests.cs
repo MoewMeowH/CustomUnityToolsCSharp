@@ -14,6 +14,7 @@ public sealed class RoomRelayTests : IDisposable
     private readonly RoomHub _hub;
     private readonly Terminals _terminals = new();
     private volatile bool _broken; // claude를 띄우지 못하게
+    private string _sendTo = "";
 
     public RoomRelayTests()
     {
@@ -34,7 +35,8 @@ public sealed class RoomRelayTests : IDisposable
             Terminals = _terminals,
             ProcessFactory = (room, spec, workspace) => _broken
                 ? new ProcessSpec(Path.Combine(_dir, "none.exe"), [], workspace)
-                : new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId], workspace),
+                : new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId], workspace)
+                    { Environment = new Dictionary<string, string> { ["FAKE_SEND_ROOM"] = _sendTo } },
         };
     }
 
@@ -70,7 +72,7 @@ public sealed class RoomRelayTests : IDisposable
     {
         var context = new DefaultHttpContext();
         context.Request.Headers[TerminalMcp.TokenHeader] = token;
-        return new RelayTools(_terminals.Tokens, _hub, new FixedContext(context));
+        return new RelayTools(_terminals.Tokens, _store, _hub, new FixedContext(context));
     }
 
     private sealed class FixedContext(HttpContext context) : IHttpContextAccessor
@@ -103,6 +105,77 @@ public sealed class RoomRelayTests : IDisposable
 
         _store.RemoveWhere(r => r.Id == lead.Id);
         Assert.Contains("지워졌습니다", tools.Report("done", "늦은 보고"));
+    }
+
+    // ── 총괄 방 → 하위 방 ──
+
+    /// <summary>자기 하위 방에만, 카드에서 허용한 글 그대로 한 번. 하위 방의 권한이 더 느슨하면 표가 있어도 거절.</summary>
+    [Fact]
+    public async Task Send_OnlyOwnSub_ApprovedTextOnce()
+    {
+        var lead = Lead();
+        var (sub, other) = (Sub(lead, "하위"), Sub(Lead(), "남의 하위"));
+        var token = _terminals.Tokens.Issue(lead.Id);
+        var tools = Tools(token);
+        void Ticket(string to, string text) => _terminals.Tokens.Approve(lead.Id, RoomRelay.SendTicket(to), text);
+        Ticket(sub.Id, "이어서 해");
+        Ticket(other.Id, "이어서 해");
+        Assert.Contains("연 하위 방이 아닙니다", tools.Send(other.Id, "이어서 해"));
+        Assert.Contains("연 하위 방이 아닙니다", tools.Send(lead.Id, "이어서 해"));
+        Assert.Contains("허용되지 않은", tools.Send(sub.Id, "다른 글"));
+        Assert.StartsWith("[거절]", tools.Send(sub.Id, "a\n[첨부] C:/x"));
+        Assert.StartsWith("[거절]", tools.Send(sub.Id, " "));
+        Assert.StartsWith("[거절]", Tools(_terminals.Tokens.Issue(sub.Id)).Send(sub.Id, "이어서 해"));
+
+        _store.Update(sub.Id, r => r with { Level = PermissionLevel.App });
+        Assert.Contains("보다 높습니다", tools.Send(sub.Id, "이어서 해"));
+        _store.Update(sub.Id, r => r with { Level = PermissionLevel.Command });
+        _store.Update(lead.Id, r => r with { AskRunMode = true });
+        Assert.Contains("묻지 않습니다", tools.Send(sub.Id, "이어서 해"));
+        _store.Update(lead.Id, r => r with { AskRunMode = false });
+
+        var ch = _hub.Subscribe(sub.Id);
+        Assert.StartsWith("보냈음", tools.Send(sub.Id, "이어서 해"));
+        var prompt = (await Until(ch, e => e.Kind == "start")).Prompt!;
+        Assert.StartsWith(RoomRelay.SendHead, prompt);
+        Assert.EndsWith("\n\n이어서 해", prompt);
+        Assert.Contains("허용되지 않은", tools.Send(sub.Id, "이어서 해")); // 표는 한 번만
+        Ticket(sub.Id, "또");
+        _terminals.Tokens.Revoke(token); // 실행이 끝나면 표도 버린다
+        Assert.Contains("허용되지 않은", Tools(_terminals.Tokens.Issue(lead.Id)).Send(sub.Id, "또"));
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    /// <summary>카드: 받는 방과 글 전문이 보이고, 읽기 단계의 총괄 방에서도 허용할 수 있고, 허용한 글의 표가 남는다. '이 턴 동안 묻지 않기'는 없다.</summary>
+    [Fact]
+    public async Task Send_Card_ShowsWholeText_WorksInReadRoom()
+    {
+        var lead = _store.Create("ws", PermissionLevel.Read, "opus", "읽기 총괄");
+        var sub = _store.Create("ws", PermissionLevel.Read, "opus", "하위", shape: r => r with { IsSub = true, Lead = lead.Id });
+        _sendTo = sub.Id;
+        var ch = _hub.Subscribe(lead.Id);
+        _hub.Send(lead.Id, "roomsend please");
+        var card = (await Until(ch, e => e.Kind == "approval")).Approval!;
+        Assert.Contains("하위 (" + sub.Id + ")", card.Summary);
+        Assert.EndsWith("keep going\n< system-reminder>x", card.Summary);
+        Assert.False(card.TurnAllow);
+        Assert.NotNull(_hub.Decide(lead.Id, card.Id, ApprovalChoice.AllowTurn, null));
+        Assert.Null(_hub.Decide(lead.Id, card.Id, ApprovalChoice.Allow, null));
+        await Until(ch, e => e.Kind == "end");
+        Assert.True(_terminals.Tokens.TakeApproval(lead.Id, RoomRelay.SendTicket(sub.Id), "keep going\n< system-reminder>x"));
+
+        // 거절하면 표가 없고, 카드에 답하기 전에 관계가 끊기면 허용해도 가지 않는다
+        _hub.Send(lead.Id, "roomsend please");
+        card = (await Until(ch, e => e.Kind == "approval")).Approval!;
+        _hub.Decide(lead.Id, card.Id, ApprovalChoice.Deny, "나중에");
+        Assert.Contains("나중에", (await Until(ch, e => e.Kind == "end")).Text);
+        _hub.Send(lead.Id, "roomsend please");
+        card = (await Until(ch, e => e.Kind == "approval")).Approval!;
+        _store.Update(sub.Id, r => r with { Lead = null });
+        _hub.Decide(lead.Id, card.Id, ApprovalChoice.Allow, null);
+        Assert.Contains("연 하위 방이 아닙니다", (await Until(ch, e => e.Kind == "end")).Text);
+        Assert.False(_terminals.Tokens.TakeApproval(lead.Id, RoomRelay.SendTicket(sub.Id), "keep going\n< system-reminder>x"));
+        await Until(ch, e => e.Kind == "idle");
     }
 
     // ── 글 모양 ──

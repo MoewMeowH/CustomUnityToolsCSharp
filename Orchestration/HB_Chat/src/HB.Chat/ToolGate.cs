@@ -133,6 +133,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (ask.Tool == ApprovalRequest.PlanTool) return await DecidePlanAsync(ask, aborted);
         // 새 방 열기: 모든 단계에서 늘 카드 (사용자가 값을 고쳐 허용)
         if (ask.Tool == RoomOpen.Tool && host.Terminals is not null) return await DecideRoomOpenAsync(ask, aborted);
+        // 하위 방에 글 보내기: 모든 단계에서 늘 카드
+        if (ask.Tool == RoomRelay.SendToolFull && host.Terminals is { } relay) return await DecideRoomSendAsync(ask, relay.Tokens, aborted);
         // 웹 도구: 검색은 카드 없이 — 검색어만, 받는 곳은 이미 대화를 보는 Anthropic. 가져오기도 공개 사이트면 카드 없이 (사용자 결정, 모든 단계)
         if (ask.Tool == ClaudeArgs.WebSearchTool) return PermissionDecision.Allow(ask.InputJson);
         if (ask.Tool == ClaudeArgs.WebFetchTool) return await DecideWebFetchAsync(ask, "공개 사이트 자동", aborted);
@@ -501,6 +503,35 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
             return PermissionDecision.Deny($"사용자가 이 방의 {(isUnity ? "Unity 연결 · 권한" : "연결 · 권한")}을 바꿨습니다 — 이 도구를 쓰지 않습니다.");
         }
         return PermissionDecision.Allow(ask.InputJson);
+    }
+
+    /// <summary>하위 방에 글 보내기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 하위 방에 전달: …").</summary>
+    public const string RoomSendCardTool = "하위 방에 전달";
+
+    /// <summary>room_send 승인: 받는 방 · 글 전문을 카드에 보이고, 허용하면 그 글의 표를 남기고 본 것과 같은 입력만 돌려준다.</summary>
+    private async Task<string> DecideRoomSendAsync(ToolPermission ask, RunTokens tokens, CancellationToken aborted)
+    {
+        string? to, raw;
+        try
+        {
+            var input = System.Text.Json.Nodes.JsonNode.Parse(ask.InputJson) as System.Text.Json.Nodes.JsonObject;
+            string? S(string key) => input?[key] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            (to, raw) = (S("room")?.Trim(), S("text"));
+        }
+        catch (System.Text.Json.JsonException) { (to, raw) = (null, null); }
+        if (to is null || raw is null) return PermissionDecision.Deny("room_send 입력은 room · text 문자열이어야 합니다.");
+        if (RoomRelay.WhyNotSend(host.Store.Get(room.Id), host.Store.Get(to)) is { } not) return PermissionDecision.Deny(not);
+        var (text, bad) = RoomRelay.CleanSend(raw);
+        if (bad is not null) return PermissionDecision.Deny(bad);
+        var target = host.Store.Get(to)!;
+        var card = new ApprovalRequest(RoomSendCardTool, $"받는 하위 방: {RoomRelay.OneLine(target.Title ?? "제목 없음")} ({to})\n\n{text}",
+            "이 글이 하위 방에 말로 들어가고, 그 방 지휘자가 그 방의 권한으로 이어서 일합니다. 그 방의 승인 카드는 여전히 사용자가 답합니다.") { RoomSend = true };
+        var answer = await AskAsync(card, aborted);
+        if (answer is not { Allow: true }) return Reply(answer, ask);
+        // 카드에 답하는 사이 관계 · 단계가 바뀌었으면 거절
+        if (RoomRelay.WhyNotSend(host.Store.Get(room.Id), host.Store.Get(to)) is { } changed) return PermissionDecision.Deny(changed);
+        tokens.Approve(room.Id, RoomRelay.SendTicket(to), text);
+        return PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { room = to, text }));
     }
 
     /// <summary>room_open 승인 (호스트): 미리 채운 카드 → 사용자가 고친 값을 다시 검사해 표를 남기고, 고친 값으로 입력을 다시 써서 허용한다.</summary>

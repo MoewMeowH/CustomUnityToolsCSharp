@@ -39,6 +39,7 @@ public static class AppTools
         new("agy_run", Commands: true, Card: true), // 설정에서 켠 방만 (Hidden의 agy)
         // 카드에서 값을 고치는 도구인데 Codex 승인 답은 입력을 바꿀 수 없다
         new(RoomOpen.ToolName, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
+        new(RoomRelay.SendTool, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.ReportTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Sub),
         // 자기 방 기록 · 메모만 다룬다 — 읽기 방에도
         new("room_search", Commands: false, Card: false),
