@@ -28,20 +28,22 @@ public sealed class JsonFileTests : IDisposable
 
     private static FileStream Lock(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.None);
 
-    /// <summary>다른 프로그램처럼 파일을 혼자 잡고 있다가 그 시간 뒤에 놓는다.</summary>
-    private static Task Hold(string path, int ms)
+    /// <summary>다른 프로그램처럼 파일을 혼자 잡고 있다가 그 시간 뒤에 놓는다. 시험이 몰려 스레드 풀이 밀려도 제때 놓게 따로 스레드를 쓴다.</summary>
+    internal static Thread Hold(string path, int ms)
     {
         var held = Lock(path);
-        return Task.Run(() => { Thread.Sleep(ms); held.Dispose(); });
+        var release = new Thread(() => { Thread.Sleep(ms); held.Dispose(); });
+        release.Start();
+        return release;
     }
 
     [Fact]
-    public async Task Write_WaitsOutShortLock()
+    public void Write_WaitsOutShortLock()
     {
         AtomicFile.WriteAllText(Target, "old");
         var hold = Hold(Target, 60);
         AtomicFile.WriteAllText(Target, "new");
-        await hold;
+        hold.Join();
         Assert.Equal("new", File.ReadAllText(Target));
         Assert.Single(Directory.GetFiles(_dir));
     }
@@ -77,16 +79,16 @@ public sealed class JsonFileTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_WaitsOutShortLock_PatientWaitsLonger()
+    public void Read_WaitsOutShortLock_PatientWaitsLonger()
     {
         Open().Write(new Data { Name = "가" });
         var hold = Hold(Target, 60);
         Assert.Equal("가", Open().Read().Value?.Name);
-        await hold;
+        hold.Join();
         hold = Hold(Target, 900);
         Assert.Equal(JsonState.Unreadable, Open().Read().State);
         Assert.Equal("가", Open().Read(patient: true).Value?.Name);
-        await hold;
+        hold.Join();
     }
 
     [Fact]

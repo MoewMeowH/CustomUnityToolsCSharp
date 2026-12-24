@@ -54,8 +54,6 @@ public sealed class StartupStoreTests : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return ex.Message; }
     }
 
-    private static FileStream Lock(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.None);
-
     [Theory, MemberData(nameof(Stores))]
     public void BrokenOrNewerFile_IsRefused_AndKept(string name)
     {
@@ -71,14 +69,13 @@ public sealed class StartupStoreTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Stores))]
-    public async Task FileLockedAtStartup_IsWaitedFor(string name)
+    public void FileLockedAtStartup_IsWaitedFor(string name)
     {
         Assert.Null(Open(name).Save());
         var saved = Open(name).Memory();
-        var held = Lock(Path.Combine(_dir, name));
-        var release = Task.Run(() => { Thread.Sleep(700); held.Dispose(); });
+        var hold = JsonFileTests.Hold(Path.Combine(_dir, name), 700);
         var store = Open(name);
-        await release;
+        hold.Join();
         Assert.Null(store.LoadError);
         Assert.Equal(saved, store.Memory());
     }
