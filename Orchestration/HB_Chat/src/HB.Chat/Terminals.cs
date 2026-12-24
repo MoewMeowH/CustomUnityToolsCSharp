@@ -305,7 +305,7 @@ public sealed partial class Terminals : IDisposable
         session = null;
         if (!IsValidName(name)) return "이름은 글자 · 숫자 · . _ - 만 32자까지입니다.";
         if (WhyBadCommand(command) is { } bad) return bad;
-        return Launch(roomId, TerminalKind.Agent, name, command, workingDirectory, () => PipedProcess.Start(command, workingDirectory), out session);
+        return Launch(roomId, TerminalKind.Agent, _ => name, command, workingDirectory, () => PipedProcess.Start(command, workingDirectory), out session);
     }
 
     /// <summary>내 셸을 연다 (ConPTY, 곁칸 "+"). shell = <see cref="Shells"/>의 키.</summary>
@@ -314,9 +314,10 @@ public sealed partial class Terminals : IDisposable
         session = null;
         if (!Shells.TryGetValue(shell, out var label)) return "모르는 셸입니다.";
         var commandLine = ShellCommandLine(shell, Environment.GetFolderPath(Environment.SpecialFolder.System));
-        int count;
-        lock (_gate) count = _byRoom.TryGetValue(roomId, out var l) ? l.Count(s => s.Kind == TerminalKind.Shell && s.Name.StartsWith(label + " ", StringComparison.Ordinal)) : 0;
-        return Launch(roomId, TerminalKind.Shell, $"{label} {count + 1}", shell, workingDirectory,
+        // 도는 셸이 쓰지 않는 가장 작은 번호 — 개수로 세면 앞의 것을 닫은 뒤 이름이 겹쳐 열리지 않았다
+        string FreeName(List<TerminalSession> list) => Enumerable.Range(1, list.Count + 1).Select(n => $"{label} {n}")
+            .First(name => !list.Any(s => s.Running && s.Kind == TerminalKind.Shell && s.Name == name));
+        return Launch(roomId, TerminalKind.Shell, FreeName, shell, workingDirectory,
             () => PseudoConsole.Start(commandLine, workingDirectory, DefaultCols, DefaultRows), out session);
     }
 
@@ -326,16 +327,18 @@ public sealed partial class Terminals : IDisposable
             ? $"\"{Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe")}\" -NoLogo"
             : $"\"{Path.Combine(system, "cmd.exe")}\"";
 
-    private string? Launch(string roomId, TerminalKind kind, string name, string command, string workingDirectory, Func<ITerminalProcess> start,
-        out TerminalSession? session)
+    /// <param name="pickName">이름 — 그 방 목록을 보고 잠금 안에서 정한다 (동시에 열어도 겹치지 않게).</param>
+    private string? Launch(string roomId, TerminalKind kind, Func<List<TerminalSession>, string> pickName, string command, string workingDirectory,
+        Func<ITerminalProcess> start, out TerminalSession? session)
     {
         session = null;
         if (!Directory.Exists(workingDirectory)) return "작업 폴더가 없습니다.";
-        var created = new TerminalSession(roomId, kind, name, command);
+        TerminalSession created;
         lock (_gate)
         {
             if (_disposed) return "앱이 끝나는 중입니다.";
             var list = _byRoom.TryGetValue(roomId, out var l) ? l : _byRoom[roomId] = [];
+            var name = pickName(list);
             if (list.Any(s => s.Running && s.Kind == kind && s.Name == name)) return $"'{name}' 터미널이 이미 돌고 있습니다 — 다른 이름을 쓰거나 먼저 중지하세요.";
             if (list.Count(s => s.Running && s.Kind == kind) >= MaxPerRoom)
                 return kind == TerminalKind.Agent
@@ -344,7 +347,7 @@ public sealed partial class Terminals : IDisposable
             list.RemoveAll(s => !s.Running && s.Kind == kind && s.Name == name); // 같은 이름의 끝난 것은 새것으로 바꾼다
             // 끝난 것은 출력(최대 1MB씩)을 들고 남는다 — 오래된 것부터 버려 방마다 상한 안으로
             while (list.Count >= MaxPerRoom * 4 && list.FirstOrDefault(s => !s.Running) is { } old) list.Remove(old);
-            list.Add(created);
+            list.Add(created = new TerminalSession(roomId, kind, name, command));
         }
         try
         {

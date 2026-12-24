@@ -100,6 +100,29 @@ public sealed class TerminalsTests : IDisposable
     }
 
     [Fact]
+    public async Task Shell_Names_ReuseSmallestFreeNumber()
+    {
+        // 1 · 2를 열고 1을 닫은 뒤 새로 열면 — 예전에는 개수로 세어 "2"가 겹쳐 열리지 않았다
+        var one = Shell("r1");
+        var two = Shell("r1");
+        Assert.Equal(["명령 프롬프트 1", "명령 프롬프트 2"], new[] { one.Name, two.Name });
+        Assert.Null(_terminals.Stop("r1", one.Id, "사용자"));
+        await Ended(one);
+        _terminals.Remove("r1", one.Id);
+        Assert.Equal("명령 프롬프트 1", Shell("r1").Name);
+        Assert.Equal("명령 프롬프트 3", Shell("r1").Name);
+    }
+
+    [Fact]
+    public async Task Shell_OpenedTogether_GetDifferentNames()
+    {
+        var opened = await Task.WhenAll(Enumerable.Range(0, Terminals.MaxPerRoom).Select(_ => Task.Run(() =>
+            (Error: _terminals.OpenShell("r1", "cmd", _dir, out var s), Session: s))));
+        Assert.All(opened, o => Assert.Null(o.Error));
+        Assert.Equal(Terminals.MaxPerRoom, opened.Select(o => o.Session!.Name).Distinct().Count());
+    }
+
+    [Fact]
     public async Task Agent_OrphanedGrandchild_EndsWithTerminal()
     {
         // 중간 부모가 먼저 끝난 손자는 Kill(entireProcessTree)가 찾지 못한다 (셸 → 중간 cmd(바로 끝남) → 손자) — 남으면 3초쯤 뒤 late.txt를 쓴다.
