@@ -131,6 +131,7 @@ public static class ClaudeRunner
         psi.Environment.Remove("CLAUDECODE");
         // 서브에이전트 강도는 앱 설정만 — 이 앱을 띄운 환경의 값이 설정을 비운 방 · 명령 방에 새지 않게
         psi.Environment.Remove(ClaudeArgs.SubagentEffortVariable);
+        ChildEnvironment.Clean(psi.Environment);
         foreach (var (name, value) in spec.Environment) psi.Environment[name] = value;
         return psi;
     }

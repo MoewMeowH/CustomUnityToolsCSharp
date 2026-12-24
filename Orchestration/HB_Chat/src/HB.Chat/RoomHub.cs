@@ -1155,6 +1155,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             if (roomConfig is not null) McpConfigFile.DeleteRoom(roomConfig);
             return Record(room, Blocked(ex.Message));
         }
+        if (mcpConfig is not null && ChildEnvironment.UnfilledInFile(mcpConfig) is { Count: > 0 } keys)
+            Notice(live, "MCP 연결: " + CodexMcp.UnfilledKeys(keys));
         // 방 MCP 설정 파일은 실행 자원과 같이 정리한다 (RunOneAsync, 쉬는 실행이면 프로세스가 끝날 때)
         return await RunWithConfigAsync(room, live, text, generation, ct, terminalConfig, workspace, resume, mcpConfig, extraServers, unityName, resources);
     }

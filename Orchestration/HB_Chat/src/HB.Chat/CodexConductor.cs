@@ -569,6 +569,7 @@ public sealed class CodexAppServerProcess : ICodexProcess
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["CODEX_MANAGED_BY_NPM"] = "1";
+        ChildEnvironment.Clean(psi.Environment);
         foreach (var (k, v) in env) psi.Environment[k] = v;
         var proc = new Process { StartInfo = psi };
         if (!proc.Start())
