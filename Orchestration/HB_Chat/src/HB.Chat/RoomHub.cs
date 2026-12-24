@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat;
@@ -1118,8 +1119,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             baseOn && AgyOn(room, terminalConfig is not null) && Agy is { } agyRelay && agyRelay.RunModeGate() is var (agyExe, agyVersion)
                 ? (o.McpServer, new Dictionary<string, string>
                 {
-                    [AgySettingsVariable] = agyRelay.RelaySettingsPath, [AgyWorkDirVariable] = agyRelay.RunModeFolder,
-                    [AgyExeVariable] = agyExe, [AgyVersionVariable] = agyVersion,
+                    [ChatContract.AgySettings] = agyRelay.RelaySettingsPath, [ChatContract.AgyWorkDir] = agyRelay.RunModeFolder,
+                    [ChatContract.AgyExe] = agyExe, [ChatContract.AgyVersion] = agyVersion,
                 })
                 : null;
         // 작업 모드(work_main): 명령 이상 · 기본 서버 켬 방이면 기본 서버에 방 작업 폴더 · 방 ID · 승인 폴더를 env로 (agy env와 한 serverEnv로)
@@ -1184,7 +1185,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     }
 
     /// <summary>hb-orchestration run_mode 도구 (MCP 서버 이름은 설정마다 다를 수 있어 끝 이름으로 본다).</summary>
-    internal static bool IsRunModeTool(string name) => name.StartsWith("mcp__", StringComparison.Ordinal) && name.EndsWith("__run_mode", StringComparison.Ordinal);
+    internal static bool IsRunModeTool(string name) => name.StartsWith("mcp__", StringComparison.Ordinal) && name.EndsWith("__" + ChatContract.RunMode, StringComparison.Ordinal);
 
     /// <summary>
     /// 외부 말풍선을 새로 받을 때인가: 기다리던 run_mode 호출의 결과가 왔을 때(받은 id는 지운다).
@@ -1251,12 +1252,6 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
         }
     }
-
-    /// <summary>hb-orchestration agy-cli 공급자가 읽는 환경 변수 (HB_Orchestration AgyCliProvider와 같은 이름).</summary>
-    public const string AgySettingsVariable = "HB_AGY_SETTINGS", AgyWorkDirVariable = "HB_AGY_WORKDIR", AgyExeVariable = "HB_AGY_EXE", AgyVersionVariable = "HB_AGY_VERSION";
-
-    /// <summary>앱만 넣는 agy 변수의 앞 이름 — 작업 폴더 .mcp.json에 적힌 값은 지운다 (관문을 건너뛰지 않게).</summary>
-    public const string AgyVariablePrefix = "HB_AGY_";
 
     /// <summary>이 실행에 agy(도구 · 안내 · run_mode env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방.</summary>
     private bool AgyOn(Room room, bool terminal) =>

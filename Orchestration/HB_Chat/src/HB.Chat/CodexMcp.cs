@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using HB.Orchestration.Shared;
 
 namespace HB.Chat;
 
@@ -142,7 +143,7 @@ public static partial class CodexMcp
         var names = new List<string>();
         foreach (var (key, raw) in entry["env"] as JsonObject ?? [])
         {
-            if (key.StartsWith(RoomHub.AgyVariablePrefix, StringComparison.OrdinalIgnoreCase) || key.StartsWith(RoomHub.WorkVariablePrefix, StringComparison.OrdinalIgnoreCase)) continue;
+            if (key.StartsWith(ChatContract.AgyPrefix, StringComparison.OrdinalIgnoreCase) || key.StartsWith(ChatContract.WorkPrefix, StringComparison.OrdinalIgnoreCase)) continue;
             var value = Expand((string?)raw ?? "", inherited);
             var had = inherited(key);
             if (had == value || had is null && value.Length == 0)

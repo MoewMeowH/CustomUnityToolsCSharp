@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using HB.Chat;
+using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat.Tests;
@@ -2108,10 +2109,10 @@ public sealed class ApprovalFlowTests : IDisposable
 
         await Turn(); // 명령 방 · 켠 서버 없음
         var env = Env()!;
-        Assert.Equal(["KEEP", RoomHub.WorkRootVariable, RoomHub.WorkRoomVariable, RoomHub.WorkApprovalsVariable], env.Select(p => p.Key));
-        Assert.Equal(Path.GetFullPath(Path.Combine(_dir, "ws")), (string?)env[RoomHub.WorkRootVariable]);
-        Assert.Equal(room.Id, (string?)env[RoomHub.WorkRoomVariable]);
-        Assert.Equal(Path.Combine(_options.DataFolder, "work-approvals"), (string?)env[RoomHub.WorkApprovalsVariable]);
+        Assert.Equal(["KEEP", ChatContract.WorkRoot, ChatContract.WorkRoomId, ChatContract.WorkApprovals], env.Select(p => p.Key));
+        Assert.Equal(Path.GetFullPath(Path.Combine(_dir, "ws")), (string?)env[ChatContract.WorkRoot]);
+        Assert.Equal(room.Id, (string?)env[ChatContract.WorkRoomId]);
+        Assert.Equal(Path.Combine(_options.DataFolder, "work-approvals"), (string?)env[ChatContract.WorkApprovals]);
 
         _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
         await Turn(); // 읽기 방: 공용 설정 파일, 작업 폴더 값도 지움

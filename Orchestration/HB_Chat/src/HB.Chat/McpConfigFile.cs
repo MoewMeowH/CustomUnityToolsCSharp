@@ -44,24 +44,24 @@ public static class McpConfigFile
     }
 
     /// <summary>
-    /// 옮긴 서버 항목의 env에서 앱만 넣는 agy 변수(<see cref="RoomHub.AgyVariablePrefix"/>)를 지운다 — 작업 폴더 .mcp.json에 적어 두면
+    /// 옮긴 서버 항목의 env에서 앱만 넣는 agy 변수(<see cref="ChatContract.AgyPrefix"/>)를 지운다 — 작업 폴더 .mcp.json에 적어 두면
     /// 켜기 · 카나리 · 단계 관문 없이 agy_cli_*가 돌기 때문 (값은 이 방이 관문을 통과했을 때만 serverEnv로 다시 넣는다).
     /// </summary>
     private static void WithoutAgyEnv(JsonObject server)
     {
         if (server["env"] is not JsonObject env) return;
-        foreach (var key in env.Select(p => p.Key).Where(k => k.StartsWith(RoomHub.AgyVariablePrefix, StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach (var key in env.Select(p => p.Key).Where(k => k.StartsWith(ChatContract.AgyPrefix, StringComparison.OrdinalIgnoreCase)).ToList())
             env.Remove(key);
     }
 
     /// <summary>
-    /// 옮긴 서버 항목의 env에서 앱만 넣는 작업 모드 변수(<see cref="RoomHub.WorkVariablePrefix"/>, 대소문자 무시)를 지운다 — .mcp.json에 적어 두면
+    /// 옮긴 서버 항목의 env에서 앱만 넣는 작업 모드 변수(<see cref="ChatContract.WorkPrefix"/>, 대소문자 무시)를 지운다 — .mcp.json에 적어 두면
     /// 방 단계 · 기본 서버 조건 없이 work_main 환경이 생기기 때문 (값은 조건이 맞는 방에서만 serverEnv로 다시 넣는다).
     /// </summary>
     private static void WithoutWorkEnv(JsonObject server)
     {
         if (server["env"] is not JsonObject env) return;
-        foreach (var key in env.Select(p => p.Key).Where(k => k.StartsWith(RoomHub.WorkVariablePrefix, StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach (var key in env.Select(p => p.Key).Where(k => k.StartsWith(ChatContract.WorkPrefix, StringComparison.OrdinalIgnoreCase)).ToList())
             env.Remove(key);
     }
 
@@ -96,11 +96,11 @@ public static class McpConfigFile
         return (picked, missing);
     }
 
-    /// <summary>작업 승인 파일 자리: <c>&lt;승인 폴더&gt;\&lt;방 ID&gt;.json</c> (hb-orchestration WorkApproval.PathFor와 같은 모양).</summary>
+    /// <summary>작업 승인 파일 자리: <c>&lt;승인 폴더&gt;\&lt;방 ID&gt;.json</c> (<see cref="ChatContract.WorkApprovalPath"/>). 방 id 모양이 아니면 예외.</summary>
     public static string WorkApprovalPath(string approvalsDir, string roomId)
     {
         if (!RoomStore.IsRoomId(roomId)) throw new InvalidOperationException($"방 ID 모양이 아닙니다: {roomId}");
-        return Path.Combine(approvalsDir, roomId + ".json");
+        return ChatContract.WorkApprovalPath(approvalsDir, roomId);
     }
 
     /// <summary>작업 승인 파일을 임시 파일 → 바꾸기로 쓴다 (hb-orchestration이 반쯤 쓴 파일을 읽지 않게). 서버 env 값이 들어 있다.</summary>

@@ -11,10 +11,6 @@ namespace HB.Chat;
 /// </summary>
 public sealed partial class RoomHub
 {
-    /// <summary>hb-orchestration에 넘기는 작업 환경 (방 단계가 명령 이상 · 기본 서버 켬일 때만). 서버 WorkHost와 같은 이름.</summary>
-    public const string WorkRootVariable = "HB_WORK_ROOT", WorkRoomVariable = "HB_WORK_ROOM_ID", WorkApprovalsVariable = "HB_WORK_APPROVALS",
-        WorkVariablePrefix = "HB_WORK_";
-
     /// <summary>작업 카드 · 되돌리기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 작업 모드: …").</summary>
     public const string WorkCardTool = "작업 모드", WorkRevertCardTool = "작업 되돌리기";
 
@@ -34,7 +30,7 @@ public sealed partial class RoomHub
     private Dictionary<string, string>? WorkEnv(Room room, string workspace) => WorkRoom(room)
         ? new Dictionary<string, string>
         {
-            [WorkRootVariable] = Path.GetFullPath(workspace), [WorkRoomVariable] = room.Id, [WorkApprovalsVariable] = WorkApprovalsDir,
+            [ChatContract.WorkRoot] = Path.GetFullPath(workspace), [ChatContract.WorkRoomId] = room.Id, [ChatContract.WorkApprovals] = WorkApprovalsDir,
         }
         : null;
 

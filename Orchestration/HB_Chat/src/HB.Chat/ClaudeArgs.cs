@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using HB.Orchestration.Shared;
 
 namespace HB.Chat;
 
@@ -400,13 +401,13 @@ public static partial class ClaudeArgs
     /// 묻지 않는 기본 서버 도구 (모든 단계). run_mode · work_revert는 미리 허용하지 않고 앱 판정으로 간다 — 작업 모드는 늘 카드.
     /// 서버에 도구가 늘면 목록에 없어 카드 없이 거절된다.
     /// </summary>
-    public static readonly IReadOnlyList<string> QuietOrchestrationTools = ["list_modes", "save_result", "record_verdicts", "server_info"];
+    public static readonly IReadOnlyList<string> QuietOrchestrationTools = [ChatContract.ListModes, ChatContract.SaveResult, ChatContract.RecordVerdicts, ChatContract.ServerInfo];
 
     /// <summary>모델 선택 카드로 묻는 도구 이름 (기본 서버의 run_mode).</summary>
-    public const string RunModeTool = "run_mode";
+    public const string RunModeTool = ChatContract.RunMode;
 
     /// <summary>작업 모드 되돌리기 도구 (기본 서버의 work_revert) — 늘 카드.</summary>
-    public const string WorkRevertTool = "work_revert";
+    public const string WorkRevertTool = ChatContract.WorkRevert;
 
     /// <summary>agy 중계를 켜지 않은 실행은 agy 도구를 목록에서 뺀다 (--disallowedTools 가변 인자 안에서 부른다).</summary>
     private static void AddAgyDenied(List<string> args, RunSpec spec)
