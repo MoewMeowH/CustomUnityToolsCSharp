@@ -164,10 +164,8 @@ public static class ProjectDocs
     /// </summary>
     public static string? Resolve(string? workspace, string? rel)
     {
-        if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrEmpty(rel) || rel.Contains('\\') || rel.Contains(':') || rel.StartsWith('/')) return null;
+        if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrEmpty(rel)) return null;
         var parts = rel.Split('/');
-        // 끝 점 · 공백은 Windows가 지워 다른 이름이 되고(bin. → bin), ~는 8.3 짧은 이름(REVIEW~1)이라 건너뛸 폴더 검사를 비켜 간다
-        if (parts.Any(p => p.Length == 0 || p == "." || p == ".." || p.EndsWith('.') || p.EndsWith(' ') || p.Contains('~'))) return null;
         var docs = Array.FindIndex(parts, p => p.Equals("docs", StringComparison.OrdinalIgnoreCase));
         if (docs < 0 || docs > MaxDepth) return null; // 첫 docs 기준 — Find가 들어가지 않는 docs 안의 docs는 모양 검사에서 떨어진다
         var tail = parts[(docs + 1)..];
@@ -179,28 +177,7 @@ public static class ProjectDocs
             _ => false,
         };
         if (!shapeOk || parts[..docs].Any(Skip)) return null;
-        string root, full;
-        try
-        {
-            root = Path.GetFullPath(workspace);
-            full = Path.GetFullPath(Path.Combine(root, Path.Combine(parts)));
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
-        var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
-        // 정규화가 경로를 바꿨으면(위에서 못 거른 OS 규칙) 거절 — 검사한 이름과 여는 이름이 같아야 한다
-        if (!string.Equals(Path.GetRelativePath(root, full).Replace(Path.DirectorySeparatorChar, '/'), rel, StringComparison.OrdinalIgnoreCase)) return null;
-        try
-        {
-            var file = new FileInfo(full);
-            if (!file.Exists || file.LinkTarget is not null || file.Length > MaxBytes) return null;
-            // 파일 바로 위부터 작업 폴더 아래까지 링크 · junction이 하나라도 있으면 거절 (작업 폴더 밖이 보이지 않게).
-            // 작업 폴더 자신은 사용자가 고른 자리라 링크여도 받는다.
-            for (var dir = file.Directory; dir is not null && !SamePath(dir.FullName, root); dir = dir.Parent)
-                if (dir.LinkTarget is not null) return null;
-            return full;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+        return WorkspaceFiles.Inside(workspace, rel) is { Length: <= MaxBytes } file ? file.FullName : null;
     }
 
     /// <summary>색인 표에서 그 계획서 줄의 마지막 칸 (상태). 표 모양이 다르면 null.</summary>
@@ -275,9 +252,6 @@ public static class ProjectDocs
             if (!link) yield return child;
         }
     }
-
-    private static bool SamePath(string a, string b) =>
-        string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
 
     private static bool Skip(string name) => name.StartsWith('.') || SkipDirs.Contains(name);
 

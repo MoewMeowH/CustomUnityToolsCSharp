@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { RoomInfoJson } from "../api-types";
+import type { FileAt } from "../chat/fileRefs";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Attachments } from "./Attachments";
 import { BrowserTab } from "./BrowserTab";
@@ -18,10 +19,10 @@ const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
 
-interface DockProps { room: string; open: boolean; refresh: number; live: SideLive; peers: string[]; askRest: AskRest; subscribe: Subscribe; onSaved: () => void; onClose: () => void }
+interface DockProps { room: string; open: boolean; refresh: number; live: SideLive; peers: string[]; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onClose: () => void }
 
 /** 곁칸. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, open, refresh, live, peers, askRest, subscribe, onSaved, onClose }: DockProps) {
+export function Dock({ room, open, refresh, live, peers, askRest, subscribe, file, onFile, onSaved, onClose }: DockProps) {
   const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open, refresh);
   const [picked, setPicked] = useState(savedTab);
   const tabs = allTabs.filter((t) => t !== "browser" || info.data?.runsCommands);
@@ -30,6 +31,8 @@ export function Dock({ room, open, refresh, live, peers, askRest, subscribe, onS
   if (open && !visited.has(tab)) setVisited(new Set(visited).add(tab));
   const [diff, setDiff] = useState<string | null>(null);
   const [doc, setDoc] = useState<string | null>(null);
+  const [shownFile, setShownFile] = useState(file); // 대화에서 파일을 누르면 문서 탭으로
+  if (file !== shownFile) { setShownFile(file); if (file) setPicked("docs"); }
 
   const pick = (t: Tab) => { setPicked(t); localStorage.setItem(tabKey, t); };
   const list = useRef<HTMLDivElement>(null);
@@ -53,14 +56,14 @@ export function Dock({ room, open, refresh, live, peers, askRest, subscribe, onS
       case "info": return <Info room={room} info={{ ...info, reload: onSaved }} askRest={askRest} />;
       case "runs": return <Runs {...props} />;
       case "files": return <Attachments {...props} />;
-      case "docs": return <Docs {...props} open={doc} onOpen={setDoc} />;
+      case "docs": return <Docs {...props} open={doc} onOpen={setDoc} file={file} onFile={onFile} />;
       case "changes": return <Changes {...props} open={diff} onOpen={setDiff} />;
       case "mcp": return <Connections {...props} askRest={askRest} />;
       case "term": return <Terminals room={room} list={live.terminals} shown={shown} shells={info.data?.shells ?? []} agents={!!info.data?.runsCommands} infoError={info.data ? null : info.error} onRetry={info.reload} subscribe={subscribe} />;
       case "browser": return <BrowserTab {...props} view={live.browser} subscribe={subscribe} />;
     }
   };
-  const wide = (tab === "changes" && diff !== null) || (tab === "docs" && doc !== null);
+  const wide = (tab === "changes" && diff !== null) || (tab === "docs" && (doc !== null || file !== null));
   return (
     <aside className={wide ? "dock-host wide" : "dock-host"} aria-label="곁칸" hidden={!open}>
       <div className="dock-head">

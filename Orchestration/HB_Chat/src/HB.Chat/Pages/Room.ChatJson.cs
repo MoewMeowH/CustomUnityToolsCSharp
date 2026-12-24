@@ -36,6 +36,8 @@ public sealed record MessageJson(string Key, string Kind, int? Line, DateTimeOff
     public bool Failed { get; init; }
     public int Chars { get; init; }
     public string? Head { get; init; }
+    /// <summary>원문 Markdown (복사 단추). 사용자 말은 첨부 줄을 뺀 글.</summary>
+    public string? Raw { get; init; }
     public string? Link { get; init; }
     /// <summary>외부 응답 아래 붙는 스티커 HTML.</summary>
     public string? Sticker { get; init; }
@@ -129,7 +131,7 @@ public sealed partial class RoomModel
         if (kind == "stopped") return m;
         var text = e.Speaker == ChatSpeaker.User ? Attachments.Split(e.Text).Body : e.Text.Trim();
         var said = Room.IsCodexConductor && text.EndsWith(CodexChatLog.StoppedMark, StringComparison.Ordinal) ? text[..^CodexChatLog.StoppedMark.Length].TrimEnd() : text; // 흐르던 글에는 없는 꼬리
-        m = m with { Html = Render(e).Value, Chars = said.Length, Head = RoomList.Cut(said, HeadChars) };
+        m = m with { Html = Render(e).Value, Chars = said.Length, Head = RoomList.Cut(said, HeadChars), Raw = said };
         return e.Speaker switch
         {
             ChatSpeaker.User => m with { Who = Person(profiles, ProfileStore.User, profiles.UserName) },
@@ -161,7 +163,7 @@ public sealed partial class RoomModel
         return b.Kind == RunBubbleKind.Start ? m : m with
         {
             Class = RunClass(b), Who = Person(profiles, ProfileStore.AgentKey(b.Name), profiles.AgentName(b.Name), b.Name), Failed = b.IsError,
-            Chars = b.Markdown.Length, Fold = b.Markdown.Length > RunFoldChars, Sticker = RunSticker(b)?.Value,
+            Chars = b.Markdown.Length, Raw = b.Markdown, Fold = b.Markdown.Length > RunFoldChars, Sticker = RunSticker(b)?.Value,
         };
     }
 

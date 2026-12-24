@@ -84,3 +84,7 @@ button.f-row:hover { border-color: var(--accent); }
 .term-host { flex: 1; min-height: 0; border-radius: var(--radius-sm); background: #1e1e1e; overflow: hidden; }
 .browser-state { overflow-wrap: anywhere; font-size: 12.5px; }
 .browser-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.file > .dock-tools { position: sticky; top: -10px; z-index: 1; margin: -10px -14px 6px; padding: 10px 14px 8px; background: var(--bg-surface); } /* 줄로 바로 가도 "← 목록"이 보이게 */
+.file-text { display: flex; font: 12px/18px var(--mono); }
+.file-text pre { margin: 0; font: inherit; tab-size: 4; } .file-lines { flex: none; padding-right: 10px; color: var(--text-muted); text-align: right; user-select: none; }
+.file-code { position: relative; flex: 1; min-width: 0; overflow-x: auto; } .file-mark { position: absolute; top: calc(var(--line) * 18px); left: 0; right: 0; height: 18px; background: var(--accent); opacity: .22; pointer-events: none; }

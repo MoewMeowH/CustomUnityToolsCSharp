@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { ChatJson, MessageJson } from "../api-types";
 import type { Card } from "../cards/cards";
 import { TrustLine } from "../cards/TrustLine";
@@ -6,8 +6,10 @@ import { post } from "../shared/api";
 import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
 import type { Quote } from "./draft";
+import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { BackgroundLine, Item, LiveItems, type People } from "./LiveItems";
 import { Message } from "./Messages";
+import { RunContext } from "./RunCmd";
 import type { ChatState, ChatStore, Kept } from "./store";
 
 const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300;
@@ -19,11 +21,11 @@ export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
 
 interface TalkProps {
   store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: { line: number } | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
-  onClose: (id: string) => void; onQuote: (q: Quote) => void; onPick: (id: string) => void;
+  onClose: (id: string) => void; onQuote: (q: Quote) => void; onPick: (id: string) => void; onFile: (at: FileAt) => void;
 }
 
 /** 대화 칸: 기록 → 진행 중인 턴. 맨 아래를 보고 있으면 따라 내려가고, 위로 올리면 앞 말을 이어 받는다. */
-export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onPick }: TalkProps) {
+export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onPick, onFile }: TalkProps) {
   const s = useSyncExternalStore(store.subscribe, store.snapshot);
   const inner = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // 맨 아래를 보고 있다
@@ -111,11 +113,22 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   });
   useEffect(() => showTarget(), [target, s.items]);
 
+  useFileRefs(room, inner, [room, s.items, s.trailing, s.kept, s.live.filter((i) => i.kind === "run").length]);
+  const shellBusy = s.live.some((i) => i.kind === "shell" && !i.state);
+  const canRun = !!chat && chat.trashDays == null;
+  const runs = useMemo(() => (canRun ? { room, busy: shellBusy, onRan: () => { feed.current!.scrollTop = feed.current!.scrollHeight; } } : null), [canRun, room, shellBusy, feed]);
+
+  const onKeyDown = (e: KeyboardEvent) => { // 인라인 코드에 단 파일 표시 — 링크(a)는 브라우저가 누르기로 바꿔 준다
+    const file = e.key === "Enter" && !(e.target as Element).matches("a") && fileAt(e.target as Element);
+    if (file) { e.preventDefault(); onFile(file); }
+  };
   const onClick = (e: MouseEvent) => {
     const at = e.target as Element;
     if (copyCode(at)) return;
     const reply = at.closest(".reply")?.closest(".msg");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
+    const file = fileAt(at);
+    if (file) { e.preventDefault(); if (getSelection()?.isCollapsed !== false) onFile(file); return; } // 글을 끌어 고른 것은 누르기가 아니다
     const link = at.closest("a");
     if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return; // 새 탭으로 열기는 그대로
     const href = link.getAttribute("href") ?? "";
@@ -132,14 +145,14 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const typing = s.busy && !cards.some((c) => !c.done) && !(last?.kind === "talk" && last.text);
   const blank = s.loaded && !s.busy && s.items.length + s.trailing.length + s.live.length + s.kept.length === 0;
   return (
-    <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick}>
+    <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick} onKeyDown={onKeyDown}>
       <div className="feed-in" ref={inner}>
         {missed && <div className="banner warn reach-fail" role="alert">찾은 말까지 가지 못했습니다 — 검색 결과를 다시 누르세요. <button type="button" className="btn" onClick={() => setMissed(false)}>닫기</button></div>}
         {children}
         {s.error && <div className="banner err" role="alert">{s.error} <button type="button" className="btn" onClick={store.refresh}>다시 받기</button></div>}
         {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했습니다 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 됨)"}</button>}
         {blank && cards.length === 0 && <p className="empty">아직 대화가 없습니다. 아래에 첫 말을 쓰세요.</p>}
-        <History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} />
+        <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} /></RunContext>
         <LiveItems room={room} items={s.live} cards={cards} people={people} typing={typing} onClose={onClose} />
         {trust && <TrustLine room={room} />}
         {s.background && <BackgroundLine room={room} bg={s.background} />}

@@ -196,6 +196,28 @@ public sealed class GitChanges
         return list;
     }
 
+    /// <summary>파일 목록을 기억하는 시간 · 받는 출력 상한 (넘으면 목록이 빠져 "하나뿐"을 알 수 없으므로 못 받은 것으로 친다).</summary>
+    private static readonly TimeSpan FilesCache = TimeSpan.FromSeconds(30);
+    private const int MaxFilesChars = 8 * 1024 * 1024;
+    private (string Folder, DateTimeOffset At, Task<IReadOnlyList<string>?> Task)? _files; // 마지막으로 물은 폴더 하나만 (큰 저장소는 목록이 크다)
+
+    /// <summary>폴더 아래 파일들 (추적 + 무시하지 않는 새 파일, 폴더 기준 '/' 경로 — 지운 파일도 있을 수 있다). 저장소가 아니거나 시간을 넘기면 null.</summary>
+    public Task<IReadOnlyList<string>?> FilesAsync(string folder)
+    {
+        lock (_gate)
+        {
+            if (_files is { } hit && hit.Folder == folder && DateTimeOffset.Now - hit.At < FilesCache) return hit.Task;
+            var task = ListAsync();
+            _files = (folder, DateTimeOffset.Now, task);
+            return task;
+        }
+        async Task<IReadOnlyList<string>?> ListAsync()
+        {
+            var (exit, output, _, cut) = await RunAsync(folder, ["ls-files", "-co", "--exclude-standard", "-z"], CancellationToken.None, MaxFilesChars);
+            return exit == 0 && !cut ? output.Split('\0', StringSplitOptions.RemoveEmptyEntries) : null;
+        }
+    }
+
     /// <summary>마지막 실행에서 git을 찾지 못했는지.</summary>
     private volatile bool _missing;
 

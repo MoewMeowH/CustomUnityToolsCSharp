@@ -340,6 +340,23 @@ export interface FaceRowJson {
   url?: string | null;
 }
 
+export interface FileJson {
+  path: string;
+  text?: string | null;
+  html?: string | null;
+  why?: string | null;
+}
+
+export interface FileRefJson {
+  ref: string;
+  path: string;
+  line?: number | null;
+}
+
+export interface FileRefsJson {
+  files: FileRefJson[];
+}
+
 export interface GeneralJson {
   theme: string;
   themes: OptionJson[];
@@ -478,6 +495,7 @@ export interface MessageJson {
   failed: boolean;
   chars: number;
   head?: string | null;
+  raw?: string | null;
   link?: string | null;
   sticker?: string | null;
   answers?: AnswerJson[] | null;

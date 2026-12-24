@@ -1,8 +1,10 @@
-import { memo, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import type { ChipJson, MessageJson, PersonJson } from "../api-types";
 import { roomUrl } from "../shared/api";
 import { clock, fullTime } from "../shared/format";
 import { Html } from "./Body";
+import { hideTags } from "./live";
+import { ConductorBody } from "./RunCmd";
 
 export function Avatar({ who }: { who: PersonJson }) {
   return (
@@ -17,10 +19,10 @@ export const Chips = ({ chips }: { chips: ChipJson[] }) => chips.map((c, i) => (
   <span key={i} className={c.count === 0 ? "chip older-chips" : "chip"}>{c.count > 1 ? `${c.label} ×${c.count}` : c.label}</span>
 ));
 
-interface BubbleProps { cls: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; link?: string | null; children: ReactNode }
+interface BubbleProps { cls: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; raw?: string | null; link?: string | null; children: ReactNode }
 
 /** 말풍선 틀: 아바타 · 이름 줄 · 내용. data-line은 세션 기록에 자기 줄이 있는 말에만 단다 (검색 결과로 갈 자리). */
-export function Bubble({ cls, who, name, note, at, line, reply, link, children }: BubbleProps) {
+export function Bubble({ cls, who, name, note, at, line, reply, raw, link, children }: BubbleProps) {
   return (
     <div className={`msg ${cls}`} data-line={line ?? undefined}>
       <Avatar who={who} />
@@ -31,11 +33,22 @@ export function Bubble({ cls, who, name, note, at, line, reply, link, children }
           {at && <span className="when">{fullTime(at)}</span>}
           {link && <a href={link} target="_blank" rel="noopener" title="호출 상세 (대시보드)">호출 상세</a>}
           {reply && <button type="button" className="reply" title="이 말에 답장 (인용)">답장</button>}
+          {raw && <CopyRaw raw={raw} />}
         </div>
         {children}
       </div>
     </div>
   );
+}
+
+/** 원문 Markdown 복사 (화면 글자가 아니다). 스티커 태그는 앱 표시라 뺀다. */
+function CopyRaw({ raw }: { raw: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => void navigator.clipboard.writeText(hideTags(raw).trim()).then(() => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }, () => { /* 복사 권한이 없으면 표시가 바뀌지 않는다 */ });
+  return <button type="button" className="copy-raw" title="이 말의 원문(Markdown) 복사" onClick={copy}>{copied ? "복사됨" : "복사"}</button>;
 }
 
 export const NarrationNote = () => <span className="detail" title="서버가 요약한 중간 글 — 지휘자가 쓴 원문이 아닙니다">요약</span>;
@@ -75,20 +88,21 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
     }
     case "answer":
       return (
-        <Bubble cls="user answer" who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply>
+        <Bubble cls="user answer" who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply
+          raw={(m.answers ?? []).map((a) => `${a.question}\n${a.answer ?? "(답 글을 읽지 못함)"}`).join("\n\n")}>
           <div className="body"><Answers list={(m.answers ?? []).map((a) => [a.question, a.answer ?? "(답 글을 읽지 못함)"])} /></div>
         </Bubble>
       );
     case "run":
       return (
-        <Bubble cls={`${m.class}${m.failed ? " error" : ""}`} who={m.who!} note={<span className="detail">{m.detail}</span>} at={m.at} link={m.link}>
+        <Bubble cls={`${m.class}${m.failed ? " error" : ""}`} who={m.who!} note={<span className="detail">{m.detail}</span>} at={m.at} link={m.link} raw={m.raw}>
           <Long m={m} label="응답" />
           {m.sticker && <Html className="sticker-box" html={m.sticker} />}
         </Bubble>
       );
     case "subagent":
       return (
-        <Bubble cls={m.interim ? "subagent interim" : "subagent"} who={m.who!} at={m.at} line={m.line} note={
+        <Bubble cls={m.interim ? "subagent interim" : "subagent"} who={m.who!} at={m.at} line={m.line} raw={m.raw} note={
           <>
             <span className="detail">{m.detail}</span>
             {m.interim && <span className="detail" title="서브에이전트가 자기 백그라운드 작업을 남기고 멈춰 낸 보고 — 그 작업이 끝나면 다시 보고할 수 있습니다">중간 보고</span>}
@@ -99,9 +113,9 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
       );
     default:
       return (
-        <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply>
+        <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply raw={m.raw}>
           {m.chips && <div className="chips"><Chips chips={m.chips} /></div>}
-          <Html className="body" html={m.html ?? ""} />
+          {m.kind === "conductor" && !m.narration ? <ConductorBody html={m.html ?? ""} /> : <Html className="body" html={m.html ?? ""} />}
         </Bubble>
       );
   }
