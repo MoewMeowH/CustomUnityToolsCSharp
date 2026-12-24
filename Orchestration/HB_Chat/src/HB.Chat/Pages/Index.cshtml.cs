@@ -91,7 +91,7 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         return new JsonResult(new SearchJson([.. list.Search(q ?? "").Select(h => new SearchHitJson(h.RoomId, h.Title, h.Line, h.Line is null ? null : h.Speaker switch
         {
             ChatSpeaker.Subagent => profiles.SubName(h.Name),
-            ChatSpeaker.User => profiles.UserName,
+            ChatSpeaker.User => h.Name ?? profiles.UserName,
             ChatSpeaker.Conductor => profiles.ConductorName,
             _ => "안내",
         }, h.At, h.Snippet))], RoomList.SearchMax, RoomList.QueryMax), JsonSerializerOptions.Web);
@@ -104,6 +104,7 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         try
         {
             if (store.Update(id, r => r with { DeletedAt = null }) is null) Error = "이미 지워진 방입니다.";
+            else hub.DeliverFor(id);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {

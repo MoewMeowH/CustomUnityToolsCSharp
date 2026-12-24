@@ -55,7 +55,7 @@ public sealed partial class RoomModel
             string Transport(string name) => ws is not null && McpConfigFile.Entry(ws, name)?["url"] is not null ? "http" : "stdio";
             // 앱 MCP는 모든 단계에 붙는다 (RoomHub 실행 준비와 같은 조건). 읽기 방은 새 방 열기(Codex 방에는 없음) · 방 기억 도구만
             var commands = ClaudeArgs.RunsCommands(room.Level);
-            var hidden = AppTools.Hidden(room.Level, hub.Agy is { Enabled: true }, room.IsCodexConductor).Select(t => t.Name).ToHashSet();
+            var hidden = AppTools.Hidden(room.Level, hub.Agy is { Enabled: true }, room.IsCodexConductor, room.Role).Select(t => t.Name).ToHashSet();
             var rows = new List<Connection>
             {
                 new(o.McpServer, "base", ws is null ? "?" : Transport(o.McpServer), ws is null ? null : WorkspaceStore.McpCommand(ws, o.McpServer),

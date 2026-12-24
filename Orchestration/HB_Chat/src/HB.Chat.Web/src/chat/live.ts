@@ -132,6 +132,10 @@ export function afterTurn(items: LiveItem[], ok: boolean, shown: (key: string) =
   });
 }
 
+/** 앱이 전한 다른 방의 글 (서버 RoomRelay의 머리글) — 사용자 말풍선으로 그리지 않는다. */
+export const relayName = (text: string | null | undefined) =>
+  text?.startsWith("[하위 방 보고]") ? "하위 방 보고" : text?.startsWith("[총괄 방 전달]") ? "총괄 방 전달" : null;
+
 /** 보이는 글: 끝의 [첨부] 줄은 파일 이름으로, '!' 명령은 명령과 출력 앞부분으로 (서버 Attachments.Split과 같은 규칙). */
 export function displayText(text: string): string {
   const shell = /^\s*(?:<system-reminder>[\s\S]*?<\/system-reminder>\s*)?<bash-input>([\s\S]*?)<\/bash-input>\s*(?:<bash-stdout>([\s\S]*?)<\/bash-stdout>)?/.exec(text);

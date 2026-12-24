@@ -33,6 +33,31 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
+    /// <summary>앱이 전한 다른 방의 글은 '나'로 보이지 않는다 — 기록 · 진행 중 말풍선의 이름과 답장 인용 머리.</summary>
+    [Fact]
+    public async Task RelayedText_NotShownOrQuotedAsUser()
+    {
+        if (!browser.Available) return;
+        var room = app.Room("relay-old", ChatApp.User("내가 쓴 말", 0), ChatApp.Conductor("답", 1),
+            ChatApp.User(RoomRelay.ReportHead + " 1건 — 자료입니다.\n\n> 다 했습니다", 2), ChatApp.Conductor("받음", 3));
+        await using var page = await browser.OpenAsync(app.RoomUrl(room));
+        const string Users = "[...document.querySelectorAll('#chat .msg.user')]";
+        Assert.Equal("user,relay", await page.EvalAsync<string>(Users + ".map(m => m.dataset.speaker).join()"));
+        Assert.Equal("하위 방 보고", await page.EvalAsync<string>(Users + "[1].querySelector('.who b').textContent"));
+        await page.EvalAsync(Users + "[1].querySelector('.reply').click()");
+        Assert.StartsWith("하위 방 보고 ", await page.EvalAsync<string>("document.querySelector('#quote-text').textContent"));
+        await page.EvalAsync(Users + "[0].querySelector('.reply').click()");
+        Assert.StartsWith("나 ", await page.EvalAsync<string>("document.querySelector('#quote-text').textContent"));
+
+        // 진행 중 말풍선: 총괄 방 글로 시작한 턴
+        Assert.Null(app.Services.GetRequiredService<RoomHub>().Send(room.Id, RoomRelay.SendHead + " 자료입니다.\n\nhang"));
+        const string Live = "document.querySelector('.msg.user.pending')";
+        await page.WaitForAsync(Live + " !== null", "진행 중 말풍선", ChatPage.TurnWait);
+        Assert.Equal("relay|총괄 방 전달", await page.EvalAsync<string>($"{Live}.dataset.speaker + '|' + {Live}.querySelector('.who b').textContent"));
+        app.Services.GetRequiredService<RoomHub>().Stop(room.Id);
+        page.AssertNoErrors();
+    }
+
     /// <summary>두 말풍선에 같은 제목(id md-text)이 있으면 #앵커는 누른 말풍선 안의 제목으로 간다 — 위쪽 말풍선이 아니라.</summary>
     [Fact]
     public async Task AnchorLink_StaysInsideItsBubble()
@@ -759,7 +784,7 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         await page.SendAsync("roomopen please");
         await page.WaitForAsync("!!document.querySelector('#live .room-card')", "새 방 열기 카드", ChatPage.TurnWait);
         const string fields = "[...document.querySelectorAll('#live .room-card select, #live .room-card input:not(.reason), #live .room-card textarea')].map(e => e.value).join('|')";
-        Assert.Equal("ws|read|opus|handoff|carry on", await page.EvalAsync<string>(fields));
+        Assert.Equal("ws|read|opus||on|on|handoff|carry on", await page.EvalAsync<string>(fields)); // 강도 · 하위 방 · 워크트리는 모델 다음
         Assert.Contains("낮춰", await page.EvalAsync<string>("document.querySelector('#live .room-card .warn-line').textContent"));
         const string levelWarn = "document.querySelectorAll('#live .room-card .level-warn:not([hidden])').length";
         Assert.Equal(0, await page.EvalAsync<int>(levelWarn));
@@ -767,13 +792,16 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         Assert.StartsWith("8자 · 1줄", await page.EvalAsync<string>("document.querySelector('#live .room-card .prompt-size').textContent"));
         Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('#live .room-card .ws-warn:not([hidden])').length"));
         await page.EvalAsync("(() => { const s = document.querySelectorAll('#live .room-card select')[1]; s.value = 'app'; s.dispatchEvent(new Event('change')); " +
-            "document.querySelector('#live .room-card input:not(.reason)').value = '바꾼 제목'; })()");
+            "document.querySelector('#live .room-card input[type=text]:not(.reason)').value = '바꾼 제목'; " +
+            "document.querySelectorAll('#live .room-card input[type=checkbox]')[1].click(); })()");
         Assert.Equal(1, await page.EvalAsync<int>(levelWarn));
         await page.EvalAsync("[...document.querySelectorAll('#live .room-card button')].find(b => b.textContent === '허용').click()");
         await page.WaitForAsync("[...document.querySelectorAll('#live .live-line')].some(l => l.textContent.includes('ALLOWED'))", "고친 값으로 허용", ChatPage.TurnWait);
         var allowed = await page.EvalAsync<string>("[...document.querySelectorAll('#live .live-line')].find(l => l.textContent.includes('ALLOWED')).textContent");
         Assert.Contains("\"level\":\"app\"", allowed);
         Assert.Contains("바꾼 제목", allowed);
+        Assert.Contains("\"sub\":false", allowed);
+        Assert.Contains("\"worktree\":true", allowed);
         page.AssertNoErrors();
     }
 

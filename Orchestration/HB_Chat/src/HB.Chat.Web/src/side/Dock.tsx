@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { RoomInfoJson } from "../api-types";
+import type { RoomInfoJson, RoomRow } from "../api-types";
 import type { FileAt } from "../chat/fileRefs";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Attachments } from "./Attachments";
@@ -10,22 +10,23 @@ import { Docs } from "./Docs";
 import { Info } from "./Info";
 import type { AskRest, SideLive, Subscribe } from "./live";
 import { Runs } from "./Runs";
+import { SubRooms } from "./SubRooms";
 import { Terminals } from "./Terminals";
 
-const tabNames = { steps: "단계", info: "정보", runs: "외부", files: "첨부", docs: "문서", changes: "변경", mcp: "연결", term: "터미널", browser: "브라우저" };
+const tabNames = { steps: "단계", subs: "하위 방", info: "정보", runs: "외부", files: "첨부", docs: "문서", changes: "변경", mcp: "연결", term: "터미널", browser: "브라우저" };
 type Tab = keyof typeof tabNames;
 const fullNames: Partial<Record<Tab, string>> = { info: "방 정보", runs: "외부 실행" }; // 탭 줄이 한 줄에 들어가게 줄인 이름
 const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
 
-interface DockProps { room: string; open: boolean; refresh: number; live: SideLive; peers: string[]; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onClose: () => void }
+interface DockProps { room: string; open: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onClose: () => void }
 
 /** 곁칸. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, open, refresh, live, peers, askRest, subscribe, file, onFile, onSaved, onClose }: DockProps) {
+export function Dock({ room, open, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, onSaved, onClose }: DockProps) {
   const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open, refresh);
   const [picked, setPicked] = useState(savedTab);
-  const tabs = allTabs.filter((t) => t !== "browser" || info.data?.runsCommands);
+  const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || subs.length > 0));
   const tab = tabs.includes(picked) ? picked : "steps";
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set());
   if (open && !visited.has(tab)) setVisited(new Set(visited).add(tab));
@@ -53,6 +54,7 @@ export function Dock({ room, open, refresh, live, peers, askRest, subscribe, fil
     const props = { room, shown, refresh };
     switch (t) {
       case "steps": return <Steps live={live} />;
+      case "subs": return <SubRooms {...props} rows={subs} subscribe={subscribe} onPick={onPick} />;
       case "info": return <Info room={room} info={{ ...info, reload: onSaved }} askRest={askRest} />;
       case "runs": return <Runs {...props} />;
       case "files": return <Attachments {...props} />;

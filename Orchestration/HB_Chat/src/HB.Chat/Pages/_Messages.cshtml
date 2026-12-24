@@ -200,10 +200,11 @@
             continue;
         }
         // 나 · 지휘자 프로필 (3차 e)
-        var who = e.Speaker == ChatSpeaker.User ? Profiles.UserName : Profiles.ConductorName;
+        var relay = e.Speaker == ChatSpeaker.User ? RoomRelay.Speaker(e.Text) : null; // 앱이 전한 다른 방의 글 — 사용자 이름 · 얼굴로 보이지 않게
+        var who = relay ?? (e.Speaker == ChatSpeaker.User ? Profiles.UserName : Profiles.ConductorName);
         @* data-speaker: 답장 인용 머리는 보이는 이름 대신 고정 "나" · "지휘자" (프로필 이름이 지휘자에게 가는 글에 섞이지 않게) *@
-        <div class="msg @RoomModel.RoleClass(e.Speaker)@(e.Narration ? " narration" : "")" data-line="@e.Line" data-speaker="@(e.Speaker == ChatSpeaker.User ? "user" : "conductor")">
-            @Profiles.Avatar(e.Speaker == ChatSpeaker.User ? ProfileStore.User : ProfileStore.Conductor, who)
+        <div class="msg @RoomModel.RoleClass(e.Speaker)@(e.Narration ? " narration" : "")" data-line="@e.Line" data-speaker="@(relay is not null ? "relay" : e.Speaker == ChatSpeaker.User ? "user" : "conductor")" data-relay="@relay">
+            @Profiles.Avatar(relay is not null ? null : e.Speaker == ChatSpeaker.User ? ProfileStore.User : ProfileStore.Conductor, who)
             <div class="bubble">
                 <div class="who">
                     <b>@who</b>

@@ -5,7 +5,8 @@ namespace HB.Chat;
 /// <param name="Commands">명령 · 앱 단계에만 — 읽기 방에서는 숨긴다. false면 모든 단계.</param>
 /// <param name="Card">호스트가 보고 정한다 (승인 카드 · 사이트 검사). false면 묻지 않는다.</param>
 /// <param name="InCodex">Codex 방에도 보이는지.</param>
-public sealed record AppTool(string Name, bool Commands, bool Card, bool InCodex = true)
+/// <param name="Role">이 자리의 방에만 보인다 (null이면 모든 방).</param>
+public sealed record AppTool(string Name, bool Commands, bool Card, bool InCodex = true, RoomRole? Role = null)
 {
     /// <summary>지휘자가 부르는 이름 (mcp__hb-chat__…).</summary>
     public string Full => "mcp__" + TerminalMcp.Server + "__" + Name;
@@ -20,7 +21,7 @@ public static class AppTools
     /// <summary>
     /// 도구가 든 형식 (MCP 서버에 등록). IEnumerable&lt;Type&gt;이어야 한다 — 목록 형식이면 WithTools&lt;T&gt;(T target)이 골라져 도구가 하나도 등록되지 않는다.
     /// </summary>
-    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools)];
+    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools)];
 
     public static readonly IReadOnlyList<AppTool> All =
     [
@@ -37,7 +38,9 @@ public static class AppTools
         new("browser_read", Commands: true, Card: false),
         new("agy_run", Commands: true, Card: true), // 설정에서 켠 방만 (Hidden의 agy)
         // 카드에서 값을 고치는 도구인데 Codex 승인 답은 입력을 바꿀 수 없다
-        new(RoomOpen.ToolName, Commands: false, Card: true, InCodex: false),
+        new(RoomOpen.ToolName, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
+        new(RoomRelay.SendTool, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
+        new(RoomRelay.ReportTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Sub),
         // 자기 방 기록 · 메모만 다룬다 — 읽기 방에도
         new("room_search", Commands: false, Card: false),
         new("room_read", Commands: false, Card: false),
@@ -45,10 +48,11 @@ public static class AppTools
         new("room_memo_write", Commands: false, Card: false),
     ];
 
-    /// <summary>묻지 않는 도구 (--allowedTools) — commands면 명령 · 앱 단계 것, 아니면 모든 단계 것 (방 기억).</summary>
-    public static IReadOnlyList<string> Quiet(bool commands) => [.. All.Where(t => !t.Card && t.Commands == commands).Select(t => t.Full)];
+    /// <summary>묻지 않는 도구 (--allowedTools) — commands면 명령 · 앱 단계 것, 아니면 모든 단계 것 (방 기억). role을 주면 그 자리의 방에만 있는 것도.</summary>
+    public static IReadOnlyList<string> Quiet(bool commands, RoomRole? role = null) =>
+        [.. All.Where(t => !t.Card && t.Commands == commands && (t.Role is null || t.Role == role)).Select(t => t.Full)];
 
-    /// <summary>그 방에 보이지 않는 도구. agy는 이 방에서 agy_run을 켰는지, codex는 Codex 지휘자 방인지.</summary>
-    public static IEnumerable<AppTool> Hidden(PermissionLevel level, bool agy, bool codex = false) =>
-        All.Where(t => codex && !t.InCodex).Concat(All.Where(t => t.Commands && !ClaudeArgs.RunsCommands(level) || !agy && t.Full == AgyTools.RunTool));
+    /// <summary>그 방에 보이지 않는 도구. agy는 이 방에서 agy_run을 켰는지, codex는 Codex 지휘자 방인지, role은 총괄 · 하위 관계의 자리.</summary>
+    public static IEnumerable<AppTool> Hidden(PermissionLevel level, bool agy, bool codex = false, RoomRole role = RoomRole.Normal) =>
+        All.Where(t => codex && !t.InCodex || t.Role is { } only && only != role || t.Commands && !ClaudeArgs.RunsCommands(level) || !agy && t.Full == AgyTools.RunTool);
 }

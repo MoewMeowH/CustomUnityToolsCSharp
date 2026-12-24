@@ -426,6 +426,8 @@ app.MapGet("/events", async (RoomHub hub, HttpContext ctx) =>
     }
 });
 
+// 앱이 꺼져 있어 전하지 못한 하위 방 보고 (주소가 정해진 뒤에 — 총괄 방 실행이 앱 MCP를 붙인다)
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(app.Services.GetRequiredService<RoomHub>().DeliverAllReports));
 // 앱을 끌 때 돌던 claude 프로세스 트리를 끝낸다.
 app.Lifetime.ApplicationStopping.Register(() =>
 {

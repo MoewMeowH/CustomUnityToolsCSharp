@@ -215,7 +215,7 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         Hub.Send(room.Id, "roomopen please");
         await page.WaitForAsync("document.querySelector('.room-fields')", "새 방 카드", ChatPage.TurnWait);
         const string values = "[...document.querySelectorAll('.room-fields .field')].map(e => e.value).join('|')";
-        Assert.Equal("ws|read|opus|handoff|carry on", await page.EvalAsync<string>(values)); // 지휘자는 app을 냈지만 읽기 방이라 낮춤
+        Assert.Equal("ws|read|opus||handoff|carry on", await page.EvalAsync<string>(values)); // 지휘자는 app을 냈지만 읽기 방이라 낮춤
         Assert.Contains("낮춰", await page.EvalAsync<string>("document.querySelector('.warn-line').textContent"));
         Assert.Contains("8자 · 1줄", await page.EvalAsync<string>("document.querySelector('.approve-card').textContent"));
         Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.room-fields .warn-line')"));
@@ -224,10 +224,20 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('.room-fields .warn-line')?.textContent.includes('높은 단계')", "단계 경고");
         await Select(page, ".room-field:nth-of-type(1) select", "ToolWithCS");
         await page.WaitForAsync("document.querySelector('.room-fields .warn-line')?.textContent.includes('다른 작업 폴더')", "폴더 경고");
-        await Type(page, ".room-fields input", "바꾼 제목");
+        await Type(page, ".room-fields input.field", "바꾼 제목");
+        // 하위 방은 이 방보다 높은 단계로 열 수 없다 — 단계를 내려야 허용이 켜진다
+        const string allowOff = "[...document.querySelectorAll('.acts .btn')].find(b => b.textContent === '허용').disabled";
+        await Click(page, ".room-fields input[type=checkbox]");
+        await page.WaitForAsync(allowOff, "높은 단계 하위 방은 허용 꺼짐");
+        await Select(page, ".room-field:nth-of-type(2) select", "read");
+        await page.WaitForAsync("!" + allowOff, "단계를 내리면 허용 켜짐");
+        await page.EvalAsync("document.querySelectorAll('.room-fields input[type=checkbox]')[1].click()");
+        await page.WaitForAsync("document.querySelector('.room-fields').textContent.includes('커밋하지 않은 변경은 따라가지 않습니다')", "워크트리 안내");
+        await Select(page, ".room-field:nth-of-type(4) select", "high");
         await Click(page, ".acts .btn", "허용");
         var input = await AllowedInput(events);
-        Assert.Equal(("ToolWithCS", "app", "바꾼 제목", "carry on"), ((string)input["workspace"]!, (string)input["level"]!, (string)input["title"]!, (string)input["prompt"]!));
+        Assert.Equal(("ToolWithCS", "read", "바꾼 제목", "carry on"), ((string)input["workspace"]!, (string)input["level"]!, (string)input["title"]!, (string)input["prompt"]!));
+        Assert.Equal((true, true, "high"), ((bool)input["sub"]!, (bool)input["worktree"]!, (string)input["effort"]!));
         page.AssertNoErrors();
     }
 

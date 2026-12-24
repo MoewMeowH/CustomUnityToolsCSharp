@@ -4,8 +4,8 @@ import { CardView } from "../cards/ApprovalCard";
 import type { Card } from "../cards/cards";
 import { clock } from "../shared/format";
 import { useAction } from "../shared/useAction";
-import { displayText, hideTags, type Kind, type LiveItem } from "./live";
-import { Answers, Bubble, Chips, Message, NarrationNote, OpenRoom } from "./Messages";
+import { displayText, hideTags, relayName, type Kind, type LiveItem } from "./live";
+import { Answers, Bubble, Chips, Message, NarrationNote, OpenRoom, Relay } from "./Messages";
 
 const nobody = (name: string, letter: string): PersonJson => ({ name, letter });
 export type People = Pick<ChatJson, "user" | "conductor" | "subagents"> | null;
@@ -38,6 +38,8 @@ export function LiveItems({ room, items, cards, people, typing, onClose }: Props
 export const Item = memo(function Item({ i, room, people }: { i: LiveItem; room: string; people: People }) {
   switch (i.kind) {
     case "user": {
+      const relay = relayName(i.text);
+      if (relay) return <Relay name={relay} cls={i.failed ? "failed" : ""}>{i.failed && <span className="when">보내지 못함</span>}<div className="body stream">{i.text}</div></Relay>;
       const who = people?.user ?? nobody("나", "나");
       return (
         <Bubble cls={i.failed ? "user failed" : "user pending"} who={who} note={i.failed && <span className="detail">보내지 못함</span>}>

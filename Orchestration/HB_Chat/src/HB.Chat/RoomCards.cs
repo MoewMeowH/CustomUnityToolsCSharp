@@ -274,7 +274,7 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
                 return DecideModeCard(pending, card, level, choice, reason, picks, call);
             if (pending.Request.RoomOpen is { } roomCard)
                 return DecideRoomOpenCard(pending, roomCard, level, choice, reason, roomPick);
-            if (choice != ApprovalChoice.Deny && (pending.Request.IsPlan ? level is not { } l || ClaudeArgs.PlanMode(l) is null
+            if (choice != ApprovalChoice.Deny && !(pending.Request.RoomSend && level is not null) && (pending.Request.IsPlan ? level is not { } l || ClaudeArgs.PlanMode(l) is null
                     : level is not (PermissionLevel.Command or PermissionLevel.App)))
                 return pending.Request.IsPlan
                     ? "이 방 권한을 명령 단계 아래로 내려 계획을 진행할 수 없습니다 — 거절만 됩니다."
@@ -369,6 +369,9 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
         if (pick.Model != card.Model) changes.Add("모델 " + pick.Model);
         if (pick.Title != card.Title) changes.Add("제목");
         if (pick.Prompt != card.Prompt) changes.Add("첫 말");
+        if (pick.Sub != card.Sub) changes.Add(pick.Sub ? "하위 방으로" : "하위 방 아님");
+        if (pick.Worktree != card.Worktree) changes.Add(pick.Worktree ? "워크트리에서" : "워크트리 없이");
+        if ((pick.Effort ?? "") != card.Effort) changes.Add("강도 " + (pick.Effort ?? "기본"));
         return changes.Count == 0 ? "허용" : $"허용 (고침: {string.Join(", ", changes)})";
     }
 

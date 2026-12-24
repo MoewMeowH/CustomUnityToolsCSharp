@@ -133,7 +133,7 @@ public sealed class CodexPartsTests : IDisposable
             ("hb-orchestration", JsonNode.Parse("""{"command":"dotnet","env":{"K":"1"}}""")!.AsObject()),
             [("other", JsonNode.Parse("""{"command":"x","env":{"K":"2"}}""")!.AsObject()), ("third", JsonNode.Parse("""{"command":"y","env":{"K":"1"}}""")!.AsObject())], None);
         var commandHidden = command.Servers[TerminalMcp.Server]!["disabled_tools"]!.AsArray().Select(t => (string?)t).ToList();
-        Assert.Equal(["room_open", "agy_run"], commandHidden);
+        Assert.Equal(["agy_run", "room_open", "room_report", "room_send"], commandHidden.Order());
         Assert.Equal("hb-orchestration", command.Orchestration);
         Assert.False(command.Servers.ContainsKey("other")); // K를 다른 값으로
         Assert.True(command.Servers.ContainsKey("third"));

@@ -131,6 +131,42 @@ public sealed record Room
     /// 갈래 · /clear는 같은 값을 이어받아 한 워크트리를 함께 쓰고, 이 값을 가진 방(휴지통 포함)이 모두 지워지면 정리한다.
     /// </summary>
     public WorktreeRef? Worktree { get; init; }
+
+    /// <summary>
+    /// 총괄 방이 연 하위 방. 새 방을 열거나 다른 방에 말을 보내지 못한다. 총괄 방이 지워지거나 갈래로 관계가 끊겨도 남는다.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] // 관계 없는 방의 파일 모양은 그대로
+    public bool IsSub { get; init; }
+
+    /// <summary>이 하위 방이 보고할 총괄 방 ID. 갈래 방 · /clear 뒤의 옛 방은 null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lead { get; init; }
+
+    /// <summary>이 하위 방의 마지막 보고.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RoomReport? Report { get; init; }
+
+    /// <summary>총괄 방: 하위 방 보고가 와도 저절로 깨우지 않는다 (현황판의 '지금 전하기'로만).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WakeOff { get; init; }
+
+    /// <summary>총괄 방: 사용자가 중지했다 — 끝까지 간 턴이 생길 때까지 하위 방 보고로 깨우지 않는다 (앱을 다시 켜도).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReportsStopped { get; init; }
+
+    [JsonIgnore]
+    public RoomRole Role => !IsSub ? RoomRole.Normal : Lead is null ? RoomRole.DetachedSub : RoomRole.Sub;
+}
+
+/// <summary>총괄 · 하위 관계에서 이 방의 자리 — 앱 도구와 규칙 글이 이것으로 갈린다.</summary>
+public enum RoomRole
+{
+    /// <summary>보통 방. 하위 방을 열 수 있다.</summary>
+    Normal,
+    /// <summary>총괄 방에 보고하는 하위 방.</summary>
+    Sub,
+    /// <summary>보고할 총괄 방이 없는 하위 방 (갈래 등) — 제한은 그대로.</summary>
+    DetachedSub,
 }
 
 /// <summary>MCP 서버 하나의 실행 상태 (init mcp_servers 한 항목: connected · failed · needs-auth …).</summary>
@@ -361,6 +397,26 @@ public sealed class RoomStore
                 throw;
             }
             return _rooms[i];
+        }
+    }
+
+    /// <summary>여러 방을 한 번에 바꾼다 — 저장은 한 번이고, 실패하면 모두 되돌린다. 바꾸지 않을 방은 받은 그대로 돌려준다.</summary>
+    public void UpdateAll(Func<Room, Room> change)
+    {
+        lock (_lock)
+        {
+            ThrowIfBroken();
+            var before = _rooms.ToList();
+            for (var i = 0; i < _rooms.Count; i++) _rooms[i] = change(before[i]) with { Id = before[i].Id };
+            try
+            {
+                Save();
+            }
+            catch
+            {
+                for (var i = 0; i < before.Count; i++) _rooms[i] = before[i];
+                throw;
+            }
         }
     }
 

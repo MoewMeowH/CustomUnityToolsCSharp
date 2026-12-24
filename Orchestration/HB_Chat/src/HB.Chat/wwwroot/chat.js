@@ -440,7 +440,7 @@
                 folded.forEach(d => { d.open = false; });
                 setQuote({
                     // 보이는 이름(프로필)이 아니라 고정 이름 — 인용은 지휘자에게 가는 글이다 (3차 e /self-review security)
-                    who: msg.dataset.speaker === "user" ? "나" : "지휘자",
+                    who: msg.dataset.speaker === "relay" ? msg.dataset.relay : msg.dataset.speaker === "user" ? "나" : "지휘자",
                     when: (msg.querySelector(".who .when")?.textContent || "").slice(0, 11), // MM-dd HH:mm
                     text: text.length > QuoteChars ? text.slice(0, QuoteChars) + "…" : text,
                 });
@@ -562,11 +562,16 @@
             a.append(el("span", "avatar-letter", p?.letter || fallback));
             return a;
         }
+        // 앱이 전한 다른 방의 글 (서버 RoomRelay의 머리글) — 사용자 이름 · 얼굴로 보이지 않게
+        const relayName = text => text?.startsWith("[하위 방 보고]") ? "하위 방 보고" : text?.startsWith("[총괄 방 전달]") ? "총괄 방 전달" : null;
+        const promptName = text => relayName(text) || profiles.user?.name || "나";
         function bubble(cls, who, text) {
             const m = el("div", "msg " + cls), b = el("div", "bubble");
             const user = cls.startsWith("user");
-            m.dataset.speaker = user ? "user" : "conductor";
-            m.append(avatar(user ? profiles.user : profiles.conductor, user ? "나" : "C"), b);
+            const relay = user ? relayName(text) : null;
+            m.dataset.speaker = relay ? "relay" : user ? "user" : "conductor";
+            if (relay) m.dataset.relay = relay;
+            m.append(relay ? avatar(null, relay[0]) : avatar(user ? profiles.user : profiles.conductor, user ? "나" : "C"), b);
             const w = el("div", "who"); w.append(el("b", null, who)); b.append(w);
             if (cls === "conductor") { chips = el("div", "chips"); chips.hidden = true; b.append(chips); }
             const body = el("div", "body stream", text); b.append(body);
@@ -760,7 +765,7 @@
             clearLive();
             cards.clear(); // 카드도 live 안에 있었다
             chips = null;
-            if (prompt) bubble("user pending", profiles.user?.name || "나", displayText(prompt));
+            if (prompt) bubble("user pending", promptName(prompt), displayText(prompt));
             stream = bubble("conductor", profiles.conductor?.name || "지휘자", partial || null);
             hideTags(stream); // 다시 붙었을 때 받은 흘림 글
             if (!partial) { stream.dataset.empty = "1"; stream.append(typing()); }
@@ -1918,7 +1923,7 @@
                     // 입력칸이 비었으면 글을 돌려준다 (끝의 [첨부] 줄은 빼고 — 파일은 다시 붙인다)
                     if (!ev.ok && ev.prompt) {
                         live.querySelectorAll(":scope > .msg.pending").forEach(m => m.remove()); // 다시 받기 실패 때 같은 말이 두 번 보이지 않게 (C5)
-                        bubble("user failed", (profiles.user?.name || "나") + " · 보내지 못함", displayText(ev.prompt));
+                        bubble("user failed", promptName(ev.prompt) + " · 보내지 못함", displayText(ev.prompt));
                         const prompt = ev.prompt.replace(/\r\n/g, "\n");
                         // 입력칸에는 이 탭에서 보낸 말일 때만 돌려준다 — 같은 방을 연 다른 탭까지 채우면 두 번 보낼 수 있다 (C6)
                         const mine = sentTexts.indexOf(prompt);

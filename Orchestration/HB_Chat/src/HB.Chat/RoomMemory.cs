@@ -178,7 +178,7 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
 
     private static string Who(ChatEntry e) => e.Speaker switch
     {
-        ChatSpeaker.User => "사용자",
+        ChatSpeaker.User => RoomRelay.Speaker(e.Text) is { } relay ? relay + " (사용자 말 아님)" : "사용자",
         ChatSpeaker.Conductor => e.Narration ? "지휘자 (중간 글 요약)" : "지휘자",
         ChatSpeaker.Subagent => "서브에이전트" + (e.Agent is { Length: > 0 } agent ? " " + agent : ""),
         _ => e.Speaker.ToString(),

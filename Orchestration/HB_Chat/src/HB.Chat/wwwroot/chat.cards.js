@@ -97,7 +97,7 @@
             // 명령 전문(스크롤 칸) — 사용자가 본 것이 허용되는 것과 같게.
             card.append(head, el("div", "cmd", a.summary));
             // 터미널 시작 · 브라우저 사이트 카드의 설명은 앱이 쓴 안내다 — 지휘자 설명으로 보이지 않게
-            if (a.description) card.append(el("div", "desc", (a.tool === "터미널" || a.tool === "브라우저" ?"" : "Claude 설명: ") + a.description));
+            if (a.description) card.append(el("div", "desc", (a.tool === "터미널" || a.tool === "브라우저" || a.tool === "하위 방에 전달" ? "" : "Claude 설명: ") + a.description));
             // 작업 폴더 밖 파일 쓰기 (명령 방): 경로가 위, 쓸 내용은 앞부분만 — 잘려도 허용 (결정 "앞 2,000자 · 잘려도 허용")
             if (a.outsideWrite) card.append(el("div", "warn-line", "작업 폴더 밖 파일 쓰기입니다 — 허용하면 위 경로의 파일이 만들어지거나 바뀝니다."));
             // 앱 단계: 늘 허용하면 이 폴더(하위 포함) 쓰기는 모든 앱 단계 방에서 다시 묻지 않는다 — 설정 화면에서 뺄 수 있다
@@ -255,6 +255,12 @@
             levelSel.addEventListener("change", warnLevel);
             warnLevel();
             const model = field("모델", select(r.models, r.model));
+            const effort = field("추론 강도", select(["", ...r.efforts], r.effort, { "": "기본" }));
+            const check = (label, on) => { const box = el("input"); box.type = "checkbox"; box.checked = on; return field(label, box); };
+            const sub = check("하위 방", r.sub);
+            const tree = check("워크트리", r.worktree);
+            card.append(el("div", "desc", "하위 방: 끝나거나 막히면 이 방에 보고가 오고, 이 방보다 높은 단계로는 열 수 없습니다. 워크트리: "
+                + (r.fromBranch ? "이 방 브랜치(" + r.fromBranch + ")가 아니라 원래 폴더의 지금 커밋에서 갈라지고, " : "작업 폴더의 지금 커밋에서 갈라지고, ") + "커밋하지 않은 변경은 따라가지 않습니다."));
             const title = field("제목", el("input"));
             title.type = "text"; title.maxLength = 200; title.value = r.title || ""; title.placeholder = "비우면 첫 말로";
             const prompt = field("첫 말", el("textarea", "room-prompt"));
@@ -270,7 +276,8 @@
             };
             prompt.addEventListener("input", showSize);
             showSize();
-            card.readRoom = () => ({ workspace: ws.value, level: levelSel.value, model: model.value, title: title.value.trim() || null, prompt: prompt.value });
+            card.readRoom = () => ({ workspace: ws.value, level: levelSel.value, model: model.value, title: title.value.trim() || null, prompt: prompt.value,
+                sub: sub.checked, worktree: tree.checked, effort: effort.value });
             const acts = el("div", "acts");
             const ok = el("button", "btn primary", "허용");
             ok.type = "button";

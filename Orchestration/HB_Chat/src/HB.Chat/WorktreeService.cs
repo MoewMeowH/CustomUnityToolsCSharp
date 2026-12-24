@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 namespace HB.Chat;
 
 /// <summary>
-/// 워크트리 방 (사용자 결정: Claude · Codex 지휘자 방만 · 갈래 · /clear는 같은 워크트리 공유 · room_open은 원래 폴더 · 정리는 커밋 안 한 변경만 보기).
+/// 워크트리 방 (사용자 결정: Claude · Codex 지휘자 방만 · 갈래 · /clear는 같은 워크트리 공유 · room_open은 카드에서 켠 때만 · 정리는 커밋 안 한 변경만 보기).
 /// 만들기: 원래 작업 폴더의 HEAD에서 새 브랜치 <c>hbchat/&lt;방 ID&gt;</c>로 <see cref="ChatOptions.WorktreeFolder"/> 아래에 저장소 전체 워크트리를 만들고,
 /// git 밖 지시 · 설정을 복사한 뒤(<see cref="WorktreeOverlay"/>) 방을 저장한다. git보다 먼저 만들기 기록을 남겨, 중간에 끊기면 이번 시도가 만든 것만 되돌린다.
 /// 정리: 그 워크트리를 쓰는 방(휴지통 포함)이 모두 지워지면 정리 대기에 적고, 백그라운드(<see cref="WorktreeCleanupWorker"/>)가 하나씩 처리한다 —
@@ -28,7 +28,9 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
     /// 워크트리 방을 만든다. 실패하면 (null, 까닭) — 그때 이번 시도가 만든 워크트리 · 브랜치는 되돌린다 (되돌리지 못하면 남김 알림).
     /// 요청이 끊겨도 끝까지 간다 (git 도중 멈추면 반쯤 만든 상태가 남는다).
     /// </summary>
-    public async Task<(Room? Room, string? Error)> CreateRoomAsync(string workspace, PermissionLevel level, string model, string? title, string? effort, bool codex)
+    /// <param name="shape">저장 전에 칸을 더 채운다. InvalidOperationException을 던지면 그 까닭으로 실패하고 되돌린다.</param>
+    public async Task<(Room? Room, string? Error)> CreateRoomAsync(string workspace, PermissionLevel level, string model, string? title, string? effort, bool codex,
+        Func<Room, Room>? shape = null)
     {
         var o = options.Value;
         if (state.LoadError is not null) return (null, "워크트리 상태 파일을 읽지 못해 워크트리 방을 만들지 않습니다: " + state.LoadError);
@@ -90,7 +92,7 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
                 {
                     lock (_life)
                         room = store.Create(workspace, level, model, title, effort: effort,
-                            shape: r => r with { Engine = codex ? RoomEngines.Codex : null, Worktree = wt }, id: id);
+                            shape: r => (shape?.Invoke(r) ?? r) with { Engine = codex ? RoomEngines.Codex : null, Worktree = wt }, id: id);
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { failure = "방을 저장하지 못했습니다: " + ex.Message; }
             }

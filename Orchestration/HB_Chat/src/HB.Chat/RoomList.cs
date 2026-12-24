@@ -28,6 +28,9 @@ public sealed record RoomSummary(
 
     /// <summary>이 방에 고른 스티커 팩 (4차 D2, 없으면 전체 설정) — 목록 표정 그림.</summary>
     public string? StickerPack { get; init; }
+
+    /// <summary>이 하위 방의 총괄 방 — React 목록이 그 아래에 들여 쓴다.</summary>
+    public string? Lead { get; init; }
 }
 
 /// <summary>말풍선 한 쪽: 보일 말들과 그 앞에 더 있는지 (50개씩 위로 불러오기).</summary>
@@ -40,7 +43,7 @@ public sealed record MessagePage(IReadOnlyList<ChatEntry> Items, bool HasMore)
 /// <summary>검색 결과 하나. Line이 없으면 방 제목에서 찾은 것.</summary>
 public sealed record SearchHit(string RoomId, string Title, int? Line, ChatSpeaker? Speaker, DateTimeOffset? At, string Snippet)
 {
-    /// <summary>말한 사람 이름 (서브에이전트 종류). 없으면 Speaker로 나 · 지휘자 이름.</summary>
+    /// <summary>말한 사람 이름 (서브에이전트 종류 · 앱이 전한 다른 방의 글). 없으면 Speaker로 나 · 지휘자 이름.</summary>
     public string? Name { get; init; }
 }
 
@@ -74,6 +77,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             Status = room.Status,
             Workspace = room.Workspace,
             StickerPack = room.StickerPack,
+            Lead = room.Lead,
         };
     }
 
@@ -114,7 +118,8 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
                 if (at >= 0)
                     hits.Add(new SearchHit(room.Id, title, e.Line, e.Speaker, e.Timestamp, Snippet(e.Text, at, q.Length))
                     {
-                        Name = e.Speaker == ChatSpeaker.Subagent ? e.Agent : null, // 서브에이전트는 종류 (없으면 화면이 "서브에이전트")
+                        // 서브에이전트는 종류 (없으면 화면이 "서브에이전트"), 앱이 전한 다른 방의 글은 그 이름
+                        Name = e.Speaker switch { ChatSpeaker.Subagent => e.Agent, ChatSpeaker.User => RoomRelay.Speaker(e.Text), _ => null },
                     });
             }
             // 질문 카드 답 (4차 D1 보류 K1): 고른 답 · 질문 글도 찾는다. 답 말풍선은 줄 번호가 없어 그 다음 말(말풍선이 놓인 자리)로 데려간다
@@ -202,6 +207,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
         var shown = entries.LastOrDefault(e => !e.Narration);
         var preview = shown is null ? null
             : IsStoppedTurn(shown) ? "중지된 턴"
+            : shown.Speaker == ChatSpeaker.User && RoomRelay.Speaker(shown.Text) is { } relay ? relay + ": " + Preview(RoomRelay.Body(shown.Text))
             : shown.Speaker == ChatSpeaker.User ? "나: " + Preview(Attachments.WithoutLines(shown.Text)) // 첨부 경로는 빼고 (2-2 d)
             : shown.Speaker == ChatSpeaker.Subagent ? "서브에이전트: " + Preview(shown.Text)
             : Preview(shown.Text);
@@ -296,7 +302,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     {
         if (room.Title is { } title) return title;
         if (transcript?.Title is { } sessionTitle) return sessionTitle;
-        var first = transcript?.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User)?.Text;
+        var first = transcript?.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User && RoomRelay.Speaker(e.Text) is null)?.Text;
         var text = first is null ? null : Attachments.WithoutLines(first); // 첨부만 보낸 첫 말이면 "첨부 n개"
         if (string.IsNullOrWhiteSpace(text)) return "새 방";
         var line = text.Trim().Split('\n')[0].Trim();

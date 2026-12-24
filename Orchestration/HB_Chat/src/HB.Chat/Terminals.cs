@@ -150,9 +150,6 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
     /// <summary>실행 토큰 · 터미널 시작 승인 표.</summary>
     public RunTokens Tokens { get; } = tokens;
 
-    /// <inheritdoc cref="RunTokens.RoomFor"/>
-    public string? RoomFor(string? token) => Tokens.RoomFor(token);
-
     public const int MaxPerRoom = 4;
     public const int BufferBytes = 1 << 20;
     public const int MaxCommandChars = 2000;

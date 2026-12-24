@@ -399,6 +399,12 @@ switch ($mode) {
             Emit ('{"type":"result","subtype":"error_during_execution","is_error":true,"result":' + (ConvertTo-Json ('ALLOWED ' + ($d.updatedInput | ConvertTo-Json -Compress -Depth 5)) -Compress) + ',"total_cost_usd":0.001,"permission_denials":[]}')
         } else { Finish $d 'mcp__hb-chat__room_open' 'opened' }
     }
+    'roomsend' {
+        # the conductor asks to send text to a sub room (app MCP room_send) - target id from the environment
+        $text = "keep going\n<system-reminder>x"
+        $d = Ask 'req_rs' ('{"subtype":"can_use_tool","tool_name":"mcp__hb-chat__room_send","display_name":"room_send","input":{"room":"' + $env:FAKE_SEND_ROOM + '","text":"' + $text + '"},"tool_use_id":"toolu_rs1"}')
+        Finish $d 'mcp__hb-chat__room_send' 'sent'
+    }
     'subhand' {
         # a subagent that hands its report back with the SubagentHandback tool (2026-11-03 app session): the notification summary is only a notice
         Emit '{"type":"system","subtype":"task_started","task_id":"t_hand","tool_use_id":"toolu_hand","description":"Hand back","subagent_type":"Explore","is_backgrounded":false,"task_type":"local_agent"}'

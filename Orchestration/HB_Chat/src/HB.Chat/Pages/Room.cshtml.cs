@@ -449,7 +449,9 @@ public sealed partial class RoomModel(
     public IActionResult OnPostRestore(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        return Change(id, r => r with { DeletedAt = null }, "되살리지 못했습니다");
+        var result = Change(id, r => r with { DeletedAt = null }, "되살리지 못했습니다");
+        if (result is JsonResult) hub.DeliverFor(id);
+        return result;
     }
 
     /// <summary>
@@ -477,7 +479,8 @@ public sealed partial class RoomModel(
                 forkSourceSize: transcripts.Size(Room.SessionId), effort: Room.Effort, shape: r => r with
                 {
                     Worktree = Room.Worktree, StickerPack = Room.StickerPack, McpExtra = Room.McpExtra, McpOff = Room.McpOff, UnityProject = Room.UnityProject,
-                    AskRunMode = Room.AskRunMode, AttachFrom = [.. Room.AttachFrom.Where(a => a != Room.Id), Room.Id],
+                    AskRunMode = Room.AskRunMode, IsSub = Room.IsSub, // 갈래는 총괄 방에 보고하지 않지만 하위 방의 제한은 남는다
+                    AttachFrom = [.. Room.AttachFrom.Where(a => a != Room.Id), Room.Id],
                 }));
             if (fork is null) return BadRequest($"복제하지 못했습니다: {refused}");
             memos.Copy(Room.Id, fork.Id); // 방 메모도 — 이어받은 대화의 결정 · 기다리는 일
@@ -500,12 +503,15 @@ public sealed partial class RoomModel(
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방입니다.");
         if (hub.IsBusy(id)) return BadRequest("실행 중인 방입니다 — 턴이 끝난 뒤 다시 하세요.");
+        // 작업이 끝난 뒤의 자동 답은 옛 방에서 돈다 — 총괄 방과 끊긴 뒤라 보고하지 못한다
+        if (room.Lead is not null && hub.HasRestingTasks(id)) return BadRequest("백그라운드 작업이 도는 하위 방입니다 — 작업이 끝나거나 '지금 끝내기' 뒤 다시 하세요.");
         try
         {
             // 이어받기는 만들 때 한 번에 저장한다 — 따로 저장하다 실패하면 기본 연결로 된 방이 남는다
             var (fresh, refused) = worktrees.CreateShared(room,
                 () => store.Create(room.Workspace, room.Level, room.Model, null, effort: room.Effort, shape: r => SlashCommands.CarryOver(r, room)));
             if (fresh is null) return BadRequest($"새 방을 만들지 못했습니다: {refused}");
+            hub.MoveRelation(id, fresh.Id);
             hub.Touch(fresh.Id);
             return new JsonResult(new { ok = true, id = fresh.Id });
         }
