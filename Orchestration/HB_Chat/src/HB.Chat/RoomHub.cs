@@ -1013,6 +1013,12 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             }
         }
 
+        // 쉬는 실행: 첨부 폴더를 미리 만든다 — 쉬는 동안 첫 첨부로 폴더가 생기면 인자(--add-dir)가 달라져 작업을 끝내야 했다
+        if (Attachments.Folder(o.DataFolder, room.Id) is var attachFolder && !Directory.Exists(attachFolder))
+            try { Directory.CreateDirectory(attachFolder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        var settings = SettingsOf(room);
+
         string? mcpConfig = null, roomConfig = null, unityName = null;
         IReadOnlyList<string> extraServers = [];
         // 방별 연결: 더한 서버 · 끈 기본 서버 · Unity가 없으면 예전처럼 작업 폴더별 공용 파일
@@ -1077,7 +1083,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (mcpConfig is not null && ChildEnvironment.UnfilledInFile(mcpConfig) is { Count: > 0 } keys)
             Notice(live, "MCP 연결: " + CodexMcp.UnfilledKeys(keys));
         // 방 MCP 설정 파일은 실행 자원과 같이 정리한다 (RunOneAsync, 쉬는 실행이면 프로세스가 끝날 때)
-        return await RunWithConfigAsync(room, live, text, generation, ct, terminalConfig, workspace, resume, mcpConfig, extraServers, unityName, resources);
+        return await RunWithConfigAsync(room, settings, live, text, generation, ct, terminalConfig, workspace, resume, mcpConfig, extraServers, unityName, resources);
     }
 
     /// <summary>
@@ -1185,7 +1191,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         }
     }
 
-    private async Task<RunResult> RunWithConfigAsync(Room room, Live live, string text, int generation, CancellationToken ct,
+    private async Task<RunResult> RunWithConfigAsync(Room room, RunSettings settings, Live live, string text, int generation, CancellationToken ct,
         string? terminalConfig, string workspace, bool resume, string? mcpConfig, IReadOnlyList<string> extraServers, string? unityName,
         RunResources resources)
     {
@@ -1193,10 +1199,6 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         // 그 방 첨부 폴더: 열어도 되는 폴더일 때만 (링크 · .claude가 있으면 열지 않고 알림 — /self-review 0c3b7e3514 C2 · C3)
         string? attachDir = null;
         var folder = Attachments.Folder(o.DataFolder, room.Id);
-        // 쉬는 실행: 첨부 폴더를 미리 만든다 — 쉬는 동안 첫 첨부로 폴더가 생기면 인자(--add-dir)가 달라져 작업을 끝내야 했다
-        if (!Directory.Exists(folder))
-            try { Directory.CreateDirectory(folder); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         if (Attachments.WhyNotOpen(folder) is not { } why) attachDir = folder;
         else if (why != "없음")
             lock (live.Gate)
@@ -1216,15 +1218,11 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             Notice(live, "데이터 폴더 경로에 괄호 · * ? [ ] { } 글자가 있어 이번 실행에서는 첨부를 열지 않습니다 (편집 금지 규칙에 쓸 수 없음) — 설정 Chat:DataDir을 바꾸세요.");
         }
 
-        // 실행 하나 동안 같은 값 — 규칙 글과 ask 규칙이 어긋나지 않게 한 번 읽는다
-        var askWrites = o.AskAppWrites;
         // 규칙 재료는 쉬는 실행이 이어 쓰는 턴에서도 같은 규칙을 만들게 남긴다 (RulesFor — 기본 서버 · 스티커 포함)
         // agy 중계: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방 — 규칙 글과 도구 허용이 같은 값
         var agy = AgyOn(room, terminalConfig is not null);
         var setup = new RunSetup(Terminal: terminalConfig is not null, Unity: unityName, Extras: extraServers, McpOn: mcpConfig is not null,
-            AskWrites: room.Level == PermissionLevel.App && askWrites, Workspace: workspace, AppAskWrites: askWrites, Agy: agy,
-            // 인자(ClaudeArgs)와 같은 조건 — 앱 단계에서만 붙는다
-            Chrome: room.Chrome && room.Level == PermissionLevel.App, Peers: room.Peers && room.Level == PermissionLevel.App);
+            AskWrites: settings.AskWrites, Agy: agy, Chrome: settings.Chrome, Peers: settings.Peers);
         var rules = RulesFor(room, setup);
         var (prompt, rulesSent, tooLong) = PreparePrompt(room, text, rules, continued: resume || room.ForkOf is not null);
         if (tooLong is not null) return NotSent(room, tooLong);
@@ -1241,15 +1239,15 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             Effort = room.Effort, // 곁칸에서 바꾸면 다음 실행부터 (Claude 앱 기능 B)
             AutoCompactWindow = o.AutoCompactWindow,
             Plan = room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null, // "계획 먼저" (C) — 명령 단계만
-            AskRunMode = room.AskRunMode || runPick is not null, // 외부 요청 전에 묻기 · + 요청 창 말
-            ProtectedWorkspaces = room.Level == PermissionLevel.App ? [.. o.AllWorkspaces.Select(w => w.Path)] : [],
-            ProtectedWorktreeFolders = room.Level == PermissionLevel.App ? ProtectedWorktreeFolders() : [],
-            AskWrites = room.Level == PermissionLevel.App && askWrites, // 앱 단계 폴더 밖 쓰기 묻기 (설정 · 규칙 글과 같은 값)
+            AskRunMode = settings.AskRunMode || runPick is not null, // 외부 요청 전에 묻기 · + 요청 창 말
+            ProtectedWorkspaces = settings.ProtectedWorkspaces,
+            ProtectedWorktreeFolders = settings.ProtectedWorktreeFolders,
+            AskWrites = settings.AskWrites, // 앱 단계 폴더 밖 쓰기 묻기 (설정 · 규칙 글과 같은 값)
             TerminalMcpConfigPath = terminalConfig, // 명령 방: 앱 MCP(터미널 도구)
             RoomMemory = terminalConfig is not null, // 방 기억 도구 — 규칙 글(RulesFor)과 같은 조건
             AgyRelay = agy,
-            Chrome = room.Chrome, // Chrome 쓰기 — 앱 단계에서만 붙는다 (ClaudeArgs)
-            Peers = room.Peers, // 다른 세션과 대화 — 앱 단계에서만, 끈 방은 받기도 끔
+            Chrome = settings.Chrome, // Chrome 쓰기 — 앱 단계에서만 붙는다 (ClaudeArgs)
+            Peers = settings.Peers, // 다른 세션과 대화 — 앱 단계에서만, 끈 방은 받기도 끔
         };
         ProcessSpec process;
         try
@@ -1258,7 +1256,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                       ?? new ProcessSpec(o.ResolveClaude(), ClaudeArgs.Build(spec, [.. o.ModelList]), workspace);
             // 셸 폴더 되돌리기 · 서브에이전트 강도 — 시험용 ProcessFactory에도 붙여 같은 길을 본다
             var merged = new Dictionary<string, string>(process.Environment);
-            foreach (var (k, v) in ClaudeArgs.RunEnvironment(spec.Level, o.SubagentEffort)) merged[k] = v;
+            foreach (var (k, v) in ClaudeArgs.RunEnvironment(spec.Level, settings.SubagentEffort)) merged[k] = v;
             process = process with { Environment = merged };
         }
         catch (ArgumentException ex)
@@ -1292,7 +1290,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 throw;
             }
         };
-        var result = await StartRunAsync(room.Id, live, generation, RunKey(room), spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
+        var result = await StartRunAsync(room.Id, live, generation, settings.Key, spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
             stopOnMismatch.Token);
 
         if (state.Mismatch is not null) result = result with { Ok = false, Cancelled = false, Error = state.Mismatch };

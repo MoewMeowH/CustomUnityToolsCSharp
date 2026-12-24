@@ -815,7 +815,7 @@ public sealed class RoomHubTests : IDisposable
         _options.UnityProjects["M"] = project;
         _options.AppUnityProjects = new WorkspaceStore(Path.Combine(_dir, "data", "unity-projects.json"), _options.UnityProjects, [], usedBy: r => r.UnityProject);
         var room = _store.Create("ws", PermissionLevel.Command, "opus", null);
-        var setup = new RoomHub.RunSetup(Terminal: false, Unity: "M", Extras: [], McpOn: false, AskWrites: false, Workspace: "ws", AppAskWrites: true);
+        var setup = new RoomHub.RunSetup(Terminal: false, Unity: "M", Extras: [], McpOn: false, AskWrites: false);
 
         Assert.Null(_options.AppUnityProjects.SetMeasure("M", true));
         Assert.Contains("실측 전용이다", _hub.RulesFor(room, setup));
@@ -845,7 +845,7 @@ public sealed class RoomHubTests : IDisposable
         _options.AppUnityProjects = new WorkspaceStore(Path.Combine(_dir, "data", "unity-projects.json"), _options.UnityProjects, [], usedBy: r => r.UnityProject);
         foreach (var name in new[] { "A", "B", "C" }) Assert.Null(_options.AppUnityProjects.SetMeasure(name, true));
         var app = _store.Create("ws", PermissionLevel.App, "opus", null);
-        var setup = new RoomHub.RunSetup(Terminal: false, Unity: null, Extras: [], McpOn: false, AskWrites: true, Workspace: "ws", AppAskWrites: true);
+        var setup = new RoomHub.RunSetup(Terminal: false, Unity: null, Extras: [], McpOn: false, AskWrites: true);
 
         var rules = _hub.RulesFor(app, setup);
         Assert.Contains($"'A' {good} (6000.3.23f1)", rules);
