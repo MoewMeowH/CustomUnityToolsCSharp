@@ -39,6 +39,12 @@ internal static class RoomFiles
     /// <summary>서버별 MCP 설정을 남겨 두는 시간. 오래 쓴 것도 내용이 같으면 다시 쓰지 않아 옛날 것으로 보이지만, 다음 실행이 다시 만든다.</summary>
     private static readonly TimeSpan ServerConfigKeep = TimeSpan.FromDays(30);
 
+    /// <summary>방의 파일 · 폴더가 하나라도 남아 있는지. 데이터 폴더 바로 아래 것(실행 때 다시 만드는 MCP 설정)은 보지 않는다.</summary>
+    public static bool Any(string dataFolder) =>
+        Folders.Any(name => Items(dataFolder, name).Any(i => i is DirectoryInfo && RoomStore.IsRoomId(i.Name)))
+        || Files.Any(f => f.Folder.Length > 0 && Items(dataFolder, f.Folder).Any(i => i is FileInfo && RoomStore.IsRoomId(IdIn(i.Name, f.Before, f.After))))
+        || Items(dataFolder, ChatFolder).Any(i => i is FileInfo && Guid.TryParseExact(IdIn(i.Name, "", ".jsonl"), "D", out _));
+
     /// <summary>
     /// 방 목록(휴지통 포함)에 없는 방의 것과 쓰다 만 임시 파일을 지운다 — 하루 넘게 바뀌지 않은 것만. 지운 수.
     /// 이름이 방 ID(대화 기록은 세션 ID) 모양이 아닌 것 · 링크 · 산 방이 이어받은 첨부는 남긴다.

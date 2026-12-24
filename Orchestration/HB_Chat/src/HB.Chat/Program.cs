@@ -230,18 +230,15 @@ void PurgeTrash()
 }
 
 // 보내지 않은 첨부 (하루 넘고 기록에 안 나온 것) — 휴지통 정리와 같은 때, 뒤에서.
-// 세션 기록 폴더가 없으면(설정이 바뀜 등) 하지 않고, 예상 밖 예외도 로그로만 — 시작 · 타이머가 죽지 않게
+// 예상 밖 예외도 로그로만 — 시작 · 타이머가 죽지 않게
 void CleanAttachments()
 {
     try
     {
         var o = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value;
         if (!Directory.Exists(o.ProjectsRoot))
-        {
-            app.Logger.LogWarning("세션 기록 폴더가 없어 보내지 않은 첨부 정리를 건너뜁니다: {Root}", o.ProjectsRoot);
-            return;
-        }
-        var cleaned = Attachments.CleanUnsent(o.DataFolder, app.Services.GetRequiredService<RoomStore>().All(),
+            app.Logger.LogWarning("세션 기록 폴더가 없어 Claude 방의 보내지 않은 첨부 정리를 건너뜁니다: {Root}", o.ProjectsRoot);
+        var cleaned = Attachments.CleanUnsent(o, app.Services.GetRequiredService<RoomStore>(),
             app.Services.GetRequiredService<ChatTranscripts>().RecordPath, DateTimeOffset.Now, app.Services.GetRequiredService<RoomHub>().IsBusy);
         if (cleaned > 0) app.Logger.LogInformation("보내지 않은 첨부 {Count}개를 지웠습니다 (하루 넘고 대화 기록에 없는 파일)", cleaned);
     }

@@ -16,13 +16,14 @@ public static class Trash
 
     /// <summary>
     /// 30일이 지난 방을 지운다: 방 색인에서 빼고 딸린 파일을 지운다. 지운 방 ID 목록.
-    /// 방 ID는 12자 16진만 경로에 쓴다 (색인이 손으로 고쳐졌어도 다른 폴더를 지우지 않게). 방 색인이 깨졌으면 아무것도 하지 않는다.
+    /// 방 ID는 12자 16진만 경로에 쓴다 (색인이 손으로 고쳐졌어도 다른 폴더를 지우지 않게). 방 색인을 믿을 수 없으면(<see cref="RoomStore.Untrusted"/>) 아무것도 하지 않는다
+    /// — 되살린 목록에는 휴지통에서 방금 꺼낸 방이 아직 휴지통에 있을 수 있다.
     /// </summary>
     /// <param name="worktrees">워크트리 방이 있으면 — 방을 빼기 전에 같은 잠금 안에서 마지막 방이 지워지는 워크트리를 정리 대기에 적는다 (정리는 백그라운드, 적지 못하면 방도 빼지 않고 예외).</param>
     /// <param name="release">색인에서 뺀 방마다, 파일을 지우기 전에.</param>
     public static IReadOnlyList<string> Purge(RoomStore store, string dataFolder, DateTimeOffset now, WorktreeService? worktrees = null,
         Action<Room>? release = null) =>
-        Remove(store, dataFolder, r => r.DeletedAt is { } at && now - at >= KeepFor, worktrees, release);
+        store.Untrusted is not null ? [] : Remove(store, dataFolder, r => r.DeletedAt is { } at && now - at >= KeepFor, worktrees, release);
 
     /// <summary>
     /// 휴지통 즉시 비우기 (4차 C1 — 사용자 희망 "휴지통 즉시 비우기"): 준 방들 중 휴지통에 있는 방만 지운다 — 조건은 잠금 안에서 보므로

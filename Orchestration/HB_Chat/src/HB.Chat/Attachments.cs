@@ -164,6 +164,18 @@ public static partial class Attachments
         return removed;
     }
 
+    /// <summary>
+    /// 앱의 자동 정리: 방 목록을 믿을 수 없으면(빠진 갈래 방이 이어받은 첨부일 수 있다) 하지 않고, 세션 기록 폴더가 없으면(설정이 바뀜 등) Claude 방만 건너뛴다 —
+    /// Codex 방의 기록은 데이터 폴더에 있다.
+    /// </summary>
+    public static int CleanUnsent(ChatOptions o, RoomStore store, Func<string, string?> transcriptPath, DateTimeOffset now, Func<string, bool> isBusy)
+    {
+        if (store.Untrusted is not null) return 0;
+        var rooms = store.All();
+        var claude = Directory.Exists(o.ProjectsRoot) ? [] : rooms.Where(r => !r.IsCodexConductor).Select(r => r.Id).ToHashSet();
+        return CleanUnsent(o.DataFolder, rooms, transcriptPath, now, id => claude.Contains(id) || isBusy(id));
+    }
+
     /// <summary>끊긴 업로드의 임시 파일.</summary>
     private static bool IsUnfinished(FileInfo file) => file.Name.StartsWith('.') && file.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase);
 

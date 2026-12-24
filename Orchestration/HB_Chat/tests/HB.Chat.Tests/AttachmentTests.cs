@@ -262,6 +262,36 @@ public sealed class AttachmentTests : IDisposable
     }
 
     [Fact]
+    public void CleanUnsent_NoProjectsFolder_StillCleansCodexRooms_NotWhileListIsRestored()
+    {
+        var options = new ChatOptions { DataDir = Path.Combine(_dir, "data4"), ClaudeProjectsDir = Path.Combine(_dir, "none") };
+        var index = Path.Combine(options.DataFolder, "rooms.json");
+        var store = new RoomStore(index);
+        Room claude = store.Create("ws", PermissionLevel.Read, "opus", null),
+            codex = store.Create("ws", PermissionLevel.Read, "", null, shape: r => r with { Engine = RoomEngines.Codex });
+        store.Create("ws", PermissionLevel.Read, "opus", null); // 직전 저장 상태에 위 둘이 있게
+        var files = new[] { claude, codex }.Select(r =>
+        {
+            var file = Path.Combine(Directory.CreateDirectory(Attachments.Folder(options.DataFolder, r.Id)).FullName, "20261027-100001_안 보냄.png");
+            File.WriteAllText(file, "x");
+            return file;
+        }).ToList();
+        var later = DateTimeOffset.Now.AddDays(2);
+
+        var good = File.ReadAllText(index);
+        File.WriteAllText(index, "{ broken");
+        Assert.Equal(0, Attachments.CleanUnsent(options, new RoomStore(index), _ => null, later, _ => false)); // 되살린 목록
+        foreach (var broken in Directory.GetFiles(options.DataFolder, "rooms.json.broken-*")) File.Delete(broken);
+        File.WriteAllText(index, good);
+
+        store = new RoomStore(index);
+        Assert.Equal(0, Attachments.CleanUnsent(options, store, _ => null, later, _ => true)); // 실행 중
+        Assert.Equal(1, Attachments.CleanUnsent(options, store, _ => null, later, _ => false));
+        Assert.True(File.Exists(files[0])); // Claude 방은 기록 폴더가 없으면 알 수 없다
+        Assert.False(File.Exists(files[1]));
+    }
+
+    [Fact]
     public void CleanUnsent_CodexRoom_UsesItsOwnRecord()
     {
         var data = Path.Combine(_dir, "data3");

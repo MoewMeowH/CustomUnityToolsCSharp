@@ -144,6 +144,60 @@ public sealed class RoomSweepTests : IDisposable
         Assert.Equal(files.Count, RoomFiles.Sweep(Data, new RoomStore(Index), Later));
     }
 
+    /// <summary>방 목록과 직전 저장본이 둘 다 없어지고 방 파일만 남았으면 새 설치가 아니다 — 방을 만들어도 옛 방 파일을 지우지 않는다.</summary>
+    [Fact]
+    public void Sweep_StopsWhenListIsLost_ButRoomFilesRemain()
+    {
+        var files = RoomListTests.WriteRoomFiles(Data, Gone());
+        for (var start = 0; start < 2; start++) new RoomStore(Index); // 방을 만들기 전에 여러 번 켜도 표시는 하나
+        var store = new RoomStore(Index);
+        Assert.Null(store.LoadError);
+        New(store); // 앱은 그대로 쓸 수 있다
+        Assert.True(store.ListLost);
+        var again = new RoomStore(Index);
+        Assert.NotNull(again.Untrusted);
+        Assert.Equal(0, RoomFiles.Sweep(Data, again, Later));
+        AssertAll(true, files);
+
+        File.Delete(Assert.Single(Directory.GetFiles(Data, "rooms.json.broken-*"))); // 사람이 확인하고 치웠다
+        Assert.Equal(files.Count, RoomFiles.Sweep(Data, new RoomStore(Index), Later));
+    }
+
+    [Theory]
+    [InlineData("attachments/{0}/a.png", true)]
+    [InlineData("room-memo/{0}.md", true)]
+    [InlineData("codex-chat/{1}.jsonl", true)]
+    [InlineData("attachments/note/a.png", false)] // 방 것이 아니다
+    [InlineData("mcp-room-{0}.json", false)] // 실행 때 다시 만드는 것
+    [InlineData("limits.json", false)]
+    public void ListLost_OnlyWhenRoomFilesRemain(string file, bool lost)
+    {
+        Put(string.Format(file, RoomStore.NewId(), Guid.NewGuid().ToString("D")));
+        var store = new RoomStore(Index);
+        Assert.Equal(lost, store.ListLost);
+        Assert.Equal(lost, store.Untrusted is not null);
+        Assert.Null(store.LoadError);
+    }
+
+    /// <summary>되살린 목록은 마지막 저장 앞의 것이다 — 휴지통에서 방금 꺼낸 방이 아직 휴지통에 있는 것으로 보인다.</summary>
+    [Fact]
+    public void RestoredList_DoesNotPurgeRoomTakenOutOfTrash()
+    {
+        var store = new RoomStore(Index);
+        var room = New(store);
+        var files = RoomListTests.WriteRoomFiles(Data, room);
+        store.Update(room.Id, r => r with { DeletedAt = DateTimeOffset.Now.AddDays(-31) });
+        store.Update(room.Id, r => r with { DeletedAt = null });
+        File.WriteAllText(Index, "{ broken");
+
+        var restored = new RoomStore(Index);
+        Assert.NotNull(restored.Get(room.Id)!.DeletedAt);
+        Assert.Empty(Trash.Purge(restored, Data, DateTimeOffset.Now));
+        AssertAll(true, files);
+        Assert.Equal([room.Id], Trash.DeleteNow(restored, Data, [room.Id])); // 사람이 직접 비우는 것은 된다
+        AssertAll(false, files);
+    }
+
     [Fact]
     public void Sweep_StopsWhenListIsUnreadableOrEmpty()
     {

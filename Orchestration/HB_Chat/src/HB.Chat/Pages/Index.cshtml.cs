@@ -25,6 +25,8 @@ public sealed class IndexModel(RoomStore store, RoomHub hub, RoomList list, Chat
     public string? LoadError => store.LoadError;
     /// <summary>방 색인을 되살릴 때 남긴 깨진 파일 — 있는 동안 첫 화면에 알린다.</summary>
     public string? BrokenRooms => store.BrokenCopy;
+    /// <summary>되살리지 못하고 빈 목록으로 시작했는지 (BrokenRooms는 그 표시 파일).</summary>
+    public bool RoomListLost => store.ListLost;
     public string? Error { get; private set; }
 
     /// <summary>?trash=1이면 오른쪽에 휴지통.</summary>

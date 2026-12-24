@@ -152,6 +152,43 @@ public sealed class StoreAndGuardTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir, "*.broken-*"));
     }
 
+    /// <summary>rooms.json이 없어졌는데 .prev도 쓸 수 없으면 새 설치로 보지 않는다 — 저장하면 .prev까지 덮는다.</summary>
+    [Theory]
+    [InlineData("{ broken")]
+    [InlineData("""{"version":2,"rooms":[]}""")]
+    [InlineData(null)] // 잠김
+    public void RoomStore_MissingFile_PreviousUnusable_IsRefused_NothingTouched(string? previous)
+    {
+        var (path, _) = TwoRooms();
+        File.Delete(path);
+        if (previous is not null) File.WriteAllText(path + ".prev", previous);
+        var before = File.ReadAllText(path + ".prev");
+        using (previous is null ? new FileStream(path + ".prev", FileMode.Open, FileAccess.Read, FileShare.None) : null)
+        {
+            var store = new RoomStore(path);
+            Assert.Contains("rooms.json.prev", store.LoadError);
+            Assert.NotNull(store.Untrusted);
+            Assert.Throws<InvalidOperationException>(() => store.Create("w", PermissionLevel.Read, "opus", null));
+        }
+        Assert.False(File.Exists(path));
+        Assert.Equal(before, File.ReadAllText(path + ".prev"));
+    }
+
+    /// <summary>복사는 됐는데 저장이 안 되면 켤 때마다 사본이 늘지 않는다.</summary>
+    [Fact]
+    public void RoomStore_RestoreCannotSave_IsRefused_LeavesNoCopy()
+    {
+        var (path, _) = TwoRooms();
+        File.WriteAllText(path, "{ broken");
+        File.SetAttributes(path, FileAttributes.ReadOnly); // 읽기 · 복사는 되고 바꾸기는 안 된다
+        try
+        {
+            for (var start = 0; start < 2; start++) Assert.NotNull(new RoomStore(path).LoadError);
+            Assert.Empty(Directory.GetFiles(_dir, "*.broken-*"));
+        }
+        finally { File.SetAttributes(path, FileAttributes.Normal); }
+    }
+
     [Fact]
     public void RoomStore_LockedOrNewerFile_DoesNotRestore()
     {
