@@ -481,6 +481,33 @@ public sealed class RoomRestTests : IDisposable
     }
 
     /// <summary>
+    /// 쉬는 실행이 스스로 닫히며 세션 기록에 줄을 쓰는 사이 새 말이 와도 그 줄은 이 앱이 쓴 것이다 — "이 앱 밖에서 바뀌었습니다"가 뜨지 않게
+    /// (턴이 끝나고 3초쯤 뒤에 온 하위 방 보고에서 잘못 떴다, 2026-12-25).
+    /// </summary>
+    [Fact]
+    public async Task MessageWhileRestingProcessCloses_IsNotOutsideChange()
+    {
+        // 닫히는 중에 스스로 죽지 않게 넉넉히 — 새 말이 끝낸다
+        _hub.SessionTimings = new() { IdleGrace = TimeSpan.FromMilliseconds(500), CloseGrace = TimeSpan.FromSeconds(30) };
+        var room = CommandRoom();
+        var transcript = Path.Combine(_dir, "projects", "F--ws", room.SessionId + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+        File.WriteAllText(transcript, "{\"type\":\"user\"}\n");
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "tail " + transcript);
+        await UntilAll(ch, Idle);
+        var known = _store.Get(room.Id)!.KnownSize;
+        for (var i = 0; i < 400 && new FileInfo(transcript).Length == known; i++) await Task.Delay(50);
+        Assert.NotEqual(known, new FileInfo(transcript).Length);
+
+        _hub.Send(room.Id, "say again");
+        var next = await UntilAll(ch, Idle);
+        Assert.True(next.Single(e => e.Kind == "end").Ok);
+        Assert.Equal(2, _launched);
+        Assert.DoesNotContain(next, e => e.Kind == "notice" && e.Text!.Contains("앱 밖에서"));
+    }
+
+    /// <summary>
     /// 새 말이 쉬는 실행을 끝내고 새로 띄울 때: 끝나며 CLI가 쓴 줄은 이 앱이 본 크기로 적지만(사용자 화면 2026-11-04: 1,171,421 → 1,173,341),
     /// 끝내기 전에 이미 늘어 있던 것(쉬는 동안 다른 곳에서 이어 씀)은 덮지 않고 경고한다. 가짜 CLI는 죽을 때 기록을 쓸 수 없어 앞쪽은 이 시험으로 재현하지 못한다.
     /// </summary>

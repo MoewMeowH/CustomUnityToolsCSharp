@@ -25,6 +25,7 @@
 #   child                 start a program that does not hold our output (ends by itself in about 20 seconds) and answer its process id
 #   sayquit <text>        answer <text> and exit at once
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
+#   tail <file>           once stdin is closed, append one line to <file> (the real CLI writes to the transcript then) and stay until killed
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
 # Controls: interrupt (ends the running turn with error_during_execution, tasks live on), stop_task, set_model, apply_flag_settings.
 # ASCII only - Windows PowerShell reads this file as ANSI.
@@ -45,6 +46,7 @@ $turn = $null                # running turn: @{ End = tick; EndFile = file or $n
 $asks = @{}                  # request id -> $true while waiting for a control_response
 $answers = @{}               # request id -> response object
 $eof = $false
+$tail = $null                # 'tail' sets the file to append to after stdin is closed
 $refuseInterrupt = $false    # 'nointerrupt' turns this on (interrupt answers error)
 $autoPending = New-Object System.Collections.ArrayList   # ended task ids waiting for an automatic turn
 
@@ -121,6 +123,7 @@ function StartUserTurn {
             $script:turn.End = [long]::MaxValue
             $script:turn.Wait = 'req_t'
         }
+        'tail' { $script:tail = $words[1]; $script:turn.Text = 'tail set' }
         'nointerrupt' { $script:refuseInterrupt = $true; $script:turn.Text = 'refusing interrupts' }
         'leave' { LeaveOrphan; $script:turn.Text = ($body.Trim().Substring(5)).Trim() }
         'leavedie' { LeaveOrphan; [Console]::Error.WriteLine('fake died'); exit 3 }
@@ -245,5 +248,6 @@ while ($true) {
     # idle: automatic turn first, then queued user messages
     if ($autoPending.Count -gt 0) { AutoTurn; continue }
     if ($queue.Count -gt 0) { StartUserTurn; continue }
+    if ($eof -and $null -ne $tail) { [IO.File]::AppendAllText($tail, '{"type":"last-prompt"}' + "`n"); Start-Sleep -Seconds 60 }
     if ($eof -and $tasks.Count -eq 0) { break }
 }
