@@ -121,6 +121,7 @@ export interface ChangesJson {
   unknown: number;
   truncated: boolean;
   hidden: number;
+  filterNote?: string | null;
   files: ChangeFileJson[];
   stagedNotMine: ChangeFileJson[];
   stagedNotMineCount: number;

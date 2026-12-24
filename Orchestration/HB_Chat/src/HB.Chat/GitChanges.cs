@@ -26,6 +26,9 @@ public sealed record GitStatus(string? Root, IReadOnlyList<GitEntry> Entries, st
 {
     /// <summary>저장소 루트 <see cref="GitChanges.IgnoreFile"/>로 숨긴 미추적 줄 수.</summary>
     public int Hidden { get; init; }
+
+    /// <summary>저장소 설정에만 있어 끄고 읽은 필터 이름 — 그 파일들은 실제와 다르게 보일 수 있다.</summary>
+    public IReadOnlyList<string> FiltersOff { get; init; } = [];
 }
 
 /// <summary>
@@ -119,7 +122,10 @@ public sealed class GitChanges
         if (!Directory.Exists(folder)) return new(null, [], "작업 폴더가 없습니다.");
         var root = await RootAsync(folder, ct);
         if (root is null) return new(null, [], _missing ? "git을 찾지 못했습니다." : "git 저장소가 아니거나 git이 답하지 않았습니다.");
-        var (exit, output, error, _) = await RunAsync(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], ct);
+        var filters = await FiltersAsync(root, ct);
+        if (filters.Error is not null) return new(root, [], filters.Error);
+        // ignore-submodules=dirty: 서브모듈 안에서 따로 도는 git은 그 서브모듈 설정의 필터를 돌린다 (가리키는 커밋이 바뀐 것은 나온다)
+        var (exit, output, error, _) = await RunAsync(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty"], ct, config: filters.Config);
         if (exit != 0) return new(root, [], "git status 실패: " + FirstLine(error));
         var (headExit, head, _, _) = await RunAsync(root, ["log", "-1", "--format=%ct"], ct);
         DateTimeOffset? headAt = headExit == 0 && long.TryParse(head.Trim(), out var seconds) && seconds is > 0 and < 253402300799
@@ -141,7 +147,7 @@ public sealed class GitChanges
                 entries = shown;
             }
         }
-        return new(root, entries, null, headAt) { Hidden = hidden };
+        return new(root, entries, null, headAt) { Hidden = hidden, FiltersOff = filters.Off };
     }
 
     /// <summary>변경 탭에서 미추적 파일을 숨기는 앱 전용 무시 파일 (저장소 루트, gitignore 문법).</summary>
@@ -170,13 +176,59 @@ public sealed class GitChanges
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, "읽지 못했습니다: " + ex.Message); }
         }
         string[] paths = entry.OldPath is { } old ? [old, entry.Path] : [entry.Path];
+        var filters = await FiltersAsync(root, ct);
+        if (filters.Error is not null) return (null, filters.Error);
+        // textconv · 외부 diff · 서브모듈 안의 git: 저장소 설정에 적힌 프로그램을 돌리지 않게
+        string[] options = ["--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--submodule=short", "--", .. paths];
         // 출력은 상한까지만 읽고 git을 끝낸다 — Unity 씬 · 프리팹 같은 큰 diff를 통째로 메모리에 올리지 않게 (/self-review sub C7)
-        var (exit, output, error, cut) = await RunAsync(root, ["diff", "HEAD", "--no-color", "--no-ext-diff", "--", .. paths], ct, MaxDiffChars);
+        var (exit, output, error, cut) = await RunAsync(root, ["diff", "HEAD", .. options], ct, MaxDiffChars, filters.Config);
+        var headError = exit != 0 ? FirstLine(error) : null;
         if (exit != 0) // HEAD가 없는 새 저장소: 인덱스 대비
-            (exit, output, error, cut) = await RunAsync(root, ["diff", "--cached", "--no-color", "--no-ext-diff", "--", .. paths], ct, MaxDiffChars);
+            (exit, output, error, cut) = await RunAsync(root, ["diff", "--cached", .. options], ct, MaxDiffChars, filters.Config);
         if (exit != 0) return (null, "git diff 실패: " + FirstLine(error));
+        if (output.Length == 0 && headError is not null) return (null, "git diff 실패: " + headError); // 개체가 빠진 부분 복제 등 — 차이가 없는 것이 아니다
         if (output.Length == 0) return (null, "보일 차이가 없습니다 (모드만 바뀜 등).");
         return (output, cut ? "앞부분만 보입니다 (차이가 큽니다)." : null);
+    }
+
+    /// <summary>status · diff에 덮어쓸 필터 설정 (<see cref="FilterOverrides"/>). 읽지 못하면 Error — 그때는 status · diff를 돌리지 않는다.</summary>
+    private async Task<(IReadOnlyList<(string Key, string Value)> Config, IReadOnlyList<string> Off, string? Error)> FiltersAsync(string root, CancellationToken ct)
+    {
+        var (exit, output, error, _) = await RunAsync(root, ["config", "--show-scope", "-z", "--get-regexp", @"^filter\."], ct);
+        if (exit is not (0 or 1)) return ([], [], "git 설정을 읽지 못했습니다: " + FirstLine(error)); // 1 = 맞는 설정이 없음
+        var (config, off) = FilterOverrides(output);
+        return (config, off, null);
+    }
+
+    /// <summary>
+    /// `git config --show-scope -z --get-regexp ^filter\.` 출력 → 덮어쓸 설정과 꺼진 필터 이름. 저장소 설정(local · worktree)에 적힌 필터 명령은 돌리지 않는다:
+    /// 같은 값이 사용자 · 시스템 설정에도 있으면(Git LFS 등) 그 값으로, 없으면 빈 값으로 덮는다.
+    /// </summary>
+    internal static (IReadOnlyList<(string Key, string Value)> Config, IReadOnlyList<string> Off) FilterOverrides(string z)
+    {
+        var trusted = new Dictionary<string, string>(StringComparer.Ordinal);
+        var repo = new HashSet<string>(StringComparer.Ordinal);
+        var parts = z.Split('\0');
+        for (var i = 0; i + 1 < parts.Length; i += 2)
+        {
+            var kv = parts[i + 1].Split('\n', 2); // 값 없이 이름만 적은 설정은 줄바꿈이 없다 (참)
+            if (parts[i] is "local" or "worktree") repo.Add(kv[0]);
+            else trusted[kv[0]] = kv.Length > 1 ? kv[1] : "true";
+        }
+        var config = new List<(string, string)>();
+        var off = new List<string>();
+        foreach (var name in repo.Where(k => k.LastIndexOf('.') > "filter".Length).Select(k => k[..k.LastIndexOf('.')]).Distinct().Order(StringComparer.Ordinal))
+        {
+            var (clean, process, required) = (name + ".clean", name + ".process", name + ".required");
+            string Trusted(string key) => trusted.GetValueOrDefault(key, "");
+            foreach (var key in new[] { clean, process })
+                if (repo.Contains(key)) config.Add((key, Trusted(key)));
+            // process는 빈 값이어도 적혀 있으면 git이 clean을 쓰지 않는다 — 사용자 설정에 clean만 있어도 꺼진 것
+            var isOff = Trusted(process) == "" && (repo.Contains(process) || repo.Contains(clean) && Trusted(clean) == "");
+            if (isOff) off.Add(name["filter.".Length..]);
+            if (isOff || repo.Contains(required)) config.Add((required, isOff || Trusted(required) == "" ? "false" : Trusted(required))); // 꺼진 필터가 필수면 git이 실패한다
+        }
+        return (config, off);
     }
 
     /// <summary>porcelain v1 -z 출력 → 줄들. 이름 바꿈(R · C)은 새 경로 다음에 옛 경로가 온다.</summary>
@@ -223,9 +275,10 @@ public sealed class GitChanges
 
     /// <summary>
     /// git 한 번. Exit &lt; 0이면 git이 답하지 않은 것(없음 · 시간 넘김). maxChars가 있으면 출력을 그만큼만 읽고 git을 끝낸다 (Cut = 잘림, Exit 0).
-    /// 부르는 쪽 ct가 취소되면 OperationCanceledException.
+    /// config는 이번만 덮어쓸 git 설정. 부르는 쪽 ct가 취소되면 OperationCanceledException.
     /// </summary>
-    private async Task<(int Exit, string Output, string Error, bool Cut)> RunAsync(string cwd, IReadOnlyList<string> args, CancellationToken ct, int? maxChars = null)
+    private async Task<(int Exit, string Output, string Error, bool Cut)> RunAsync(string cwd, IReadOnlyList<string> args, CancellationToken ct, int? maxChars = null,
+        IReadOnlyList<(string Key, string Value)>? config = null)
     {
         var psi = new ProcessStartInfo(_git)
         {
@@ -239,9 +292,22 @@ public sealed class GitChanges
         };
         // suppressBlankEmpty: 빈 문맥 줄도 ' '로 시작하게 — 변경 탭 줄 번호(DiffLines)가 사용자 전역 설정에 따라 밀리지 않게
         // fsmonitor · bareRepository: 화면이 저절로 부르는 git이 저장소 설정에 적힌 프로그램을 돌리지 않게, 저장소 모양만 갖춘 폴더의 설정도 읽지 않게
-        foreach (var a in (string[])["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "diff.suppressBlankEmpty=false", .. args]) psi.ArgumentList.Add(a);
+        // showSignature: log가 저장소 설정의 gpg.program을 돌리지 않게
+        foreach (var a in (string[])["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "log.showSignature=false", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "diff.suppressBlankEmpty=false", .. args]) psi.ArgumentList.Add(a);
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0"; // status가 인덱스를 새로 쓰며 index.lock을 잡지 않게
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        psi.Environment["GIT_NO_LAZY_FETCH"] = "1"; // 부분 복제에서 빠진 개체를 받으러 가지 않게 (저장소 설정의 core.sshCommand 등이 돈다)
+        if (config is { Count: > 0 })
+        {
+            // -c는 첫 '='에서 잘려 이름에 '='가 든 필터를 놓친다 — 환경 변수로, 이미 있던 것 뒤에
+            var at = int.TryParse(psi.Environment.TryGetValue("GIT_CONFIG_COUNT", out var count) ? count : null, out var had) ? had : 0;
+            foreach (var (key, value) in config)
+            {
+                psi.Environment[$"GIT_CONFIG_KEY_{at}"] = key;
+                psi.Environment[$"GIT_CONFIG_VALUE_{at++}"] = value;
+            }
+            psi.Environment["GIT_CONFIG_COUNT"] = at.ToString();
+        }
         Process process;
         try
         {

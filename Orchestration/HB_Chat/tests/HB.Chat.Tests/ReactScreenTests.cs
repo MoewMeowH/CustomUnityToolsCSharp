@@ -493,6 +493,21 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         page.AssertNoErrors();
     }
 
+    /// <summary>저장소 설정에만 있는 필터는 끄고 읽는다 — 그 사실을 목록 위에 보인다.</summary>
+    [ReactFact]
+    public async Task Changes_SaysWhichFiltersAreOff()
+    {
+        var ws = Repo(app);
+        TestGit.Run(ws, "config", "filter.mine.clean", "cat");
+        try
+        {
+            await using var page = await OpenChangesAsync(app.Room("필터"));
+            await page.WaitForAsync("document.querySelector('.changes-list')?.textContent.includes('이 저장소의 필터(mine)를 끄고 봅니다.')", "필터 안내");
+            page.AssertNoErrors();
+        }
+        finally { TestGit.Run(ws, "config", "--unset", "filter.mine.clean"); }
+    }
+
     /// <summary>diff를 연 넓은 곁칸이 나란히 있어도 대화 칸은 480px 아래로 줄지 않는다. 1120px부터는 겹쳐 떠서 대화 칸 너비가 그대로다.</summary>
     [ReactFact]
     public async Task WideDock_KeepsChatWidth()
