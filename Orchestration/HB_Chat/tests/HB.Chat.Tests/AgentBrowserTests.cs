@@ -233,7 +233,10 @@ public sealed class AgentBrowserTests : IDisposable
         Assert.Equal(1, MainBrowserProcesses(profile));
         b.Close(Room, "시험");
         Assert.False(b.View(Room).Open);
-        Assert.Equal(0, MainBrowserProcesses(profile)); // 트리째 끝남
+        // 트리째 끝남 — 닫기는 2초까지만 기다리므로 PC가 바쁘면 프로세스가 조금 늦게 사라진다
+        var left = MainBrowserProcesses(profile);
+        for (var until = DateTime.UtcNow.AddSeconds(20); left > 0 && DateTime.UtcNow < until; left = MainBrowserProcesses(profile)) await Task.Delay(200);
+        Assert.Equal(0, left);
     }
 
     /// <summary>그 프로필을 쓰는 브라우저 본 프로세스 수 (명령 줄은 CIM으로).</summary>
