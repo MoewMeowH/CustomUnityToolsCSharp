@@ -58,7 +58,7 @@ public static partial class CodexMcp
             {
                 ["url"] = url.TrimEnd('/') + TerminalMcp.Path,
                 ["http_headers"] = new JsonObject { [TerminalMcp.TokenHeader] = token },
-            }, [.. AppTools.All.Where(t => !t.InCodex).Concat(AppTools.Hidden(level, agy)).Select(t => t.Name)]);
+            }, [.. AppTools.Hidden(level, agy, codex: true).Select(t => t.Name)]);
         }
         string? orchestrationName = null;
         var all = new List<(string Name, JsonObject Entry, IReadOnlyList<string> Hidden)>();

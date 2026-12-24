@@ -20,6 +20,8 @@ public sealed class RoomMemorySideTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.DoesNotContain("명령 방에서만 붙습니다", before);
         Assert.Contains("room_search", before);
         Assert.DoesNotContain("terminal_start", before); // 읽기 방에 안 붙는 도구는 목록에 없다
+        Assert.Contains("room_open", before);
+        Assert.DoesNotContain("agy_run", before);
 
         Assert.Null(app.Services.GetRequiredService<RoomMemos>().Write(read.Id, "결정: <b>굵게</b> 아님"));
         var after = await client.GetStringAsync($"/Room/{read.Id}?handler=Side");
@@ -33,6 +35,8 @@ public sealed class RoomMemorySideTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Contains("터미널 · 지휘자 브라우저 · 방 기억 도구", side);
         Assert.Contains("terminal_start", side);
         Assert.Contains("room_memo_write", side);
+        Assert.Contains("room_open", side);
+        Assert.DoesNotContain("agy_run", side); // agy를 켜지 않았다
     }
 }
 
@@ -313,9 +317,8 @@ public sealed class RoomMemoryTests : IDisposable
     }
 
     [Fact]
-    public void Probe_AppTools_ListMemoryTools()
+    public void Probe_AppTools_ListEveryTool()
     {
-        var names = McpProbe.AppTools().Select(t => t.Name).ToList();
-        Assert.All(MemoryTools.Quiet, tool => Assert.Contains(tool["mcp__hb-chat__".Length..], names));
+        Assert.Equal(AppTools.All.Select(t => t.Name).Order(StringComparer.Ordinal), McpProbe.AppTools().Select(t => t.Name));
     }
 }

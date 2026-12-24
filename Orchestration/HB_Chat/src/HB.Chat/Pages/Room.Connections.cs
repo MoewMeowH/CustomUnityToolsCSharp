@@ -55,6 +55,7 @@ public sealed partial class RoomModel
             string Transport(string name) => ws is not null && McpConfigFile.Entry(ws, name)?["url"] is not null ? "http" : "stdio";
             // 앱 MCP는 모든 단계에 붙는다 (RoomHub 실행 준비와 같은 조건). 읽기 방은 새 방 열기 · 방 기억 도구만
             var commands = ClaudeArgs.RunsCommands(room.Level);
+            var hidden = AppTools.Hidden(room.Level, hub.Agy is { Enabled: true }, room.IsCodexConductor).Select(t => t.Name).ToHashSet();
             var rows = new List<Connection>
             {
                 new(o.McpServer, "base", ws is null ? "?" : Transport(o.McpServer), ws is null ? null : WorkspaceStore.McpCommand(ws, o.McpServer),
@@ -64,7 +65,7 @@ public sealed partial class RoomModel
                     commands ? "이 앱 (터미널 · 지휘자 브라우저 · 방 기억 도구)" : "이 앱 (새 방 열기 · 방 기억 도구 — 터미널 · 지휘자 브라우저는 명령 방에서)",
                     !room.McpOff.Contains(TerminalMcp.Server),
                     true, null,
-                    Init(TerminalMcp.Server), null, false, [.. McpProbe.AppTools().Where(t => MemoryTools.IsTool(t.Name) || commands)]),
+                    Init(TerminalMcp.Server), null, false, [.. McpProbe.AppTools().Where(t => !hidden.Contains(t.Name))]),
             };
             var names = ws is null ? [] : McpConfigFile.ServerNames(ws);
             // 앱에서 더한 서버 — 같은 이름이 작업 폴더에 있으면 그쪽을 쓴다

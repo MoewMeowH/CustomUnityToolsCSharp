@@ -48,7 +48,7 @@ public static class AppTools
     /// <summary>묻지 않는 도구 (--allowedTools) — commands면 명령 · 앱 단계 것, 아니면 모든 단계 것 (방 기억).</summary>
     public static IReadOnlyList<string> Quiet(bool commands) => [.. All.Where(t => !t.Card && t.Commands == commands).Select(t => t.Full)];
 
-    /// <summary>그 단계의 방에 보이지 않는 도구. agy는 이 방에서 agy_run을 켰는지.</summary>
-    public static IEnumerable<AppTool> Hidden(PermissionLevel level, bool agy) =>
-        All.Where(t => t.Commands && !ClaudeArgs.RunsCommands(level) || !agy && t.Full == AgyTools.RunTool);
+    /// <summary>그 방에 보이지 않는 도구. agy는 이 방에서 agy_run을 켰는지, codex는 Codex 지휘자 방인지.</summary>
+    public static IEnumerable<AppTool> Hidden(PermissionLevel level, bool agy, bool codex = false) =>
+        All.Where(t => codex && !t.InCodex).Concat(All.Where(t => t.Commands && !ClaudeArgs.RunsCommands(level) || !agy && t.Full == AgyTools.RunTool));
 }
