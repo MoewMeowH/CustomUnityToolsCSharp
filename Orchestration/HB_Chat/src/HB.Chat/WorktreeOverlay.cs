@@ -148,8 +148,15 @@ public sealed class WorktreeOverlay(string dataFolder)
         return new SyncResult(after, notices);
     }
 
-    /// <summary>지금 사본 지문 (실행 열쇠용 — 파일을 다시 읽지 않는다, 한 번 읽은 뒤에는 메모리).</summary>
-    public string Revision(string worktreeId) => _revisions.GetOrAdd(worktreeId, id => Fingerprint(Load(id)));
+    /// <summary>
+    /// 지금 사본 지문 (실행 열쇠용 — 파일을 다시 읽지 않는다, 한 번 읽은 뒤에는 메모리). 기록을 못 읽으면 빈 글이고 기억하지 않는다 —
+    /// 실행 전 맞추기가 까닭을 보이며 막는다.
+    /// </summary>
+    public string Revision(string worktreeId)
+    {
+        try { return _revisions.GetOrAdd(worktreeId, id => Fingerprint(Load(id))); }
+        catch (IOException) { return ""; }
+    }
 
     /// <summary>
     /// 정리 판정: 미추적 줄 중 복사한 그대로인 사본은 변경에서 뺀다. 남길 까닭(그 밖의 변경 · 고친 사본 — 무시된 사본도 본다)이 있으면 Why, 없으면 걷어 낼 사본 경로.
@@ -367,16 +374,14 @@ public sealed class WorktreeOverlay(string dataFolder)
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
             string.Join("\n", manifest.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)))))[..16];
 
+    /// <summary>복사한 사본 기록. 못 읽으면 IOException — 빈 기록으로 이어 가면 앱이 복사한 파일을 사용자가 만든 것으로 보고, 저장하면 기록을 덮는다.</summary>
     private Dictionary<string, string> Load(string id)
     {
-        try
-        {
-            var file = ManifestPath(id);
-            if (File.Exists(file) && JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file)) is { } read)
-                return new Dictionary<string, string>(read, StringComparer.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
-        return new(StringComparer.OrdinalIgnoreCase);
+        var read = new JsonFile<Dictionary<string, string>>(ManifestPath(id), JsonSerializerOptions.Default).Read();
+        if (read.Error is not null)
+            throw new IOException($"사본 기록을 읽지 못했습니다 ({ManifestPath(id)}): {read.Error}"
+                + (read.State == JsonState.Broken ? " — 이 파일을 다른 곳으로 옮기면 지금 워크트리의 사본은 그대로 두고 이어 갑니다." : ""));
+        return new(read.Value ?? [], StringComparer.OrdinalIgnoreCase);
     }
 
     private void Save(string id, Dictionary<string, string> manifest)

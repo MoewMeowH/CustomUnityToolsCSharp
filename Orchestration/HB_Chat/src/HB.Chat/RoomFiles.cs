@@ -16,7 +16,7 @@ internal static class RoomFiles
     /// </summary>
     private static readonly (string Folder, string Before, string After)[] Files =
     [
-        ("room-edits", "", ".json"), ("room-memo", "", ".md"), ("diff-comments", "", ".json"), ("work-approvals", "", ".json"),
+        ("room-edits", "", ".json"), ("room-edits", "", ".json.broken"), ("room-memo", "", ".md"), ("diff-comments", "", ".json"), ("work-approvals", "", ".json"),
         ("", "mcp-room-", ".json"), ("", "mcp-terminal-", ".json"),
     ];
 

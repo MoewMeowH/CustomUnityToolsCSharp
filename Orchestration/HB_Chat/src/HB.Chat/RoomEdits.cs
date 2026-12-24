@@ -23,7 +23,8 @@ public sealed class RoomEdits(Func<string> dataFolder)
 
     private string FilePath(string roomId) => System.IO.Path.Combine(dataFolder(), "room-edits", roomId + ".json");
 
-    /// <summary>기록을 더한다. 전체 경로가 아니거나 방 ID 모양이 아니면 버린다. 저장 실패는 무시한다 (실행을 막지 않게).</summary>
+    /// <summary>기록을 더한다. 전체 경로가 아니거나 방 ID 모양이 아니면 버린다. 저장 실패는 무시한다 (실행을 막지 않게).
+    /// 지난 기록을 못 읽었으면(잠김) 이번 것은 버린다 — 빈 기록에 더해 저장하면 지난 기록을 잃는다.</summary>
     public void Add(string roomId, string path, string tool, DateTimeOffset? now = null)
     {
         if (!RoomStore.IsRoomId(roomId) || !System.IO.Path.IsPathFullyQualified(path)) return;
@@ -33,7 +34,7 @@ public sealed class RoomEdits(Func<string> dataFolder)
         var at = now ?? DateTimeOffset.Now;
         lock (_gate)
         {
-            var map = Load(roomId);
+            if (Load(roomId) is not { } map) return;
             if (map.TryGetValue(full, out var was) && at - was.At < Rewrite) return;
             map[full] = new RoomEdit(full, at, tool);
             if (map.Count > Keep)
@@ -47,7 +48,7 @@ public sealed class RoomEdits(Func<string> dataFolder)
     public IReadOnlyList<RoomEdit> For(string roomId)
     {
         if (!RoomStore.IsRoomId(roomId)) return [];
-        lock (_gate) return [.. Load(roomId).Values.OrderByDescending(e => e.At)];
+        lock (_gate) return [.. (Load(roomId) ?? []).Values.OrderByDescending(e => e.At)];
     }
 
     /// <summary>여러 방 기록을 경로별로: 경로 → (방 ID, 기록) 목록 (새것부터).</summary>
@@ -56,7 +57,7 @@ public sealed class RoomEdits(Func<string> dataFolder)
         var all = new Dictionary<string, List<(string, RoomEdit)>>(StringComparer.OrdinalIgnoreCase);
         lock (_gate)
             foreach (var id in roomIds.Where(RoomStore.IsRoomId).Distinct(StringComparer.Ordinal))
-                foreach (var edit in Load(id).Values)
+                foreach (var edit in (Load(id) ?? []).Values)
                 {
                     if (!all.TryGetValue(edit.Path, out var list)) all[edit.Path] = list = [];
                     list.Add((id, edit));
@@ -76,18 +77,23 @@ public sealed class RoomEdits(Func<string> dataFolder)
         }
     }
 
-    /// <summary>_gate 안에서만. 한 번 읽은 방은 메모리에 둔다 (이 앱만 쓰는 파일). 없거나 깨졌으면 빈 기록.</summary>
-    private Dictionary<string, RoomEdit> Load(string roomId)
+    /// <summary>
+    /// _gate 안에서만. 한 번 읽은 방은 메모리에 둔다 (이 앱만 쓰는 파일). 깨졌으면 .broken으로 옮겨 두고 빈 기록으로 시작한다.
+    /// 못 읽었거나 옮기지 못하면 null — 기억하지 않고 다음에 다시 읽는다.
+    /// </summary>
+    private Dictionary<string, RoomEdit>? Load(string roomId)
     {
         if (_rooms.TryGetValue(roomId, out var map)) return map;
-        map = new Dictionary<string, RoomEdit>(StringComparer.OrdinalIgnoreCase);
-        try
+        var path = FilePath(roomId);
+        var read = new JsonFile<List<RoomEdit>>(path, Json).Read();
+        if (read.State == JsonState.Broken)
         {
-            var path = FilePath(roomId);
-            if (File.Exists(path) && JsonSerializer.Deserialize<List<RoomEdit>>(File.ReadAllText(path), Json) is { } list)
-                foreach (var e in list.Where(e => e?.Path is { Length: > 0 } && e.Tool is not null)) map[e.Path] = e;
+            try { File.Move(path, path + ".broken", overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException) { }
+        else if (read.Error is not null) return null;
+        map = new Dictionary<string, RoomEdit>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in (read.Value ?? []).Where(e => e?.Path is { Length: > 0 } && e.Tool is not null)) map[e.Path] = e;
         _rooms[roomId] = map;
         return map;
     }

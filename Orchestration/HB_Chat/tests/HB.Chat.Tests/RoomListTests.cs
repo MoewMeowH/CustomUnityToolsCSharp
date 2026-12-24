@@ -358,7 +358,7 @@ public sealed class RoomListTests : IDisposable
         string[] folders = ["attachments", "browser", "browser-shots"];
         string[] files =
         [
-            $"room-edits/{room.Id}.json", $"room-memo/{room.Id}.md", $"diff-comments/{room.Id}.json", $"work-approvals/{room.Id}.json",
+            $"room-edits/{room.Id}.json", $"room-edits/{room.Id}.json.broken", $"room-memo/{room.Id}.md", $"diff-comments/{room.Id}.json", $"work-approvals/{room.Id}.json",
             $"codex-chat/{room.SessionId}.jsonl", $"mcp-room-{room.Id}.json", $"mcp-terminal-{room.Id}.json",
         ];
         string[] all = [.. folders.Select(f => $"{f}/{room.Id}/x.txt"), .. files];

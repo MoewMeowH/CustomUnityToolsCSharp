@@ -322,6 +322,36 @@ public sealed class WorktreeTests : IDisposable
         Assert.Empty(_state.Notices());
     }
 
+    [Theory]
+    [InlineData(true)] // 깨짐
+    [InlineData(false)] // 잠김
+    public async Task UnreadableManifest_StopsSyncAndCleanup_WithoutOverwriting(bool broken)
+    {
+        var room = await CreateAsync();
+        var manifest = Path.Combine(_data, "worktrees", $"overlay-{room.Worktree!.Id}.json");
+        var good = File.ReadAllText(manifest);
+        if (broken) File.WriteAllText(manifest, "{ broken");
+        File.WriteAllText(Path.Combine(_repo, "CLAUDE.md"), "new rules\n"); // 읽혔으면 사본을 맞췄을 것
+        var service = new WorktreeService(_store, Options.Create(_options), _state, new WorktreeOverlay(_data), new WorktreeGit(), _changes);
+        using (var hold = broken ? null : new FileStream(manifest, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal("", service.Revision(room)); // 실행 열쇠를 만들다 예외가 나지 않게
+            var ex = await Assert.ThrowsAnyAsync<IOException>(() => service.SyncBeforeRunAsync(room, Path.Combine(_repo, "sub"), CancellationToken.None));
+            Assert.Contains(manifest, ex.Message);
+            Trash(room);
+            var (done, errors) = await service.ProcessDeletesAsync(CancellationToken.None);
+            Assert.Equal(0, done);
+            Assert.Contains(manifest, Assert.Single(errors));
+            Assert.True(_state.IsPendingDelete(room.Worktree.Id));
+        }
+        Assert.Equal(broken ? "{ broken" : good, File.ReadAllText(manifest));
+        Assert.Equal("root rules\n", File.ReadAllText(Path.Combine(room.Worktree.Root, "CLAUDE.md")));
+
+        if (broken) return;
+        Assert.Equal(1, (await service.ProcessDeletesAsync(CancellationToken.None)).Done); // 풀리면 이어서 정리한다
+        Assert.False(Directory.Exists(room.Worktree.Root));
+    }
+
     [Fact]
     public async Task SharedWorktree_ForkKeepsIt_UntilEveryRoomIsDeleted()
     {
