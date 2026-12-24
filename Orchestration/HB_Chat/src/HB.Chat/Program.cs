@@ -242,7 +242,7 @@ void CleanAttachments()
             return;
         }
         var cleaned = Attachments.CleanUnsent(o.DataFolder, app.Services.GetRequiredService<RoomStore>().All(),
-            app.Services.GetRequiredService<ChatTranscripts>().Find, DateTimeOffset.Now, app.Services.GetRequiredService<RoomHub>().IsBusy);
+            app.Services.GetRequiredService<ChatTranscripts>().RecordPath, DateTimeOffset.Now, app.Services.GetRequiredService<RoomHub>().IsBusy);
         if (cleaned > 0) app.Logger.LogInformation("보내지 않은 첨부 {Count}개를 지웠습니다 (하루 넘고 대화 기록에 없는 파일)", cleaned);
     }
     catch (Exception ex)

@@ -248,13 +248,34 @@ public sealed class AttachmentTests : IDisposable
         var a = Old(talked);
         var b = Old(busy);
         var c = Old(parent);
-        Assert.Equal(0, Attachments.CleanUnsent(data, store.All(), _ => null, now, id => id == busy.Id));
+        var part = Path.Combine(Attachments.Folder(data, talked.Id), ".abc.part"); // 끊긴 업로드 — 기록이 없어도 지운다
+        File.WriteAllText(part, "x");
+        File.SetLastWriteTimeUtc(part, (now - TimeSpan.FromDays(3)).UtcDateTime);
+        Assert.Equal(1, Attachments.CleanUnsent(data, store.All(), _ => null, now, id => id == busy.Id));
+        Assert.False(File.Exists(part));
         Assert.True(File.Exists(a));
         Assert.True(File.Exists(b));
         Assert.True(File.Exists(c));
         // 바쁘지 않고 대화한 적 없는 방이면 지운다
         Assert.Equal(1, Attachments.CleanUnsent(data, store.All(), _ => null, now));
         Assert.False(File.Exists(b));
+    }
+
+    [Fact]
+    public void CleanUnsent_CodexRoom_UsesItsOwnRecord()
+    {
+        var data = Path.Combine(_dir, "data3");
+        var store = new RoomStore(Path.Combine(data, "rooms.json"));
+        var room = store.Create("ws", PermissionLevel.Read, "", null, shape: r => r with { Engine = RoomEngines.Codex, LastRunAt = DateTimeOffset.Now });
+        var folder = Directory.CreateDirectory(Attachments.Folder(data, room.Id)).FullName;
+        string sent = Path.Combine(folder, "20261027-100000_보냄.png"), unsent = Path.Combine(folder, "20261027-100001_안 보냄.png");
+        foreach (var file in new[] { sent, unsent }) File.WriteAllText(file, "x");
+        Assert.Null(new CodexChatLog(() => data).Append(room.SessionId, CodexChatLog.User, "봐 줘\n[첨부] " + sent));
+        var transcripts = new ChatTranscripts(() => Path.Combine(_dir, "projects"), () => data);
+
+        Assert.Equal(1, Attachments.CleanUnsent(data, store.All(), transcripts.RecordPath, DateTimeOffset.Now.AddDays(2)));
+        Assert.True(File.Exists(sent));
+        Assert.False(File.Exists(unsent));
     }
 
     [Fact]

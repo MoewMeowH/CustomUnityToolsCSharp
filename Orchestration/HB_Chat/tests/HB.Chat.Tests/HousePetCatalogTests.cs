@@ -127,6 +127,14 @@ public sealed class HousePetCatalogTests : IDisposable
         Assert.IsType<Microsoft.AspNetCore.Mvc.JsonResult>(page.OnPostPet(room.Id, HousePetCatalog.MainKey, "cloud"));
         page.OnGet(room.Id);
         Assert.Equal((HousePetCatalog.MainKey, "cloud"), (page.Characters.Single().Key, page.Characters.Single().Pet));
+
+        // 저장하지 못하면 500이 아니라 까닭
+        using (new FileStream(Path.Combine(_dir, "rooms.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var refused = Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(page.OnPostPet(room.Id, HousePetCatalog.MainKey, "crow"));
+            Assert.Contains("저장하지 못했습니다", (string)refused.Value!);
+        }
+        Assert.Equal("cloud", store.Get(room.Id)!.HousePets![HousePetCatalog.MainKey]);
     }
 
     [Fact]
