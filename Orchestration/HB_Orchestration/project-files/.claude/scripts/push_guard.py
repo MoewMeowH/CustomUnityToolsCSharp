@@ -13,11 +13,16 @@
   merge 커밋은 첫 부모 기준 diff까지 본다. 경로는 -z(한글 경로가 인용·이스케이프되지 않게).
 - 비밀 패턴: BUILT_IN(맞은 값에 FAKE_MARKERS가 있으면 시험용 가짜로 건너뜀) + 개인 값 파일 `$CLAUDE_PROJECT_DIR/.claude/push_guard.local.txt`
   (한 줄에 정규식 하나, #은 주석, 'allow: 정규식'은 예외). 개인 값 파일이 저장소에 추적되면 그 자체로 막는다. 한 줄의 모든 일치를 본다.
+  커밋이 추가한 줄과 커밋 메시지를 본다.
 - 무시 폴더: 커밋이 docs/image/ · GoldenSet/ · subagent_in/ · review_tmp/ 아래 파일을 추가하면 막는다.
 - 커밋이 MAX_COMMITS(기본 300, 환경 변수 PUSH_GUARD_MAX_COMMITS)를 넘으면 막고 사람이 확인하게 한다 (첫 푸시 등, 훅 시간 초과 방지).
+- 올릴 커밋의 시험(H14 commit_gate)이 실패했거나 끝나지 않았거나 기록이 없으면 한 번 막고 알린다. 같은 세션이 같은 상태로 다시 부르면 지나간다
+  (--dry-run은 보지 않는다. 이 확인이 오류 나면 막지 않는다).
 - 실패하면 막는다: git 정보를 못 얻으면 exit 2.
 
-입력: stdin JSON {"tool_name": ..., "tool_input": {"command": ...}, "cwd": ...}.
+outbound_hits는 run_mode_guard(run_mode input)와 subagent_input_guard(web-searcher 위임 · SendMessage)가 불러 쓴다.
+
+입력: stdin JSON {"session_id": ..., "tool_name": ..., "tool_input": {"command": ...}, "cwd": ...}.
 """
 import os
 import re
@@ -26,7 +31,7 @@ import sys
 
 sys.dont_write_bytecode = True  # 훅 폴더에 __pycache__를 남기지 않는다 (저장소에 섞이지 않게)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I는 스크립트 폴더를 경로에 넣지 않는다
-from hook_common import CD, CHAIN, NESTED, NEUTRAL, chain_pieces, data_only, has_substitution, join_continuations, lex, native_path, read_input, scan, shell_of, strip_bodies, tokenize  # noqa: E402
+from hook_common import CD, CHAIN, NESTED, NEUTRAL, chain_pieces, data_only, has_substitution, join_continuations, lex, log_warning, native_path, read_input, scan, shell_of, strip_bodies, tokenize  # noqa: E402
 
 BUILT_IN = [
     r'sk-[A-Za-z0-9_-]{16,}',                 # OpenAI 등
@@ -40,6 +45,11 @@ BUILT_IN = [
 FAKE_MARKERS = ('abcdefghijklmnop', '1234567890abcdef', 'xxxxxxxxxxxxxxxx', 'example')
 IGNORED_DIRS = [('docs', 'image'), ('GoldenSet',), ('subagent_in',), ('review_tmp',)]
 LOCAL_FILE = os.path.join('.claude', 'push_guard.local.txt')
+SHARE_FILE = os.path.join('.claude', 'share_guard.local.txt')  # 밖으로 나가는 글에서만 막는 프로젝트 패턴 (형식은 LOCAL_FILE과 같다)
+# 펼친 사용자 폴더 경로 (C:\Users\<이름> · /c/Users/<이름> · /home/<이름>) — 계정 이름이 드러난다. %LOCALAPPDATA% · ~ 같은 변수 꼴은 아니다
+# WSL /mnt/c/Users/<이름> · UNC \\host\c$\Users\<이름>도 (/cross-review 2cb5d051ff)
+USER_DIRS = re.compile(r'(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]+Users[\\/]+[^\\/\s"\'`<>|]+|(?<![\w.~-])/(?:[a-z]/|mnt/[a-z]/)?(?:Users|home)/[^/\s"\'`]+'
+                       r'|\\\\[^\\\s]+\\[A-Z]\$\\Users\\[^\\\s"\'`<>|]+')
 ALLOWED_PUSH_OPTIONS = {'--dry-run', '-n', '-u', '--set-upstream', '-v', '--verbose', '-q', '--quiet', '--porcelain'}
 
 ROUGH = re.compile(r'\bgit(?:\.exe)?\b[^\n;&|]*?\bpush\b', re.IGNORECASE)
@@ -85,14 +95,13 @@ def git(repo: str, *args: str) -> str:
     return r.stdout
 
 
-def load_patterns(project_dir: str) -> tuple[list[re.Pattern], list[re.Pattern], str | None]:
-    """(막을 패턴, 예외 패턴, 개인 값 파일 경로). 개인 값 파일의 'allow:'로 시작하는 줄은 예외 패턴(맞은 값에 적용)."""
-    pats = [re.compile(p) for p in BUILT_IN]
+def read_patterns(path: str) -> tuple[list[re.Pattern], list[re.Pattern]]:
+    """패턴 파일의 (막을 패턴, 예외 패턴). 'allow:'로 시작하는 줄은 예외 패턴(맞은 값에 적용). 파일이 없으면 빈 목록."""
+    pats: list[re.Pattern] = []
     allows: list[re.Pattern] = []
-    local = os.path.join(project_dir, LOCAL_FILE)
-    if not os.path.isfile(local):
-        return pats, allows, None
-    for line in open(local, encoding='utf-8-sig'):
+    if not os.path.isfile(path):
+        return pats, allows
+    for line in open(path, encoding='utf-8-sig'):
         line = line.strip()
         if not line or line.startswith('#'):
             continue
@@ -100,7 +109,32 @@ def load_patterns(project_dir: str) -> tuple[list[re.Pattern], list[re.Pattern],
             allows.append(re.compile(line[len('allow:'):].strip()))
         else:
             pats.append(re.compile(line))
-    return pats, allows, local
+    return pats, allows
+
+
+def load_patterns(project_dir: str) -> tuple[list[re.Pattern], list[re.Pattern], str | None]:
+    """(막을 패턴, 예외 패턴, 개인 값 파일 경로)."""
+    local = os.path.join(project_dir, LOCAL_FILE)
+    pats, allows = read_patterns(local)
+    return [re.compile(p) for p in BUILT_IN] + pats, allows, local if os.path.isfile(local) else None
+
+
+def outbound_hits(text: str, project_dir: str) -> list[str]:
+    """외부 모델 · 웹 검색으로 나가는 글(run_mode input · web-searcher 위임 메시지)의 비밀 · 개인 값 · 프로젝트 패턴 · 펼친 사용자 폴더 경로.
+    가짜 값 표식은 봐주지 않는다. 작업 경로(드라이브 경로) · 무시 폴더 언급은 받는다 (사용자 결정 2026-11-07 "비밀 값 + 사용자 폴더 경로")."""
+    secret_pats, allows, _ = load_patterns(project_dir)
+    local_pats, local_allows = read_patterns(os.path.join(project_dir, SHARE_FILE))
+    allows += local_allows
+    rules = [(p, '비밀 · 개인 값') for p in secret_pats] + [(p, '프로젝트 패턴') for p in local_pats] + [(USER_DIRS, '사용자 폴더 경로')]
+    hits = []
+    for no, line in enumerate(text.splitlines() or [''], 1):
+        for pat, name in rules:
+            for found in pat.finditer(line):
+                token = re.match(r'\s*\S*', line[found.start():]).group(0).strip()
+                if any(a.search(token) for a in allows):
+                    continue
+                hits.append(f'{no}줄 {name} ({mask(token)})')
+    return hits
 
 
 def is_fake(value: str, allows: list[re.Pattern], builtin: bool) -> bool:
@@ -190,18 +224,29 @@ def scan_names(top: str, rng: list[str]) -> None:
             deny(f"'{path}' — {rule} 아래 파일은 저장소에 올리지 않는다 (사내 시안·평가 입력·리뷰 사본). .gitignore를 확인하라.")
 
 
+def secrets(line: str, where: str, pats: list[re.Pattern], allows: list[re.Pattern]) -> list[str]:
+    """한 줄의 모든 일치 (앞의 가짜 값 뒤에 진짜 값이 있어도)."""
+    return [f'{where}: {mask(found.group(0))} (패턴 {p.pattern[:30]})' for k, p in enumerate(pats) for found in p.finditer(line)
+            if not is_fake(found.group(0), allows, builtin=k < len(BUILT_IN))]
+
+
+def scan_messages(top: str, rng: list[str], pats: list[re.Pattern], allows: list[re.Pattern]) -> list[str]:
+    hits = []
+    for entry in filter(None, git(top, 'log', '-z', '--format=%h%n%B', *rng).split('\0')):
+        commit, _, body = entry.partition('\n')
+        for line in body.splitlines():
+            hits += secrets(line, f'{commit} 커밋 메시지', pats, allows)
+    return hits
+
+
 def scan_lines(top: str, rng: list[str], pats: list[re.Pattern], allows: list[re.Pattern]) -> list[str]:
     patch = git(top, 'log', '-p', '--no-color', '--format=commit %h', '--diff-merges=first-parent', *rng)
     hits, commit, file, in_hunk = [], '?', '?', False
-    builtin_count = len(BUILT_IN)
     for line in patch.splitlines():
         # hunk 안의 줄은 ' ' · '+' · '-' · '\'로만 시작한다 — 내용이 '++ '로 시작하는 추가 줄('+++ …')도 머리글로 보지 않는다.
         if in_hunk and line[:1] in (' ', '+', '-', '\\'):
             if line.startswith('+'):
-                for k, p in enumerate(pats):
-                    for found in p.finditer(line[1:]):  # 한 줄의 모든 일치 (앞의 가짜 값 뒤에 진짜 값이 있어도)
-                        if not is_fake(found.group(0), allows, builtin=k < builtin_count):
-                            hits.append(f'{commit} {file}: {mask(found.group(0))} (패턴 {p.pattern[:30]})')
+                hits += secrets(line[1:], f'{commit} {file}', pats, allows)
             continue
         in_hunk = False
         if line.startswith('commit '):
@@ -340,10 +385,22 @@ def check(data: dict) -> None:
         return
 
     scan_names(top, rng)
-    hits = scan_lines(top, rng, pats, allows)
+    hits = scan_messages(top, rng, pats, allows) + scan_lines(top, rng, pats, allows)
     if hits:
         shown = '; '.join(hits[:5]) + (f' 외 {len(hits) - 5}건' if len(hits) > 5 else '')
         deny(f"'{remote}'에 없는 커밋에 비밀 값 모양이 {len(hits)}건 있다: {shown}. 지우고 커밋을 고친 뒤(공개 저장소면 키도 교체) 다시 푸시하라.")
+    if not {'--dry-run', '-n'} & set(toks) and (problem := untested(top, rng, data.get('session_id') or '')) is not None:
+        deny(problem)
+
+
+def untested(top: str, rng: list[str], session: str) -> str | None:
+    """올릴 커밋의 시험이 통과로 끝나지 않았으면 알릴 글 (commit_gate.push_problem). 확인이 오류 나면 막지 않는다."""
+    try:
+        from commit_gate import push_problem
+        return push_problem(top, rng, session)
+    except Exception as ex:
+        log_warning('H14', 'commit-gate-error', f'push 확인: {type(ex).__name__}: {ex}')
+        return None
 
 
 def main() -> None:

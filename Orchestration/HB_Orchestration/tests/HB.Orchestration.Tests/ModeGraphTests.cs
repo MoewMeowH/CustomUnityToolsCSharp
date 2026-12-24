@@ -378,6 +378,21 @@ public sealed class ModeGraphTests
         Assert.True(good.Ok);
     }
 
+    [Theory]
+    [InlineData(2, 0, true)]
+    [InlineData(2, 1, true)]    // 판정자만 둘째 — 평소에는 토론자 둘만 돈다
+    [InlineData(1, 1, false)]   // 평소에는 한 단계만 남아 토론이 안 된다
+    [InlineData(1, 2, false)]
+    public void Dashboard_validation_needs_two_debaters_that_always_run(int always, int second, bool ok)
+    {
+        var steps = Enumerable.Repeat("""{ "Role": "R", "Agent": "a1" }""", always)
+            .Concat(Enumerable.Repeat("""{ "Role": "R", "Agent": "a1", "Second": true }""", second));
+
+        var result = ModesConfigService.Validate(Json($$"""{ "Flow": "Debate", "Steps": [ {{string.Join(", ", steps)}} ] }"""), [new("a1", "p", "m", null, true)]);
+
+        Assert.Equal(ok, result.Ok);
+    }
+
     [Fact]
     public void Dashboard_agent_replace_keeps_id_and_from()
     {

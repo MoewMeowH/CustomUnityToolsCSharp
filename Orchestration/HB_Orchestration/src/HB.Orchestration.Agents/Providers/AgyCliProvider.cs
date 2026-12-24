@@ -24,9 +24,7 @@ public sealed class AgyCliProvider : IChatClientProvider
     public string Type => TypeName;
 
     public IChatClient Create(string providerName, ProviderOptions options, AgentOptions agent) =>
-        new AgyCliChatClient(new AgyCliSettings(agent.Model,
-                agent.TimeoutSeconds is > 0 || options.TimeoutSeconds is > 0 ? AgentSettings.ResolveTimeout(agent, options) : AgyCliSettings.DefaultTimeout),
-            FromEnvironment, CliProcess.RunAsync);
+        new AgyCliChatClient(new AgyCliSettings(agent.Model, AgentSettings.ResolveTimeout(agent, options)), FromEnvironment, CliProcess.RunAsync);
 
     public Task<string?> WhyNotNowAsync(CancellationToken ct) => AgyCliChatClient.WhyNotNowAsync(FromEnvironment(), CliProcess.RunAsync, ct);
 
@@ -35,11 +33,9 @@ public sealed class AgyCliProvider : IChatClientProvider
             Environment.GetEnvironmentVariable(ChatContract.AgyExe), Environment.GetEnvironmentVariable(ChatContract.AgyVersion));
 }
 
-/// <param name="Timeout">프로세스 전체 시간 상한 (기본 15분 — MCP 도구 호출 900초 안).</param>
+/// <param name="Timeout">프로세스 전체 시간 상한.</param>
 public sealed record AgyCliSettings(string Model, TimeSpan Timeout)
 {
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(15);
-
     /// <summary>agy에 인자로 주는 한 줄. 요청 본문은 같은 폴더의 파일에 있다.</summary>
     public static string ReadLine(string fileName) => $"{fileName}를 읽고 그대로 해줘";
 }

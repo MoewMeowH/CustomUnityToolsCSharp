@@ -1,9 +1,11 @@
 """PreToolUse 훅 H7 (Bash · PowerShell): 지휘자가 글 규칙으로는 되풀이한 셸 습관 · 사용자 확인이 필요한 실행을 막는다.
 
-(가) 백슬래시가 든 코드를 셸 글로 넘기기 — 따옴표 heredoc이어도 백슬래시가 바뀌어 들어간 적이 있다.
-  - heredoc · here-string 본문에 \\가 있고 같은 명령의 명령 자리에 실행기 · 셸(python · node · bash · pwsh 등)이 있으면 막는다.
-    코드 파일(.py .cs .js …)로 쓰는 것도 막는다. 작업 로그 · 커밋 메시지처럼 글만 쓰는 것(cat · tee · git commit · Set-Content)은 통과.
-  - 실행기의 -c · -e 인자가 있고 따옴표 문자열에 \\가 있으면 막는다.
+(가) 백슬래시가 바뀌어 들어가는 코드 넘기기.
+  - Bash: 셸이 백슬래시 두 개를 하나로 바꾸는 자리만 본다 — 따옴표 없는 heredoc 본문 · 큰따옴표 · $'…' 안의 백슬래시 두 개.
+    따옴표 heredoc(<<'EOF')과 '…'는 글자 그대로 간다 (실측 2026-12-24 claude 2.1.355). CLI 판이 바뀌면 test_backslash.py로 다시 잰다.
+  - PowerShell: 재지 않아 백슬래시가 하나라도 있으면 본다.
+  - 그런 본문이 있고 같은 명령의 명령 자리에 실행기 · 셸(python · node · bash · pwsh 등)이 있거나 코드 파일(.py .cs .js …)로 쓰면 막는다.
+    작업 로그 · 커밋 메시지처럼 글만 쓰는 것(cat · tee · git commit · Set-Content)은 통과. 실행기의 -c · -e 인자도 같은 기준으로 막는다.
 (나) 프로젝트 안 하위 폴더로 cd — 셸 현재 폴더가 다음 호출로 이어져(Bash · PowerShell 같은 작업 폴더) 뒤 명령의 상대 경로와
   작업 폴더 밖 쓰기 판정이 바뀐다. 서브셸 안 cd · 작업 폴더 밖으로 가는 cd는 이어지지 않는다 (실측 2026-11-05).
   - cd · chdir · pushd · Set-Location · sl · Push-Location을 차례로 따라가 명령 끝 위치를 구한다. Bash 서브셸 ( … ) 안은 빼고,
@@ -13,7 +15,7 @@
 (다) 사용자용 HB 앱 실행 — 감싸개(cmd /c · start · Start-Process · powershell -File/-Command · bash -c · iex · env · nohup 등)를
   벗긴 실행 자리만 본다 (감싸개의 다른 인자 · 폴더 경로는 아님). 실행기 · 셸로 넘기는 heredoc · here-string 본문도 명령으로 본다.
   - HB_Chat(.bat) · HB_Chat_Desktop(.bat) · HB.Chat.Desktop(.exe) · dotnet run/watch/exec HB.Chat.Desktop은 늘 막는다.
-  - HB_Orchestration.bat은 대시보드를 띄우는 것(인자 없음 = 메뉴 · dashboard · all)만 막는다. publish · config는 통과.
+  - HB_Orchestration.bat은 대시보드를 띄우는 것(인자 없음 = 메뉴 · dashboard · all)만 막는다. publish · modes는 통과.
   - dotnet run · watch(--project · -p 또는 셸 현재 폴더, 정규화한 끝 폴더) · dotnet <앱>.dll · exec · HB.Chat.exe · HB.Orchestration.Dashboard.exe:
     명령줄 --urls가 없거나 비었거나 어느 값이든 포트가 5290 · 5280이면 막는다 (ASPNETCORE_URLS는 appsettings보다 순위가 낮아 근거가 아님).
     HB.Chat은 비지 않은 --Chat:DataDir(또는 같은 명령 앞의 Chat__DataDir=)도 있어야 한다. 풀 수 없는 cd 뒤 --project 없는 run은 막는다.
@@ -76,16 +78,19 @@ def check_code(raw: str, shell: str) -> None:
     lx = lex(raw, shell)
     visible, _ = scan(strip_bodies(raw, shell), shell)
     plain = lx.unquoted(raw)
-    if any('\\' in body for body in lx.bodies):
+    # Bash는 셸이 글자를 바꾸는 자리의 백슬래시 두 개만, PowerShell은 백슬래시 하나도
+    bodies, quotes, mark = (lx.expanded, lx.escaped, '\\\\') if shell == BASH else (lx.bodies, lx.quoted, '\\')
+    what = ("셸이 백슬래시 두 개를 하나로 바꾼다 — 따옴표 heredoc(<<'EOF')이나 작은따옴표로 넘기면 그대로 간다. " if shell == BASH else '') + CODE_RULE
+    if any(mark in body for body in bodies):
         if EXEC_WORD.search(visible):
             deny('heredoc · here-string 본문에 백슬래시가 있고 같은 명령에 실행기 · 셸(python · node · bash 등)이 있다 '
-                 '(글만 쓰는 cat · tee · git commit · Set-Content는 받는다). ' + CODE_RULE)
+                 '(글만 쓰는 cat · tee · git commit · Set-Content는 받는다). ' + what)
         # Bash는 heredoc 표시(<<)가 있는 조각의 쓰기 대상만 본다 — 같은 묶음의 다른 명령이 .py로 쓰는 것은 본문과 상관없다
         parts = [p for p in re.split(r'&&|\|\||;|\n', plain) if '<<' in p] if shell == BASH else [plain]
         if any(CODE_TARGET.search(p) for p in parts):
-            deny('백슬래시가 든 본문으로 코드 파일을 쓴다. ' + CODE_RULE)
-    if INLINE.search(visible) and any('\\' in q for q in lx.quoted):
-        deny('실행기의 -c · -e 인자에 백슬래시가 있다. ' + CODE_RULE)
+            deny('백슬래시가 든 본문으로 코드 파일을 쓴다. ' + what)
+    if INLINE.search(visible) and any(mark in q for q in quotes):
+        deny('실행기의 -c · -e 인자에 백슬래시가 있다. ' + what)
 
 
 def expand(tok: str, shell: str, assigned: set[str]):
@@ -447,7 +452,7 @@ def check_program(prog: str, args: list[str], env: dict[str, str], loc) -> None:
     if name.endswith(('hb_orchestration.bat', 'hb_orchestration.cmd', 'hb_orchestration')):
         sub = next((a.lower() for a in args if not a.startswith(('-', '/'))), '')
         if sub in ('', 'dashboard', 'all'):
-            deny(f'HB_Orchestration.bat {sub or "(메뉴)"}는 대시보드를 띄운다 (publish · config만 받는다). ' + LAUNCH_RULE)
+            deny(f'HB_Orchestration.bat {sub or "(메뉴)"}는 대시보드를 띄운다 (publish · modes만 받는다). ' + LAUNCH_RULE)
     if name.endswith(('hb.chat.exe', 'hb.orchestration.dashboard.exe')) or name in ('hb.chat', 'hb.orchestration.dashboard'):
         check_server(app_of(name), args, env)
     if exe(prog) == 'dotnet':

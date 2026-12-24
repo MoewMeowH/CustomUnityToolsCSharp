@@ -107,6 +107,19 @@ public sealed class ModesPathTests : IDisposable
             name => name == ModesPathResolver.EnvVar ? env : null);
 
     [Fact]
+    public void Dashboard_shows_the_append_folder_the_server_reads()
+    {
+        File_("publish/modes.json");
+        Assert.Equal(Path.Combine(_dir, "publish", "prompts"), Service().Load().AppendFolder.Root); // 설정이 없으면 modes.json 옆
+
+        File_("publish/appsettings.json", """{ "Orchestration": { "PromptsPath": "../source/prompts" } }""");
+        Assert.Contains("PromptsPath", Service().Load().AppendFolder.Error); // 설정한 폴더가 없으면 서버처럼 오류
+
+        File_("source/prompts/a1.md", "- 줄");
+        Assert.Equal((Path.Combine(_dir, "source", "prompts"), null), Service().Load().AppendFolder);
+    }
+
+    [Fact]
     public void Dashboard_uses_server_folder_modes_by_default()
     {
         var path = File_("publish/modes.json");

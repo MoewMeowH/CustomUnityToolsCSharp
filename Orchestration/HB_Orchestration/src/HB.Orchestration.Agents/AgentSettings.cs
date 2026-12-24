@@ -5,14 +5,14 @@ namespace HB.Orchestration.Agents;
 /// <summary>에이전트 값 → 제공사 값 → 기본값 순으로 실제 적용 값을 정한다. 우선순위를 한곳에 모아 둔다.</summary>
 public static class AgentSettings
 {
-    /// <summary>설정이 없을 때 적용되는 호출 하나의 시간 상한.</summary>
-    public static readonly TimeSpan SdkDefaultTimeout = TimeSpan.FromSeconds(100);
+    /// <summary>설정이 없을 때 적용되는 호출 하나의 시간 상한 (MCP 도구 호출 900초 안).</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(15);
 
     /// <summary>호출 하나의 시간 상한. 0 이하 값은 설정하지 않은 것으로 본다.</summary>
     public static TimeSpan ResolveTimeout(AgentOptions agent, ProviderOptions? provider)
     {
         var seconds = Positive(agent.TimeoutSeconds) ?? Positive(provider?.TimeoutSeconds);
-        return seconds is { } s ? TimeSpan.FromSeconds(s) : SdkDefaultTimeout;
+        return seconds is { } s ? TimeSpan.FromSeconds(s) : DefaultTimeout;
     }
 
     /// <summary>구조화 출력 요청 방식: 에이전트 → 제공사 → Prompt.</summary>

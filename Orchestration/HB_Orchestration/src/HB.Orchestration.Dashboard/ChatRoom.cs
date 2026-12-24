@@ -13,7 +13,7 @@ public enum RoomRole
     Conductor,
     /// <summary>외부 에이전트 (GPT · Gemini · DeepSeek 등 run_mode).</summary>
     External,
-    /// <summary>API 리뷰 (sub_*, 옛 claude-cli 기록).</summary>
+    /// <summary>검토형 리뷰 (sub_*, 옛 claude-cli 기록).</summary>
     ApiReview,
     /// <summary>검토형 서브에이전트 (Agent 도구 · /self-review 기록).</summary>
     Subagent,

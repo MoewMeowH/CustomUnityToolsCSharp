@@ -4,7 +4,8 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 
 ## 주요 기능
 
-- **방**: 작업 폴더 · 권한 단계(읽기 · 명령) · 모델 · 추론 강도를 방마다. 방 목록 · 검색 · 휴지통 · Markdown 내보내기.
+- **방**: 작업 폴더 · 권한 단계(읽기 · 명령 · 앱) · 모델 · 추론 강도를 방마다. 앱 단계는 Claude 앱과 같은 쓰임으로, 작업 폴더 편집 · 명령을 카드 없이 돌린다(위험한 명령은 CLI가 거절). 설정에서 Codex 방을 만들 작업 폴더를 고르면 Claude 대신 Codex가 지휘자인 방도 만들 수 있다. 방 목록 · 검색 · 휴지통 · Markdown 내보내기.
+- **워크트리 방**: 새 방에서 고르면 저장소의 지금 커밋에서 새 브랜치(`hbchat/<방 ID>`)와 워크트리를 만들어 그 안에서 작업한다. 그 워크트리를 쓰는 방을 모두 휴지통에서 지우면 워크트리도 치운다 (커밋 안 한 변경이 있으면 남기고 알린다, 브랜치는 늘 남긴다).
 - **승인 · 질문 카드**: 명령 방의 도구 승인(허용 · 거절 · 이 턴 동안 묻지 않기), 지휘자의 객관식 질문, 계획 확인. 외부 에이전트를 부르기 전에 모델 · 추론 강도를 고르는 카드(방 설정).
 - **놀이방**: 방 머리 집 단추 → 따로 된 창에서 그 방 작업을 2.5D 집 안 펫 캐릭터로 본다 (모든 방). 도구에 따라 가구로 간다 — 웹 = 컴퓨터, 읽기 = 책장, 고치기 = 작업 책상, 명령 = 터미널 책상, 답 쓰기 = 소파, 쉼 = 돌아다니기 · 침대. 캐릭터는 창 안에서 고름(기본 Claude 까마귀 · Codex 해달, 스티커 폴더 `Pets/`의 내장 펫 6종). 집은 방마다 정해지고 "새 집"으로 바꾼다. Three.js(MIT, `wwwroot/lib/three`) · 가구 Kenney Furniture Kit(CC0, `wwwroot/house/models`).
 - **곁칸**: 단계(할 일) · 방 정보 · 외부 실행 · 첨부 · 문서(작업 폴더의 계획서 · 작업 로그) · 연결(MCP) · 터미널 · 브라우저(명령 방, 지휘자 전용 Chrome 화면).
@@ -39,26 +40,38 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `Chat:DataDir` | (비움 = `%LOCALAPPDATA%\HB_Chat`) | 방 · 첨부 · 기록 폴더 |
 | `Chat:ClaudeProjectsDir` | (비움 = `~/.claude/projects`) | 세션 기록을 읽는 곳 |
 | `Chat:Workspaces` | — | 방에서 고를 작업 폴더 (`이름: 경로`). 설정 화면에서도 더함 |
-| `Chat:Models` · `Chat:DefaultModel` | `opus` · `sonnet` · `haiku` / `opus` | 고를 수 있는 모델 |
+| `Chat:Models` · `Chat:DefaultModel` | `fable` · `opus` · `sonnet` · `haiku` / `opus` | 고를 수 있는 모델 |
+| `Chat:SubagentEffort` | `medium` | 방 서브에이전트의 추론 강도 (정의에 강도가 없는 것만). 비우면 방 강도를 그대로 따른다 |
 | `Chat:AutoCompactWindow` | `283000` | Claude 방의 자동 압축 창(토큰, `claude --autocompact`). 실제 압축은 약 3.3만 아래(약 25만)에서 걸린다. `0`이면 CLI 기본값, 그 밖은 100000 이상 |
 | `Chat:McpServer` | `hb-orchestration` | 외부 에이전트 말풍선 · 모델 선택 카드에 쓰는 MCP 서버 이름 |
 | `Chat:DashboardUrl` | `http://localhost:5280` | 대시보드 주소 (데스크톱 앱 탭 · 링크) |
 | `Chat:StickerSettingsDir` | 대시보드 폴더 | 스티커 설정을 읽을 곳 (상대 경로 = 앱 폴더 기준) |
+| `Chat:CodexPath` · `Chat:CodexHome` | (비움 = npm 전역 설치 → PATH / `CODEX_HOME` → `~/.codex`) | Codex 실행 파일 · 홈 폴더 (Codex 방) |
+| `Chat:AgyPath` | (비움 = `%LOCALAPPDATA%\agy\bin\agy.exe` → PATH) | agy 실행 파일 (절대 경로) |
+| `Chat:AgyRelayDir` | (비움 = `C:\agy_relay`, 시스템 드라이브) | agy에게 줄 파일을 두는 중계 폴더. 사용자 프로필 · 작업 폴더 · 데이터 폴더 밖이어야 한다 |
+| `Chat:WorktreeRoot` | (비움 = `%USERPROFILE%\HB_Worktrees`) | 워크트리 방 폴더를 만들 곳 |
 
 ## 데이터 폴더 (`%LOCALAPPDATA%\HB_Chat\`)
 
 | 경로 | 내용 |
 |---|---|
-| `rooms.json` · `profiles.json` · `workspaces.json` | 방 목록 · 프로필 · 작업 폴더 |
+| `rooms.json` · `profiles.json` + `profiles/` · `workspaces.json` | 방 목록 · 프로필(그림) · 작업 폴더 |
 | `rooms.json.prev` | 방 목록의 바로 앞 저장본. `rooms.json`이 깨지거나 없으면 켤 때 이것으로 되살림 |
 | `rooms.json.broken-<시각>` | 되살릴 때 옮겨 둔 깨진 방 목록. 이 파일이 있는 동안은 주인 없는 파일을 자동으로 지우지 않음 (확인한 뒤 치우고 다시 켬) |
-| `attachments/` | 방별 첨부 |
-| `approvals.jsonl` | 승인 기록 |
+| `attachments/` · `room-memo/` · `room-edits/` · `diff-comments/` | 방별 첨부 · 방 메모 · 고친 파일 기록 · 변경 탭 코멘트 |
+| `codex-chat/` | Codex 방의 대화 기록 |
+| `approvals.jsonl` · `work-approvals/` | 승인 기록 · 작업 모드(`work_main`) 승인 |
+| `app-writes.json` · `codex.json` · `unity-projects.json` · `mcp-servers.json` · `snippets.json` | 설정 화면에서 정한 것 — 폴더 밖 쓰기 · Codex 방 작업 폴더 · Unity 프로젝트 · 앱에서 더한 MCP 서버 · 지시 상용구 |
+| `cli.json` · `limits.json` · `limit-alerts.json` | 확인한 claude 판 · 구독 한도 · 이미 보낸 한도 알림 |
+| `agy.json` · `agy-*` | agy 켜기 · 격리 확인 · 샌드박스 설정 · 끝난 실행 보관(`agy-runs/`) |
+| `mcp-room-*.json` 등 `mcp-*.json` | 실행 때 만드는 MCP 설정 (실행 토큰이 들어 있음, 다시 만들어짐) |
 | `browser/` · `browser-shots/` | 지휘자 브라우저 프로필 · 스크린샷 |
-| `webview2/` · `desktop-*.json` | 데스크톱 앱 캐시 · 창 설정 |
+| `worktrees/` | 워크트리 방 상태(`state.json`). 워크트리 폴더 자체는 `Chat:WorktreeRoot`에 있음 |
+| `webview2/` · `webapps/` · `desktop.json` · `desktop-*.json` | 데스크톱 앱 캐시 · 앱 탭의 웹 로그인 · 앱 설정 · 창과 펫 상태 |
+| `toast-images/` | Windows 알림에 쓰는 그림 (다시 만들어짐) |
 | `logs/` | 데스크톱 앱이 띄운 서버 로그 |
 
-대화 내용 자체는 Claude Code의 세션 기록(`~/.claude/projects`)을 읽어 보여 줍니다.
+Claude 방의 대화 내용 자체는 Claude Code의 세션 기록(`~/.claude/projects`)을 읽어 보여 줍니다.
 
 ## 보안 전제
 

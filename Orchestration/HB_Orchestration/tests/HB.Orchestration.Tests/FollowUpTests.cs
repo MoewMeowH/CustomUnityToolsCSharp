@@ -293,10 +293,10 @@ public sealed class FollowUpTests
             Format = "review", State = state, RequestedBy = "role",
             Requests = [.. Enumerable.Range(1, requests).Select(i => new InfoRequest { Id = $"1-N{i}", What = "정의" })],
         };
-        CallRecord Call(string run, DateTimeOffset at, string mode, int step, StructuredOutputRecord? output, string tool = "run_mode", int? followUpOf = null) => new()
+        CallRecord Call(string run, DateTimeOffset at, string mode, int step, StructuredOutputRecord? output, string tool = "run_mode", int? followUpOf = null, string role = "Reviewer") => new()
         {
             Id = $"{run}-{step}", Timestamp = at.AddMinutes(step), Tool = tool, Mode = mode, RunId = run, Step = step,
-            Model = "m", Prompt = "p", Success = true, Structured = output, FollowUpOf = followUpOf,
+            Model = "m", Prompt = "p", Success = true, Structured = output, FollowUpOf = followUpOf, Role = role,
         };
         CallRecord[] calls =
         [
@@ -307,7 +307,8 @@ public sealed class FollowUpTests
             Call("r3", monday, "review_high", 2, Out(1)),                       // 두 단계 요청은 실행 하나로 합산
             Call("r4", monday, "review_main", 1, Out(3), tool: GoldenCli.Tool),  // 골든 평가 제외
             Call("r5", monday, "review_main", 1, Out(0, OutputStates.Failed)),  // 해석 실패 제외 ('요청 없음'으로 세지 않음)
-            Call("r6", monday, "perf_main", 1, Out(2)),                         // review_* 아님
+            Call("r6", monday, "perf_main", 1, Out(2), role: "PerfReviewer"),   // review_* 아님
+            Call("r7", monday, "review_main", 1, Out(2), role: "PerfReviewer"), // 합친 뒤의 성능 리뷰 (kind=perf)
         ];
 
         var weeks = VerdictStats.Build([], calls).Requests!.Weeks;

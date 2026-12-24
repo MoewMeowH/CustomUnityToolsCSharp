@@ -881,6 +881,8 @@ public sealed class CodexCliTests : IDisposable
     [Theory]
     [InlineData("CLAUDE.md", true)]
     [InlineData("a/claude.local.md", true)]
+    [InlineData("Game/PROJECT_DIRECTION.md", true)]
+    [InlineData("x/project-files/RULES.src.md", true)]
     [InlineData("a/.Claude/x.json", true)]
     [InlineData("Orchestration/x/docs/plans/p.md", true)]
     [InlineData("docs/WORKLOG.md", true)]

@@ -7,9 +7,10 @@ Claude Code를 **지휘자**로 두고, 다른 회사 모델(GPT · Gemini)을 �
 ```
 Claude Code ──MCP──▶ HB.Orchestration.Mcp
   run_mode            ├─ modes.json     "무엇을 어떤 순서로" (저장하면 바로 반영)
-  list_modes          ├─ appsettings    "누가" (제공사 · 모델 · 단가)
+  list_modes          ├─ appsettings    "누가" (제공사 · 모델 · 추론 강도)
   save_result         └─ 호출마다 기록 ──▶ calls.jsonl ◀── 대시보드
   record_verdicts
+  work_revert
   server_info
 ```
 
@@ -21,10 +22,11 @@ Claude Code ──MCP──▶ HB.Orchestration.Mcp
 | 검토형 리뷰 | `sub_main` | Codex(GPT)가 읽기 전용으로 검토 — `kind`로 코드 · 성능 · 보안 · 방향을 고름 |
 | 설계 결정 | `design_lite` · `design_main` · `design_high` | 비평 → 반박 · 논리 검증 → 다회차 토론 후 판정 |
 | 성능 점검 | `review_main` + `kind=perf` | 핫패스 · 할당 · 동기화 위주 검토 |
-| 기능 · 도구 조사 | `research_main` | 웹검색으로 후보를 모으고 적용 가능성 판단 |
-| 크래시 조사 | `crash_main` | 원인 분류와 검색할 목록 (검색 · 종합은 지휘자) |
+| 기능 · 도구 조사 | `research_main` | 지휘자가 모은 웹 자료로 후보를 추천하고 적용 가능성 판단 (에이전트는 웹 검색을 하지 않음) |
+| 크래시 조사 | `crash_main` · `crash_check` | 원인 분류와 검색할 목록 (검색 · 종합은 지휘자) → 종합안을 한 번 더 평가 |
 | 큰 작업 사전 점검 | `preflight_*` | 반박 · 위험 · 성능을 동시에 보고 확정 사항을 정리 |
 | 작업 지시서 검토 | `work_order_main` | `/work-order`가 만든 지시서 초안 검토 |
+| 작업 맡기기 | `work_main` | Codex가 HB_Chat 방의 작업 폴더에 직접 씀 — 승인 카드를 거치고, `work_revert`로 되돌림 |
 
 전체 목록은 Claude Code에서 `list_modes`로 볼 수 있습니다.
 
@@ -66,8 +68,8 @@ HB_Orchestration/
 | 문서 | 내용 |
 |---|---|
 | [설치 · 빌드 · 실행](manual/setup.md) | 패키지 · 빌드, `HB_Orchestration.bat` 메뉴 · 설정, publish와 실행 중인 서버, 빌드 에러 |
-| [에이전트 설정](manual/agents.md) | `appsettings.json` 필드, 제공사(codex-cli · agy-cli 포함), 재시도, 비용 추정, 응답 검사기, 데이터 폴더, 재시작이 필요한 경우 |
-| [모드와 run_mode](manual/modes.md) | `modes.json` 구조(역할 · 모드 · 단계), 토론, run_mode 인자 · 결과 형식, 구조화 출력, save_result · record_verdicts, 토큰 절약 |
-| [프로젝트에 연결하기](manual/project-setup.md) | 처음 설치, 동기화 스크립트, 명령 · 훅 목록, Unity CLI 연동 |
+| [에이전트 설정](manual/agents.md) | 에이전트 표, `appsettings.json` 칸, 제공사(codex-cli · agy-cli), 재시도, 응답 검사기, 데이터 폴더, 재시작이 필요한 경우 |
+| [모드와 run_mode](manual/modes.md) | 기본 모드 표, `modes.json` 구조(역할 · 모드 · 단계), 토론, run_mode 인자 · 결과 형식, 구조화 출력, save_result · record_verdicts, 토큰 절약 |
+| [프로젝트에 연결하기](manual/project-setup.md) | 처음 설치, 동기화 스크립트, 명령 · 훅 목록, 커밋 시험, Unity CLI 연동 |
 | [대시보드](manual/dashboard.md) | 화면별 설명 (실행 기록 · 판정 · 세션 · 모드) |
 | [골든 세트](manual/golden.md) | 프롬프트 · 모드 · 모델을 바꿀 때 하는 회귀 평가 |

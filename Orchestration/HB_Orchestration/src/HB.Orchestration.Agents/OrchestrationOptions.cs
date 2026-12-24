@@ -22,7 +22,7 @@ public sealed class OrchestrationOptions
     public string? GuidelinesPath { get; set; }
 
     /// <summary>
-    /// 모델별 덧붙임(prompts/&lt;역할&gt;/&lt;에이전트&gt;.md) 폴더. 원본은 저장소 project-files/prompts.
+    /// 모델별 덧붙임(prompts/&lt;에이전트&gt;.md · prompts/&lt;역할&gt;/&lt;에이전트&gt;.md) 폴더. 원본은 저장소 project-files/prompts.
     /// 상대 경로는 서버 폴더 기준. 비우면 modes.json 옆 prompts. 지정했는데 폴더가 없으면 실행을 거절한다.
     /// </summary>
     public string? PromptsPath { get; set; }
@@ -334,7 +334,7 @@ public sealed class ContextOptions
         // Claude Code·에이전트 설정과 지침
         "**/.claude/**", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md", "REVIEW_GUIDELINES.md", "hb-modes.json",
         "AGENTS.md", "GEMINI.md", "**/.cursor/**",
-        // 모델별 프롬프트 덧붙임 (modes.json 옆 prompts/<역할>/<에이전트>.md)
+        // 모델별 프롬프트 덧붙임 (modes.json 옆 prompts/<에이전트>.md · prompts/<역할>/<에이전트>.md)
         "**/prompts/**",
         // 저장소·CI·git 훅
         "**/.github/**", ".gitattributes", ".gitmodules", "**/.husky/**", "**/.githooks/**", ".pre-commit-config.yaml",
@@ -420,9 +420,6 @@ public sealed class ProviderOptions
 
     /// <summary>한 단계의 최대 시도 횟수 (첫 시도 포함). 에이전트에 값이 없을 때 쓴다. 비우면 2.</summary>
     public int? MaxAttempts { get; set; }
-
-    /// <summary>예전 API 제공사에 이미지와 함께 보내던 detail 값. 대시보드가 표시만 한다.</summary>
-    public string? ImageDetail { get; set; }
 
     /// <summary>구조화 출력(역할 Output)을 요청하는 방식. 에이전트에 값이 없을 때 쓴다. 비우면 Prompt.</summary>
     public StructuredOutputMode? StructuredOutput { get; set; }

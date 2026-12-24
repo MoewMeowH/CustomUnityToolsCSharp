@@ -102,13 +102,13 @@ public static partial class CommandCatalog
     public static bool IsName(string? name) => name is not null && NameShape().IsMatch(name);
 
     /// <summary>
-    /// 앞머리(frontmatter — 첫 줄 "---"부터 다음 "---"까지)의 description · argument-hint · name. 값은 따옴표를 벗기고,
+    /// 앞머리(frontmatter — 첫 줄 "---"부터 다음 "---"까지)의 description · argument-hint · name과 사용자 목록에서 숨김(user-invocable: false)인지. 값은 따옴표를 벗기고,
     /// "&gt;" · "|" 뒤 들여쓴 줄은 이어 붙인다. 첫 줄만 쓰고 <see cref="MaxDescription"/>자에서 자른다.
     /// </summary>
-    public static (string? Name, string? Description, string? Hint) Frontmatter(string text)
+    public static (string? Name, string? Description, string? Hint, bool Hidden) Frontmatter(string text)
     {
         var lines = text.Replace("\r\n", "\n").Split('\n');
-        if (lines.Length == 0 || lines[0].Trim() != "---") return (null, null, null);
+        if (lines.Length == 0 || lines[0].Trim() != "---") return (null, null, null, false);
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 1; i < lines.Length && lines[i].Trim() != "---"; i++)
         {
@@ -124,7 +124,7 @@ public static partial class CommandCatalog
             }
             values[m.Groups[1].Value] = Unquote(value);
         }
-        return (Get("name"), Cut(Get("description")), Cut(Get("argument-hint")));
+        return (Get("name"), Cut(Get("description")), Cut(Get("argument-hint")), "false".Equals(Get("user-invocable"), StringComparison.OrdinalIgnoreCase));
 
         string? Get(string key) => values.TryGetValue(key, out var v) && v.Length > 0 ? v : null;
     }
@@ -161,7 +161,8 @@ public static partial class CommandCatalog
                 var rel = Path.GetRelativePath(dir, file);
                 var name = string.Join(':', Path.ChangeExtension(rel, null).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                 if (Read(file) is not { } text) continue;
-                var (_, desc, hint) = Frontmatter(text);
+                var (_, desc, hint, hidden) = Frontmatter(text);
+                if (hidden) continue;
                 Add(Prefixed(prefix, name), desc, hint, "command");
             }
         }
@@ -172,7 +173,8 @@ public static partial class CommandCatalog
             foreach (var file in Files(dir, "SKILL.md"))
             {
                 if (Read(file) is not { } text) continue;
-                var (fmName, desc, hint) = Frontmatter(text);
+                var (fmName, desc, hint, hidden) = Frontmatter(text);
+                if (hidden) continue;
                 var name = fmName ?? Path.GetFileName(Path.GetDirectoryName(file))!;
                 Add(Prefixed(prefix, name), desc, hint, "skill");
             }

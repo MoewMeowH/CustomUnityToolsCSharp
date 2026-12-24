@@ -115,7 +115,7 @@ public sealed partial class ModesConfigService
     private static string? Text(JsonObject obj, string name) =>
         Child(obj, name) is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    /// <summary>역할을 지운다. 쓰는 단계가 있으면 지우지 않는다 — 내장 역할을 덮어쓴 것은 지워도 내장 프롬프트로 돌아가므로 지운다.</summary>
+    /// <summary>역할을 지운다. 쓰는 단계나 종류(Kinds)가 있으면 지우지 않는다 — 내장 역할을 덮어쓴 것은 지워도 내장 프롬프트로 돌아가므로 지운다.</summary>
     public SaveResult DeleteRole(string expectedStamp, string name)
     {
         name = (name ?? "").Trim();
@@ -125,21 +125,23 @@ public sealed partial class ModesConfigService
             var key = roles is null ? null : ExistingKey(roles, name);
             if (key is null) return strict ? $"역할 '{name}'이(가) 파일에 없습니다. '다시 불러오기' 후 다시 하세요." : null;
             if (!Prompts.BuiltInRoles.ContainsKey(name) && ModesUsingRole(root, name) is { Count: > 0 } users)
-                return $"역할 '{name}'을(를) 쓰는 모드가 있어 지울 수 없습니다: {string.Join(", ", users)}. 그 단계의 역할을 먼저 바꾸세요.";
+                return $"역할 '{name}'을(를) 쓰는 모드가 있어 지울 수 없습니다: {string.Join(", ", users)}. 그 모드에서 단계나 종류(kind)의 역할을 먼저 바꾸세요.";
             roles!.Remove(key);
             return null;
         });
     }
 
-    /// <summary>이 역할을 쓰는 단계가 있는 모드 이름들.</summary>
+    /// <summary>이 역할을 단계나 종류(Kinds)에 쓰는 모드 이름들.</summary>
     public static List<string> ModesUsingRole(JsonObject root, string role)
     {
         var users = new List<string>();
         if (Child(root, "Modes") is not JsonObject modes) return users;
         foreach (var (modeName, modeNode) in modes)
         {
-            if (modeNode is not JsonObject mode || Child(mode, "Steps") is not JsonArray steps) continue;
-            if (steps.OfType<JsonObject>().Any(s => string.Equals(Child(s, "Role")?.ToString(), role, StringComparison.OrdinalIgnoreCase)))
+            if (modeNode is not JsonObject mode) continue;
+            var used = (Child(mode, "Steps") as JsonArray ?? []).OfType<JsonObject>().Select(s => Child(s, "Role"))
+                .Concat((Child(mode, "Kinds") as JsonObject ?? []).Select(k => k.Value));
+            if (used.Any(r => string.Equals(r?.ToString(), role, StringComparison.OrdinalIgnoreCase)))
                 users.Add(modeName);
         }
         return users;

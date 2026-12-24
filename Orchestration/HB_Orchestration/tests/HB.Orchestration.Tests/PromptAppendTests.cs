@@ -4,7 +4,7 @@ using HB.Orchestration.Tests.Fakes;
 
 namespace HB.Orchestration.Tests;
 
-/// <summary>모델별 프롬프트 덧붙임 prompts/&lt;역할&gt;/&lt;에이전트&gt;.md.</summary>
+/// <summary>모델별 프롬프트 덧붙임: 공용 prompts/&lt;에이전트&gt;.md · 역할별 prompts/&lt;역할&gt;/&lt;에이전트&gt;.md.</summary>
 public sealed class PromptAppendTests : IDisposable
 {
     private readonly ModeRunnerHarness _h = new();
@@ -59,6 +59,60 @@ public sealed class PromptAppendTests : IDisposable
         Assert.DoesNotContain("R 전용", sent[1]);
         Assert.NotNull(_h.Records()[0].Provenance!.Append);
         Assert.Null(_h.Records()[1].Provenance!.Append);
+    }
+
+    private void WriteShared(string text, string agent = "a1")
+    {
+        Directory.CreateDirectory(Path.Combine(_h.Root, "prompts"));
+        File.WriteAllText(Path.Combine(_h.Root, "prompts", agent + ".md"), text);
+    }
+
+    [Fact]
+    public async Task Shared_file_goes_to_every_role_and_role_file_follows_it()
+    {
+        WriteShared("<!-- 안내 -->\n- 공용 줄\n");
+        WriteAppend("- R 전용 줄\n", role: "R");
+        await _h.Run("two"); // R@a1 → NoG@a1
+
+        var sent = _h.Client.Received.Select(ScriptedChatClient.SystemText).ToList();
+        Assert.EndsWith(PromptAppendLoader.Header + "- 공용 줄\n- R 전용 줄\n", sent[0]);
+        Assert.EndsWith(PromptAppendLoader.Header + "- 공용 줄\n", sent[1]);
+
+        var records = _h.Records().Select(r => r.Provenance!).ToList();
+        var shared = Path.GetFullPath(Path.Combine(_h.Root, "prompts", "a1.md"));
+        Assert.All(records, p => Assert.Equal((shared, BlobStore.Sha256Hex(File.ReadAllBytes(shared))), (p.AppendShared!.Path, p.AppendShared.Sha256)));
+        Assert.Equal(Path.GetFullPath(AppendPath()), records[0].Append!.Path);
+        Assert.Null(records[1].Append);
+        Assert.All(new[] { records[0].AppendShared!, records[0].Append! }, f => Assert.True(File.Exists(BlobStore.PathFor(_h.DefaultBlobFolder, f.Sha256!))));
+    }
+
+    [Fact]
+    public void Shared_file_works_for_role_names_that_cannot_be_folders()
+    {
+        WriteShared("공용");
+        var append = PromptAppendLoader.Load(PromptAppendLoader.RootFor(_h.ModesPath), "한글 역할", "a1");
+        Assert.Equal(PromptAppendLoader.Header + "공용", append!.Text);
+        Assert.Null(append.Role);
+    }
+
+    [Fact]
+    public void Readme_in_the_folder_is_not_an_append()
+    {
+        WriteShared("공용");
+        WriteShared("안내 글", agent: "README");
+        var root = PromptAppendLoader.RootFor(_h.ModesPath);
+        Assert.Equal(["a1(공용)"], PromptAppendLoader.List(root));
+        Assert.Null(PromptAppendLoader.Load(root, "R", "readme"));
+    }
+
+    [Fact]
+    public void Committed_appends_can_all_be_read()
+    {
+        // 저장소의 원본이 실행을 거절당하지 않는지 (주석 짝) — 못 읽는 파일도 목록에는 남으므로 하나씩 읽어 본다
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "project-files", "prompts"));
+        var files = Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != "README.md").ToList();
+        Assert.NotEmpty(files);
+        Assert.All(files, f => Assert.NotNull(PromptAppendLoader.Load(root, Path.GetFileName(Path.GetDirectoryName(f)!), Path.GetFileNameWithoutExtension(f))));
     }
 
     [Fact]
@@ -133,7 +187,7 @@ public sealed class PromptAppendTests : IDisposable
     }
 
     [Fact]
-    public void List_shows_role_at_agent_pairs_and_list_modes_line()
+    public void List_shows_shared_files_then_role_at_agent_pairs_and_list_modes_line()
     {
         Assert.Empty(PromptAppendLoader.List(PromptAppendLoader.RootFor(_h.ModesPath)));
         Assert.Contains("모델별 덧붙임: 없음 — 설정 Orchestration:PromptsPath가 비어 있고", _h.Runner.Listing.Describe()); // 원본을 못 읽고 있음을 보인다
@@ -142,10 +196,11 @@ public sealed class PromptAppendTests : IDisposable
 
         WriteAppend("x", "R", "a1");
         WriteAppend("y", "NoG", "deepseek_main_flash");
+        WriteShared("z");
         File.WriteAllText(Path.Combine(_h.Root, "prompts", "R", "notes.txt"), "md 아님");
 
-        Assert.Equal(["NoG@deepseek_main_flash", "R@a1"], PromptAppendLoader.List(PromptAppendLoader.RootFor(_h.ModesPath)));
-        Assert.Contains("모델별 덧붙임(modes.json 옆): NoG@deepseek_main_flash, R@a1", _h.Runner.Listing.Describe());
+        Assert.Equal(["a1(공용)", "NoG@deepseek_main_flash", "R@a1"], PromptAppendLoader.List(PromptAppendLoader.RootFor(_h.ModesPath)));
+        Assert.Contains("모델별 덧붙임(modes.json 옆): a1(공용), NoG@deepseek_main_flash, R@a1", _h.Runner.Listing.Describe());
     }
 
     [Fact]

@@ -192,10 +192,10 @@ public static class VerdictStats
             var stepCalls = run.Where(c => c.Step is not null).Select(c => c.Step!.Value).Distinct()
                 .Select(s => StepCall(run, s)).OfType<CallRecord>().ToList();
 
-            // 주별 비율: 기준값(review 실행 단위)과 같은 조건 — review_* 모드, 골든 평가 제외, 처음 질문(보충 단계 제외)에서
+            // 주별 비율: 기준값(review 실행 단위)과 같은 조건 — review_* 모드의 코드 리뷰(성능 리뷰 kind=perf 제외), 골든 평가 제외, 처음 질문(보충 단계 제외)에서
             // 구조화 결과를 해석한 단계만 (해석 실패는 요청이 비어 '요청 없음'으로 잘못 세진다 — sub_self 11b9c52eba C1 · C2 · C5)
             var asked = ModeOf(run).StartsWith("review_", StringComparison.Ordinal) && run.All(c => c.Tool != Agents.GoldenCli.Tool)
-                ? stepCalls.Where(c => c is { Success: true, Structured.Parsed: true, FollowUpOf: null }).ToList()
+                ? stepCalls.Where(c => c is { Success: true, Structured.Parsed: true, FollowUpOf: null } && c.Role != "PerfReviewer").ToList()
                 : [];
             if (asked.Count > 0)
             {

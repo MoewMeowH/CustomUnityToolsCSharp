@@ -1,13 +1,15 @@
 """Stop 훅 H11: 턴을 끝내기 전에 남은 정리 · 기록을 지휘자에게 알린다. 경고 단계 — 알림이 있으면 한 번 더 돌게 하고(decision block), 같은 내용은 세션에 한 번만.
 
 알리는 것:
-- (a) 프로젝트 루트 subagent_in/ · review_tmp/에 이 세션이 시작된 뒤 생기거나 바뀐 것 — 백그라운드 작업(background_tasks)이 없을 때만
-  (도는 동안은 쓰는 중일 수 있다). 다른 세션이 쓰는 것 · 오래 둔 실측 폴더는 알리지 않는다.
+- (a) 프로젝트 루트 subagent_in/ · review_tmp/에 이 세션이 시작된 뒤 생기거나 바뀐 것 가운데 이 세션의 도구 호출에 이름이 나온 것 —
+  백그라운드 작업(background_tasks)이 없을 때만 (도는 동안은 쓰는 중일 수 있다). 다른 세션이 쓰는 것 · 오래 둔 실측 폴더는 알리지 않는다.
   CLAUDE.md "diff는 파일로 … 리뷰가 끝나면 지운다" · /self-review 서브에이전트 입력 정리.
 - (b) SubagentStop 훅(H10)이 쌓아 둔 서브에이전트 결과 형식 위반.
 - (c) 이 세션의 run_mode 실행 중 결과에 지적 ID(1-F2) · 자료 요청 ID(1-N1)가 있는데 판정(성공한 record_verdicts · verdicts.jsonl)이 없는 runId.
   결과는 바로 온 것 · 큰 결과 미리보기 · 백그라운드 알림(task-notification)을 모두 본다 (서버 ClaudeTranscripts와 같은 규칙).
   지적이 없던 실행은 남길 것이 없으므로 알리지 않는다 (/mode "결과 종합" 5).
+- (d) 이 세션 커밋의 시험(H14) 가운데 지휘자가 아직 못 본 실패 · 끊긴 시험 (commit_gate.undelivered).
+HB_Chat 방이 곧 닫히는 턴이면(백그라운드 작업 없음) 시험 결과를 기다리는 훅이 닫기를 붙잡지 않게 턴이 끝났다고 표시한다 (commit_gate.end_turn).
 같은 알림 내용(해시)은 세션마다 한 번만 낸다 — Stop은 턴마다(백그라운드 완료 턴 포함) 온다 (실측 2026-11-20 claude 2.1.329).
 stop_hook_active면(이 훅이 막아 한 번 더 돈 뒤) 아무것도 하지 않는다 — 고리를 만들지 않는다.
 실패해도 막지 않는다: 늘 exit 0 (알림이 있을 때만 stdout JSON).
@@ -23,6 +25,7 @@ import sys
 
 sys.dont_write_bytecode = True  # 훅 폴더에 __pycache__를 남기지 않는다 (저장소에 섞이지 않게)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I는 스크립트 폴더를 경로에 넣지 않는다
+from commit_gate import end_turn, undelivered  # noqa: E402
 from hook_common import log_warning, read_input, session_file, state_dir, take_pending  # noqa: E402
 
 LEFTOVER_DIRS = ('subagent_in', 'review_tmp')
@@ -57,18 +60,44 @@ def session_start(transcript: str) -> float | None:
     return None
 
 
-def leftovers(root: str, since: float) -> list[str]:
-    """subagent_in/ · review_tmp/ 바로 아래에서 이 세션이 시작된 뒤에 생기거나 바뀐 것 — 다른 세션이 쓰는 것 · 오래 둔 실측 폴더는 알리지 않는다."""
-    found = []
+def leftovers(root: str, since: float, transcript: str) -> list[str]:
+    """subagent_in/ · review_tmp/ 바로 아래에서 이 세션이 시작된 뒤에 생기거나 바뀌었고 이 세션의 도구 호출에 이름이 나온 것."""
+    left: dict[str, list[str]] = {}
     for name in LEFTOVER_DIRS:
         d = os.path.join(root, name)
         try:
-            entries = sorted(e for e in os.listdir(d) if e != '.gitkeep' and os.path.getmtime(os.path.join(d, e)) >= since)
+            left[name] = sorted(e for e in os.listdir(d) if e != '.gitkeep' and os.path.getmtime(os.path.join(d, e)) >= since)
         except OSError:
             continue
-        if entries:
+    mine = mentioned(transcript, {e for entries in left.values() for e in entries})
+    found = []
+    for name, entries in left.items():
+        if entries := [e for e in entries if e in mine]:
             shown = ', '.join(entries[:5]) + (f' 외 {len(entries) - 5}개' if len(entries) > 5 else '')
             found.append(f'{name}/에 {shown}')
+    return found
+
+
+def mentioned(transcript: str, names: set[str]) -> set[str]:
+    """이 세션이 부른 도구의 입력(명령 · 파일 경로 · 내용)에 나온 이름들."""
+    found: set[str] = set()
+    if not names:
+        return found
+    with open(transcript, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if '"tool_use"' not in line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            msg = row.get('message') if isinstance(row, dict) else None
+            for b in blocks(msg) if isinstance(msg, dict) else []:
+                if b.get('type') == 'tool_use':
+                    text = json.dumps(b.get('input'), ensure_ascii=False)
+                    found |= {n for n in names - found if n in text}
+            if found == names:
+                break
     return found
 
 
@@ -95,7 +124,7 @@ def session_runs(transcript: str) -> tuple[dict[str, str], set[str]]:
     """세션 기록에서 (지적 · 요청이 있는 run_mode runId → 모드, 판정을 남긴 runId).
     run_mode 결과는 바로 온 것 · 큰 결과 미리보기(persisted) · 백그라운드로 넘어가 나중에 온 알림(task-notification)을 모두 본다.
     record_verdicts는 결과가 성공일 때만 판정으로 센다."""
-    modes: dict[str, str] = {}          # run_mode tool_use id → 모드
+    modes: dict[str, str] = {}          # run_mode tool_use id → 모드 (종류)
     tasks: dict[str, str] = {}          # 백그라운드 task id → 모드
     verdict_uses: dict[str, str | None] = {}
     runs: dict[str, str] = {}
@@ -130,7 +159,7 @@ def session_runs(transcript: str) -> tuple[dict[str, str], set[str]]:
                     name = b.get('name') or ''
                     inp = b.get('input') if isinstance(b.get('input'), dict) else {}
                     if name.endswith('__run_mode'):
-                        modes[b.get('id') or ''] = str(inp.get('mode') or '')
+                        modes[b.get('id') or ''] = ' '.join(str(inp[k]) for k in ('mode', 'kind') if inp.get(k))
                     elif name.endswith('__record_verdicts'):
                         run = str(inp.get('runId') or '').strip()
                         verdict_uses[b.get('id') or ''] = run if VERDICT_RUN_ID.match(run) else None
@@ -186,47 +215,51 @@ def alerts(data: dict) -> list[tuple[str, str]]:
     root = os.environ.get('CLAUDE_PROJECT_DIR') or data.get('cwd') or os.getcwd()
     transcript = data.get('transcript_path') or ''
     if not data.get('background_tasks') and (since := session_start(transcript)) is not None:
-        if left := leftovers(root, since):
+        if left := leftovers(root, since, transcript):
             out.append(('leftover', '이 세션에서 만든 리뷰 · 서브에이전트 임시 파일이 남았다: ' + '; '.join(left)
                         + ' — 리뷰가 끝났으면 지운다 (CLAUDE.md "diff는 파일로" · /self-review 입력 정리). 아직 쓰는 중이면 그대로 둔다.'))
     if runs := unjudged(transcript):
         out.append(('unjudged-run', '지적 · 자료 요청이 있는데 판정을 남기지 않은 실행: ' + ', '.join(runs)
                     + ' — 결과 종합 뒤 record_verdicts로 남긴다 (/mode "결과 종합" 5 · 6). 아직 종합 전이면 그대로 둔다.'))
+    out += [('commit-gate', text) for text in undelivered(data.get('session_id') or '', transcript)]
     for text in take_pending(data.get('session_id') or ''):
         out.append(('', text))
     return out
 
 
+def notice(data: dict) -> str | None:
+    """이 세션에 아직 내지 않은 알림을 이은 글, 없으면 None."""
+    found = alerts(data)
+    if not found:
+        return None
+    seen_path = session_file(data.get('session_id') or '', 'alerted.json')
+    try:
+        with open(seen_path, encoding='utf-8') as f:
+            seen = set(json.load(f))
+    except (OSError, ValueError, TypeError):
+        seen = set()
+    new = [(k, t) for k, t in found if hashlib.sha256(t.encode('utf-8')).hexdigest()[:16] not in seen]
+    if not new:
+        return None
+    for kind, text in new:
+        if kind:
+            log_warning('H11', kind, text)
+        seen.add(hashlib.sha256(text.encode('utf-8')).hexdigest()[:16])
+    os.makedirs(os.path.dirname(seen_path), exist_ok=True)
+    with open(seen_path, 'w', encoding='utf-8') as f:
+        json.dump(sorted(seen), f)
+    return '[H11 턴 끝 알림] ' + ' / '.join(t for _, t in new) + ' (이 알림은 같은 내용으로 다시 오지 않는다.)'
+
+
 def main() -> None:
     try:
         data = read_input()
-        if data.get('stop_hook_active'):
-            sys.exit(0)
-        found = alerts(data)
-        if not found:
-            sys.exit(0)
-        session = data.get('session_id') or ''
-        seen_path = session_file(session, 'alerted.json')
-        try:
-            with open(seen_path, encoding='utf-8') as f:
-                seen = set(json.load(f))
-        except (OSError, ValueError, TypeError):
-            seen = set()
-        new = [(k, t) for k, t in found if hashlib.sha256(t.encode('utf-8')).hexdigest()[:16] not in seen]
-        if not new:
-            sys.exit(0)
-        for kind, text in new:
-            if kind:
-                log_warning('H11', kind, text)
-            seen.add(hashlib.sha256(text.encode('utf-8')).hexdigest()[:16])
-        os.makedirs(os.path.dirname(seen_path), exist_ok=True)
-        with open(seen_path, 'w', encoding='utf-8') as f:
-            json.dump(sorted(seen), f)
-        reason = '[H11 턴 끝 알림] ' + ' / '.join(t for _, t in new) + ' (이 알림은 같은 내용으로 다시 오지 않는다.)'
-        sys.stdout.reconfigure(encoding='utf-8')
-        print(json.dumps({'decision': 'block', 'reason': reason}, ensure_ascii=False))
-    except SystemExit:
-        raise
+        reason = None if data.get('stop_hook_active') else notice(data)
+        if reason:
+            sys.stdout.reconfigure(encoding='utf-8')
+            print(json.dumps({'decision': 'block', 'reason': reason}, ensure_ascii=False))
+        elif os.environ.get('CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR') == '1' and not data.get('background_tasks'):  # HB_Chat 방
+            end_turn(data.get('session_id') or '')
     except Exception:  # 경고 훅은 막지 않는다
         pass
     sys.exit(0)
