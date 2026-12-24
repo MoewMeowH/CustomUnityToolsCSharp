@@ -66,12 +66,12 @@ button.f-row:hover { border-color: var(--accent); }
 .md :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--bg-elevated); font: 12px var(--mono); }
 .md img { max-width: 100%; }
 
-.mcp-list, .tools { list-style: none; margin: 0 0 12px; padding: 0; }
+.mcp-list, .mcp .tools { list-style: none; margin: 0 0 12px; padding: 0; }
 .mcp { padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); font-size: 12.5px; }
 .mcp.off .mcp-head b { color: var(--text-muted); }
 .mcp-head, .mcp-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .mcp-state { margin-top: 4px; }
 .mcp p { margin: 4px 0 0; } .mcp summary { cursor: pointer; }
-.tools { max-height: 260px; margin: 4px 0 0; overflow-y: auto; font-size: 12px; } .tools li { overflow-wrap: anywhere; }
+.mcp .tools { max-height: 260px; margin: 4px 0 0; overflow-y: auto; font-size: 12px; } .mcp .tools li { overflow-wrap: anywhere; }
 .switch { appearance: none; width: 32px; height: 18px; margin: 0 0 0 auto; border-radius: var(--radius-pill); background: var(--border-strong); position: relative; cursor: pointer; }
 .switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .12s; }
 .switch:checked { background: var(--sage); } .switch:checked::before { left: 16px; } .switch:disabled { opacity: .5; cursor: default; }

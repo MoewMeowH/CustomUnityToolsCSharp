@@ -17,7 +17,7 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         return app.Store.Update(CommandRoom(title).Id, r => r with { AskRunMode = true });
     }
 
-    private Task<ChatPage> OpenAsync(Room room) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + room.Id), 1440, 900, ".hdr-title");
+    private Task<ChatPage> OpenAsync(Room room) => ReactScreenTests.OpenRoomAsync(browser, app, room.Id);
     private static Task Click(ChatPage page, string selector, string? text = null) => ReactScreenTests.ClickAsync(page, selector, text);
     private static Task Type(ChatPage page, string selector, string text) => ReactScreenTests.TypeAsync(page, selector, text);
 
@@ -73,7 +73,7 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         using (var cancel = new CancellationTokenSource(ChatPage.TurnWait))
             do ev = await events.Reader.ReadAsync(cancel.Token); while (ev.Kind != "question-done");
         Assert.Equal(("Blue", "Fries, Soup, Rice"), (ev.Answers!["Which color?"], ev.Answers["Which sides?"]));
-        await page.WaitForAsync("document.querySelector('.done-line')?.textContent.includes('Fries, Soup, Rice')", "답한 줄");
+        await page.WaitForAsync(ReactScreenTests.Done("Fries, Soup, Rice"), "답 말풍선");
         Assert.DoesNotContain("오류", await EndText(events));
         page.AssertNoErrors();
     }
@@ -86,7 +86,7 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         Hub.Send(room.Id, "ask");
         await page.WaitForAsync("document.querySelector('.question')", "질문 카드", ChatPage.TurnWait);
         await Click(page, ".acts .btn", "답하지 않기");
-        await page.WaitForAsync("document.querySelector('.done-line.denied')?.textContent === '질문 답하지 않음'", "건너뛴 줄");
+        await page.WaitForAsync(ReactScreenTests.Done("질문 답하지 않음", denied: true), "건너뛴 줄");
         page.AssertNoErrors();
     }
 
@@ -166,7 +166,9 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         _ = Hub.RequestApprovalAsync(room.Id, new ApprovalRequest("Bash", "echo two", null), default);
         _ = Hub.RequestApprovalAsync(room.Id, new ApprovalRequest("Bash", "echo three", null), default);
         await page.WaitForAsync("document.querySelectorAll('.approve-card').length === 3", "카드 셋");
-        await page.EvalAsync("(() => { const s = document.createElement('div'); s.style.cssText = 'height:3000px;flex:none'; document.querySelector('.approve-card').after(s); document.querySelector('.feed').scrollTop = 0; })()");
+        await page.EvalAsync("(() => { const s = document.createElement('div'); s.style.cssText = 'height:3000px;flex:none'; document.querySelector('.approve-card').after(s); })()");
+        await page.WaitForAsync("document.querySelector('.feed').scrollTop > 1000", "맨 아래를 따라감");
+        await page.EvalAsync("document.querySelector('.feed').scrollTop = 0");
         await page.WaitForAsync("document.querySelector('.wait-bar')?.textContent.includes('echo two') && document.querySelector('.wait-bar').textContent.includes('2개')", "첫 카드가 보여도 띠");
         await Click(page, ".wait-bar");
         await page.WaitForAsync("document.querySelector('.wait-bar')?.textContent.includes('git status')", "이제 첫 카드가 화면 밖");

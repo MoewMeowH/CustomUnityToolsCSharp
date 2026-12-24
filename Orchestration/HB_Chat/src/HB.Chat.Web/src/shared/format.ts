@@ -6,6 +6,11 @@ export function shortTime(at: string): string {
   return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/** "12-24 09:05:31" */
+export const fullTime = (at: string) => `${shortTime(at)}:${two(new Date(at).getSeconds())}`;
+/** "09:05" */
+export const clock = (at: string) => shortTime(at).slice(6);
+
 export const longTime = (at: string) => `${new Date(at).getFullYear()}-${shortTime(at)}`;
 
 const oneDigit = (n: number) => String(Math.round(n * 10) / 10);

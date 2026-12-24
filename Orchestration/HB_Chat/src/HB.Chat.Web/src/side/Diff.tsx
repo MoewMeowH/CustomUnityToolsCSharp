@@ -1,6 +1,7 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { errorText, post, roomJson } from "../shared/api";
 import type { ChangeDiffJson, DiffComment, DiffLine } from "../api-types";
+import { InsertContext } from "../chat/insert";
 import { CopyButton } from "../shared/CopyButton";
 
 /** 쓰던 코멘트 — 다시 받기 · 목록으로 · 다른 파일에 다녀와도 남는다 (이 탭 메모리에만, 파일마다 하나). */
@@ -185,6 +186,8 @@ function CommentForm({ room, path, token, line, draftKey, box, onCancel, onAdded
 const commentLabel = (c: DiffComment) => (c.newLine != null ? `${c.path}:${c.newLine}` : `${c.path} (지운 줄, 옛 ${c.oldLine}행)`);
 
 export function CommentCard({ room, c, current, onDeleted }: { room: string; c: DiffComment; current: boolean; onDeleted: (id: string) => void }) {
+  const insert = useContext(InsertContext);
+  const quoted = `${commentLabel(c)}\n> ${c.line}\n${c.text}`;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const remove = async () => {
@@ -202,7 +205,7 @@ export function CommentCard({ room, c, current, onDeleted }: { room: string; c: 
     <div className="diff-card" data-comment={c.id}>
       <div className="diff-cmt-head">
         <span className="muted mono">{commentLabel(c)}</span>
-        {current ? <CopyButton text={`${commentLabel(c)}\n> ${c.line}\n${c.text}`} label="복사" /> : <span className="muted mono">&gt; {c.line}</span>}
+        {current ? <><CopyButton text={quoted} label="복사" /><button type="button" className="btn" onClick={() => insert(quoted)}>입력창에 넣기</button></> : <span className="muted mono">&gt; {c.line}</span>}
         <button type="button" className="btn" disabled={busy} onClick={() => void remove()}>지우기</button>
       </div>
       <div className="diff-cmt-text">{c.text}</div>

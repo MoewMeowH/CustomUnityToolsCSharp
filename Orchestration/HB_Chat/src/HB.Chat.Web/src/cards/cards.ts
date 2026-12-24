@@ -32,7 +32,7 @@ function onEvent(cards: Card[], ev: LiveEvent): Card[] {
   switch (ev.kind) {
     case "snapshot": // 붙을 때마다 온다. 기다리는 카드는 바로 뒤에 다시 오므로, 쓰던 거절 이유가 날아가지 않게 지우지 않고 표시만
       return cards.filter((c) => !c.done).map((c) => ({ ...c, stale: true }));
-    case "start": // 끝난 줄은 다음 턴에 치운다 — 이 화면에는 대화 기록이 없어 턴 끝에 바로 지우면 결과를 볼 틈이 없다
+    case "start": // 끝난 카드는 다음 턴에 치운다 (턴이 끝나면 기록 줄이 대신 보인다)
       return cards.some((c) => c.done) ? cards.filter((c) => !c.done) : cards;
     case "approval":
       return ev.approval ? upsert(cards, { id: ev.approval.id, approval: ev.approval }) : cards;

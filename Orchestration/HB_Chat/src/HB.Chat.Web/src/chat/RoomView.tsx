@@ -1,31 +1,57 @@
-import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
-import type { LiveEvent, RoomRow } from "../api-types";
-import { CardView } from "../cards/ApprovalCard";
+import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState, type DragEvent } from "react";
+import type { ChatJson, LiveEvent, RoomRow } from "../api-types";
 import { cardReducer } from "../cards/cards";
-import { TrustLine } from "../cards/TrustLine";
 import { useOffscreen, WaitBar } from "../cards/WaitBar";
 import { stateText } from "../rooms/RoomList";
+import { post } from "../shared/api";
 import { useLive, useMedia } from "../shared/useLive";
+import { useRoomJson } from "../shared/useRoomJson";
 import { Dock } from "../side/Dock";
-import { noSideLive, sideLiveReducer, type Subscribe } from "../side/live";
+import { noSideLive, sideLiveReducer, type AskRest, type Subscribe } from "../side/live";
+import { useRepoPeers } from "../side/useRepoPeers";
+import { Banners } from "./Banners";
+import { Composer, type ComposerHandle } from "./Composer";
+import { Header } from "./Header";
+import { InsertContext } from "./insert";
+import { ChatStore } from "./store";
+import { Talk, useChat } from "./Talk";
 
 const dockKey = "hbchat.side"; // 곁칸 열림 — 넓은 창에서만 기억한다 (좁으면 대화를 덮으므로 닫힌 채 시작)
 
-interface RoomProps { room: string; row: RoomRow | undefined; missing: boolean; others: RoomRow[]; onPick: (id: string) => void; onList: () => void; onRooms: () => void; onTheme: () => void }
+interface RoomProps {
+  room: string; row: RoomRow | undefined; missing: boolean; others: RoomRow[]; reveal: { line: number } | null;
+  onPick: (id: string | null) => void; onList: () => void; onRooms: () => void; onTheme: () => void;
+}
 
-export function RoomView({ room, row, missing, others, onPick, onList, onRooms, onTheme }: RoomProps) {
+export function RoomView({ room, row, missing, others, reveal, onPick, onList, onRooms, onTheme }: RoomProps) {
+  const [store] = useState(() => new ChatStore(room));
+  const [ready, setReady] = useState(false);
   const [cards, dispatch] = useReducer(cardReducer, []);
   const [side, sideDispatch] = useReducer(sideLiveReducer, noSideLive);
-  const [refresh, setRefresh] = useState(0); // 바뀌면 곁칸의 보이는 탭이 다시 받는다
+  const [refresh, setRefresh] = useState(0); // 바뀌면 방 정보 · 명령 목록과 곁칸의 보이는 탭이 다시 받는다
+  const { data: chat, setData: setChat } = useRoomJson<ChatJson>(room, "ChatJson", true, refresh);
+  const gone = missing && !chat; // 목록에 없어도 휴지통에 있는 방은 열린다
   const [trust, setTrust] = useState(false); // '이 턴 동안 묻지 않기'가 켜져 있다
   const staleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const composer = useRef<ComposerHandle>(null);
   const [listeners] = useState(() => new Set<(ev: LiveEvent) => void>());
   const subscribe = useCallback<Subscribe>((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, [listeners]);
-  // 없는 방의 SSE는 404라 다시 붙어도 소용없다 — 방 목록 알림만 받는다 (휴지통에서 되살리면 돌아온다)
-  const connection = useLive(missing ? "/events" : `/events/${room}`, (ev: LiveEvent) => {
-    if (missing) { onRooms(); return; }
+  const patchChat = (saved: Partial<ChatJson>) => setChat((c) => c && { ...c, ...saved });
+  const reloadChat = () => setRefresh((n) => n + 1);
+
+  useEffect(() => {
+    store.open();
+    store.onReturned = (prompt) => composer.current?.giveBack(prompt);
+    void store.load().then(() => setReady(true));
+    return () => store.close();
+  }, [store]);
+  // 없는 방의 SSE는 404라 다시 붙어도 소용없다 — 방 목록 알림만 받는다. 기록을 먼저 받고 붙어야 그 사이의 말이 빠지지 않는다
+  const connection = useLive(gone ? "/events" : ready ? `/events/${room}` : null, (ev: LiveEvent) => {
+    if (gone) { onRooms(); return; }
+    if (ev.kind === "approval-done" && ev.text === "허용" && cards.some((c) => c.id === ev.approval?.id && c.approval?.plan)) patchChat({ planNext: { on: false } }); // 서버도 끈다
     dispatch({ type: "event", ev });
     sideDispatch(ev);
+    store.push(ev);
     listeners.forEach((f) => f(ev));
     if (ev.kind === "snapshot" || ev.kind === "trust") setTrust(ev.trust === true);
     if (ev.kind === "snapshot") {
@@ -34,8 +60,11 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
       onTheme();
     }
     if (ev.kind === "snapshot" || ev.kind === "rooms") onRooms();
-    if (["snapshot", "end", "mcp", "profiles"].includes(ev.kind)) setRefresh((n) => n + 1);
-    if (ev.kind === "profiles") onTheme();
+    if (["snapshot", "end", "mcp", "profiles"].includes(ev.kind)) reloadChat();
+    if (ev.kind === "profiles") {
+      onTheme();
+      store.refresh();
+    }
   });
   useEffect(() => () => clearTimeout(staleTimer.current), []);
 
@@ -43,7 +72,7 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
   const startOpen = () => !narrow && localStorage.getItem(dockKey) !== "0";
   const [dock, setDock] = useState(() => ({ narrow, open: startOpen() }));
   if (dock.narrow !== narrow) setDock({ narrow, open: startOpen() }); // 너비 구간이 바뀌면 그 구간 기본으로
-  const dockOpen = dock.open && !missing;
+  const dockOpen = dock.open && !gone;
   const setDockOpen = (open: boolean) => {
     setDock({ narrow, open });
     if (!narrow) localStorage.setItem(dockKey, open ? "1" : "0");
@@ -65,38 +94,69 @@ export function RoomView({ room, row, missing, others, onPick, onList, onRooms, 
   const waiting = cards.filter((c) => !c.done);
   const offscreen = useOffscreen(waiting);
   const showCard = () => document.querySelector(`[data-card="${(offscreen[0] ?? waiting[0])?.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  const title = row?.title ?? (missing ? "없는 방" : "…");
+  const title = row?.title ?? chat?.title ?? (missing ? "없는 방" : "…");
   useEffect(() => { document.title = `${waiting.length ? `(${waiting.length}) ` : ""}${title} · HB Chat`; }, [title, waiting.length]);
+
+  const busy = useChat(store, (s) => s.busy);
+  const ran = useChat(store, (s) => s.ran);
+  const queue = useChat(store, (s) => s.queue);
+  const face = useChat(store, (s) => s.face);
+  const status = useChat(store, (s) => s.status);
+  const notice = useChat(store, (s) => s.notice);
+  const peers = useRepoPeers(room, subscribe);
+  const askRest: AskRest = () => {
+    const n = side.tasks.length;
+    if (n === 0) return async () => {};
+    if (!confirm(`백그라운드 작업 ${n}개가 돌고 있습니다. 이 설정을 바꾸면 그 작업을 끝내고(지금 답하는 중이면 그 답이 끝난 뒤) 다음 말부터 새로 시작합니다. 바꿀까요?`)) return null;
+    return () => post(room, "EndRest", {});
+  };
+  const insert = (text: string) => {
+    if (narrow) setDockOpen(false); // 좁으면 곁칸이 입력칸을 덮는다
+    composer.current?.insert(text);
+  };
+  const feed = useRef<HTMLDivElement>(null);
+  const [dropping, setDropping] = useState(false);
+  const overFiles = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    setDropping(true);
+  };
+  const drop = (e: DragEvent) => {
+    setDropping(false);
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    composer.current?.upload([...e.dataTransfer.files]);
+  };
+
   // 카드가 방 목록보다 먼저 온다
-  const state = waiting[0] ? (waiting[0].question ? "답 기다림" : "승인 기다림") : row ? stateText(row) : "";
+  const alert = connection === "lost" ? { text: "연결 끊김 · 다시 시도 중", tone: "err" as const }
+    : waiting[0] ? { text: waiting[0].question ? "답 기다림" : "승인 기다림", tone: "warn" as const } : null;
   return (
     <>
-      <main className="main">
-        <header className="hdr">
-          <button type="button" className="btn list-btn" onClick={onList}>방 목록</button>
-          <div className="hdr-text">
-            <h1 className="hdr-title" title={title}>{title}</h1>
-            <div className={connection === "lost" ? "hdr-sub err" : waiting.length ? "hdr-sub warn" : "hdr-sub"} role="status">
-              {connection === "lost" ? "연결 끊김 · 다시 시도 중" : state || (missing ? "" : "쉬는 중")}
-            </div>
-          </div>
-          {waiting.length > 0 && <button type="button" className="wait-badge" onClick={showCard}>기다림 {waiting.length}</button>}
-          {others[0] && (
-            <button type="button" className="wait-badge other" title={others.map((r) => r.title).join(", ")} onClick={() => onPick(others[0]!.id)}>다른 방 {others.length}</button>
-          )}
-          <a className="btn" href={`/Room/${room}`} title="대화는 지금 화면에서">지금 화면</a>
-          {!missing && <button type="button" ref={dockButton} className={dockOpen ? "btn on dock-btn" : "btn dock-btn"} aria-expanded={dockOpen} onClick={() => setDockOpen(!dockOpen)}>곁칸</button>}
-        </header>
-        <div className="feed">
-          {trust && <TrustLine room={room} />}
-          {missing ? <p className="empty">방을 찾지 못했습니다 — 지웠거나 주소가 틀렸습니다.</p>
-            : waiting.length === 0 && <p className="empty">기다리는 카드가 없습니다. 승인 요청이나 질문이 오면 여기에 뜹니다.<br />대화는 <a href={`/Room/${room}`}>지금 화면</a>에서 봅니다.</p>}
-          {cards.map((c) => <CardView key={c.id} room={room} card={c} onClose={(id) => dispatch({ type: "close", id })} />)}
-        </div>
-        <WaitBar waiting={waiting} offscreen={offscreen} onShow={showCard} />
+      <main className={dropping ? "main dropping" : "main"} onDragOver={overFiles} onDrop={drop}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}>
+        <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={gone ? "" : (row && stateText(row)) || "쉬는 중"}
+          waiting={waiting.length} onShowCard={showCard} others={others[0] ? { title: others.map((r) => r.title).join(", "), count: others.length, onOpen: () => onPick(others[0]!.id) } : null}
+          dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />
+        {gone ? <div className="feed"><p className="empty">방을 찾지 못했습니다 — 지웠거나 주소가 틀렸습니다.</p></div> : (
+          <>
+            <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={reveal} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick}>
+              {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
+              {notice && <div className="banner warn" role="status">{notice}</div>}
+              {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}
+            </Talk>
+            <WaitBar waiting={waiting} offscreen={offscreen} onShow={showCard} />
+            <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onPick={onPick}
+              onSent={() => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }} />
+          </>
+        )}
       </main>
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
-      {!missing && <Dock room={room} open={dockOpen} refresh={refresh} live={side} subscribe={subscribe} onClose={closeDock} />}
+      {!gone && (
+        <InsertContext value={insert}>
+          <Dock room={room} open={dockOpen} refresh={refresh} live={side} peers={peers} askRest={askRest} subscribe={subscribe} onSaved={reloadChat} onClose={closeDock} />
+        </InsertContext>
+      )}
     </>
   );
 }

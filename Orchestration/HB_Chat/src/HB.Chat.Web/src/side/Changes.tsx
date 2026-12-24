@@ -1,4 +1,6 @@
+import { useContext } from "react";
 import type { ChangeFileJson, ChangesJson, DiffComment } from "../api-types";
+import { InsertContext } from "../chat/insert";
 import { CopyButton } from "../shared/CopyButton";
 import { shortTime } from "../shared/format";
 import { useRoomJson } from "../shared/useRoomJson";
@@ -30,6 +32,7 @@ export function Changes({ room, shown, refresh, open, onOpen }: TabProps & { ope
 }
 
 function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: string; onOpen: (path: string) => void; onDeleted: (id: string) => void }) {
+  const insert = useContext(InsertContext);
   return (
     <>
       {data.working.length > 0 && (
@@ -46,7 +49,12 @@ function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: stri
       ) : (
         <>
           <p className="muted mono root" title="저장소 루트">{data.root}</p>
-          {data.addCommand && <p><CopyButton text={data.addCommand} label="이 방 파일만 add — 명령 복사" title={data.addCommand} /></p>}
+          {data.addCommand && (
+            <p className="dock-tools">
+              <CopyButton text={data.addCommand} label="이 방 파일만 add — 명령 복사" title={data.addCommand} />
+              <button type="button" className="btn" onClick={() => insert(data.addCommand!)}>입력창에 넣기</button>
+            </p>
+          )}
           {data.stagedNotMineCount > 0 && (
             <div className="warn-line">
               인덱스(staged)에 이 방이 고치지 않은 파일 {data.stagedNotMineCount}개 — 커밋에 섞일 수 있습니다.

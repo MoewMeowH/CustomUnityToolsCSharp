@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import type { DocGroupJson, DocLinkJson, DocRowJson, DocsJson } from "../api-types";
+import { Html } from "../chat/Body";
 import { errorText, getText, roomUrl } from "../shared/api";
+import { copyCode } from "../shared/copyCode";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { TabProps } from "./Runs";
 
@@ -71,7 +73,6 @@ const DocLink = ({ doc, onOpen }: { doc: DocLinkJson; onOpen: Open }) => (
 function DocBody({ room, path, onOpen }: { room: string; path: string; onOpen: (path: string | null) => void }) {
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const abort = new AbortController();
     getText(roomUrl(room, `Doc&path=${encodeURIComponent(path)}`), abort.signal).then(setHtml, (e: unknown) => { if (!abort.signal.aborted) setError(errorText(e)); });
@@ -80,11 +81,12 @@ function DocBody({ room, path, onOpen }: { room: string; path: string; onOpen: (
 
   // 앱 화면이 다른 곳으로 넘어가지 않게 본문 링크는 모두 여기서 처리한다: 바깥 주소는 새 창, #은 본문 안, 상대 .md는 같은 칸, 그 밖은 막음
   const onClick = (e: MouseEvent) => {
+    if (copyCode(e.target as Element)) return;
     const href = (e.target as Element).closest("a")?.getAttribute("href");
     if (href == null) return;
     e.preventDefault();
     if (/^(https?|mailto):/i.test(href)) window.open(href, "_blank", "noopener");
-    else if (href.startsWith("#")) body.current?.querySelector(`#${CSS.escape(decode(href.slice(1)))}`)?.scrollIntoView({ block: "start" });
+    else if (href.startsWith("#")) e.currentTarget.querySelector(`#${CSS.escape(decode(href.slice(1)))}`)?.scrollIntoView({ block: "start" });
     else {
       const target = docTarget(path, href);
       if (target) onOpen(target);
@@ -99,7 +101,7 @@ function DocBody({ room, path, onOpen }: { room: string; path: string; onOpen: (
       {error && <p className="error-line" role="alert">문서를 열지 못했습니다 — {error}. 작업 폴더 docs의 계획서 · 작업 로그만 열립니다.</p>}
       {html === null && !error && <p className="muted">받는 중…</p>}
       {/* 서버가 SafeMarkdown으로 그린 HTML */}
-      {html !== null && <div className="md" ref={body} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />}
+      {html !== null && <div className="docs-body" onClick={onClick}><Html className="md body" html={html} /></div>}
     </div>
   );
 }

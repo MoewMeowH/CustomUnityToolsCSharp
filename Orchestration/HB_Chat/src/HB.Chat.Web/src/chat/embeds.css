@@ -1,0 +1,47 @@
+/* 말풍선 · 문서 속 위젯 · 차트 · 슬라이드 · 도표 (꾸미기는 chat.embeds.js) */
+.widget { margin: 6px 0; width: 560px; max-width: 100%; }
+.widget-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+/* 틀 밖(앱 쪽) 표시: 위젯 안 단추 · 입력칸이 앱 기능처럼 보이지 않게 */
+.widget-bar::before { content: "지휘자가 만든 위젯 · 안의 단추 · 입력칸은 앱 기능이 아닙니다"; }
+.widget.running .widget-bar::before { content: "지휘자가 만든 위젯 (실행 중) · 안의 단추 · 입력칸은 앱 기능이 아닙니다"; }
+.widget-run { font-size: 12px; padding: 1px 10px; border-radius: 6px; }
+.widget-run::after { content: "▶ 실행"; }
+/* 높이는 안쪽 높이 — 테두리를 빼면 2px 모자라 스크롤 막대가 생겼다 */
+.widget-frame { display: block; box-sizing: content-box; width: calc(100% - 2px); height: 240px; border: 1px solid var(--line);
+                border-radius: 8px; background: var(--panel); resize: vertical; overflow: auto; }
+.widget-frame.running { height: 160px; resize: none; }
+.widget-code > summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.widget-code > summary::after { content: "코드 보기"; }
+/* 차트: 지휘자 스크립트 없이 앱이 그린다 — 표시 글도 그렇게 */
+.widget.chart .widget-bar::before { content: "지휘자가 준 데이터로 앱이 그린 차트"; }
+.widget-frame.chart-frame { height: 336px; }
+.widget.chart .widget-code > summary::after { content: "데이터 보기"; }
+.widget-run.chart-draw::after { content: "▶ 그리기"; }
+.widget-run.chart-print::after { content: "인쇄 · PDF"; }
+.widget-frame[hidden] { display: none; }
+/* 슬라이드: 16:9 틀(높이 알림 없음), 인쇄용 틀은 960×540으로 그려 스스로 인쇄한다.
+   인쇄용 틀은 화면 안에 투명하게 둔다 — 화면 밖의 다른 출처 틀은 Chromium이 그리기를 멈춰 reveal 준비가 끝나지 않았다 */
+.widget.slides .widget-bar::before { content: "지휘자가 준 글로 앱이 그린 슬라이드 · 틀을 누르고 ← → 로 넘김"; }
+.widget.slides .widget-code > summary::after { content: "데이터 보기"; }
+.widget-frame.slides-frame { height: 315px; resize: none; }
+/* Mermaid 도표: 앱이 만든 SVG만 스크립트 없는 틀에 — 틀 모양은 도표 비율(aspect-ratio, chat.embeds.js), 높이 상한은 위젯과 같게.
+   그리기 틀은 슬라이드 인쇄용 틀처럼 화면 안에 투명하게 (display:none이면 글자 크기를 못 잰다) */
+.widget.mermaid { width: 100%; } /* 넓은 흐름도 · 간트가 560px로 줄어 글자를 못 읽었다 — 틀은 도표 제 너비(max-width)까지만 */
+.widget.mermaid .widget-bar::before { content: "지휘자가 준 글로 앱이 그린 도표"; }
+.widget-frame.mermaid-frame { height: auto; max-height: 1200px; resize: none; overflow: hidden; }
+/* 곁칸 문서 본문: 같은 그리기, 글의 출처만 문서 */
+.docs-body .widget.mermaid .widget-bar::before { content: "문서 글로 앱이 그린 도표"; }
+.docs-body .widget.chart .widget-bar::before { content: "문서 데이터로 앱이 그린 차트"; }
+.mermaid-renderer { position: fixed; left: 0; top: 0; width: 1200px; height: 900px; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
+.widget-frame.slides-print-frame { position: fixed; left: 0; top: 0; width: 960px; height: 540px; opacity: 0; pointer-events: none; z-index: -1; } /* .widget-frame의 display:block이 hidden 기본 숨김을 이긴다 */
+/* 차트 하나만 인쇄: print-one이면 그 상자의 밝은 인쇄용 틀만 보인다. 틀 폭은 화면 그대로 (폭이 바뀌면 틀 안 다시 그리기가 인쇄보다 늦을 수 있어서) */
+@media print {
+    html.print-one, html.print-one body { background: #fff !important; }
+    html.print-one body * { visibility: hidden !important; }
+    html.print-one .widget.chart.print-target, html.print-one .widget.chart.print-target iframe.chart-print-frame { visibility: visible !important; }
+    html.print-one .widget.chart.print-target { position: fixed; left: 0; top: 0; margin: 0; }
+    html.print-one .widget.chart.print-target > :not(iframe.chart-print-frame) { display: none !important; }
+    html.print-one iframe.chart-print-frame { border: 0 !important; border-radius: 0 !important; }
+}
+.widget-note { font-size: 12px; margin-bottom: 4px; }
+.widget-note::before { content: attr(data-note); }

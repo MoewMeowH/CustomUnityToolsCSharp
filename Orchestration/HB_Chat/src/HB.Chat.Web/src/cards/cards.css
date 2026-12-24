@@ -15,7 +15,6 @@
 .trust-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 14px; border-radius: var(--radius-sm); background: var(--ochre-soft); }
 .done-line { font-size: 12.5px; color: var(--sage); padding: 2px 14px; overflow-wrap: anywhere; }
 .done-line.denied { color: var(--text-muted); }
-.answer { margin-top: 2px; color: var(--text-primary); }
 .approve-card fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .approve-card summary { cursor: pointer; font-size: 12.5px; }
 .question { display: flex; flex-direction: column; gap: 4px; }

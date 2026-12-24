@@ -17,9 +17,14 @@
 @media (max-width: 560px) {
   .hdr { flex-wrap: wrap; }
   .hdr-text { flex-basis: 100%; order: -1; }
+  .hdr > .avatar { display: none; }
 }
 @media (max-width: 420px) {
   .hdr { padding: 6px 10px; gap: 5px; }
   .hdr .btn { padding: 5px 8px; }
   .feed { padding: 10px; }
 }
+/* 머리의 모델 · 컨텍스트는 자리가 있을 때만 (곁칸 방 정보에도 있다) */
+.hdr { container-type: inline-size; position: relative; z-index: 2; }
+@container (max-width: 900px) { .hdr-facts > :not(.badge) { display: none; } }
+@container (max-width: 620px) { .hdr-facts { display: none; } }

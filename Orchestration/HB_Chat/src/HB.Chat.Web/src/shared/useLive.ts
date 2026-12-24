@@ -7,10 +7,11 @@ export type Connection = "connecting" | "open" | "lost";
  * SSE 하나에 붙는다 (탭마다 하나만 — 브라우저는 한 서버에 6개까지만 붙는다). 방 SSE는 방 목록 신호(rooms)도 같이 싣는다.
  * 끊기면 브라우저가 스스로 다시 붙고, 브라우저가 포기한 경우(200이 아닌 답)만 여기서 다시 연다.
  */
-export function useLive(url: string, onEvent: (ev: LiveEvent) => void): Connection {
+export function useLive(url: string | null, onEvent: (ev: LiveEvent) => void): Connection {
   const [state, setState] = useState<Connection>("connecting");
   const handle = useEffectEvent(onEvent);
   useEffect(() => {
+    if (url === null) return; // 아직 붙을 때가 아니다
     setState("connecting"); // 주소가 바뀌면 앞 연결의 '끊김'을 물려받지 않는다
     let source: EventSource;
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -19,16 +19,9 @@ export function CardView({ room, card, onClose }: { room: string; card: Card; on
 }
 
 function DoneCard({ card }: { card: Card }) {
-  const { ok, text, answers } = card.done!;
+  const { ok, text } = card.done!;
   useEffect(() => forgetDraft(card.id), [card.id]);
-  return (
-    <div className={ok ? "done-line" : "done-line denied"}>
-      {text}
-      {answers && card.question?.questions.map((q) => (
-        <div key={q.question} className="answer"><span className="muted">{q.question}</span> <b>{answers[q.question]}</b></div>
-      ))}
-    </div>
-  );
+  return <div className={ok ? "done-line" : "done-line denied"}>{text}</div>;
 }
 
 interface CardProps { room: string; a: ApprovalView; onClose: (id: string) => void }
@@ -45,7 +38,7 @@ function CommandCard({ room, a, onClose }: CardProps) {
       {a.alwaysFolder && <div className="desc">'이 폴더 늘 허용' 대상: {a.alwaysFolder} (하위 폴더 포함 · 모든 앱 단계 방 · 설정 화면에서 뺌)</div>}
       {a.extra && <div className="approve-cmd" tabIndex={0}>{a.outsideWrite ? "쓸 내용: " : "추가 입력: "}{a.extra}</div>}
       {!!a.backgroundMinutes && (
-        <div className="warn-line">백그라운드: 답이 끝난 뒤에도 최대 {a.backgroundMinutes}분 계속 돕니다 — 지금 화면의 대화 아래 '지금 끝내기'로 먼저 정리할 수 있습니다.</div>
+        <div className="warn-line">백그라운드: 답이 끝난 뒤에도 최대 {a.backgroundMinutes}분 계속 돕니다 — 대화 아래 '지금 끝내기'로 먼저 정리할 수 있습니다.</div>
       )}
       {a.risky ? <div className="warn-line">위험한 입력(dangerously · bypass)이 있어 거절만 할 수 있습니다.</div>
         : a.truncated && <div className="warn-line">명령이나 입력이 너무 길어 끝까지 보이지 않습니다 — 거절만 할 수 있습니다.</div>}

@@ -159,7 +159,19 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     }
 
     private Task<ChatPage> OpenAsync(Room room) => OpenAsync(room.Id);
-    private Task<ChatPage> OpenAsync(string id) => browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + id), 1440, 900, ".hdr-title");
+    private Task<ChatPage> OpenAsync(string id) => OpenRoomAsync(browser, app, id);
+
+    /// <summary>끝난 카드 줄 · 답 말풍선은 턴이 끝나 기록을 받으면 사라진다 — 기록을 조금 늦게 받게 하고, 지나간 것을 window.done에 적어 둔다.</summary>
+    internal static async Task<ChatPage> OpenRoomAsync(ChatBrowser browser, ChatApp app, string id)
+    {
+        var page = await browser.OpenAsync(new Uri(app.BaseAddress, "/v2/room/" + id), 1440, 900, ".hdr-title");
+        await page.EvalAsync("(() => { const real = fetch; window.fetch = async (u, o) => { if (String(u).includes('MessagesJson')) await new Promise(r => setTimeout(r, 200)); return real(u, o); }; window.done = []; const seen = new WeakSet(); new MutationObserver(() => document.querySelectorAll('.done-line, .msg.answer').forEach(e => { " +
+            "if (!seen.has(e)) { seen.add(e); window.done.push(e.textContent + (e.matches('.denied') ? ' [거절]' : '')); } })).observe(document.body, { childList: true, subtree: true }); })()");
+        return page;
+    }
+
+    /// <summary>그 글이 든 끝난 카드 줄이 있었다.</summary>
+    internal static string Done(string text, bool denied = false) => $"window.done.some(t => t.includes({Js(text)}) && t.endsWith(' [거절]') === {(denied ? "true" : "false")})";
 
     internal static string Js(string? text) => JsonSerializer.Serialize(text);
 
@@ -198,7 +210,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         Assert.Equal("기다림 1", await page.EvalAsync<string>("document.querySelector('.wait-badge').textContent"));
         await page.WaitForAsync("document.querySelector('.room.on .r-sub')?.textContent === '승인 기다림'", "방 목록 상태");
         await ClickAsync(page, ".acts .btn", "허용");
-        await page.WaitForAsync("document.querySelector('.done-line')?.textContent.startsWith('승인 허용')", "끝난 줄");
+        await page.WaitForAsync(Done("승인 허용"), "끝난 줄");
         await old.WaitForAsync("!" + oldButtons, "옛 화면 카드 닫힘");
         page.AssertNoErrors();
     }
@@ -213,7 +225,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await page.WaitForAsync("document.querySelector('.reason')", "카드", ChatPage.TurnWait);
         await TypeAsync(page, ".reason", "지금은 안 돼");
         await ClickAsync(page, ".acts .btn", "거절");
-        await page.WaitForAsync("document.querySelector('.done-line.denied')?.textContent.startsWith('승인 거절')", "거절 줄");
+        await page.WaitForAsync(Done("승인 거절", denied: true), "거절 줄");
         using var cancel = new CancellationTokenSource(ChatPage.TurnWait);
         LiveEvent ev;
         do ev = await events.Reader.ReadAsync(cancel.Token); while (ev.Kind != "end");
@@ -226,7 +238,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await second.WaitForAsync("document.querySelector('.plan-text')", "계획 카드", ChatPage.TurnWait);
         var card = await second.EvalAsync<string>("document.querySelector('[data-card]').dataset.card");
         Assert.Null(Hub.Decide(other.Id, card, ApprovalChoice.Allow, null));
-        await second.WaitForAsync("document.querySelector('.done-line')?.textContent.includes('계획 승인') && !document.querySelector('[data-card]')", "계획 끝난 줄");
+        await second.WaitForAsync("!document.querySelector('[data-card]') && " + Done("계획 승인"), "계획 끝난 줄");
         page.AssertNoErrors();
         second.AssertNoErrors();
     }
@@ -245,14 +257,14 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await page.WaitForAsync("document.querySelector('.warn-line')?.textContent.includes('작업 폴더 밖 파일 쓰기')", "폴더 밖 경고");
         Assert.Equal(outside, await page.EvalAsync<string>("document.querySelector('.approve-cmd').textContent"));
         await ClickAsync(page, ".acts .btn", "허용");
-        await page.WaitForAsync("document.querySelector('.done-line')", "끝난 줄");
+        await page.WaitForAsync(Done("승인 허용"), "끝난 줄");
 
         var plan = PlanRoom("계획");
         await using var second = await OpenAsync(plan);
         Hub.Send(plan.Id, "plan default");
         await second.WaitForAsync("document.querySelector('.plan-text')", "계획 카드", ChatPage.TurnWait);
         await ClickAsync(second, ".acts .btn", "승인하고 진행");
-        await second.WaitForAsync("document.querySelector('.done-line')?.textContent.includes('계획 승인')", "계획 승인 줄");
+        await second.WaitForAsync(Done("계획 승인"), "계획 승인 줄");
         page.AssertNoErrors();
         second.AssertNoErrors();
     }
@@ -277,7 +289,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         Assert.Equal(expected, await page.EvalAsync<string>(Read(".approve-card", ".approve-cmd")));
         Assert.Equal(canAllow, expected.Contains("\"허용\""));
         await ClickAsync(page, ".acts .btn", "거절");
-        await page.WaitForAsync("document.querySelector('.done-line.denied')", "거절");
+        await page.WaitForAsync(Done("승인 거절", denied: true), "거절");
         page.AssertNoErrors();
     }
 
@@ -297,7 +309,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await page.WaitForAsync("window.held && window.release", "붙잡은 요청");
         Assert.Null(Hub.Decide(room.Id, card, ApprovalChoice.Deny, null));
         await page.EvalAsync("window.release()");
-        await page.WaitForAsync("window.status409 === 409 && document.querySelector('.done-line.denied')?.textContent.startsWith('승인 거절')", "실제 결과");
+        await page.WaitForAsync("window.status409 === 409 && " + Done("승인 거절", denied: true), "실제 결과");
         Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.error-line')"));
     }
 
@@ -358,9 +370,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await page.WaitForAsync($"document.querySelector('[data-room=\"{late.Id}\"]')", "나중에 생긴 방");
     }
 
-    /// <summary>'이 턴 동안 묻지 않기'는 켜져 있는 동안 보이고 여기서 끌 수 있다. 끝난 줄은 다음 턴에 치운다.</summary>
+    /// <summary>'이 턴 동안 묻지 않기'는 켜져 있는 동안 보이고 여기서 끌 수 있다. 끝난 줄은 턴이 끝나면 치운다.</summary>
     [ReactFact]
-    public async Task TurnAllow_ShowsAndTurnsOff_DoneLinesClearNextTurn()
+    public async Task TurnAllow_ShowsAndTurnsOff_DoneLinesClearAtEnd()
     {
         var room = CommandRoom("턴 허용");
         await using var page = await OpenAsync(room);
@@ -379,7 +391,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
             Assert.False(await third.EvalAsync<bool>("!!document.querySelector('.trust-line')"));
         }
         await ClickAsync(page, ".acts .btn", "거절");
-        await page.WaitForAsync("document.querySelectorAll('.done-line').length === 2 && document.querySelector('.hdr-sub').textContent === '실패'", "턴 끝", ChatPage.TurnWait); // 가짜 claude는 거절되면 실패로 끝난다
+        await page.WaitForAsync("window.done.length === 2 && !document.querySelector('.done-line') && document.querySelector('.hdr-sub').textContent === '실패'", "턴 끝", ChatPage.TurnWait); // 가짜 claude는 거절되면 실패로 끝난다
 
         Hub.Send(room.Id, "approve please");
         await page.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'git status'", "다음 턴 카드", ChatPage.TurnWait);
@@ -400,8 +412,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
             Hub.Send(room.Id, "writeto " + Path.Combine(outside, "note.txt"));
             await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
             await ClickAsync(page, ".acts .btn", "이 폴더 늘 허용");
-            await page.WaitForAsync("document.querySelector('.done-line')?.textContent.includes('늘 허용')", "끝난 줄");
-            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.done-line.denied')"));
+            await page.WaitForAsync(Done("늘 허용"), "끝난 줄");
             page.AssertNoErrors();
         }
         finally

@@ -11,6 +11,8 @@
   --radius-sm: 7px; --radius-md: 11px; --radius-pill: 999px;
   --font: Pretendard, "Segoe UI Variable", "Malgun Gothic", system-ui, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", Consolas, "Malgun Gothic", monospace;
+  /* chat.embeds.js(위젯 · 차트 · 도표 틀)가 읽는 이름 */
+  --bg: var(--bg-canvas); --panel: var(--bg-surface); --line: var(--border); --text: var(--text-primary); --muted: var(--text-muted);
 }
 :root[data-theme=light] {
   color-scheme: light;

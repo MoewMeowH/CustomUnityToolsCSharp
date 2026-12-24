@@ -27,3 +27,12 @@ a { color: var(--accent); }
 .shot-x { position: absolute; top: 8px; right: 8px; }
 .field, .reason, .diff-form textarea { min-width: 0; max-width: 100%; padding: 5px 9px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-canvas); color: var(--text-primary); font-size: 12.5px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.menu { position: relative; flex: none; }
+.menu-items { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: max-content; min-width: 170px; max-width: min(320px, 80vw); padding: 4px; display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.menu-items.up { top: auto; bottom: calc(100% + 6px); right: auto; left: 0; }
+.menu-items > button, .menu-items > a { padding: 6px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-primary); font-size: 12.5px; text-align: left; text-decoration: none; cursor: pointer; }
+.menu-items > button:hover, .menu-items > a:hover, .menu-items > :focus-visible { background: var(--bg-hover); }
+.menu-note { padding: 6px 10px 4px; overflow-wrap: anywhere; }
+.banner { padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-secondary); font-size: 12.5px; white-space: pre-line; overflow-wrap: anywhere; }
+.banner.warn { border-color: var(--ochre); } .banner.err { border-color: var(--rose); }
+.banner summary { cursor: pointer; } .banner p { margin: 6px 0 4px; } .banner ul { margin: 0; padding: 0; list-style: none; }

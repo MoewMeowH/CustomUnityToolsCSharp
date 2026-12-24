@@ -1,5 +1,10 @@
 // C# 타입에서 만든 파일 — 손으로 고치지 않는다 (tests/HB.Chat.Tests/ReactTypesTests.cs).
 
+export interface AnswerJson {
+  question: string;
+  answer?: string | null;
+}
+
 export interface ApprovalView {
   id: string;
   tool: string;
@@ -83,6 +88,46 @@ export interface ChangesJson {
   addCommand?: string | null;
 }
 
+export interface ChatJson {
+  title: string;
+  session: string;
+  level: string;
+  levelName: string;
+  levelText: string;
+  codex: boolean;
+  model: string;
+  effort?: string | null;
+  contextTokens?: number | null;
+  contextWindow?: number | null;
+  costUsd?: number | null;
+  dashboard?: string | null;
+  trashDays?: number | null;
+  forkOf?: string | null;
+  forkSourceGrew: boolean;
+  lastError?: string | null;
+  inheritedRules: RuleJson[];
+  faces: Record<string, FaceJson>;
+  faceLeftMs: number;
+  endFaceMs: number;
+  user: PersonJson;
+  conductor: PersonJson;
+  subagents: Record<string, PersonJson>;
+  canModeRequest: boolean;
+  planNext?: SwitchJson | null;
+  askRunMode?: SwitchJson | null;
+  chrome?: SwitchJson | null;
+  peers?: SwitchJson | null;
+  readUpTo: number;
+  maxPromptChars: number;
+  maxAttachments: number;
+  maxAttachmentBytes: number;
+}
+
+export interface ChipJson {
+  label: string;
+  count: number;
+}
+
 export interface ConnectionJson {
   name: string;
   kind: string;
@@ -161,6 +206,11 @@ export interface DocsJson {
   recent: DocGroupJson[];
 }
 
+export interface FaceJson {
+  url?: string | null;
+  label: string;
+}
+
 export interface LevelJson {
   value: string;
   label: string;
@@ -205,6 +255,38 @@ export interface LiveEvent {
   phase?: string | null;
   agents?: string[] | null;
   visits?: VisitView[] | null;
+}
+
+export interface MessageJson {
+  key: string;
+  kind: string;
+  line?: number | null;
+  at?: string | null;
+  who?: PersonJson | null;
+  html?: string | null;
+  detail?: string | null;
+  text?: string | null;
+  class?: string | null;
+  chips?: ChipJson[] | null;
+  narration: boolean;
+  interim: boolean;
+  fold: boolean;
+  failed: boolean;
+  chars: number;
+  head?: string | null;
+  link?: string | null;
+  sticker?: string | null;
+  answers?: AnswerJson[] | null;
+  shot?: string | null;
+  room?: string | null;
+}
+
+export interface MessagesJson {
+  items: MessageJson[];
+  trailing: MessageJson[];
+  lastLine: number;
+  hasMore: boolean;
+  reset: boolean;
 }
 
 export interface ModeAgent {
@@ -268,6 +350,14 @@ export interface OptionJson {
   value: string;
   label: string;
   disabled: boolean;
+}
+
+export interface PersonJson {
+  name: string;
+  letter: string;
+  color?: string | null;
+  image?: string | null;
+  source?: string | null;
 }
 
 export interface ProbeJson {
@@ -375,6 +465,30 @@ export interface RoomStatus {
   needsAction?: string | null;
 }
 
+export interface RuleJson {
+  rule: string;
+  source: string;
+}
+
+export interface RunsJson {
+  items: MessageJson[];
+}
+
+export interface SearchHitJson {
+  roomId: string;
+  title: string;
+  line?: number | null;
+  who?: string | null;
+  at?: string | null;
+  snippet: string;
+}
+
+export interface SearchJson {
+  hits: SearchHitJson[];
+  max: number;
+  maxQuery: number;
+}
+
 export interface ShellView {
   command: string;
   startedAt: string;
@@ -411,6 +525,10 @@ export interface SubagentBubble {
 export interface SubagentSaid {
   text: string;
   narration: boolean;
+}
+
+export interface SwitchJson {
+  on: boolean;
 }
 
 export interface TaskEvent {

@@ -31,7 +31,7 @@ function getToken(): Promise<string> {
 }
 
 /** 방 처리기로 POST. 실패하면 HttpError(서버가 준 글)를 던진다. */
-export async function post(room: string, handler: string, fields: Record<string, string>): Promise<Response> {
+export async function post(room: string, handler: string, fields: Record<string, string | File>): Promise<Response> {
   const send = async () => {
     const body = new FormData();
     for (const [k, v] of Object.entries(fields)) body.append(k, v);

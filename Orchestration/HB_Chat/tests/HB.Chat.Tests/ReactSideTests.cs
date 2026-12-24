@@ -107,6 +107,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         var room = CommandRoom("탭");
         await using var page = await OpenAsync(room, "steps");
         await page.WaitForAsync("document.querySelector('[data-tab=browser]')", "명령 방의 브라우저 탭");
+        await page.WaitForAsync($"{Calls}.filter(h => h === 'InfoJson').length >= 2", "붙은 뒤 한 번 더 받기"); // 이게 탭을 연 뒤에 오면 그 탭도 두 번 받는다
         await page.EvalAsync("performance.clearResourceTimings()");
         await KeyAsync(page, "[data-tab=steps]", "ArrowLeft"); // 맨 앞에서 왼쪽은 맨 뒤
         Assert.Equal("browser", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
@@ -114,7 +115,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await KeyAsync(page, "[data-tab=steps]", "ArrowRight");
         await KeyAsync(page, "[data-tab=info]", "ArrowRight");
         await page.WaitForAsync("document.querySelector('#panel-runs')?.textContent.includes('실행(run_mode)이 없습니다')", "외부 실행");
-        Assert.Equal("SideRunsJson", await page.EvalAsync<string>($"{Calls}.filter(h => h !== 'RepoPeers').join()"));
+        Assert.Equal("SideRunsJson", await page.EvalAsync<string>($"{Calls}.filter(h => ['SideRunsJson', 'AttachmentsJson', 'DocsJson', 'ChangesJson', 'ConnectionsJson'].includes(h)).join()"));
 
         // 닫고 다른 방을 열어도 닫힌 채 · 같은 탭
         await page.EvalAsync("document.querySelector('[data-tab=runs]').focus()");
@@ -204,7 +205,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('[name=title]').value === '새 제목' && !document.querySelector('[name=title]').readOnly", "제목");
         await SelectAsync(page, "[name=effort]", "high");
         await ClickAsync(page, ".side-form .btn", "설정 바꾸기");
-        await page.WaitForAsync("document.querySelector('[name=effort]').value === 'high' && [...document.querySelectorAll('.side-form .btn')].every(b => b.disabled)", "강도 — 바꿀 것 없음");
+        await page.WaitForAsync("document.querySelector('[name=effort]').value === 'high' && !document.querySelector('[name=effort]').disabled && [...document.querySelectorAll('.side-form .btn')].every(b => b.disabled)", "강도 — 바꿀 것 없음");
         Assert.Equal(("새 제목", "high"), (app.Store.Get(room.Id)!.Title, app.Store.Get(room.Id)!.Effort));
         page.AssertNoErrors();
     }
@@ -246,12 +247,12 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await ClickAsync(page, ".md a", "계획");
         await page.WaitForAsync("document.querySelector('.md h1')?.textContent === '일감 계획'", "링크로 연 계획서");
         await ClickAsync(page, ".md a", "끝으로");
-        await page.WaitForAsync("document.querySelector('.md').parentElement.scrollTop > 100", "본문 안 이동");
+        await page.WaitForAsync("document.querySelector('.md').closest('.scroll').scrollTop > 100", "본문 안 이동");
         // 다른 탭에 다녀와도 읽던 자리 그대로
         await ReactScreenTests.TabAsync(page, "runs");
         await page.WaitForAsync("!document.querySelector('.dock-host.wide')", "다른 탭");
         await ReactScreenTests.TabAsync(page, "docs");
-        await page.WaitForAsync("document.querySelector('.md').parentElement.scrollTop > 100", "읽던 자리");
+        await page.WaitForAsync("document.querySelector('.md').closest('.scroll').scrollTop > 100", "읽던 자리");
         await ClickAsync(page, "#panel-docs .btn", "← 목록");
         await page.WaitForAsync("!document.querySelector('.md') && document.querySelector('.docs-folder').offsetParent", "목록");
         await ClickAsync(page, ".docs-folder summary");
