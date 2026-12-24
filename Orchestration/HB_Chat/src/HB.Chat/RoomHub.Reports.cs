@@ -32,6 +32,9 @@ public sealed partial class RoomHub
         return null;
     }
 
+    /// <summary>카드에서 허용한 총괄 방 글을 하위 방에 보낸다. 기다리다 차례가 오면 관계 · 권한을 다시 본다. 까닭, 되면 null.</summary>
+    internal string? Relay(string subId, string text) => Enqueue(subId, RoomRelay.SendText(text), interrupt: false, fromLead: true);
+
     /// <summary>
     /// 전하지 않은 보고를 총괄 방에 보낸다. force = 사용자가 직접 누름 — 깨우기를 껐거나 중지한 뒤여도 보낸다.
     /// 보냈거나 저절로 부른 때 보낼 것이 없으면 null, 아니면 까닭.

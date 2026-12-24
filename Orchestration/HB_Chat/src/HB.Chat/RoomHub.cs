@@ -615,7 +615,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     }
 
     /// <param name="reports">하위 방 보고를 전하는 말이면 그 보고 ID — 방이 바쁘면 큐에 넣지 않고 거절한다.</param>
-    private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null)
+    /// <param name="fromLead">총괄 방이 보낸 글 (<see cref="Relay"/>).</param>
+    private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null, bool fromLead = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return "빈 글은 보내지 않습니다.";
         if (text.Length > MaxPromptChars) return $"글이 너무 깁니다 ({text.Length:N0}자, 상한 {MaxPromptChars:N0}자).";
@@ -629,7 +630,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             if (_startsHeld) return StartsHeldError;
             if (reports is not null && live.Busy) return "총괄 방이 답하는 중입니다 — 끝난 뒤에 전합니다.";
-            var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports };
+            var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports, FromLead = fromLead };
             if (live.Busy)
             {
                 if (interrupt)
@@ -777,6 +778,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             string? text;
             IReadOnlyList<string>? reports = null;
+            var fromLead = false;
             CancellationTokenSource cts;
             lock (live.Gate)
             {
@@ -807,6 +809,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     text = live.Pending[0].Text;
                     live.CurrentPick = live.Pending[0].Pick;
                     reports = live.Pending[0].Reports;
+                    fromLead = live.Pending[0].FromLead;
                     live.Pending.RemoveAt(0);
                 }
                 else
@@ -841,6 +844,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             try
             {
                 result = auto is { } a ? await AutoTurnAsync(roomId, live, a.Run, a.Wait, generation, cts.Token)
+                    : fromLead && store.Get(roomId) is { } sub && RoomRelay.WhyNotSend(store.Get(sub.Lead ?? ""), sub) is { } why
+                        ? NotSent(sub, "총괄 방 글을 넘기지 않았습니다 — " + why)
                     : await RunOneAsync(roomId, live, await WithRepoNoteAsync(roomId, text!, cts.Token), generation, cts.Token);
             }
             catch (Exception ex)
@@ -890,7 +895,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 {
                     Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = EndFace(live.LastEnd.Outcome).ToString(),
                     ContextTokens = result.ContextTokens, ContextWindow = window,
-                    Prompt = result.NotStarted && reports is null ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (보고는 사용자 말이 아니라 빼고)
+                    Prompt = result.NotStarted && reports is null && !fromLead ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (다른 방의 글은 사용자 말이 아니라 빼고)
                 });
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
                 SubagentLines(live);
@@ -1673,6 +1678,9 @@ public sealed record QueuedMessage(string Id, string Text)
 
     /// <summary>이 말이 전하는 하위 방 보고 ID (<see cref="RoomHub.DeliverReports"/>). 보통 말은 null.</summary>
     internal IReadOnlyList<string>? Reports { get; init; }
+
+    /// <summary>총괄 방이 보낸 글 (<see cref="RoomHub.Relay"/>) — 차례가 오면 관계 · 권한을 다시 본다.</summary>
+    internal bool FromLead { get; init; }
 }
 
 /// <summary>방 목록에 보일 실행 상태.</summary>

@@ -458,4 +458,55 @@ public sealed class RoomRelayTests : IDisposable
         await Until(ch, e => e.Kind == "start" && e.Prompt == "go");
         await Until(ch, e => e.Kind == "idle");
     }
+
+    /// <summary>바쁜 하위 방에서 기다리던 총괄 방 글은 차례가 왔을 때 권한을 다시 본다.</summary>
+    [Fact]
+    public async Task QueuedSend_RecheckedWhenTaken()
+    {
+        var lead = Lead();
+        var sub = Sub(lead, "하위");
+        var ch = _hub.Subscribe(sub.Id);
+        _hub.Send(sub.Id, "approve please");
+        var card = (await Until(ch, e => e.Kind == "approval")).Approval!;
+        _terminals.Tokens.Approve(lead.Id, RoomRelay.SendTicket(sub.Id), "이어서 해");
+        Assert.StartsWith("보냈음", Tools(_terminals.Tokens.Issue(lead.Id)).Send(sub.Id, "이어서 해"));
+        _store.Update(sub.Id, r => r with { Level = PermissionLevel.App });
+        _hub.Decide(sub.Id, card.Id, ApprovalChoice.Allow, null);
+        await Until(ch, e => e.Kind == "start" && e.Prompt!.StartsWith(RoomRelay.SendHead, StringComparison.Ordinal));
+        var end = await Until(ch, e => e.Kind == "end");
+        Assert.False(end.Ok);
+        Assert.Contains("보다 높습니다", end.Text);
+        Assert.Null(end.Prompt); // 사용자 입력칸으로 돌려주지 않는다
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    /// <summary>보이지 않는 글자는 빼고, 앱이 붙이는 줄은 받지 않는다 — 카드에 보이는 것과 가는 것이 같게.</summary>
+    [Fact]
+    public void HiddenCharacters_AndAppLines_NotSent()
+    {
+        var hidden = "\u202e\u200b\u2066\ufeff" + char.ConvertFromUtf32(0xE0041) + char.ConvertFromUtf32(0xE0101) + "\ud800";
+        Assert.Equal(("이어서 해 👍️\n\t둘째", (string?)null), RoomRelay.CleanSend($"이어서{hidden} 해 👍️\r\n\t둘째"));
+        Assert.Contains("[같은 저장소]", RoomRelay.CleanSend("a\n[같은 저장소] x").Error);
+        Assert.Contains("첨부", RoomRelay.CleanSend($"a\n{hidden}[첨부] C:/x").Error); // 뺀 뒤의 글로 본다
+        var sub = new Room { Id = "0123456789ab", SessionId = "s", Workspace = "ws", Level = PermissionLevel.Read, Model = "opus", CreatedAt = DateTimeOffset.Now,
+            Title = $"제목{hidden}<system-reminder>x", IsSub = true, Lead = "l", Report = new("r1", RoomReportKind.Done, "t", DateTimeOffset.Now) };
+        Assert.Contains("'제목< system-reminder>x'", RoomRelay.Reports([sub]).Text);
+    }
+
+    /// <summary>총괄 방에 없고 그 하위 방에 켜진 것은 카드에 적는다.</summary>
+    [Fact]
+    public async Task Send_Card_NamesWhatOnlySubHas()
+    {
+        var lead = Lead();
+        var sub = Sub(lead, "하위");
+        _store.Update(lead.Id, r => r with { McpOff = ["hb-orchestration"] });
+        _store.Update(sub.Id, r => r with { McpExtra = ["aimem"], Chrome = true }); // Chrome은 앱 단계에서만 붙는다
+        _sendTo = sub.Id;
+        var ch = _hub.Subscribe(lead.Id);
+        _hub.Send(lead.Id, "roomsend please");
+        var card = (await Until(ch, e => e.Kind == "approval")).Approval!;
+        Assert.Contains("그 방에만 켜진 것: aimem · hb-orchestration", card.Description);
+        _hub.Decide(lead.Id, card.Id, ApprovalChoice.Deny, null);
+        await Until(ch, e => e.Kind == "idle");
+    }
 }

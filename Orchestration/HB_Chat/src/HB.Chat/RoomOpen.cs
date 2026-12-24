@@ -126,8 +126,7 @@ public static class RoomOpen
         if (text.StartsWith('/')) return "첫 말이 '/'로 시작하면 새 방에서 슬래시 명령으로 돕니다 — 앞에 글을 붙이세요.";
         if (text.StartsWith(ModeCard.HeaderMarker, StringComparison.Ordinal)) return $"첫 말이 요청 창 머리 줄({ModeCard.HeaderMarker})로 시작할 수 없습니다.";
         if (RoomRelay.Speaker(text) is { } relay) return $"첫 말이 앱이 전하는 글의 머리글({relay})로 시작할 수 없습니다.";
-        if (prompt.Replace("\r\n", "\n").Split('\n').Any(l => l.StartsWith(Attachments.Marker, StringComparison.Ordinal)))
-            return $"첫 말에 첨부 줄({Attachments.Marker.Trim()})을 넣을 수 없습니다 — 새 방에서 사용자가 올린 파일로 읽힙니다. 경로는 글로 적으세요.";
+        if (RoomRelay.AppLine(prompt) is { } line) return $"첫 말에 앱이 붙이는 줄({line})을 넣을 수 없습니다 — 새 방에서 첨부 파일이나 앱 알림으로 읽힙니다. 글로 풀어 적으세요.";
         return null;
     }
 
@@ -176,7 +175,7 @@ public static class RoomOpen
         }
         var title = S("title")?.Trim();
         return new RoomOpenCard(workspace, LevelName(level), model, string.IsNullOrEmpty(title) ? null : title, S("prompt") ?? "",
-            workspaces, models, LevelNames, LevelName(from.Level), notes.Count == 0 ? null : string.Join(" ", notes)) 
+            workspaces, models, LevelNames, LevelName(from.Level), notes.Count == 0 ? null : string.Join(" ", notes))
         {
             FromWorkspace = from.Workspace, Sub = On("sub"), Worktree = On("worktree"), Effort = effort ?? "", FromBranch = from.Worktree?.Branch,
         };

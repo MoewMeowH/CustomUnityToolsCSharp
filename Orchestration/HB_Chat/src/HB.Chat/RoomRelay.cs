@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Server;
@@ -80,6 +81,27 @@ public static partial class RoomRelay
         : from.AskRunMode && !to.AskRunMode ? "이 방은 외부 요청 전에 묻는데 그 하위 방은 묻지 않습니다 — 사용자가 그 방에서 직접 말하거나 묻기를 켜야 합니다."
         : null;
 
+    /// <summary>총괄 방에는 없고 그 하위 방에만 켜진 연결 — 카드에 보여 알고 허용하게. 없으면 null.</summary>
+    public static string? OnlyIn(Room to, Room from)
+    {
+        IEnumerable<string> names = [.. to.McpExtra.Except(from.McpExtra), .. from.McpOff.Except(to.McpOff)];
+        if (to.UnityProject is not null && to.UnityProject != from.UnityProject && to.Level != PermissionLevel.Read) names = names.Append("Unity " + to.UnityProject);
+        if (to.Level == PermissionLevel.App) // 둘 다 앱 단계에서만 붙는다
+        {
+            if (to.Chrome && !from.Chrome) names = names.Append("Chrome");
+            if (to.Peers && !from.Peers) names = names.Append("다른 세션과 대화");
+        }
+        var all = string.Join(" · ", names);
+        return all.Length == 0 ? null : all;
+    }
+
+    /// <summary>앱이 말 끝에 붙이는 줄(첨부 · 같은 저장소 알림)을 흉내 낸 줄이 있으면 그 머리. 사용자 화면에서는 빠지는 줄이라 받지 않는다.</summary>
+    public static string? AppLine(string text)
+    {
+        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        return new[] { Attachments.Marker, RepoPeers.Marker }.FirstOrDefault(m => lines.Any(l => l.StartsWith(m, StringComparison.Ordinal)))?.Trim();
+    }
+
     /// <summary>보낼 글을 다듬는다 (카드에 보이는 것 = 가는 것). 안 되면 Error.</summary>
     public static (string Text, string? Error) CleanSend(string? text)
     {
@@ -87,8 +109,7 @@ public static partial class RoomRelay
         return (clean,
             clean.Length == 0 ? "보낼 글이 비었습니다."
             : clean.Length > MaxSendChars ? $"글이 너무 깁니다 ({clean.Length:N0}자, 상한 {MaxSendChars:N0}자)."
-            : clean.Split('\n').Any(l => l.StartsWith(Attachments.Marker, StringComparison.Ordinal))
-                ? $"첨부 줄({Attachments.Marker.Trim()})을 넣을 수 없습니다 — 사용자가 올린 파일로 읽힙니다. 경로는 글로 적으세요."
+            : AppLine(clean) is { } line ? $"앱이 붙이는 줄({line})을 넣을 수 없습니다 — 첨부 파일이나 앱 알림으로 읽힙니다. 글로 풀어 적으세요."
             : null);
     }
 
@@ -97,14 +118,29 @@ public static partial class RoomRelay
     /// <summary>카드에서 허용한 글의 표 이름 (<see cref="RunTokens.Approve"/>) — 콜론이 있어 터미널 이름과 겹치지 않는다.</summary>
     public static string SendTicket(string toId) => SendTool + ":" + toId;
 
-    /// <summary>줄바꿈을 맞추고 제어 글자를 뺀다.</summary>
-    public static string Printable(string text) => string.Concat(text.ReplaceLineEndings("\n").Where(c => c is '\n' or '\t' || !char.IsControl(c)));
+    /// <summary>줄바꿈을 맞추고 보이지 않는 글자(제어 · 서식 · 태그 · 짝 없는 서로게이트)를 뺀다 — 사용자 화면에 보이는 것과 지휘자가 받는 것이 같게.</summary>
+    public static string Printable(string text)
+    {
+        var shown = new StringBuilder(text.Length);
+        var rest = text.ReplaceLineEndings("\n").AsSpan();
+        while (rest.Length > 0)
+        {
+            var whole = Rune.DecodeFromUtf16(rest, out var rune, out var used) == System.Buffers.OperationStatus.Done;
+            if (whole && (rune.Value is '\n' or '\t' || !Unseen(rune))) shown.Append(rest[..used]);
+            rest = rest[used..];
+        }
+        return shown.ToString();
+    }
+
+    /// <summary>U+E0100~E01EF(글자 모양 고르기 보충)는 서식 글자가 아니지만 보이지 않는 글을 숨길 수 있다.</summary>
+    private static bool Unseen(Rune r) =>
+        Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format || r.Value is >= 0xE0100 and <= 0xE01EF;
 
     private static string BreakTags(string text) => HiddenTag().Replace(text, "< $1");
 
     internal static string OneLine(string text)
     {
-        var line = string.Concat(text.Select(c => char.IsControl(c) ? ' ' : c));
+        var line = BreakTags(Printable(text)).Replace('\n', ' ').Replace('\t', ' ');
         return line.Length <= 80 ? line : line[..80] + "…";
     }
 
@@ -130,7 +166,7 @@ public sealed class RelayTools(RunTokens tokens, RoomStore store, RoomHub hub, I
         var (clean, bad) = RoomRelay.CleanSend(text);
         if (bad is not null) return "[거절] " + bad;
         if (!tokens.TakeApproval(fromId, RoomRelay.SendTicket(room), clean)) return "[거절] 승인 카드에서 허용되지 않은 글입니다.";
-        return hub.Send(room, RoomRelay.SendText(clean)) is { } error ? "[실패] " + error : "보냈음 — 그 방이 끝나거나 막히면 보고가 옵니다.";
+        return hub.Relay(room, clean) is { } error ? "[실패] " + error : "보냈음 — 그 방이 끝나거나 막히면 보고가 옵니다.";
     }
 
     [McpServerTool(Name = RoomRelay.ReportTool)]

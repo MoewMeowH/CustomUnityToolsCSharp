@@ -525,7 +525,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (bad is not null) return PermissionDecision.Deny(bad);
         var target = host.Store.Get(to)!;
         var card = new ApprovalRequest(RoomSendCardTool, $"받는 하위 방: {RoomRelay.OneLine(target.Title ?? "제목 없음")} ({to})\n\n{text}",
-            "이 글이 하위 방에 말로 들어가고, 그 방 지휘자가 그 방의 권한으로 이어서 일합니다. 그 방의 승인 카드는 여전히 사용자가 답합니다.") { RoomSend = true };
+            "이 글이 하위 방에 말로 들어가고, 그 방 지휘자가 그 방의 권한으로 이어서 일합니다. 그 방의 승인 카드는 여전히 사용자가 답합니다."
+            + (RoomRelay.OnlyIn(target, host.Store.Get(room.Id)!) is { } more ? $" 이 방에는 없고 그 방에만 켜진 것: {more}." : "")) { RoomSend = true };
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
         // 카드에 답하는 사이 관계 · 단계가 바뀌었으면 거절
