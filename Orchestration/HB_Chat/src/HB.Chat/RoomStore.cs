@@ -174,6 +174,7 @@ public sealed class RoomStore
 
     private readonly Lock _lock = new();
     private readonly string _path;
+    private readonly JsonFile<RoomFile> _file;
     private List<Room> _rooms = [];
 
     public string? LoadError { get; }
@@ -181,15 +182,10 @@ public sealed class RoomStore
     public RoomStore(string path)
     {
         _path = path;
-        try
-        {
-            if (File.Exists(path))
-                _rooms = [.. (JsonSerializer.Deserialize<RoomFile>(File.ReadAllText(path), Json)?.Rooms ?? []).Where(r => r is not null).Select(Clean)];
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException)
-        {
-            LoadError = $"{ex.GetType().Name}: {ex.Message}";
-        }
+        _file = new(path, Json, version: 1);
+        var read = _file.Read(patient: true);
+        LoadError = read.Error;
+        _rooms = [.. (read.Value?.Rooms ?? []).Where(r => r is not null).Select(Clean)];
     }
 
     /// <summary>
@@ -307,7 +303,7 @@ public sealed class RoomStore
         if (LoadError is not null) throw new InvalidOperationException($"방 색인을 읽지 못해 쓰지 않습니다 ({_path}): {LoadError}");
     }
 
-    private void Save() => AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(new RoomFile { Rooms = _rooms }, Json));
+    private void Save() => _file.Write(new RoomFile { Rooms = _rooms });
 
     private sealed class RoomFile
     {

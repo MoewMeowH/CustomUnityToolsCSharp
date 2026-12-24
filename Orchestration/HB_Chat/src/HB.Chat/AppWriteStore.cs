@@ -13,7 +13,7 @@ public sealed class AppWriteStore
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     private readonly Lock _lock = new();
-    private readonly string _path;
+    private readonly JsonFile<WriteFile> _file;
     private readonly Func<string, string?> _whyUnsafe;
     private bool _ask = true;
 
@@ -32,12 +32,14 @@ public sealed class AppWriteStore
     /// <param name="whyUnsafe">폴더를 늘 허용하면 안 되는 까닭 (null이면 됨) — 작업 폴더 목록의 <see cref="WorkspaceStore.WhyUnsafe"/>.</param>
     public AppWriteStore(string path, Func<string, string?> whyUnsafe)
     {
-        _path = path;
+        _file = new(path, Json, version: 1);
         _whyUnsafe = whyUnsafe;
         var warnings = new List<string>();
+        var read = _file.Read(patient: true);
+        LoadError = read.Error;
         try
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<WriteFile>(File.ReadAllText(path), Json) is { } file)
+            if (read.Value is { } file)
             {
                 _ask = file.Ask;
                 // "folders": null도 빈 목록으로 — 손으로 고친 파일 때문에 앱이 켜지지 않게
@@ -51,7 +53,7 @@ public sealed class AppWriteStore
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             LoadError = $"{ex.GetType().Name}: {ex.Message}";
             _ask = true;
@@ -82,7 +84,7 @@ public sealed class AppWriteStore
     {
         lock (_lock)
         {
-            if (LoadError is not null) return $"{Path.GetFileName(_path)}을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             var before = _ask;
             _ask = ask;
             if (TrySave() is { } error)
@@ -151,7 +153,7 @@ public sealed class AppWriteStore
         final = "";
         if (string.IsNullOrWhiteSpace(folder)) return "폴더 경로가 비었습니다.";
         var raw = folder.Trim();
-        if (LoadError is not null) return $"{Path.GetFileName(_path)}을 읽지 못해 쓰지 않습니다: {LoadError}";
+        if (LoadError is not null) return _file.Refusal(LoadError);
         if (_whyUnsafe(raw) is { } why) return why;
         if (WorkspaceStore.FinalFolder(raw) is not { } resolved) return "폴더의 실제 경로를 확인하지 못했습니다.";
         final = resolved;
@@ -165,7 +167,7 @@ public sealed class AppWriteStore
         var raw = folder.Trim();
         lock (_lock)
         {
-            if (LoadError is not null) return $"{Path.GetFileName(_path)}을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             var index = _saved.FindIndex(f => string.Equals(f, raw, StringComparison.OrdinalIgnoreCase));
             if (index < 0) return "목록에 없는 폴더입니다.";
             var savedBefore = _saved.ToList();
@@ -185,18 +187,7 @@ public sealed class AppWriteStore
         return null;
     }
 
-    private string? TrySave()
-    {
-        try
-        {
-            AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(new WriteFile { Ask = _ask, Folders = [.. _saved] }, Json));
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return $"저장하지 못했습니다: {ex.Message}";
-        }
-    }
+    private string? TrySave() => _file.TryWrite(new WriteFile { Ask = _ask, Folders = [.. _saved] });
 
     private sealed class WriteFile
     {
