@@ -45,6 +45,11 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
     /// <summary>이 앱이 띄운 서버인지 (끝낼 때 같이 끝남).</summary>
     public bool Owned { get; private set; }
 
+    private Process? _process;
+
+    /// <summary>이 앱이 띄운 서버가 아직 살아 있는지.</summary>
+    public bool OwnedAlive => Owned && _process is { HasExited: false };
+
     /// <summary>이 시간이 지나도 답이 없으면 "아직 켜는 중"을 알린다 (기다리기는 계속).</summary>
     public static readonly TimeSpan SlowAfter = TimeSpan.FromSeconds(40);
 
@@ -169,6 +174,7 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
                 // 그 사이 다른 우리 서버가 답했을 수 있다 — 띄운 것이 살아 있을 때만 소유
                 await Task.Delay(300, ct);
                 Owned = !process.HasExited;
+                _process = process;
                 return null;
             }
             if (!warned && DateTime.UtcNow > slowAt)

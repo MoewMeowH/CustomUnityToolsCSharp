@@ -900,15 +900,17 @@ public sealed class MainForm : Form
             Hide();
             return;
         }
-        // 이 앱이 띄운 채팅 서버에 도는 턴이 있으면 묻는다 — 끄면 서버와 claude가 같이 끝나 그 턴이 멈춘다. Windows 종료 때는 묻지 않는다.
-        if (e.CloseReason != CloseReason.WindowsShutDown && _chatServer is { Owned: true } && AnyRunning())
+        // 이 앱이 띄운 채팅 서버에 도는 턴 · 백그라운드 작업이 있거나 있는지 모르면 묻는다 — 끄면 서버와 claude가 같이 끝나 멈춘다.
+        // Windows 종료 때 · 서버가 이미 끝났을 때는 묻지 않는다.
+        if (e.CloseReason != CloseReason.WindowsShutDown && _chatServer is { OwnedAlive: true }
+            && RunningWork.ExitQuestion(ReadRunning()) is { } question)
         {
             if (!Visible) BringUp();
             _confirming = true;
             DialogResult answer;
             try
             {
-                answer = MessageBox.Show(this, "실행 중인 턴이 있습니다. 끄면 그 턴이 멈춥니다. 끌까요?", "HB Chat",
+                answer = MessageBox.Show(this, question, "HB Chat",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             }
             finally
@@ -933,16 +935,17 @@ public sealed class MainForm : Form
         base.OnFormClosing(e);
     }
 
-    private bool AnyRunning()
+    /// <summary>끄면 멈출 일. 2초 안에 답이 없거나 오류면 null (모름).</summary>
+    private RunningWork? ReadRunning()
     {
         try
         {
             var task = Task.Run(() => _http.GetStringAsync(new Uri(_chatUrl, "/api/rooms")));
-            return task.Wait(TimeSpan.FromSeconds(2)) && RoomStates.AnyRunning(task.Result);
+            return task.Wait(TimeSpan.FromSeconds(2)) ? RoomStates.Running(task.Result) : null;
         }
         catch (AggregateException)
         {
-            return false;
+            return null;
         }
     }
 

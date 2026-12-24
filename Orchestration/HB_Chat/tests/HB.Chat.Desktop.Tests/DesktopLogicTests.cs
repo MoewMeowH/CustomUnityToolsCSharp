@@ -87,12 +87,23 @@ public sealed class DesktopLogicTests : IDisposable
     }
 
     [Fact]
-    public void AnyRunning_ReadsActivity()
+    public void Running_CountsTurnsAndBackground()
     {
-        Assert.False(RoomStates.AnyRunning("[{\"activity\":\"Idle\"},{\"activity\":\"Idle\"}]"));
-        Assert.True(RoomStates.AnyRunning("[{\"activity\":\"Idle\"},{\"activity\":\"Approval\"}]"));
-        Assert.True(RoomStates.AnyRunning("[{\"activity\":\"Busy\"}]"));
-        Assert.False(RoomStates.AnyRunning("not json")); // 읽지 못하면 끄기를 막지 않음
+        Assert.Equal(new RunningWork(0, 0), RoomStates.Running("[{\"activity\":\"Idle\"},{\"activity\":\"Idle\"}]")); // 칸이 없는 옛 서버는 0
+        Assert.Equal(new RunningWork(2, 0), RoomStates.Running("[{\"activity\":\"Idle\"},{\"activity\":\"Approval\"},{\"activity\":\"Busy\"}]"));
+        Assert.Equal(new RunningWork(0, 3), RoomStates.Running("[{\"activity\":\"Idle\",\"background\":2},{\"activity\":\"Idle\",\"background\":1}]"));
+        Assert.Null(RoomStates.Running("not json"));
+        Assert.Null(RoomStates.Running("{}"));
+    }
+
+    [Fact]
+    public void ExitQuestion_NoneSomeUnknown()
+    {
+        Assert.Null(RunningWork.ExitQuestion(new RunningWork(0, 0)));
+        Assert.Equal("도는 턴 2개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(2, 0)));
+        Assert.Equal("백그라운드 작업 1개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(0, 1)));
+        Assert.Equal("도는 턴 1개 · 백그라운드 작업 3개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(1, 3)));
+        Assert.StartsWith("도는 턴이 있는지 확인하지 못했습니다", RunningWork.ExitQuestion(null));
     }
 
     [Fact]
