@@ -60,6 +60,11 @@ public sealed class ClaudeSessionTests : IDisposable
         throw new TimeoutException($"{typeof(T).Name}가 오지 않았다");
     }
 
+    /// <summary>가짜 claude의 bgfile · fgfile이 기다리는 파일 — 작업 · 턴이 끝나는 때를 시험이 정한다 (시간으로 정하면 PC가 바쁠 때 차례가 바뀐다).</summary>
+    private string Gate(string name) => Path.Combine(_dir, name);
+
+    private void Open(string name) => File.WriteAllText(Gate(name), "");
+
     private async Task<SessionExit> Exit(int seconds = 20) => await _session!.Completion.WaitAsync(TimeSpan.FromSeconds(seconds));
 
     [Fact]
@@ -76,7 +81,7 @@ public sealed class ClaudeSessionTests : IDisposable
     [Fact]
     public async Task Rest_Message_AutoTurn_ThenCloses()
     {
-        var session = await Start("bg 2500 b1");
+        var session = await Start($"bgfile {Gate("b1")} b1");
         var first = await Next<TurnEndedEvent>();
         Assert.Equal((true, "started b1", SessionState.Idle), (first.User, first.Result.Text, first.Next));
         Assert.Equal("b1", Assert.Single((await Next<SessionIdleEvent>()).Tasks).TaskId);
@@ -87,6 +92,7 @@ public sealed class ClaudeSessionTests : IDisposable
         var reply = await Next<TurnEndedEvent>();
         Assert.Equal((true, "hi", SessionState.Idle), (reply.User, reply.Result.Text, reply.Next));
 
+        Open("b1");
         Assert.True((await Next<TurnBeganEvent>()).Auto);
         var auto = await Next<TurnEndedEvent>();
         Assert.Equal((false, "auto b1"), (auto.User, auto.Result.Text));
@@ -124,11 +130,14 @@ public sealed class ClaudeSessionTests : IDisposable
     [Fact]
     public async Task TaskEndsDuringTurn_IsFolded_NoAutoTurn()
     {
-        var session = await Start("bg 1000 b2");
+        var session = await Start($"bgfile {Gate("b2")} b2");
         await Next<SessionIdleEvent>();
-        Assert.Equal(SendStatus.Sent, await session.SendAsync("fg 2500"));
+        Assert.Equal(SendStatus.Sent, await session.SendAsync($"fgfile {Gate("fg")}"));
         await Next<TurnBeganEvent>();
         Assert.Equal(SendStatus.Busy, await session.SendAsync("say queued"));
+        Open("b2");
+        await Next<BackgroundTasksEvent>(e => e.Tasks.Count == 0);
+        Open("fg");
         var fg = await Next<TurnEndedEvent>();
         Assert.Equal((true, "fg done (also ended: b2)"), (fg.User, fg.Result.Text));
         Assert.Equal("done", (await Next<SessionClosingEvent>()).By);
@@ -187,9 +196,10 @@ public sealed class ClaudeSessionTests : IDisposable
     {
         var session = await Start("server s6");
         await Next<SessionIdleEvent>();
-        Assert.Equal(SendStatus.Sent, await session.SendAsync("fg 1500"));
+        Assert.Equal(SendStatus.Sent, await session.SendAsync($"fgfile {Gate("fg")}"));
         await Next<TurnBeganEvent>();
         Assert.True(session.WrapUp());
+        Open("fg");
         var fg = await Next<TurnEndedEvent>(e => e.User);
         Assert.Equal(("fg done", SessionState.Closing), (fg.Result.Text, fg.Next));
         Assert.Equal("wrapup", (await Next<SessionClosingEvent>()).By);
@@ -202,9 +212,10 @@ public sealed class ClaudeSessionTests : IDisposable
     {
         var session = await Start("server s9");
         await Next<SessionIdleEvent>();
-        Assert.Equal(SendStatus.Sent, await session.SendAsync("fg 1500"));
+        Assert.Equal(SendStatus.Sent, await session.SendAsync($"fgfile {Gate("fg")}"));
         await Next<TurnBeganEvent>();
         session.EndAfterTurn("settings");
+        Open("fg");
         var fg = await Next<TurnEndedEvent>(e => e.User);
         Assert.Equal(("fg done", true, SessionState.Closing), (fg.Result.Text, fg.Result.Ok, fg.Next));
         var exit = await Exit();

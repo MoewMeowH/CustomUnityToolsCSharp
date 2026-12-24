@@ -538,14 +538,6 @@ switch ($mode) {
         }
         Finish $d 'WebFetch' 'fetched'
     }
-    'askthenweb' {
-        # downgrade mid-run: a question card first (the test lowers the room to chat while it waits), then web search + web fetch of an allowed site
-        $q = Ask 'req_aw1' '{"subtype":"can_use_tool","tool_name":"AskUserQuestion","display_name":"AskUserQuestion","input":{"questions":[{"question":"go?","header":"go","options":[{"label":"yes"},{"label":"no"}],"multiSelect":false}]},"tool_use_id":"toolu_aw1"}'
-        $s = Ask 'req_aw2' '{"subtype":"can_use_tool","tool_name":"WebSearch","display_name":"WebSearch","input":{"query":"x"},"tool_use_id":"toolu_aw2"}'
-        $f = Ask 'req_aw3' '{"subtype":"can_use_tool","tool_name":"WebFetch","display_name":"WebFetch","input":{"url":"https://example.com/b","prompt":"p"},"tool_use_id":"toolu_aw3"}'
-        $text = 'search=' + $s.behavior + ' fetch=' + $f.behavior
-        Emit ('{"type":"result","subtype":"error_during_execution","is_error":true,"result":' + (ConvertTo-Json $text -Compress) + ',"total_cost_usd":0.001,"permission_denials":[]}')
-    }
     'readout' {
         # Read outside the workspace: the app has no read card - denied without a card, with the reason (user report 2026-10-30)
         $d = Ask 'req_ro' '{"subtype":"can_use_tool","tool_name":"Read","display_name":"Read","input":{"file_path":"C:\\outside\\a.txt"},"tool_use_id":"toolu_ro"}'

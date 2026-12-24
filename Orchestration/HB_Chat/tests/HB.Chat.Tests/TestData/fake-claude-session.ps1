@@ -10,9 +10,11 @@
 # Commands (first word of a user message):
 #   say <text>            answer <text>
 #   bg <ms> <id>          start background task <id> that ends after <ms>
+#   bgfile <file> <id>    start background task <id> that ends once <file> exists (the test decides when, so load cannot change the order)
 #   bgnow <id>            start background task <id> that ends when the next user message arrives
 #   server <id>           start a background task that never ends
 #   fg <ms>               a turn that takes <ms> (foreground command)
+#   fgfile <file>         a turn that ends once <file> exists
 #   ask                   a permission request inside the turn; answer 'allow' -> result 'allowed', else 'denied'
 #   bgask <file> <id>     background task that asks for permission once <file> exists (the test makes it while idle), then ends
 #   die                   exit 3 in the middle of the turn
@@ -37,9 +39,9 @@ function Now { [long]([DateTime]::UtcNow.Ticks / 10000) }
 
 $cost = 0.0
 $model = 'claude-sonnet-5-5'
-$tasks = [ordered]@{}        # id -> @{ End = tick or -1 (never); Ask = file or $null; Asked = bool }
+$tasks = [ordered]@{}        # id -> @{ End = tick or -1 (never); EndFile = file or $null; Ask = file or $null; Asked = bool }
 $queue = New-Object System.Collections.ArrayList   # queued user messages (objects with uuid, text)
-$turn = $null                # running turn: @{ End = tick; Text = answer; Folded = list }
+$turn = $null                # running turn: @{ End = tick; EndFile = file or $null; Text = answer; Folded = list }
 $asks = @{}                  # request id -> $true while waiting for a control_response
 $answers = @{}               # request id -> response object
 $eof = $false
@@ -90,6 +92,11 @@ function StartUserTurn {
             Emit ('{"type":"system","subtype":"task_started","task_id":' + (J $words[2]) + ',"description":"bg","is_backgrounded":true,"task_type":"local_bash"}')
             $script:turn.Text = 'started ' + $words[2]
         }
+        'bgfile' {
+            $tasks[$words[2]] = @{ End = -1; EndFile = $words[1]; Ask = $null; Asked = $false }
+            TaskList
+            $script:turn.Text = 'started ' + $words[2]
+        }
         'bgnow' {
             # ends exactly when the next user message arrives (the notification and the message race; the automatic turn goes first)
             $tasks[$words[1]] = @{ End = -2; Ask = $null; Asked = $false }
@@ -107,6 +114,7 @@ function StartUserTurn {
             $script:turn.Text = 'agent ' + $words[2]
         }
         'fg' { $script:turn.End = (Now) + [int]$words[1]; $script:turn.Text = 'fg done' }
+        'fgfile' { $script:turn.End = [long]::MaxValue; $script:turn.EndFile = $words[1]; $script:turn.Text = 'fg done' }
         'ask' {
             $asks['req_t'] = $true
             Emit '{"type":"control_request","request_id":"req_t","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git status"},"tool_use_id":"toolu_t"}}'
@@ -209,6 +217,7 @@ while ($true) {
             if ($null -ne $turn) { [void]$turn.Folded.Add($k) } else { [void]$autoPending.Add($k) }
             continue
         }
+        if ($null -ne $t.EndFile -and (Test-Path -LiteralPath $t.EndFile)) { $t.End = 0 }
         if ($t.End -ge 0 -and $now -ge $t.End) {
             EndTask $k 'completed'
             if ($null -ne $turn) { [void]$turn.Folded.Add($k) } else { [void]$autoPending.Add($k) }
@@ -223,6 +232,7 @@ while ($true) {
             $turn.Wait = $null
             $turn.End = $now
         }
+        if ($null -ne $turn.EndFile -and (Test-Path -LiteralPath $turn.EndFile)) { $turn.End = $now }
         if ($now -ge $turn.End) {
             $text = $turn.Text
             if ($turn.Folded.Count -gt 0) { $text += ' (also ended: ' + ($turn.Folded -join ',') + ')' }
