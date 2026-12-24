@@ -5,6 +5,9 @@
 .room { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--radius-sm); color: inherit; text-decoration: none; }
 .room:hover { background: var(--bg-hover); }
 .room.on { background: var(--bg-elevated); box-shadow: inset 2px 0 0 var(--accent); }
+/* 옅은 색을 그림으로 겹쳐, 보고 있는 방 · 마우스를 올린 방의 바탕이 비쳐 보이게 */
+.room.runs { background-image: linear-gradient(var(--sage-soft), var(--sage-soft)); }
+.room.waits { background-image: linear-gradient(var(--ochre-soft), var(--ochre-soft)); }
 .av { position: relative; width: 32px; height: 32px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--bg-elevated); color: var(--text-secondary); font-weight: 700; }
 .av img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
 .dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg-sidebar); }
@@ -13,7 +16,8 @@
 .r-top { display: flex; align-items: center; gap: 6px; }
 .r-name { flex: 1; min-width: 0; font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-sub { display: block; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.r-state { color: var(--text-secondary); font-weight: 600; } .r-state.warn { color: var(--ochre); }
+.r-state { color: var(--text-secondary); font-weight: 600; } .r-state:is(.run, .warn) { padding: 0 6px; border-radius: var(--radius-pill); color: var(--bg-canvas); font-size: 10.5px; font-weight: 700; }
+.r-state.run { background: var(--sage); } .r-state.warn { background: var(--ochre); }
 .r-badge, .badge { flex: none; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: var(--radius-pill); }
 .r-badge { background: var(--ochre-soft); color: var(--ochre); }
 .badge { background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border); }
@@ -37,7 +41,7 @@
 .ws + .ws { margin-top: 6px; }
 .ws-head { width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font-size: 11.5px; font-weight: 700; text-align: left; cursor: pointer; }
 .ws-head:hover { background: var(--bg-hover); }
-.warn-text { color: var(--ochre); }
+.warn-text { color: var(--ochre); } .run-text { color: var(--sage); } .ws-head :is(.warn-text, .run-text) { flex: none; }
 .r-time { flex: none; font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .r-line { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-line.warn-text { color: var(--ochre); }

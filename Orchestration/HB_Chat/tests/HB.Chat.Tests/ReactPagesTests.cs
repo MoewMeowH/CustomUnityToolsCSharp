@@ -194,6 +194,45 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     }
 
     [ReactFact]
+    public async Task List_MarksRunningAndWaitingRooms()
+    {
+        var hub = app.Services.GetRequiredService<RoomHub>();
+        Room Make(string title, string ws = "ws") => app.Store.Create(ws, PermissionLevel.Command, "opus", title);
+        var idle = Make("쉬는 방");
+        var run = Make("도는 방");
+        var runOn = Make("보고 있는 도는 방");
+        var wait = Make("기다리는 방");
+        var other = Make("다른 폴더의 방", "ToolWithCS");
+        await using var page = await OpenAsync("/v2/room/" + runOn.Id);
+        string Row(Room r) => $"document.querySelector('[data-room=\"{r.Id}\"]')";
+        try
+        {
+            hub.Send(run.Id, "sleep");
+            hub.Send(runOn.Id, "sleep");
+            hub.Send(wait.Id, "approve please");
+            await page.WaitForAsync($"{Row(run)}?.matches('.runs') && {Row(runOn)}?.matches('.runs.on') && {Row(wait)}?.matches('.waits')", "표시", ChatPage.TurnWait);
+            Assert.Equal("실행 중", await page.EvalAsync<string>($"{Row(run)}.querySelector('.r-state.run').textContent"));
+            Assert.Equal("승인 기다림", await page.EvalAsync<string>($"{Row(wait)}.querySelector('.r-state.warn').textContent"));
+            Assert.False(await page.EvalAsync<bool>($"{Row(idle)}.matches('.runs, .waits') || !!{Row(idle)}.querySelector('.r-state')"));
+            foreach (var theme in new[] { "dark", "light" })
+            {
+                await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
+                // 색은 겹쳐 그리므로 보고 있는 방의 바탕 · 왼쪽 띠가 남는다
+                Assert.True(await page.EvalAsync<bool>($"(() => {{ const s = e => getComputedStyle(e), a = s({Row(run)}), b = s({Row(runOn)}), w = s({Row(wait)}), i = s({Row(idle)}); return i.backgroundImage === 'none' && a.backgroundImage !== 'none' && a.backgroundImage === b.backgroundImage && w.backgroundImage !== a.backgroundImage && b.backgroundColor !== a.backgroundColor && b.boxShadow.includes('inset') && a.boxShadow === 'none'; }})()"), theme);
+                if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, $"rooms-{theme}.png"));
+            }
+            var waiting = await page.EvalAsync<int>("document.querySelectorAll('[data-ws=ws] .waits').length"); // 앞 시험이 남긴 방이 있을 수 있다
+            const string Head = "document.querySelector('[data-ws=ws] .ws-head').textContent";
+            await page.WaitForAsync($"{Head}.includes('답 기다림 {waiting}') && {Head}.includes('실행 중 2')", "폴더 제목");
+            await ClickAsync(page, "[data-ws=ws] .ws-head");
+            await page.WaitForAsync($"!{Row(run)} && {Head}.includes('답 기다림 {waiting}') && {Head}.includes('실행 중 2')", "접어도 보임");
+            Assert.DoesNotContain("실행 중", await page.EvalAsync<string>("document.querySelector('[data-ws=toolwithcs] .ws-head').textContent"));
+            Assert.True(await page.EvalAsync<bool>("(() => { const h = document.querySelector('[data-ws=ws] .ws-head'); return h.scrollWidth <= h.clientWidth; })()"));
+        }
+        finally { foreach (var r in new[] { run, runOn, wait }) hub.Stop(r.Id); foreach (var r in new[] { idle, run, runOn, wait, other }) app.Store.Update(r.Id, x => x with { DeletedAt = DateTimeOffset.Now }); }
+    }
+
+    [ReactFact]
     public async Task List_ShowsLoadingThenRooms_WithoutWaitingForTimer()
     {
         app.Room("바로 보이는 방");
