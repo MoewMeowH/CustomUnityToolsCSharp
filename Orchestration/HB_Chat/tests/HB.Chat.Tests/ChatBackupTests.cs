@@ -64,6 +64,7 @@ public sealed class ChatBackupTests : IDisposable
         Assert.Contains(Path.GetFullPath(options.DataFolder), text);
         Assert.Contains(Path.GetFullPath(options.ProjectsRoot), text);
         Assert.Contains("Codex 방의 스레드", text); // 빠지는 것도 밝힌다
+        Assert.Contains("백업 뒤에 만든 방", text); // 복원하면 그 방의 파일이 저절로 지워진다
         Assert.Equal(new FileInfo(Path.Combine(_dir, "data", "rooms.json")).LastWriteTime, zip.GetEntry("data/rooms.json")!.LastWriteTime.DateTime, TimeSpan.FromSeconds(2));
     }
 

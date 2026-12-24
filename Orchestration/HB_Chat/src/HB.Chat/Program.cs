@@ -79,6 +79,7 @@ builder.Services.AddSingleton(sp => new WorktreeStateStore(sp.GetRequiredService
 builder.Services.AddSingleton(sp => new WorktreeOverlay(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 builder.Services.AddSingleton(_ => new WorktreeGit());
 builder.Services.AddSingleton<WorktreeService>();
+builder.Services.AddSingleton<RoomRemover>();
 builder.Services.AddHostedService<WorktreeCleanupWorker>();
 // 지시 상용구 (입력칸 ';' 목록, 설정 화면에서 고침)
 builder.Services.AddSingleton(sp => new Snippets(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
@@ -218,18 +219,9 @@ void PurgeTrash()
 {
     try
     {
-        var removed = Trash.Purge(app.Services.GetRequiredService<RoomStore>(),
-            app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, DateTimeOffset.Now,
-            app.Services.GetRequiredService<WorktreeService>()); // 마지막 방이 지워진 워크트리는 정리 대기로 (정리는 백그라운드)
-        // 지운 방의 터미널 목록(끝난 것의 버퍼 포함)도 버린다
-        foreach (var id in removed)
-        {
-            app.Services.GetRequiredService<Terminals>().Forget(id);
-            app.Services.GetRequiredService<AgentBrowser>().Close(id, "방 삭제");
-            app.Services.GetRequiredService<RoomEdits>().Forget(id);
-        }
+        var removed = app.Services.GetRequiredService<RoomRemover>().Purge(DateTimeOffset.Now);
         if (removed.Count > 0)
-            app.Logger.LogWarning("휴지통에서 30일 지난 방 {Count}개를 지웠습니다 (방 색인 · 첨부, 세션 기록은 남김): {Ids}", removed.Count, string.Join(", ", removed));
+            app.Logger.LogWarning("휴지통에서 30일 지난 방 {Count}개를 지웠습니다 (방 색인 · 딸린 파일, 세션 기록은 남김): {Ids}", removed.Count, string.Join(", ", removed));
     }
     catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
     {
@@ -238,19 +230,16 @@ void PurgeTrash()
 }
 
 // 보내지 않은 첨부 (하루 넘고 기록에 안 나온 것) — 휴지통 정리와 같은 때, 뒤에서.
-// 세션 기록 폴더가 없으면(설정이 바뀜 등) 하지 않고, 예상 밖 예외도 로그로만 — 시작 · 타이머가 죽지 않게
+// 예상 밖 예외도 로그로만 — 시작 · 타이머가 죽지 않게
 void CleanAttachments()
 {
     try
     {
         var o = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value;
         if (!Directory.Exists(o.ProjectsRoot))
-        {
-            app.Logger.LogWarning("세션 기록 폴더가 없어 보내지 않은 첨부 정리를 건너뜁니다: {Root}", o.ProjectsRoot);
-            return;
-        }
-        var cleaned = Attachments.CleanUnsent(o.DataFolder, app.Services.GetRequiredService<RoomStore>().All(),
-            app.Services.GetRequiredService<ChatTranscripts>().Find, DateTimeOffset.Now, app.Services.GetRequiredService<RoomHub>().IsBusy);
+            app.Logger.LogWarning("세션 기록 폴더가 없어 Claude 방의 보내지 않은 첨부 정리를 건너뜁니다: {Root}", o.ProjectsRoot);
+        var cleaned = Attachments.CleanUnsent(o, app.Services.GetRequiredService<RoomStore>(),
+            app.Services.GetRequiredService<ChatTranscripts>().RecordPath, DateTimeOffset.Now, app.Services.GetRequiredService<RoomHub>().IsBusy);
         if (cleaned > 0) app.Logger.LogInformation("보내지 않은 첨부 {Count}개를 지웠습니다 (하루 넘고 대화 기록에 없는 파일)", cleaned);
     }
     catch (Exception ex)
@@ -258,12 +247,33 @@ void CleanAttachments()
         app.Logger.LogWarning("보내지 않은 첨부를 정리하지 못했습니다: {Error}", ex.Message);
     }
 }
+
+// 방 목록에 없는 방의 파일 · 쓰다 만 임시 파일 (휴지통 지우기가 실패했거나 앱이 죽어 남은 것)
+void SweepOrphans()
+{
+    try
+    {
+        var swept = RoomFiles.Sweep(app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, app.Services.GetRequiredService<RoomStore>(), DateTimeOffset.Now);
+        if (swept > 0) app.Logger.LogWarning("주인 없는 파일 · 폴더 {Count}개를 지웠습니다 (방 목록에 없고 하루 넘은 것)", swept);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning("주인 없는 파일을 정리하지 못했습니다: {Error}", ex.Message);
+    }
+}
 PurgeTrash();
-_ = Task.Run(CleanAttachments);
+if (RoomFiles.SweepServerConfigs(app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, DateTimeOffset.Now) is > 0 and var configs)
+    app.Logger.LogWarning("30일 넘은 MCP 설정 파일 {Count}개를 지웠습니다 (필요하면 다음 실행이 다시 만듭니다)", configs);
+_ = Task.Run(() =>
+{
+    CleanAttachments();
+    SweepOrphans();
+});
 using var purgeTimer = new Timer(_ =>
 {
     PurgeTrash();
     CleanAttachments();
+    SweepOrphans();
 }, null, TimeSpan.FromDays(1), TimeSpan.FromDays(1));
 
 app.UseSameOriginGuard();

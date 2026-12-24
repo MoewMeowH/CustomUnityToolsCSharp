@@ -33,7 +33,8 @@ public sealed class HouseModel(RoomStore store, HousePetCatalog pets, ProfileVie
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (key is null || !CharactersOf(room).Any(c => c.Key == key)) return BadRequest("없는 캐릭터입니다.");
         if (pets.SheetPath(pet) is null) return BadRequest("없는 펫입니다.");
-        store.Update(id, r => r with { HousePets = new Dictionary<string, string>(r.HousePets ?? new Dictionary<string, string>()) { [key] = pet! } });
+        try { store.Update(id, r => r with { HousePets = new Dictionary<string, string>(r.HousePets ?? new Dictionary<string, string>()) { [key] = pet! } }); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return BadRequest($"캐릭터를 저장하지 못했습니다: {ex.Message}"); }
         return new JsonResult(new { ok = true });
     }
 

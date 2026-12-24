@@ -101,15 +101,13 @@ public sealed class DiffCommentsTests : IDisposable
     }
 
     [Fact]
-    public void Store_CapsPerRoom_AndDeleteRemovesFile()
+    public void Store_CapsPerRoom()
     {
         var store = new DiffComments(() => _dir);
         var text = "+a";
         var token = DiffLines.Token(text);
         for (var i = 0; i < DiffComments.MaxPerRoom; i++) Assert.Null(store.Add(Room, "n.txt", text, true, token, 0, "c" + i).Error);
         Assert.Contains("찼습니다", store.Add(Room, "n.txt", text, true, token, 0, "넘침").Error);
-        store.Delete(Room);
-        Assert.Empty(store.All(Room));
     }
 
     /// <summary>파일을 읽지 못하면 더하기 · 지우기가 덮어쓰지 않는다, 빈 · 깨진 항목은 뺀다, 종류는 이름으로 저장.</summary>

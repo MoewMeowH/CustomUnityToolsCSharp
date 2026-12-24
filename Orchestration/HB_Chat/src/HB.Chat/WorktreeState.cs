@@ -21,24 +21,21 @@ public sealed class WorktreeStateStore
 
     private readonly Lock _lock = new();
     private readonly string _path;
-    private StateFile _state = new();
+    private readonly JsonFile<StateFile> _file;
+    private StateFile _state;
 
     public string? LoadError { get; }
 
     public WorktreeStateStore(string dataFolder)
     {
         _path = Path.Combine(dataFolder, "worktrees", "state.json");
-        try
-        {
-            if (File.Exists(_path)) _state = JsonSerializer.Deserialize<StateFile>(File.ReadAllText(_path), Json) ?? new();
-            _state.Creates ??= [];
-            _state.Deletes ??= [];
-            _state.Notices ??= [];
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException)
-        {
-            LoadError = $"{ex.GetType().Name}: {ex.Message}";
-        }
+        _file = new(_path, Json, version: 1);
+        var read = _file.Read(patient: true);
+        LoadError = read.Error;
+        _state = read.Value ?? new();
+        _state.Creates ??= [];
+        _state.Deletes ??= [];
+        _state.Notices ??= [];
     }
 
     public IReadOnlyList<PendingCreate> Creates() { lock (_lock) return [.. _state.Creates]; }
@@ -79,8 +76,7 @@ public sealed class WorktreeStateStore
             change(_state);
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-                AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(_state, Json));
+                _file.Write(_state);
             }
             catch
             {

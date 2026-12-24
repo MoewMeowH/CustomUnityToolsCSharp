@@ -487,7 +487,7 @@ public sealed partial class AgentBrowser(Func<string> dataFolder, Func<string?>?
                 p.WaitForExit(2000); // 같은 프로필로 곧바로 다시 띄우면 옛 Chrome에 넘겨질 수 있다
             }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException) { } // 트리 일부를 못 끝내면 AggregateException
         p.Dispose();
     }
 

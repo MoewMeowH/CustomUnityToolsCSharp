@@ -609,7 +609,11 @@ public sealed class SettingsModel(
     /// <summary>방 줄 (휴지통 밖, 최근 순): 방 · 보이는 제목.</summary>
     public IReadOnlyList<(Room Room, string Title)> Rooms { get; private set; } = [];
 
-    public void OnGet() => Fill();
+    public void OnGet()
+    {
+        if (codexSettings.LoadError is { } codex) Error ??= $"Codex 설정을 읽지 못해 켠 작업 폴더가 없는 것으로 봅니다: {codex}";
+        Fill();
+    }
 
     public IActionResult OnPostAddWorkspace(string? name, string? path, bool confirm)
     {

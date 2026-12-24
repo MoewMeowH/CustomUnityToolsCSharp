@@ -49,6 +49,8 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | 경로 | 내용 |
 |---|---|
 | `rooms.json` · `profiles.json` · `workspaces.json` | 방 목록 · 프로필 · 작업 폴더 |
+| `rooms.json.prev` | 방 목록의 바로 앞 저장본. `rooms.json`이 깨지거나 없으면 켤 때 이것으로 되살림 |
+| `rooms.json.broken-<시각>` | 되살릴 때 옮겨 둔 깨진 방 목록. 이 파일이 있는 동안은 주인 없는 파일을 자동으로 지우지 않음 (확인한 뒤 치우고 다시 켬) |
 | `attachments/` | 방별 첨부 |
 | `approvals.jsonl` | 승인 기록 |
 | `browser/` · `browser-shots/` | 지휘자 브라우저 프로필 · 스크린샷 |

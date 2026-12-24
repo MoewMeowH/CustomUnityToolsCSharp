@@ -64,6 +64,34 @@ public sealed class ChangesTests : IDisposable
     }
 
     [Fact]
+    public void RoomEdits_BrokenFile_IsMovedAside_ThenStartsNew()
+    {
+        var file = Path.Combine(_dir, "room-edits", RoomA + ".json");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "[{ broken");
+        var edits = new RoomEdits(() => _dir);
+        edits.Add(RoomA, @"C:\W\a.cs", "Edit");
+        Assert.Equal("[{ broken", File.ReadAllText(file + ".broken"));
+        Assert.Single(new RoomEdits(() => _dir).For(RoomA));
+    }
+
+    [Fact]
+    public void RoomEdits_LockedFile_IsNotOverwritten_AndReadAgainLater()
+    {
+        new RoomEdits(() => _dir).Add(RoomA, @"C:\W\a.cs", "Edit");
+        var edits = new RoomEdits(() => _dir);
+        using (new FileStream(Path.Combine(_dir, "room-edits", RoomA + ".json"), FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            Assert.Empty(edits.For(RoomA));
+            Assert.Empty(edits.ByPath([RoomA]));
+            edits.Add(RoomA, @"C:\W\b.cs", "Edit"); // 지난 기록을 모르므로 버린다
+        }
+        Assert.Equal([@"C:\W\a.cs"], edits.For(RoomA).Select(e => e.Path));
+        edits.Add(RoomA, @"C:\W\c.cs", "Edit");
+        Assert.Equal(2, new RoomEdits(() => _dir).For(RoomA).Count);
+    }
+
+    [Fact]
     public void RoomEdits_KeepsLatest()
     {
         var edits = new RoomEdits(() => _dir);

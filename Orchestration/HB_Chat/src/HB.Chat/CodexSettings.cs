@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -54,21 +53,37 @@ public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>
 
     private static string Normal(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    /// <summary>저장된 (이름, 경로) — 경로가 없는 옛 항목은 null.</summary>
-    private IReadOnlyList<(string Name, string? Path)> Entries()
+    /// <summary>파일이 있는데 못 읽은 까닭 — 그동안은 켠 작업 폴더가 없는 것으로 보고 저장을 거절한다.</summary>
+    public string? LoadError
     {
+        get
+        {
+            Entries(out var error);
+            return error;
+        }
+    }
+
+    private IReadOnlyList<(string Name, string? Path)> Entries() => Entries(out _);
+
+    /// <summary>저장된 (이름, 경로) — 경로가 없는 옛 항목은 null. 못 읽으면 빈 목록과 까닭.</summary>
+    private IReadOnlyList<(string Name, string? Path)> Entries(out string? error)
+    {
+        error = null;
         try
         {
             lock (_gate)
             {
-                var path = FilePath();
-                if (!File.Exists(path)) return [];
-                return [.. (JsonNode.Parse(File.ReadAllText(path))?["workspaces"]?.AsArray() ?? [])
+                if (AtomicFile.ReadAllText(FilePath()) is not { } text) return [];
+                return [.. (JsonNode.Parse(text)?["workspaces"]?.AsArray() ?? [])
                     .Select(n => n is JsonObject o ? ((string?)o["name"], (string?)o["path"]) : ((string?)n, null))
                     .Where(e => e.Item1 is { Length: > 0 }).Select(e => (e.Item1!, e.Item2))];
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            error = $"{FilePath()} — {ex.Message}";
+            return [];
+        }
     }
 
     /// <summary>지금 켜져 있는 작업 폴더 이름 (경로가 바뀐 항목은 빠짐).</summary>
@@ -84,18 +99,15 @@ public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
-    /// <summary>켤 작업 폴더 저장 — 지금 경로를 함께 적는다.</summary>
+    /// <summary>켤 작업 폴더 저장 — 지금 경로를 함께 적는다. 있는 파일을 못 읽었으면 덮지 않고 IOException.</summary>
     public void Save(IEnumerable<string> workspaces)
     {
         var items = workspaces.Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(w => (JsonNode)new JsonObject { ["name"] = w, ["path"] = pathOf?.Invoke(w) }).ToArray();
         lock (_gate)
         {
-            var path = FilePath();
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, new JsonObject { ["workspaces"] = new JsonArray(items) }.ToJsonString(), new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
+            if (LoadError is { } error) throw new IOException($"있는 파일을 읽지 못해 덮어쓰지 않습니다. 고치거나 다른 곳으로 옮긴 뒤 다시 저장하세요: {error}");
+            AtomicFile.WriteAllText(FilePath(), new JsonObject { ["workspaces"] = new JsonArray(items) }.ToJsonString());
         }
     }
 }
