@@ -930,8 +930,8 @@ public sealed class RoomHubTests : IDisposable
         Assert.False(end.Ok);
         Assert.Contains("말이 너무 깁니다", end.Text);
         Assert.Empty(_specs); // claude를 띄우지 않았다
-        Assert.True(System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(new string('가', 30_000))) < ClaudeRunner.MaxStdinLineBytes); // 한글 그대로 — 약 90KB
-        Assert.Contains("가", ClaudeRunner.UserLine("가"));
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(new string('가', 30_000), "u")) < ClaudeRunner.MaxStdinLineBytes); // 한글 그대로 — 약 90KB
+        Assert.Contains("가", ClaudeRunner.UserLine("가", "u"));
     }
 
     [Fact]

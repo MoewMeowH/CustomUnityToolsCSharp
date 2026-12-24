@@ -196,6 +196,7 @@ public static class CliSelfTest
             var webAsked = false; string? webOther = null;
             var ourDenials = 0;
             var deltas = 0;
+            ResultEvent? result = null;
             string Deny(string why)
             {
                 ourDenials++;
@@ -237,13 +238,27 @@ public static class CliSelfTest
             {
                 if (ev is InitEvent init) version = CliVersions.Clean(init.Version);
                 else if (ev is DeltaEvent) deltas++;
+                else if (ev is TurnEndedEvent { User: true } ended) result = ended.Result;
             }
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(Timeout);
-            RunResult result;
-            try { result = await ClaudeRunner.RunAsync(process(spec, workspace), Prompt(nonce), OnEvent, Decide, cts.Token); }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+            string? failed;
+            try
+            {
+                // 한 턴 뒤 닫는다 — 쉬지 않고 result에서
+                (var session, failed) = await ClaudeSession.StartAsync(ClaudeSession.WithReplay(process(spec, workspace)), Prompt(nonce), OnEvent, Decide,
+                    new() { IdleGrace = TimeSpan.Zero });
+                if (session is not null)
+                {
+                    session.EndAfterTurn("done");
+                    SessionExit exit;
+                    using (cts.Token.Register(() => session.Stop())) exit = await session.Completion;
+                    failed = result is null ? exit.Error ?? $"결과 없이 끝났습니다 (종료 코드 {exit.ExitCode})."
+                        : result.Ok ? null : $"실행 오류 ({result.Subtype}): {result.Text}";
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 return new CliVersions.TestResult(DateTimeOffset.Now, version, false, [], $"실행하지 못했습니다: {ex.Message}");
             }
@@ -257,14 +272,14 @@ public static class CliSelfTest
             // CLI가 센 거절이 우리가 거절한 수보다 많으면 허용 답 하나가 거절로 처리된 것 — 남은 허용 답은 질문 쪽
             var (ask, askDetail) = askShape is { } qShape ? (Failed, qShape)
                 : !askAnswered ? (Missing, "질문 요청이 오지 않음")
-                : result.Denials > ourDenials && bash == Passed ? (Failed, "허용 답이 CLI에서 거절로 처리됨")
+                : result?.Denials > ourDenials && bash == Passed ? (Failed, "허용 답이 CLI에서 거절로 처리됨")
                 : (Passed, (string?)null);
             // 웹 가져오기가 오지 않으면 CLI가 묻지 않고 가져왔거나(목록이 바뀜) 모델이 부르지 않음 — 둘 다 "안 옴"
             var (web, webDetail) = webAsked ? (Passed, (string?)null)
                 : (Missing, webOther is { } wo ? $"모델이 다른 주소를 부름: {wo}"
                     : "웹 가져오기 요청이 오지 않음 — CLI가 묻지 않고 가져왔거나(내장 문서 사이트 목록이 바뀜 · 사용자 WebFetch 허용 규칙일 수 있음) 모델이 부르지 않음");
-            var stream = result.Ok && deltas > 0 ? Passed : result.Ok ? Missing : Failed;
-            var streamDetail = result.Ok ? deltas == 0 ? "글 조각(stream_event)이 오지 않음" : null : result.Error ?? "결과가 성공이 아님";
+            var stream = failed is not null ? Failed : deltas > 0 ? Passed : Missing;
+            var streamDetail = failed ?? (deltas == 0 ? "글 조각(stream_event)이 오지 않음" : null);
             IReadOnlyList<CliVersions.TestStep> steps =
             [
                 new(BashStep, bash, bashDetail),
@@ -273,8 +288,8 @@ public static class CliSelfTest
                 new(StreamStep, stream, streamDetail),
             ];
             // 실행 오류(claude를 못 찾음 등)는 맨 위에 — init이 없다는 말에 묻히지 않게 (C5)
-            var error = result.Cancelled ? "시간 안에 끝나지 않았습니다."
-                : version is null ? result.Error ?? "init에서 CLI 판을 읽지 못했습니다."
+            var error = cts.IsCancellationRequested ? "시간 안에 끝나지 않았습니다."
+                : version is null ? failed ?? "init에서 CLI 판을 읽지 못했습니다."
                 : null;
             return new CliVersions.TestResult(DateTimeOffset.Now, version, error is null && steps.All(s => s.State == Passed), steps, error);
         }

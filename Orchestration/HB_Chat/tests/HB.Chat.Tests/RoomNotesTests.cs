@@ -80,11 +80,11 @@ public sealed class RoomNotesTests : IDisposable
     [InlineData("cap", 0, "지휘자가 이어 답하던 중 기다림 상한이 지나 정리했습니다")]
     [InlineData("stop", 0, "지휘자가 이어 답하던 중 멈췄습니다")]
     public void BackgroundNote_Texts(string by, int left, string text) =>
-        Assert.Equal(text, RoomHub.BackgroundNote(new RunResult(true, false, null, null, null, null, 0, 0, null) { BackgroundClosedBy = by, BackgroundLeft = left }));
+        Assert.Equal(text, RoomHub.BackgroundNote(by, left));
 
     [Fact]
     public void BackgroundNote_NoneWhenNotClosed() =>
-        Assert.Null(RoomHub.BackgroundNote(new RunResult(true, false, null, null, null, null, 0, 0, null)));
+        Assert.Null(RoomHub.BackgroundNote(null, 0));
 
     [Fact]
     public void Export_IncludesNotesInPlace()

@@ -1570,15 +1570,15 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     /// 정리 표시 글 (방 기록 줄). 정리하지 않았으면 null. 남은 작업이 0개면 작업이 다 끝나고 지휘자가 이어 답하던 중이다.
     /// "stop"은 중지 · 끼어들기 둘 다라 "멈춰"로.
     /// </summary>
-    public static string? BackgroundNote(RunResult r) => (r.BackgroundClosedBy, r.BackgroundLeft > 0) switch
+    public static string? BackgroundNote(string? closedBy, int left) => (closedBy, left > 0) switch
     {
-        ("wrapup", true) => $"백그라운드 작업 {r.BackgroundLeft}개를 '지금 끝내기'로 정리했습니다",
+        ("wrapup", true) => $"백그라운드 작업 {left}개를 '지금 끝내기'로 정리했습니다",
         ("wrapup", false) => "지휘자가 이어 답하던 중 '지금 끝내기'로 정리했습니다",
-        ("cap", true) => $"기다림 상한이 지나 백그라운드 작업 {r.BackgroundLeft}개를 정리했습니다",
+        ("cap", true) => $"기다림 상한이 지나 백그라운드 작업 {left}개를 정리했습니다",
         ("cap", false) => "지휘자가 이어 답하던 중 기다림 상한이 지나 정리했습니다",
-        ("stop", true) => $"기다리는 중 멈춰 백그라운드 작업 {r.BackgroundLeft}개를 정리했습니다",
+        ("stop", true) => $"기다리는 중 멈춰 백그라운드 작업 {left}개를 정리했습니다",
         ("stop", false) => "지휘자가 이어 답하던 중 멈췄습니다",
-        ("settings", true) => $"방 설정이 바뀌어 백그라운드 작업 {r.BackgroundLeft}개를 정리했습니다",
+        ("settings", true) => $"방 설정이 바뀌어 백그라운드 작업 {left}개를 정리했습니다",
         _ => null,
     };
 

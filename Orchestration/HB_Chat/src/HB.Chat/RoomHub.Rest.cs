@@ -265,10 +265,6 @@ public sealed partial class RoomHub
     /// <summary>쉬는 실행이 자동 턴으로 응답 중이라 말을 못 보냈을 때 다시 해 보는 간격.</summary>
     private static readonly TimeSpan BusyRetry = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>쉬는 실행에 반드시 붙는 되돌림 인자 — 시험용 실행기(ProcessFactory)가 만든 인자에도.</summary>
-    private static ProcessSpec WithReplay(ProcessSpec spec) =>
-        spec.Args.Contains(ClaudeSession.ReplayFlag, StringComparer.Ordinal) ? spec : spec with { Args = [.. spec.Args, ClaudeSession.ReplayFlag] };
-
     /// <summary>
     /// 쉬는 실행의 줄 하나: 턴 경계(자동 턴 시작 · 턴 끝)와 작업 목록은 여기서, 나머지는 실행을 띄울 때 만든 화면 처리(view)로.
     /// 읽기 고리 한 곳에서 차례로 온다 (닫기 알림만 다른 스레드).
@@ -428,7 +424,7 @@ public sealed partial class RoomHub
         var run = new RoomRun(key, generation, room.Model, room.Effort, plan, askRunMode, setup);
         var wait = new TurnWait(auto: false);
         run.Wait = wait;
-        var (proc, error) = await ClaudeSession.StartAsync(WithReplay(process), prompt, ev => OnRunEvent(roomId, live, run, ev, view), decide, SessionTimings);
+        var (proc, error) = await ClaudeSession.StartAsync(ClaudeSession.WithReplay(process), prompt, ev => OnRunEvent(roomId, live, run, ev, view), decide, SessionTimings);
         if (proc is null) return new RunResult(false, false, error, null, null, null, 0, 0, null);
         run.Proc = proc;
         started(run);
@@ -595,7 +591,7 @@ public sealed partial class RoomHub
         run.Resources?.Release();
         // 작업이 남은 채 정리했으면 방 기록 줄 ("지금 끝내기" · 상한 · 멈춤 · 설정 바뀜) — 화면이 작업 줄이 지워진 알림을 받기 전에 남긴다
         if (exit.Left > 0 && exit.ClosedBy is "wrapup" or "cap" or "stop" or "settings"
-            && BackgroundNote(new RunResult(true, false, null, null, null, null, 0, 0, null) { BackgroundClosedBy = exit.ClosedBy, BackgroundLeft = exit.Left }) is { } note)
+            && BackgroundNote(exit.ClosedBy, exit.Left) is { } note)
             Log?.Note(roomId, RoomNotes.BackgroundTool, note);
         TurnWait? wait;
         lock (live.Gate)

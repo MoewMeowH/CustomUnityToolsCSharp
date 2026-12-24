@@ -163,8 +163,12 @@ public sealed class ClaudeSession
         return (session, null);
     }
 
-    /// <summary>사용자 말 되돌림 인자 — 쉬는 실행에 반드시 (RoomHub가 띄울 때 붙인다 — <c>WithReplay</c>).</summary>
+    /// <summary>사용자 말 되돌림 인자 — 반드시 있어야 한다 (띄우는 쪽이 <see cref="WithReplay"/>로 붙인다).</summary>
     public const string ReplayFlag = "--replay-user-messages";
+
+    /// <summary>되돌림 인자를 붙인다 — 시험용 실행기(ProcessFactory)가 만든 인자에도.</summary>
+    internal static ProcessSpec WithReplay(ProcessSpec spec) =>
+        spec.Args.Contains(ReplayFlag, StringComparer.Ordinal) ? spec : spec with { Args = [.. spec.Args, ReplayFlag] };
 
     /// <summary>
     /// 쉬는 중이면 말을 보낸다. 응답 중이면 <see cref="SendStatus.Busy"/>(앱 대기열에 두고 다음 쉼에), 닫는 중 · 끝났으면 <see cref="SendStatus.Closed"/>(새 프로세스로).

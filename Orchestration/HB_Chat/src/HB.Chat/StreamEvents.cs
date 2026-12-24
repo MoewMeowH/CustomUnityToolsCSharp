@@ -47,12 +47,6 @@ public sealed record TaskEvent(string Phase, string TaskId, string? Agent, strin
     public const string BashKind = "local_bash";
 }
 
-/// <summary>
-/// 메인 답(result)이 끝났는데 백그라운드 작업(서브에이전트 · 백그라운드 명령)이 남아 기다리는 중 — ClaudeRunner가 내는 이벤트(CLI 줄이 아님).
-/// Count가 0이면 기다림이 끝났다. Until은 그때까지 안 끝나면 정리하는 시각.
-/// </summary>
-public sealed record BackgroundWaitEvent(int Count, DateTimeOffset? Until) : StreamEvent;
-
 /// <summary>흘림 글 조각 (stream_event content_block_delta / text_delta).</summary>
 public sealed record DeltaEvent(string Text) : StreamEvent;
 
