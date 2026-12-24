@@ -142,6 +142,14 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Lead { get; init; }
 
+    /// <summary>이 하위 방의 마지막 보고.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RoomReport? Report { get; init; }
+
+    /// <summary>총괄 방: 하위 방 보고가 와도 저절로 깨우지 않는다 (현황판의 '지금 전하기'로만).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WakeOff { get; init; }
+
     [JsonIgnore]
     public RoomRole Role => !IsSub ? RoomRole.Normal : Lead is null ? RoomRole.DetachedSub : RoomRole.Sub;
 }

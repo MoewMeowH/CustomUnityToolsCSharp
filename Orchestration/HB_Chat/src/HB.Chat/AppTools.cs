@@ -21,7 +21,7 @@ public static class AppTools
     /// <summary>
     /// 도구가 든 형식 (MCP 서버에 등록). IEnumerable&lt;Type&gt;이어야 한다 — 목록 형식이면 WithTools&lt;T&gt;(T target)이 골라져 도구가 하나도 등록되지 않는다.
     /// </summary>
-    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools)];
+    public static readonly IEnumerable<Type> Types = [typeof(TerminalTools), typeof(BrowserTools), typeof(RoomTools), typeof(MemoryTools), typeof(AgyTools), typeof(RelayTools)];
 
     public static readonly IReadOnlyList<AppTool> All =
     [
@@ -39,6 +39,7 @@ public static class AppTools
         new("agy_run", Commands: true, Card: true), // 설정에서 켠 방만 (Hidden의 agy)
         // 카드에서 값을 고치는 도구인데 Codex 승인 답은 입력을 바꿀 수 없다
         new(RoomOpen.ToolName, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
+        new(RoomRelay.ReportTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Sub),
         // 자기 방 기록 · 메모만 다룬다 — 읽기 방에도
         new("room_search", Commands: false, Card: false),
         new("room_read", Commands: false, Card: false),
@@ -46,8 +47,9 @@ public static class AppTools
         new("room_memo_write", Commands: false, Card: false),
     ];
 
-    /// <summary>묻지 않는 도구 (--allowedTools) — commands면 명령 · 앱 단계 것, 아니면 모든 단계 것 (방 기억).</summary>
-    public static IReadOnlyList<string> Quiet(bool commands) => [.. All.Where(t => !t.Card && t.Commands == commands).Select(t => t.Full)];
+    /// <summary>묻지 않는 도구 (--allowedTools) — commands면 명령 · 앱 단계 것, 아니면 모든 단계 것 (방 기억). role을 주면 그 자리의 방에만 있는 것도.</summary>
+    public static IReadOnlyList<string> Quiet(bool commands, RoomRole? role = null) =>
+        [.. All.Where(t => !t.Card && t.Commands == commands && (t.Role is null || t.Role == role)).Select(t => t.Full)];
 
     /// <summary>그 방에 보이지 않는 도구. agy는 이 방에서 agy_run을 켰는지, codex는 Codex 지휘자 방인지, role은 총괄 · 하위 관계의 자리.</summary>
     public static IEnumerable<AppTool> Hidden(PermissionLevel level, bool agy, bool codex = false, RoomRole role = RoomRole.Normal) =>

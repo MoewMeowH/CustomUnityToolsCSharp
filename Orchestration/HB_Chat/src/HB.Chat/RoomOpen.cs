@@ -125,6 +125,7 @@ public static class RoomOpen
         var text = prompt.TrimStart();
         if (text.StartsWith('/')) return "첫 말이 '/'로 시작하면 새 방에서 슬래시 명령으로 돕니다 — 앞에 글을 붙이세요.";
         if (text.StartsWith(ModeCard.HeaderMarker, StringComparison.Ordinal)) return $"첫 말이 요청 창 머리 줄({ModeCard.HeaderMarker})로 시작할 수 없습니다.";
+        if (RoomRelay.Speaker(text) is { } relay) return $"첫 말이 앱이 전하는 글의 머리글({relay})로 시작할 수 없습니다.";
         if (prompt.Replace("\r\n", "\n").Split('\n').Any(l => l.StartsWith(Attachments.Marker, StringComparison.Ordinal)))
             return $"첫 말에 첨부 줄({Attachments.Marker.Trim()})을 넣을 수 없습니다 — 새 방에서 사용자가 올린 파일로 읽힙니다. 경로는 글로 적으세요.";
         return null;

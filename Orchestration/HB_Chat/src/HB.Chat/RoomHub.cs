@@ -201,6 +201,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public ModePick? CurrentPick;
         public bool PickUsed;
 
+        /// <summary>하위 방 보고로 저절로 깨우지 않는다 — 사용자가 중지했거나 보고 턴을 시작하지 못했다. 다음에 끝까지 간 턴이 푼다. 잠금 안에서.</summary>
+        public bool ReportHold;
+
         /// <summary>계획 카드를 허용한 실행의 세대 — 그 뒤로는 계획 모드가 아니다 (앱 단계 쓰기 판정이 계획 중 쓰기를 그 전처럼 거절하게).</summary>
         public int PlanApprovedGeneration = -1;
 
@@ -296,6 +299,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public void Dispose()
         {
             lock (hub._startGate) hub._startsHeld = false;
+            _ = Task.Run(hub.DeliverAllReports); // 막힌 동안 끝난 하위 방의 보고
         }
     }
 
@@ -604,7 +608,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         return null;
     }
 
-    private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null)
+    /// <param name="reports">하위 방 보고를 전하는 말이면 그 보고 ID — 방이 바쁘면 큐에 넣지 않고 거절한다.</param>
+    private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return "빈 글은 보내지 않습니다.";
         if (text.Length > MaxPromptChars) return $"글이 너무 깁니다 ({text.Length:N0}자, 상한 {MaxPromptChars:N0}자).";
@@ -617,7 +622,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         lock (live.Gate)
         {
             if (_startsHeld) return StartsHeldError;
-            var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick };
+            if (reports is not null && live.Busy) return "총괄 방이 답하는 중입니다 — 끝난 뒤에 전합니다.";
+            var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports };
             if (live.Busy)
             {
                 if (interrupt)
@@ -667,6 +673,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         lock (live.Gate)
         {
             live.Generation++;
+            if (live.Busy) live.ReportHold = true;
             if (!keepQueue) live.Pending.Clear();
             live.Cards.SetTrust(false);
             live.Cards.End("중지됨");
@@ -762,6 +769,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         while (true)
         {
             string? text;
+            IReadOnlyList<string>? reports = null;
             CancellationTokenSource cts;
             lock (live.Gate)
             {
@@ -784,12 +792,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                         continue;
                     }
                     Broadcast(live, new LiveEvent("idle") { Busy = false });
+                    if (!_disposed) _ = Task.Run(() => DeliverAfterTurn(roomId));
                     return;
                 }
                 if (auto is null)
                 {
                     text = live.Pending[0].Text;
                     live.CurrentPick = live.Pending[0].Pick;
+                    reports = live.Pending[0].Reports;
                     live.Pending.RemoveAt(0);
                 }
                 else
@@ -871,11 +881,12 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 {
                     Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = EndFace(live.LastEnd.Outcome).ToString(),
                     ContextTokens = result.ContextTokens, ContextWindow = window,
-                    Prompt = result.NotStarted ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다
+                    Prompt = result.NotStarted && reports is null ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (보고는 사용자 말이 아니라 빼고)
                 });
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
                 SubagentLines(live);
             }
+            SettleReports(live, reports, result);
             DeleteWorkApproval(roomId);
             cts.Dispose();
         }
@@ -1646,6 +1657,9 @@ public sealed record QueuedMessage(string Id, string Text)
 {
     /// <summary>+ 요청 창에서 고른 값. 보통 말은 null.</summary>
     public ModePick? Pick { get; init; }
+
+    /// <summary>이 말이 전하는 하위 방 보고 ID (<see cref="RoomHub.DeliverReports"/>). 보통 말은 null.</summary>
+    internal IReadOnlyList<string>? Reports { get; init; }
 }
 
 /// <summary>방 목록에 보일 실행 상태.</summary>

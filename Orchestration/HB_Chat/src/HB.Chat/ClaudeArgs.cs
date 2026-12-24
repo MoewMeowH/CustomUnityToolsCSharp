@@ -45,7 +45,7 @@ public sealed record RunSpec(
     /// <summary>앱 MCP(터미널 도구) 설정 파일 — 명령 단계에서만 쓴다 (<see cref="TerminalMcp"/>). null이면 터미널 도구 없이.</summary>
     public string? TerminalMcpConfigPath { get; init; }
 
-    /// <summary>앱 MCP의 방 기억 도구(<see cref="MemoryTools.Quiet"/>)를 묻지 않고 쓰게 한다 — 앱 MCP를 붙인 방, 모든 단계.</summary>
+    /// <summary>앱 MCP의 방 기억 도구(<see cref="MemoryTools.Quiet"/>)와 하위 방의 보고 도구를 묻지 않고 쓰게 한다 — 앱 MCP를 붙인 방, 모든 단계.</summary>
     public bool RoomMemory { get; init; }
 
     /// <summary>agy 도구(<see cref="AgyTools.RunTool"/>)를 승인 카드로 쓰게 한다 — 설정에서 켠 명령 · 앱 방. 아니면 목록에서 뺀다.</summary>
@@ -430,8 +430,8 @@ public static partial class ClaudeArgs
         foreach (var extra in spec.ExtraMcpServers)
             if (!IsServerName(extra) || extra == TerminalMcp.Server) throw new ArgumentException($"MCP 서버 이름 형식이 올바르지 않다: {extra}");
         if (terminal && RunsCommands(spec.Level)) args.AddRange(TerminalMcp.QuietTools);
-        // 방 기억 도구는 읽기 단계에도 — 자기 방 기록 · 메모만 다룬다
-        if (terminal && spec.RoomMemory) args.AddRange(MemoryTools.Quiet);
+        // 방 기억 · 하위 방 보고 도구는 읽기 단계에도 — 자기 방 기록 · 메모 · 보고만 다룬다
+        if (terminal && spec.RoomMemory) args.AddRange(AppTools.Quiet(commands: false, spec.Role));
     }
 
     /// <summary>모델 · 서버 이름: 영숫자로 시작, 영숫자 . _ : / - 만 64자까지.</summary>
