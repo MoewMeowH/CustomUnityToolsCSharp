@@ -15,15 +15,16 @@ export interface ComposerHandle {
   quote: (q: Quote) => void;
   /** 글을 입력칸 끝에 넣는다 (보내지 않는다). */
   insert: (text: string) => void;
+  focus: () => void;
   upload: (files: File[]) => void;
 }
 
 interface Props {
-  ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
+  ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: QueuedMessage[]; unsent: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
   askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onSwitched: () => void; onPick: (id: string) => void; onSent: () => void;
 }
 
-export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent }: Props) {
+export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent }: Props) {
   const { draft, uploading } = useBox(room);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -64,6 +65,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
   useImperativeHandle(ref, () => ({
     quote: (q) => { change(() => ({ quote: q })); box.current?.focus(); },
     insert: (text) => { change((d) => ({ text: [d.text.trimEnd(), text].filter(Boolean).join("\n\n") })); focusEnd(); },
+    focus: () => focusEnd(),
     upload: (files) => void upload(files),
   }));
 
@@ -125,6 +127,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
   return (
     <div className="composer">
       {!mini && peers.length > 0 && <div className="warn-line" role="status"><Icon name="alert" size={14} /> 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중이에요. 커밋 전에 곁칸 '변경 내용'에서 인덱스를 보세요.</div>}
+      {unsent.length > 0 && <Unsent room={room} items={unsent} />}
       {queue.length > 0 && <Queue room={room} items={queue} />}
       {picking && <ModePick room={room} current={request} onClose={() => { setPicking(false); box.current?.focus(); }} onPick={(r) => { change(() => ({ request: r })); setPicking(false); box.current?.focus(); }} />}
       {list.view}
@@ -184,6 +187,30 @@ function StepsTray({ steps }: { steps: StepItem[] }) {
       <summary>단계 {done}/{steps.length}{now ? ` · 지금: ${now.subject}` : done === steps.length ? " · 모두 끝남" : ""}</summary>
       <ol>{steps.map((s) => <li key={s.id} className={s.status}>{s.subject}</li>)}</ol>
     </details>
+  );
+}
+
+/** 앱이 꺼졌거나 실행을 시작하지 못해 남은 말: 하나씩 보내기 · 지우기. */
+function Unsent({ room, items }: { room: string; items: QueuedMessage[] }) {
+  const { busy, error, run } = useAction(room);
+  return (
+    <section className="unsent" aria-label="보내지 못한 말">
+      <div className="muted">보내지 못한 말 {items.length} — 앱이 꺼졌거나 시작하지 못해 남은 말이에요. 저절로 보내지 않아요.</div>
+      <ul>
+        {items.map((q) => {
+          const text = displayText(q.text);
+          return (
+            <li key={q.id} title={text.slice(0, 500)}>
+              <span className="cut">{text.slice(0, 300).replace(/\s+/g, " ").trim()}</span>
+              {q.unsure && <span className="unsure" title="보내는 중에 앱이 꺼졌어요. 대화에 이 말이 있는지 보고 고르세요.">보냈는지 확실하지 않아요</span>}
+              <button type="button" className="link" disabled={busy} onClick={() => void run("SendUnsent", { queued: q.id })}>보내기</button>
+              <button type="button" className="link" disabled={busy} onClick={() => void run("DropUnsent", { queued: q.id })}>지우기</button>
+            </li>
+          );
+        })}
+      </ul>
+      {error && <div className="error-line" role="alert">{error}</div>}
+    </section>
   );
 }
 

@@ -39,6 +39,8 @@ public sealed record MessageJson(string Key, string Kind, int? Line, DateTimeOff
     /// <summary>원문 Markdown (복사 단추). 사용자 말은 첨부 줄을 뺀 글.</summary>
     public string? Raw { get; init; }
     public string? Link { get; init; }
+    /// <summary>외부 실행 시작 줄의 runId (비교 화면을 연다).</summary>
+    public string? Run { get; init; }
     /// <summary>외부 응답 아래 붙는 스티커 HTML.</summary>
     public string? Sticker { get; init; }
     public IReadOnlyList<AnswerJson>? Answers { get; init; }
@@ -157,10 +159,12 @@ public sealed partial class RoomModel
             yield return run is not null ? Run(run, e?.Line, profiles) : answer is not null ? Answer(answer, e?.Line, profiles) : Note(note!, e?.Line);
     }
 
+    private static string RunKey(RunBubble b) => "run:" + b.Key;
+
     private MessageJson Run(RunBubble b, int? line, ProfileView profiles)
     {
-        var m = new MessageJson("run:" + b.Key, b.Kind == RunBubbleKind.Start ? "run-start" : "run", line, b.At) { Html = RenderRun(b).Value, Detail = b.Detail, Link = CallLink(b) };
-        return b.Kind == RunBubbleKind.Start ? m : m with
+        var m = new MessageJson(RunKey(b), b.Kind == RunBubbleKind.Start ? "run-start" : "run", line, b.At) { Html = RenderRun(b).Value, Detail = b.Detail, Link = CallLink(b) };
+        return b.Kind == RunBubbleKind.Start ? m with { Run = b.RunId } : m with
         {
             Class = RunClass(b), Who = Person(profiles, ProfileStore.AgentKey(b.Name), profiles.AgentName(b.Name), b.Name), Failed = b.IsError,
             Chars = b.Markdown.Length, Raw = b.Markdown, Fold = b.Markdown.Length > RunFoldChars, Sticker = RunSticker(b)?.Value,

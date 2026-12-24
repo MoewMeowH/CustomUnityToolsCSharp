@@ -2,7 +2,7 @@ import { memo, useState, type ReactNode } from "react";
 import type { ChipJson, MessageJson, PersonJson } from "../api-types";
 import { roomUrl } from "../shared/api";
 import { clock, fullTime } from "../shared/format";
-import { roomPage } from "../shared/nav";
+import { mini, roomPage } from "../shared/nav";
 import { Html } from "./Body";
 import { hideTags, relayName } from "./live";
 import { ConductorBody } from "./RunCmd";
@@ -20,12 +20,12 @@ export const Chips = ({ chips }: { chips: ChipJson[] }) => chips.map((c, i) => (
   <span key={i} className={c.count === 0 ? "chip older-chips" : "chip"}>{c.count > 1 ? `${c.label} ×${c.count}` : c.label}</span>
 ));
 
-interface BubbleProps { cls: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; raw?: string | null; link?: string | null; children: ReactNode }
+interface BubbleProps { cls: string; id?: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; raw?: string | null; link?: string | null; children: ReactNode }
 
-/** 말풍선 틀: 아바타 · 이름 줄 · 내용. data-line은 세션 기록에 자기 줄이 있는 말에만 단다 (검색 결과로 갈 자리). */
-export function Bubble({ cls, who, name, note, at, line, reply, raw, link, children }: BubbleProps) {
+/** 말풍선 틀: 아바타 · 이름 줄 · 내용. data-line은 세션 기록에 자기 줄이 있는 말에만 단다 (검색 결과로 갈 자리). 줄이 없는 질문 답은 id(data-key)로 간다. */
+export function Bubble({ cls, id, who, name, note, at, line, reply, raw, link, children }: BubbleProps) {
   return (
-    <div className={`msg ${cls}`} data-line={line ?? undefined}>
+    <div className={`msg ${cls}`} data-line={line ?? undefined} data-key={id}>
       <Avatar who={who} />
       <div className="bubble">
         <div className="who">
@@ -60,8 +60,8 @@ export const Relay = ({ name, cls = "", at, line, children }: { name: string; cl
 export const NarrationNote = () => <span className="detail" title="중간 글을 요약한 것이라 지휘자 원문이 아니에요">요약</span>;
 
 /** 가운데 작은 줄. */
-function Line({ m, cls = "", children }: { m: MessageJson; cls?: string; children: ReactNode }) {
-  return <div className={`system ${cls}`}>{children}{m.at && <span className="when">{clock(m.at)}</span>}</div>;
+function Line({ m, cls = "", id, children }: { m: MessageJson; cls?: string; id?: string; children: ReactNode }) {
+  return <div className={`system ${cls}`} data-key={id}>{children}{m.at && <span className="when">{clock(m.at)}</span>}</div>;
 }
 
 const Long = ({ m, label }: { m: MessageJson; label: string }) => m.fold
@@ -76,8 +76,9 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
     case "system": return <div className="system" data-line={m.line}><Html className="body" html={m.html ?? ""} />{m.at && <span className="when">{clock(m.at)}</span>}</div>;
     case "run-start":
       return (
-        <Line m={m} cls="run-start">
+        <Line m={m} cls="run-start" id={m.key}>
           <Html className="body" html={m.html ?? ""} /><span>{m.detail}</span>
+          {!mini && <button type="button" className="link" data-run={m.run}>나란히 비교 보기</button>}
           {m.link && <a href={m.link} target="_blank" rel="noopener">호출 상세</a>}
         </Line>
       );
@@ -94,7 +95,7 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
     }
     case "answer":
       return (
-        <Bubble cls="user answer" who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply
+        <Bubble cls="user answer" id={m.key} who={m.who!} note={<span className="detail">질문에 답함</span>} at={m.at} reply
           raw={(m.answers ?? []).map((a) => `${a.question}\n${a.answer ?? "(답 글을 읽지 못함)"}`).join("\n\n")}>
           <div className="body"><Answers list={(m.answers ?? []).map((a) => [a.question, a.answer ?? "(답 글을 읽지 못함)"])} /></div>
         </Bubble>

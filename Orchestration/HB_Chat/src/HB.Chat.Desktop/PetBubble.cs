@@ -48,12 +48,12 @@ public sealed class PetBubble : Form
         }
     }
 
-    /// <summary>채팅 앱 테마 색 (Pages/Shared/_Layout.cshtml :root 값).</summary>
-    private static (Color Panel, Color Line, Color Text, Color Muted, Color Accent, Color Ok, Color Err) Palette(bool dark) => dark
-        ? (Color.FromArgb(0x2b, 0x2d, 0x31), Color.FromArgb(0x3f, 0x41, 0x47), Color.FromArgb(0xdb, 0xde, 0xe1), Color.FromArgb(0x94, 0x9b, 0xa4),
-            Color.FromArgb(0x58, 0x65, 0xf2), Color.FromArgb(0x23, 0xa5, 0x5a), Color.FromArgb(0xf2, 0x3f, 0x43))
-        : (Color.White, Color.FromArgb(0xe3, 0xe6, 0xec), Color.FromArgb(0x1d, 0x23, 0x30), Color.FromArgb(0x6b, 0x73, 0x85),
-            Color.FromArgb(0x3b, 0x6e, 0xf5), Color.FromArgb(0x1f, 0x9d, 0x55), Color.FromArgb(0xd6, 0x45, 0x45));
+    /// <summary>채팅 화면 theme.css의 색과 같다 (떠 있는 상자라 테두리는 진한 쪽).</summary>
+    internal static (Color Panel, Color Line, Color Text, Color Muted, Color Accent, Color Ok, Color Err) Palette(bool dark) => dark
+        ? (Color.FromArgb(0x22, 0x20, 0x1c), Color.FromArgb(0x47, 0x41, 0x39), Color.FromArgb(0xef, 0xec, 0xe6), Color.FromArgb(0xb7, 0xb0, 0xa3),
+            Color.FromArgb(0xd9, 0x77, 0x57), Color.FromArgb(0x4e, 0xa8, 0x7e), Color.FromArgb(0xe0, 0x63, 0x63))
+        : (Color.FromArgb(0xff, 0xff, 0xff), Color.FromArgb(0xcf, 0xc8, 0xb9), Color.FromArgb(0x1f, 0x1d, 0x1a), Color.FromArgb(0x5a, 0x54, 0x4a),
+            Color.FromArgb(0xb5, 0x53, 0x2f), Color.FromArgb(0x2f, 0x7d, 0x5b), Color.FromArgb(0xb8, 0x3b, 0x3b));
 
     /// <summary>계속 보이는 말(<see cref="Stay"/>)을 눌러 닫음.</summary>
     public event Action? StayDismissed;

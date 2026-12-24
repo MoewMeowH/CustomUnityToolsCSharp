@@ -123,11 +123,16 @@ public sealed partial class RoomModel(
         {
             var start = g.FirstOrDefault(b => b.Kind == RunBubbleKind.Start);
             var replies = g.Where(b => b.Kind != RunBubbleKind.Start).ToList();
-            var mode = start?.Detail?.Split(" · ")[0] ?? replies.FirstOrDefault()?.Detail ?? "?";
-            var link = options.Value.DashboardUrl is { Length: > 0 } url ? $"{url.TrimEnd('/')}/Room/Run/{Uri.EscapeDataString(g.Key)}" : null;
-            return new SideRun(g.Key, mode, (start ?? replies[0]).At, replies.Count, replies.Count(r => r.IsError), link);
+            var mode = start is null ? replies.FirstOrDefault()?.Detail ?? "?" : ModeOf(start);
+            return new SideRun(g.Key, mode, (start ?? replies[0]).At, replies.Count, replies.Count(r => r.IsError), RunLink(g.Key));
         }).OrderByDescending(r => r.At),
     ];
+
+    private static string ModeOf(RunBubble start) => start.Detail!.Split(" · ")[0];
+
+    /// <summary>실행 화면 (대시보드). 대시보드 주소가 없으면 null.</summary>
+    private string? RunLink(string runId) =>
+        options.Value.DashboardUrl is { Length: > 0 } url ? $"{url.TrimEnd('/')}/Room/Run/{Uri.EscapeDataString(runId)}" : null;
 
     /// <summary>
     /// 곁칸 (3차 c): 방 정보 · 외부 실행 · 첨부. 열 때와 턴이 끝날 때 화면이 다시 받는다 (방 칸을 그릴 때는 만들지 않음 — 열지 않으면 계산하지 않게).

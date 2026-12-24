@@ -85,4 +85,18 @@ public sealed partial class RoomModel
         if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(queued)) return NotFound();
         return hub.CancelQueued(id, queued) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
+
+    /// <summary>앱이 꺼지기 전에 보내지 못한 말 하나를 보낸다.</summary>
+    public IActionResult OnPostSendUnsent(string id, string? queued)
+    {
+        if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(queued)) return NotFound();
+        return hub.SendUnsent(id, queued) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
+    }
+
+    /// <summary>보내지 못한 말 하나를 지운다.</summary>
+    public IActionResult OnPostDropUnsent(string id, string? queued)
+    {
+        if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(queued)) return NotFound();
+        return hub.DropUnsent(id, queued) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
+    }
 }

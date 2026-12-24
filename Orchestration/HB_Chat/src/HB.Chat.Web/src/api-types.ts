@@ -358,6 +358,20 @@ export interface FileRefsJson {
   files: FileRefJson[];
 }
 
+export interface FindHitJson {
+  line?: number | null;
+  key?: string | null;
+  who: string;
+  at?: string | null;
+  snippet: string;
+}
+
+export interface FindJson {
+  hits: FindHitJson[];
+  total: number;
+  max: number;
+}
+
 export interface GeneralJson {
   theme: string;
   themes: OptionJson[];
@@ -442,6 +456,7 @@ export interface LiveEvent {
   costUsd?: number | null;
   pending?: string[] | null;
   pendingItems?: QueuedMessage[] | null;
+  unsent?: QueuedMessage[] | null;
   approval?: ApprovalView | null;
   question?: QuestionView | null;
   answers?: Record<string, string> | null;
@@ -498,6 +513,7 @@ export interface MessageJson {
   head?: string | null;
   raw?: string | null;
   link?: string | null;
+  run?: string | null;
   sticker?: string | null;
   answers?: AnswerJson[] | null;
   shot?: string | null;
@@ -569,6 +585,52 @@ export interface ModeRowPick {
   effort?: string | null;
 }
 
+export interface OpinionFindingJson {
+  id: string;
+  severity: string;
+  location?: string | null;
+  problem: string;
+  html: string;
+}
+
+export interface OpinionJson {
+  step: number;
+  who: PersonJson;
+  class: string;
+  detail?: string | null;
+  link?: string | null;
+  failed: boolean;
+  findings?: OpinionFindingJson[] | null;
+  html: string;
+  chars: number;
+  fold: boolean;
+}
+
+export interface OpinionVerdictJson {
+  key: string;
+  verdict: string;
+  label: string;
+  steps: number[];
+  findingIds: string[];
+  summary: string;
+  reason?: string | null;
+  severity?: string | null;
+  file?: string | null;
+  request: boolean;
+}
+
+export interface OpinionsJson {
+  runId: string;
+  mode: string;
+  reason?: string | null;
+  at: string;
+  link?: string | null;
+  line?: number | null;
+  key: string;
+  answers: OpinionJson[];
+  verdicts: OpinionVerdictJson[];
+}
+
 export interface OptionJson {
   value: string;
   label: string;
@@ -630,6 +692,7 @@ export interface QueuedMessage {
   id: string;
   text: string;
   pick?: ModePick | null;
+  unsure?: boolean | null;
 }
 
 export interface RoomEdit {
@@ -744,6 +807,23 @@ export interface SearchJson {
   hits: SearchHitJson[];
   max: number;
   maxQuery: number;
+}
+
+export interface ShareRowJson {
+  room?: string | null;
+  title: string;
+  percent: number;
+  subPercent: number;
+}
+
+export interface ShareTableJson {
+  source: string;
+  hours: number;
+  rows: ShareRowJson[];
+}
+
+export interface SharesJson {
+  tables: ShareTableJson[];
 }
 
 export interface ShellView {

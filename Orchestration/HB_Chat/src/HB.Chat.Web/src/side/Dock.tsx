@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { RoomInfoJson, RoomRow } from "../api-types";
 import type { FileAt } from "../chat/fileRefs";
+import type { Spot } from "../chat/Find";
 import { Icon } from "../shared/Icons";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Attachments } from "./Attachments";
@@ -23,10 +24,10 @@ const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
 
-interface DockProps { room: string; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
+interface DockProps { room: string; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; run: { id: string } | null; onRun: (run: { id: string } | null) => void; onGo: (spot: Spot) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
 
 /** 곁칸: 본문과 오른쪽 아이콘 줄. 760px보다 넓으면 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, onSaved, onOpen, onClose }: DockProps) {
+export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, run, onRun, onGo, onSaved, onOpen, onClose }: DockProps) {
   const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !railHides, refresh); // 브라우저 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받는다
   const [picked, setPicked] = useState(savedTab);
   const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || subs.length > 0));
@@ -37,6 +38,8 @@ export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, 
   const [doc, setDoc] = useState<string | null>(null);
   const [shownFile, setShownFile] = useState(file); // 대화에서 파일을 누르면 문서 탭으로
   if (file !== shownFile) { setShownFile(file); if (file) setPicked("docs"); }
+  const [shownRun, setShownRun] = useState(run); // 실행 줄을 누르면 외부 실행 탭으로
+  if (run !== shownRun) { setShownRun(run); if (run) setPicked("runs"); }
 
   const pick = (t: Tab) => { setPicked(t); localStorage.setItem(tabKey, t); };
   // 닫혀 있으면 그 탭으로 열고, 열린 탭을 다시 누르면 접는다 (아이콘 줄까지 사라지는 좁은 창은 빼고)
@@ -74,7 +77,7 @@ export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, 
       case "steps": return <Steps live={live} />;
       case "subs": return <SubRooms {...props} rows={subs} subscribe={subscribe} onPick={onPick} />;
       case "info": return <Info room={room} info={{ ...info, reload: onSaved }} askRest={askRest} />;
-      case "runs": return <Runs {...props} />;
+      case "runs": return <Runs {...props} open={run} onOpen={onRun} onGo={onGo} />;
       case "files": return <Attachments {...props} />;
       case "docs": return <Docs {...props} open={doc} onOpen={setDoc} file={file} onFile={onFile} />;
       case "changes": return <Changes {...props} open={diff} onOpen={setDiff} />;
@@ -83,7 +86,7 @@ export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, 
       case "browser": return <BrowserTab {...props} view={live.browser} subscribe={subscribe} />;
     }
   };
-  const wide = (tab === "changes" && diff !== null) || (tab === "docs" && (doc !== null || file !== null));
+  const wide = (tab === "changes" && diff !== null) || (tab === "docs" && (doc !== null || file !== null)) || (tab === "runs" && run !== null);
   const size = wide ? " wide" : "";
   return (
     <aside className={`dock-wrap${size}`} aria-label="곁칸" hidden={railHides && !open}>

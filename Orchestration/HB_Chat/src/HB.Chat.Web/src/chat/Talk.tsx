@@ -7,12 +7,16 @@ import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
 import type { Quote } from "./draft";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
+import { paint, unpaint, type Spot } from "./Find";
 import { BackgroundLine, Item, LiveItems, type People } from "./LiveItems";
 import { Message } from "./Messages";
 import { RunContext } from "./RunCmd";
 import type { ChatState, ChatStore, Kept } from "./store";
 
 const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300;
+const NotYet = "아직 진행 중인 답 안에 있어요. 답이 끝난 뒤 다시 누르세요.";
+
+const findSpot = (box: Element, to: Spot) => box.querySelector(to.key ? `[data-key="${to.key}"]` : `[data-line="${to.line}"]`);
 
 /** 대화 상태의 한 칸만 본다 — 글이 흐르는 동안 그 칸이 그대로면 다시 그리지 않는다. */
 export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
@@ -20,18 +24,18 @@ export function useChat<T>(store: ChatStore, pick: (s: ChatState) => T): T {
 }
 
 interface TalkProps {
-  store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: { line: number } | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
-  onClose: (id: string) => void; onQuote: (q: Quote) => void; onPick: (id: string) => void; onFile: (at: FileAt) => void;
+  store: ChatStore; room: string; chat: ChatJson | null; cards: Card[]; trust: boolean; reveal: Spot | null; feed: RefObject<HTMLDivElement | null>; children: ReactNode;
+  onClose: (id: string) => void; onQuote: (q: Quote) => void; onPick: (id: string) => void; onFile: (at: FileAt) => void; onRun: (id: string) => void;
 }
 
 /** 대화 칸: 기록 → 진행 중인 턴. 맨 아래를 보고 있으면 따라 내려가고, 위로 올리면 앞 말을 이어 받는다. */
-export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onPick, onFile }: TalkProps) {
+export function Talk({ store, room, chat, cards, trust, reveal, feed, children, onClose, onQuote, onPick, onFile, onRun }: TalkProps) {
   const s = useSyncExternalStore(store.subscribe, store.snapshot);
   const inner = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // 맨 아래를 보고 있다
   const hold = useRef<{ el: Element; top: number } | null>(null); // 앞 말을 붙이기 전에 보던 말과 그 자리
-  const [target, setTarget] = useState<number | null>(null);
-  const [missed, setMissed] = useState(false); // 검색 결과의 말까지 가지 못했다
+  const [target, setTarget] = useState<Spot | null>(null);
+  const [missed, setMissed] = useState<string | null>(null); // 검색 결과의 말까지 가지 못한 까닭
   const [shot, setShot] = useState<{ src: string; label: string } | null>(null);
 
   useEffect(() => {
@@ -94,22 +98,42 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   useEffect(() => {
     if (!reveal || !s.loaded) return;
     let gone = false;
-    setMissed(false);
-    void store.reach(reveal.line).then((ok) => {
+    setMissed(null);
+    const { line } = reveal;
+    // 진행 칸에 이미 보이는 실행의 line은 아직 화면에 없는 다음 말의 줄이다
+    const here = line == null || (reveal.key && findSpot(inner.current!, reveal)) ? Promise.resolve(true) : store.reach(line);
+    void here.then((ok) => {
       if (gone) return;
-      if (ok) setTarget(reveal.line);
-      else setMissed(true);
+      if (ok) setTarget(reveal);
+      else setMissed(store.snapshot().busy && line! > store.snapshot().lastLine ? NotYet : "찾은 말까지 가지 못했어요. 검색 결과를 다시 누르세요.");
     });
-    return () => { gone = true; };
+    return () => { gone = true; unpaint(); };
   }, [reveal, s.loaded, store]);
+  const hitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const showTarget = useEffectEvent(() => {
-    const el = target === null ? null : inner.current!.querySelector(`[data-line="${target}"]`);
-    if (!el) return;
+    if (!target) return;
+    const el = findSpot(inner.current!, target);
+    if (!el) {
+      if (!target.key || (target.line != null && !s.items.some((m) => m.line === target.line))) return; // 받아 온 앞 쪽이 아직 그려지지 않았다 — 그린 뒤 다시 온다
+      setTarget(null); // 방금 고른 답은 턴이 끝나야 말풍선이 된다
+      setMissed(NotYet);
+      return;
+    }
     setTarget(null);
     stick.current = false;
-    el.scrollIntoView({ block: "center" });
+    const word = target.word ? paint(el.querySelector(".body") ?? el, target.word) : null;
+    if (word) { // 긴 말이면 가운데가 아니라 그 글이 있는 곳으로
+      const box = feed.current!, at = word.getBoundingClientRect(), top = box.getBoundingClientRect().top;
+      box.scrollTop += at.top - top - (box.clientHeight - at.height) / 2;
+    } else {
+      const fold = el.querySelector<HTMLDetailsElement>("details.long");
+      if (fold) fold.open = true;
+      el.scrollIntoView({ block: el.clientHeight > feed.current!.clientHeight ? "start" : "center" });
+    }
+    clearTimeout(hitTimer.current);
+    inner.current!.querySelectorAll(".hit").forEach((e) => e.classList.remove("hit"));
     el.classList.add("hit");
-    setTimeout(() => el.classList.remove("hit"), HitMs);
+    hitTimer.current = setTimeout(() => el.classList.remove("hit"), HitMs);
   });
   useEffect(() => showTarget(), [target, s.items]);
 
@@ -127,6 +151,8 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     if (copyCode(at)) return;
     const reply = at.closest(".reply")?.closest(".msg");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
+    const run = at.closest<HTMLElement>("[data-run]")?.dataset.run;
+    if (run) { onRun(run); return; }
     const file = fileAt(at);
     if (file) { e.preventDefault(); if (getSelection()?.isCollapsed !== false) onFile(file); return; } // 글을 끌어 고른 것은 누르기가 아니다
     const link = at.closest("a");
@@ -147,7 +173,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   return (
     <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick} onKeyDown={onKeyDown}>
       <div className="feed-in" ref={inner}>
-        {missed && <div className="banner warn reach-fail" role="alert">찾은 말까지 가지 못했어요. 검색 결과를 다시 누르세요. <button type="button" className="btn" onClick={() => setMissed(false)}>닫기</button></div>}
+        {missed && <div className="banner warn reach-fail" role="alert">{missed} <button type="button" className="btn" onClick={() => setMissed(null)}>닫기</button></div>}
         {children}
         {s.error && <div className="banner err" role="alert">{s.error} <button type="button" className="btn" onClick={store.refresh}>다시 받기</button></div>}
         {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했어요 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 돼요)"}</button>}

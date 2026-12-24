@@ -5,6 +5,7 @@ const paths = {
   check: "M5 12l5 5 9-10",
   alert: "M12 4L3 19h18zM12 10v4M12 17h.01",
   chevronRight: "M9 6l6 6-6 6",
+  chevronUp: "M6 15l6-6 6 6",
   chevronDown: "M6 9l6 6 6-6",
   more: "M5 10.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2zM12 10.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2zM19 10.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2z",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",

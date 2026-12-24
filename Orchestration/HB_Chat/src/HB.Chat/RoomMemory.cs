@@ -109,7 +109,7 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
         foreach (var h in hits.Take(SearchMax))
         {
             var at = h.Text.IndexOf(q, StringComparison.OrdinalIgnoreCase);
-            text.Append($"- 줄 {h.Line} · {h.Who} · {Time(h.At)}: {RoomList.Snippet(h.Text, at, q.Length, SnippetAround)}\n");
+            text.Append($"- 줄 {h.Line} · {Who(h.Entry)} · {Time(h.At)}: {RoomList.Snippet(h.Text, at, q.Length, SnippetAround)}\n");
         }
         if (hits.Count > SearchMax) text.Append($"(최근 것부터 {SearchMax}개 — {hits.Count - SearchMax}개 더 있음. 검색어를 좁히세요.)\n");
         return text.ToString();
@@ -128,7 +128,7 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
         var text = new StringBuilder(Head).Append('\n');
         foreach (var p in picked)
         {
-            text.Append($"── 줄 {p.Line} · {p.Who} · {Time(p.At)} ──\n");
+            text.Append($"── 줄 {p.Line} · {Who(p.Entry)} · {Time(p.At)} ──\n");
             text.Append(p.Text.Length > EntryMaxChars ? RoomList.Cut(p.Text, EntryMaxChars) + $"\n(… {p.Text.Length - EntryMaxChars:N0}자 더 있음 — 잘림)" : p.Text).Append('\n');
         }
         return text.ToString();
@@ -154,10 +154,8 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
         return string.IsNullOrWhiteSpace(text) ? "메모를 지웠습니다." : $"메모를 썼습니다 ({text.Trim().Length:N0}자).";
     }
 
-    private sealed record Said(int Line, DateTimeOffset? At, string Who, string Text);
-
-    /// <summary>찾고 읽을 줄들 (줄 번호 차례): 말(앱 안내 줄 · 중지된 턴의 자리표시 답은 뺌)과 질문 카드 답. 기록이 없거나 읽지 못하면 null과 이유.</summary>
-    private IReadOnlyList<Said>? Lines(Room room, out string why)
+    /// <summary>찾고 읽을 줄들. 기록이 없거나 읽지 못하면 null과 이유.</summary>
+    private IReadOnlyList<RoomLine>? Lines(Room room, out string why)
     {
         why = "";
         if (transcripts.Read(room.SessionId) is not { } t)
@@ -170,18 +168,16 @@ public sealed class MemoryTools(RunTokens tokens, RoomStore store, ChatTranscrip
             why = "[실패] 기록을 읽지 못했습니다: " + error;
             return null;
         }
-        var lines = t.Entries.Where(e => e.Speaker != ChatSpeaker.System && !RoomList.IsStoppedTurn(e)).Select(e => new Said(e.Line, e.Timestamp, Who(e), e.Text))
-            .Concat(t.Answers.Where(a => a.Declined is null)
-                .Select(a => new Said(a.Line, a.Timestamp, "사용자 (질문 카드 답)", string.Join("\n", a.Items.Select(i => $"{i.Question} → {i.Answer}")))));
-        return [.. lines.OrderBy(l => l.Line)];
+        return RoomLine.Of(t);
     }
 
-    private static string Who(ChatEntry e) => e.Speaker switch
+    private static string Who(ChatEntry? e) => e?.Speaker switch
     {
-        ChatSpeaker.User => RoomRelay.Speaker(e.Text) is { } relay ? relay + " (사용자 말 아님)" : "사용자",
-        ChatSpeaker.Conductor => e.Narration ? "지휘자 (중간 글 요약)" : "지휘자",
-        ChatSpeaker.Subagent => "서브에이전트" + (e.Agent is { Length: > 0 } agent ? " " + agent : ""),
-        _ => e.Speaker.ToString(),
+        null => "사용자 (질문 카드 답)",
+        ChatSpeaker.User => RoomRelay.Speaker(e!.Text) is { } relay ? relay + " (사용자 말 아님)" : "사용자",
+        ChatSpeaker.Conductor => e!.Narration ? "지휘자 (중간 글 요약)" : "지휘자",
+        ChatSpeaker.Subagent => "서브에이전트" + (e!.Agent is { Length: > 0 } agent ? " " + agent : ""),
+        _ => e!.Speaker.ToString(),
     };
 
     private static string Time(DateTimeOffset? at) => at?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "시각 없음";

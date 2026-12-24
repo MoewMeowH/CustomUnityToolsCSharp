@@ -24,6 +24,9 @@ public sealed record LiveEvent(string Kind)
 
     /// <summary>기다리는 말 (ID 붙음 — 화면이 하나씩 취소). Pending과 같은 차례.</summary>
     public IReadOnlyList<QueuedMessage>? PendingItems { get; init; }
+
+    /// <summary>보내지 못한 말 — 앱이 꺼졌거나 실행을 시작하지 못한 것 (snapshot · start · queued · end). 저절로 가지 않는다. 없으면 null.</summary>
+    public IReadOnlyList<QueuedMessage>? Unsent { get; init; }
     public ApprovalView? Approval { get; init; }
     public QuestionView? Question { get; init; }
 
@@ -168,6 +171,11 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public int Generation;
         public bool Busy;
         public readonly List<QueuedMessage> Pending = [];
+
+        /// <summary>앱이 꺼지기 전에 보내지 못한 말 (<see cref="LoadUnsent"/>) · 실행을 시작하지 못한 말 (<see cref="KeepNotStarted"/>) · 보냈지만 세션 기록에 들어간 것을 아직 못 본 말. 잠금 안에서.</summary>
+        public readonly List<QueuedMessage> Unsent = [];
+        public bool UnsentLoaded;
+        public QueuedMessage? Running;
         public CancellationTokenSource? Cts;
 
         /// <summary>답 뒤에 남은 백그라운드 작업 수 · 정리 시각 (snapshot용).</summary>
@@ -594,6 +602,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             var message = live.Pending[i];
             live.Pending.RemoveAt(i);
             live.Pending.Insert(0, message);
+            SaveQueue(live);
             if (live.Busy) InterruptTurn(live);
             Broadcast(live, QueueEvent("queued", live));
         }
@@ -609,6 +618,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             var i = live.Pending.FindIndex(p => p.Id == queuedId);
             if (i < 0) return "이미 보냈거나 없는 말입니다.";
             live.Pending.RemoveAt(i);
+            SaveQueue(live, removing: true);
             Broadcast(live, QueueEvent("queued", live));
         }
         return null;
@@ -639,10 +649,12 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     InterruptTurn(live);
                 }
                 else live.Pending.Add(message);
+                SaveQueue(live);
                 Broadcast(live, QueueEvent("queued", live));
                 return null;
             }
             live.Pending.Add(message);
+            SaveQueue(live);
             live.Busy = true;
             var generation = live.Generation;
             _ = Task.Run(() => LoopAsync(roomId, live, generation));
@@ -656,6 +668,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         Queued = live.Pending.Count,
         Pending = [.. live.Pending.Select(p => p.Text)],
         PendingItems = [.. live.Pending],
+        Unsent = live.Unsent.Count > 0 ? [.. live.Unsent] : null,
     };
 
     /// <summary>
@@ -681,7 +694,11 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             live.Generation++;
             if (live.Busy || Resting(live)) live.ReportHold = true;
-            if (!keepQueue) live.Pending.Clear();
+            if (!keepQueue && live.Pending.Count > 0)
+            {
+                live.Pending.Clear();
+                SaveQueue(live, removing: true);
+            }
             live.Cards.SetTrust(false);
             live.Cards.End("중지됨");
             live.Cts?.Cancel();
@@ -726,6 +743,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         lock (live.Gate)
         {
             if (live.Steps is null && disk is not null) live.Steps = disk;
+            if (!LoadUnsent(live)) live.Notice ??= UnsentUnreadable;
             // 표정도 Busy · Partial과 같은 잠금에서 정한다
             var face = LiveFace(live, transient: true) ?? (room is null ? Face.Idle : RestFace(room));
             ch.Writer.TryWrite(QueueEvent("snapshot", live) with
@@ -810,6 +828,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                     live.CurrentPick = live.Pending[0].Pick;
                     reports = live.Pending[0].Reports;
                     fromLead = live.Pending[0].FromLead;
+                    live.Running = reports is null ? live.Pending[0] : null;
                     live.Pending.RemoveAt(0);
                 }
                 else
@@ -824,6 +843,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 live.Tool = null;
                 // 지난 턴의 "앱 밖에서 바뀜" 경고는 지운다 — 이번 턴에도 그렇다면 RunRoomAsync가 다시 낸다. 화면은 start에서 숨긴다.
                 live.Notice = null;
+                if (text is not null) SaveQueue(live);
                 cts = live.Cts = new CancellationTokenSource();
                 // 쉬는 실행의 작업 줄 · 도는 서브에이전트 말풍선은 턴 사이에도 남긴다
                 if (!Resting(live))
@@ -877,6 +897,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             lock (live.Gate)
             {
                 live.Cts = null;
+                if (result.NotStarted) KeepNotStarted(live);
+                else ClearRunning(live);
                 if (!Resting(live))
                 {
                     live.BackgroundCount = 0;
@@ -894,7 +916,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 Broadcast(live, new LiveEvent("end")
                 {
                     Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = EndFace(live.LastEnd.Outcome).ToString(),
-                    ContextTokens = result.ContextTokens, ContextWindow = window,
+                    ContextTokens = result.ContextTokens, ContextWindow = window, Unsent = live.Unsent.Count > 0 ? [.. live.Unsent] : null,
                     Prompt = result.NotStarted && reports is null && !fromLead ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다 (다른 방의 글은 사용자 말이 아니라 빼고)
                 });
                 RestLine(live); // 화면은 턴 끝에 작업 줄을 지운다 — 쉬는 중이면 다시 보인다
@@ -1427,7 +1449,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             {
                 // assistant 줄 = 여기까지의 글과 이 턴의 말이 세션 기록에 있다
                 live.PartialLogged = live.Partial.Length;
-                live.TurnLogged = true;
+                SetLogged(live);
             }
             if (ev is UsageEvent u)
             {
@@ -1675,6 +1697,9 @@ public sealed record QueuedMessage(string Id, string Text)
 {
     /// <summary>+ 요청 창에서 고른 값. 보통 말은 null.</summary>
     public ModePick? Pick { get; init; }
+
+    /// <summary>보내지 못한 말 가운데 앱이 꺼질 때 보내던 말 — 지휘자가 받았는지 알 수 없다.</summary>
+    public bool? Unsure { get; init; }
 
     /// <summary>이 말이 전하는 하위 방 보고 ID (<see cref="RoomHub.DeliverReports"/>). 보통 말은 null.</summary>
     internal IReadOnlyList<string>? Reports { get; init; }

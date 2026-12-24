@@ -21,7 +21,7 @@ namespace HB.Chat.Tests;
 public sealed class ChatApp : IDisposable
 {
     /// <summary>시험이 만드는 기록 줄의 시각 기준 — 지금보다 앞이라 지금 쓰는 방 기록 줄 · 가짜 claude 줄이 뒤에 온다.</summary>
-    private static readonly DateTimeOffset Base = new(2026, 10, 29, 0, 0, 0, TimeSpan.Zero);
+    internal static readonly DateTimeOffset Base = new(2026, 10, 29, 0, 0, 0, TimeSpan.Zero);
 
     public string Dir { get; } = Path.Combine(Path.GetTempPath(), "hbchat-app-" + Guid.NewGuid().ToString("N")[..12]);
     public WebApplicationFactory<Program> Factory { get; }
@@ -50,6 +50,7 @@ public sealed class ChatApp : IDisposable
             b.UseSetting("Urls", "http://127.0.0.1:0");
             b.UseSetting("Chat:DataDir", Path.Combine(Dir, "data"));
             b.UseSetting("Chat:ClaudeProjectsDir", Path.Combine(Dir, "projects"));
+            b.UseSetting("Chat:CodexHome", Path.Combine(Dir, "codex"));
             b.UseSetting("Chat:Workspaces:ws", Path.Combine(Dir, "ws"));
             b.UseSetting("Chat:Workspaces:ToolWithCS", Path.Combine(Dir, "ws"));
             b.UseSetting("Chat:StickerSettingsDir", "");
@@ -67,6 +68,7 @@ public sealed class ChatApp : IDisposable
                     Log = new ApprovalLog(() => options.Value.DataFolder),
                     Terminals = sp.GetRequiredService<Terminals>(),
                     Browser = sp.GetRequiredService<AgentBrowser>(),
+                    Queues = new RoomQueues(() => options.Value.DataFolder),
                     SelfUrl = () => TerminalMcp.LoopbackUrl(sp.GetRequiredService<IServer>()),
                     ProcessFactory = (room, spec, workspace) => new ProcessSpec("powershell.exe",
                         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId,

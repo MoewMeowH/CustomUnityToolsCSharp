@@ -49,6 +49,7 @@ public sealed class CodexRoomTests : IDisposable
         new(_store, _transcripts, Options.Create(_options))
         {
             Log = new ApprovalLog(() => _options.DataFolder),
+            Queues = new RoomQueues(() => _options.DataFolder),
             CodexAppServerFactory = (args, cwd, env) =>
             {
                 var s = new FakeAppServer(args, env);
@@ -110,6 +111,21 @@ public sealed class CodexRoomTests : IDisposable
         ["mode"] = "form",
         ["_meta"] = new JsonObject { ["codex_approval_kind"] = "mcp_tool_call", ["tool_name"] = tool, ["tool_params"] = args ?? [] },
     };
+
+    /// <summary>대화 기록에 적은 말은 답이 끝나기 전에 앱이 꺼져도 "보내지 못한 말"이 되지 않는다.</summary>
+    [Fact]
+    public async Task Turn_LoggedPrompt_LeavesQueueFileBeforeAnswer()
+    {
+        var room = CodexRoom();
+        bool? left = null;
+        _setup = s => s.OnTurn = async f =>
+        {
+            left = File.Exists(Path.Combine(_options.DataFolder, "room-queue", room.Id + ".json"));
+            await f.CompleteTurnAsync();
+        };
+        await RunToEnd(room, "안녕");
+        Assert.False(left);
+    }
 
     [Fact]
     public async Task Turn_LogsChat_SavesThreadAndTokens_NextTurnResumes()

@@ -60,7 +60,7 @@ export function RoomList(p: ListProps) {
           {rooms && <Groups rooms={rooms} current={current} picked={picking} locked={moving} onPick={(id) => (picking ? toggle(id) : p.onPick(id))} />}
         </div>
       )}
-      <Limits limits={p.limits} />
+      <Limits limits={p.limits} onPick={p.onPick} />
       <div className="side-foot">
         <a href="/?trash=1" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>
         <a href="/Settings" onClick={link}><Icon name="settings" size={14} />설정</a>

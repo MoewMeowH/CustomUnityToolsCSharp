@@ -55,6 +55,36 @@ public sealed class ReactSideApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Contains((string)info["session"]!, old);
     }
 
+    /// <summary>비교 화면: 이 방의 실행만, 지적은 한 줄씩 · 나머지는 따로, 같은 지적을 다시 판정했으면 마지막 것.</summary>
+    [Fact]
+    public async Task Opinions_OwnRunsOnly_FindingsAndLatestVerdicts()
+    {
+        var room = await RunRecords.RoomAsync(app, "비교", "aa00000001", two: true);
+        await RunRecords.RoomAsync(app, "남의 방", "aa00000002", two: false);
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        foreach (var bad in new[] { "&run=aa00000002", "&run=", "" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/Room/{room.Id}?handler=OpinionsJson{bad}")).StatusCode);
+
+        var data = await GetAsync(client, room, "OpinionsJson&run=aa00000001");
+        Assert.Equal(("review_main", "까닭"), ((string)data["mode"]!, (string)data["reason"]!));
+        var answers = data["answers"]!.AsArray();
+        Assert.Equal([1, 2, 3], answers.Select(a => (int)a!["step"]!));
+        Assert.Equal(["1-F1", "1-F2"], answers[0]!["findings"]!.AsArray().Select(f => (string)f!["id"]!));
+        Assert.Contains("자세한 까닭", (string)answers[0]!["findings"]![0]!["html"]!);
+        var rest = (string)answers[0]!["html"]!;
+        Assert.Contains("총 2건(critical 0 / major 1 / minor 1 / nit 0)", rest); // 지적을 빼고 그려도 수는 그대로
+        Assert.Contains("자료 요청 1-N1", rest);
+        Assert.DoesNotContain("널 참조", rest);
+        Assert.Null(answers[1]!["findings"]);
+        Assert.True((bool)answers[1]!["fold"]!);
+        Assert.True((bool)answers[2]!["failed"]!);
+        Assert.Contains("Timeout", (string)answers[2]!["html"]!);
+        var verdicts = data["verdicts"]!.AsArray();
+        Assert.Equal([("채택", 1), ("기각", 1), ("부분 채택", 0), ("보충", 1)], verdicts.Select(v => ((string)v!["label"]!, v["steps"]!.AsArray().Count)));
+        Assert.True((bool)verdicts[3]!["request"]!);
+        Assert.NotNull(data["line"]);
+    }
+
     [Fact]
     public async Task Connections_NeverSendSecretValues()
     {
@@ -134,6 +164,85 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.False(await read.EvalAsync<bool>("!!document.querySelector('[data-tab=browser]')")); // 읽기 방에는 없다
         page.AssertNoErrors();
         read.AssertNoErrors();
+    }
+
+    /// <summary>실행 줄에서 비교 화면을 열어 답 · 판정을 보고 그 자리로 돌아간다. 곁칸이 좁으면 세로로 쌓이고 대화 칸은 480px을 지킨다.</summary>
+    [ReactFact]
+    public async Task Opinions_OpenFromTalk_FitEveryWidth_AndGoBack()
+    {
+        var room = await RunRecords.RoomAsync(app, "나란히", "aa00000003", two: true);
+        await using var page = await OpenAsync(room, "info");
+        await page.WaitForAsync("document.querySelector('.run-start [data-run]')", "실행 줄");
+        await ClickAsync(page, ".run-start [data-run]");
+        await page.WaitForAsync("document.querySelectorAll('#panel-runs .op').length === 4", "답 셋과 판정");
+        const string Tops = "new Set([...document.querySelectorAll('.op:not(.judged)')].map(e => Math.round(e.getBoundingClientRect().top))).size";
+        var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
+        foreach (var (width, rows) in new[] { (1920, 2), (1440, 2), (1185, 3), (1121, 3), (1120, 3), (760, 3), (320, 3) })
+        {
+            await page.ResizeAsync(width, 900);
+            await page.WaitForAsync($"innerWidth === {width}", $"{width}");
+            if (width is 1120) // 좁은 구간에 들어서면 닫힌 채 시작한다 — 닫히기 전에 누르면 여는 것이 아니라 닫는다
+            {
+                await page.WaitForAsync("document.querySelector('.dock-btn').getAttribute('aria-expanded') === 'false'", "저절로 닫힌 곁칸");
+                await ClickAsync(page, ".dock-btn");
+            }
+            await page.WaitForAsync("document.querySelector('.op')?.offsetParent", $"{width} 비교 화면");
+            await page.WaitForAsync($"{Tops} === {rows}", $"{width}: 답이 {rows}줄로 놓임");
+            Assert.True(await page.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#panel-runs .scroll, .op')].every(e => e.scrollWidth <= e.clientWidth)"), $"{width}: 가로로 넘침");
+            if (width > 1120) Assert.True(await page.EvalAsync<bool>("document.querySelector('.main').clientWidth >= 480"), $"{width}: 대화 칸이 좁음");
+            if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"opinions-{width}.png"));
+        }
+        await page.ResizeAsync(1440, 900);
+        await page.WaitForAsync("innerWidth === 1440 && document.querySelector('.op')?.offsetParent", "넓은 창");
+        Assert.Equal("major채택", await page.EvalAsync<string>("[...document.querySelector('.op-row summary').querySelectorAll('.sev, .mark')].map(e => e.textContent).join('')"));
+        await ClickAsync(page, ".op-row summary");
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('.op-row').open && document.querySelector('.op-row .body').textContent.includes('자세한 까닭')"));
+        await ClickAsync(page, ".op > .link");
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.op-text.part')"));
+        if (shots is not null)
+        {
+            await page.EvalAsync("document.documentElement.dataset.theme = 'light'");
+            await page.ScreenshotAsync(Path.Combine(shots, "opinions-light.png"));
+        }
+        await ClickAsync(page, ".judged header .link");
+        await page.WaitForAsync("document.querySelector('.run-start.hit')", "대화의 그 자리");
+        await ClickAsync(page, "#panel-runs .btn", "← 목록");
+        await page.WaitForAsync("document.querySelector('#panel-runs .rows .link')?.offsetParent && !document.querySelector('.dock-host.wide')", "목록");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>비교 화면 본문도 문서처럼: 코드 복사, 바깥 링크는 새 창, 목차는 그 답 안에서, 상대 경로는 넘어가지 않는다.</summary>
+    [ReactFact]
+    public async Task Opinions_BodyLinksAndCopy()
+    {
+        var room = app.Room("본문", ChatApp.User("리뷰해 줘", 0), ChatApp.Tool("mcp__hb-orchestration__run_mode", new System.Text.Json.Nodes.JsonObject { ["mode"] = "review_main" }, 1),
+            ChatLines.Result("t1", "runId: aa00000005\n### 1. 답", 50));
+        await ChatLines.RunRecordAsync(app, "aa00000005", "[안](#there) [옆](docs/a.md) [밖](https://example.com/)\n\n```cs\nvar x = 1;\n```\n\n## there", ChatApp.Base.AddSeconds(5));
+        await using var page = await OpenAsync(room, "runs");
+        await page.WaitForAsync("document.querySelector('#panel-runs .rows .link')", "실행 목록");
+        await ClickAsync(page, "#panel-runs .rows .link");
+        await page.WaitForAsync("document.querySelector('.op .copy')", "코드 복사 단추");
+        await page.EvalAsync("(() => { window.opened = []; window.open = (u) => { opened.push(u); }; navigator.clipboard.writeText = (t) => { window.copied = t; return Promise.resolve(); }; window.here = 1; })()");
+        await ClickAsync(page, ".op .copy");
+        Assert.Equal("var x = 1;", await page.EvalAsync<string>("(window.copied ?? '').trim()"));
+        foreach (var name in new[] { "안", "옆", "밖" }) await ClickAsync(page, ".op .body a", name);
+        await Task.Delay(300);
+        Assert.Equal("https://example.com/", await page.EvalAsync<string>("(window.opened ?? ['넘어감']).join()"));
+        Assert.True(await page.EvalAsync<bool>("window.here === 1 && location.pathname.startsWith('/Room/')"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>답 하나 · 판정 없음: 목록에서 열면 두 칸이고 남긴 판정이 없다고 보인다.</summary>
+    [ReactFact]
+    public async Task Opinions_OneAnswer_NoVerdictYet()
+    {
+        var room = await RunRecords.RoomAsync(app, "하나", "aa00000004", two: false);
+        await using var page = await OpenAsync(room, "runs");
+        await page.WaitForAsync("document.querySelector('#panel-runs .rows .link')", "실행 목록");
+        await ClickAsync(page, "#panel-runs .rows .link");
+        await page.WaitForAsync("document.querySelectorAll('.op').length === 2 && document.querySelector('.judged').textContent.includes('아직 남긴 판정이 없어요')", "답과 빈 판정");
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('.op').getBoundingClientRect().top === document.querySelector('.judged').getBoundingClientRect().top"));
+        page.AssertNoErrors();
     }
 
     /// <summary>설정을 바꿔도 방을 다시 열지 않고, 쓰던 글은 턴이 끝나 다시 받아도 남는다.</summary>

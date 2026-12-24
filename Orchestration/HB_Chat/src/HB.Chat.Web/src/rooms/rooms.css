@@ -61,4 +61,8 @@ label.room { cursor: pointer; }
 .limit-row { display: grid; grid-template-columns: minmax(48px, auto) 1fr auto; align-items: center; gap: 2px 8px; margin: 4px 0; }
 .limit-bar { height: 5px; border-radius: 3px; background: var(--border-strong); overflow: hidden; }
 .limit-bar > span { display: block; height: 100%; background: var(--sage); } .limit-bar > .warn { background: var(--ochre); } .limit-bar > .err { background: var(--rose); }
+.shares { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--border); }
+.shares-head { display: flex; align-items: center; gap: 5px; } .shares-head > b { flex: 1; } .shares-head .btn { padding: 1px 7px; font-size: 11px; }
+.share-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; margin: 5px 0; } .share-row > .limit-bar { grid-column: 1 / -1; }
+.share-row > .link { justify-self: start; max-width: 100%; text-align: left; } .share-sub { grid-column: 1 / -1; font-size: 10.5px; }
 .limit-reset { grid-column: 2 / -1; font-size: 10.5px; }

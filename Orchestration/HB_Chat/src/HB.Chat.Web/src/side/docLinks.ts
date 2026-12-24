@@ -4,11 +4,12 @@ import { copyCode } from "../shared/copyCode";
 /** 앱 화면이 다른 곳으로 넘어가지 않게 문서 본문의 링크는 모두 여기서 처리한다: 바깥 주소는 새 창, #은 본문 안, 상대 .md는 같은 칸, 그 밖은 막음. */
 export function followDocLink(e: MouseEvent, path: string, onOpen: (path: string) => void) {
   if (copyCode(e.target as Element)) return;
-  const href = (e.target as Element).closest("a")?.getAttribute("href");
+  const link = (e.target as Element).closest("a");
+  const href = link?.getAttribute("href");
   if (href == null) return;
   e.preventDefault();
   if (/^(https?|mailto):/i.test(href)) window.open(href, "_blank", "noopener");
-  else if (href.startsWith("#")) e.currentTarget.querySelector(`#${CSS.escape(decode(href.slice(1)))}`)?.scrollIntoView({ block: "start" });
+  else if (href.startsWith("#")) link!.closest(".body")?.querySelector(`#${CSS.escape(decode(href.slice(1)))}`)?.scrollIntoView({ block: "start" });
   else {
     const target = docTarget(path, href);
     if (target) onOpen(target);

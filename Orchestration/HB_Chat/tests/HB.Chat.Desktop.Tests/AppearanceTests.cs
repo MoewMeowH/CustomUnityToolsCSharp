@@ -41,14 +41,23 @@ public sealed class AppearanceTests
     }
 
     [Fact]
-    public void Colors_MatchWebPageBackground()
+    public void Colors_MatchChatTheme()
     {
-        // 화면이 뜨기 전 바탕이 웹 화면 --bg와 같아야 번쩍이지 않는다 (HB_Chat _Layout의 디코 · 밝은 --bg)
-        Assert.Equal(Color.FromArgb(0x31, 0x33, 0x38), Appearance.Colors(true).Page);
-        Assert.Equal(Color.FromArgb(0xf6, 0xf7, 0xf9), Appearance.Colors(false).Page);
-        Assert.Equal(Color.FromArgb(0x1e, 0x1f, 0x22), Appearance.Colors(true).Back);
+        // 맨 위 줄이 화면과 한 색이고, 화면이 뜨기 전 바탕이 웹 화면 바탕과 같아야 번쩍이지 않는다
+        var css = File.ReadAllText(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..", "src", "HB.Chat.Web", "src", "shared", "theme.css"));
+        foreach (var (dark, block) in new[] { (true, css.IndexOf(":root {", StringComparison.Ordinal)), (false, css.IndexOf(":root[data-theme=light]", StringComparison.Ordinal)) })
+        {
+            Color Css(string name) => ColorTranslator.FromHtml(System.Text.RegularExpressions.Regex.Match(css[block..], $"--{name}: (#[0-9a-f]{{6}})").Groups[1].Value);
+            var c = Appearance.Colors(dark);
+            Assert.Equal([Css("bg-sidebar"), Css("text-primary"), Css("text-secondary"), Css("accent"), Css("on-accent"), Css("bg-canvas")], new[] { c.Back, c.Text, c.Muted, c.Accent, c.OnAccent, c.Page });
+            var p = PetBubble.Palette(dark);
+            Assert.Equal([Css("bg-surface"), Css("border-strong"), Css("text-primary"), Css("text-secondary"), Css("accent"), Css("sage"), Css("rose")],
+                new[] { p.Panel, p.Line, p.Text, p.Muted, p.Accent, p.Ok, p.Err });
+        }
         Assert.Equal(AppTheme.Discord, Appearance.Default); // 서버 기본값과 같게
     }
+
+    private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 
     private static TitleParts Arrange(int width = 1000, float scale = 1f) => TitleLayout.Arrange(width, 36, scale, 60, [30, 50, 30]);
 

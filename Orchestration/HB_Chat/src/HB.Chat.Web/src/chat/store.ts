@@ -21,6 +21,8 @@ export interface ChatState {
   /** 이 화면을 연 뒤 턴이 돌았다 — 처음 받은 '마지막 실행 실패'를 더 보이지 않는다. */
   ran: boolean;
   queue: QueuedMessage[];
+  /** 보내지 못한 말 — 앱이 꺼졌거나 실행을 시작하지 못한 것. 저절로 가지 않는다. */
+  unsent: QueuedMessage[];
   face: { name: string; tool?: string; first: boolean } | null;
   status: RoomStatus | null;
   notice: string | null;
@@ -29,7 +31,7 @@ export interface ChatState {
 }
 
 const empty: ChatState = {
-  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], face: null, status: null, notice: null, background: null,
+  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: null,
 };
 
 const Timeout = 20000, RunsWait = 1500;
@@ -78,8 +80,8 @@ export class ChatStore {
   private readonly room: string;
   /** 앞 쪽을 붙이기 직전 — 화면이 보던 자리를 잰다. */
   onPrepend: () => void = () => {};
-  /** 이 탭이 보낸 말이 실행 전에 막혀 돌아왔다 — 입력칸에 돌려준다. */
-  onReturned: (text: string) => void = () => {};
+  /** 말이 실행 전에 막혔다. id는 보내지 못한 말 목록의 것 — 입력칸에 돌려받으면 목록에서 뺀다. */
+  onReturned: (text: string, id?: string) => void = () => {};
 
   constructor(room: string) { this.room = room; }
 
@@ -134,7 +136,7 @@ export class ChatStore {
       case "idle":
         if (this.stale) this.push({ kind: Reload });
         return this.set({ busy: false, queue: [] });
-      case "queued": return this.set({ queue: ev.pendingItems ?? [] });
+      case "queued": return this.set({ queue: ev.pendingItems ?? [], unsent: ev.unsent ?? [] });
       case "notice": return this.set({ notice: ev.text ?? null });
       case "status": return this.set({ status: ev.status ?? null });
       case "face": return this.set({ face: { name: ev.face ?? "Idle", tool: ev.face === "Tool" ? (ev.text ?? undefined) : undefined, first: false } });
@@ -158,7 +160,7 @@ export class ChatStore {
     this.turnLine = this.talkLine = Math.min(lastLine, this.state.lastLine);
     this.prompt = this.lastPrompt = prompt;
     this.set({
-      busy: true, ran: true, notice: null, queue: ev.pendingItems ?? [],
+      busy: true, ran: true, notice: null, queue: ev.pendingItems ?? [], unsent: ev.unsent ?? [],
       live: [...live.filter((i) => i.kind === "shell"), ...(prompt === null ? [] : [item({ kind: "user", text: prompt })])],
     });
   }
@@ -184,10 +186,10 @@ export class ChatStore {
     if (!ok && ev.prompt) { // claude를 띄우기 전에 막힌 말
       rest = rest.filter((i) => i.kind !== "user");
       keep(item({ kind: "user", text: ev.prompt, failed: true }));
-      this.onReturned(ev.prompt);
+      this.onReturned(ev.prompt, ev.unsent?.at(-1)?.id);
     }
     this.prompt = null;
-    this.set({ live: rest, kept: [...this.state.kept, ...kept], background: null, ...(ev.face ? { face: { name: ev.face, first: false } } : {}) });
+    this.set({ live: rest, kept: [...this.state.kept, ...kept], unsent: ev.unsent ?? [], background: null, ...(ev.face ? { face: { name: ev.face, first: false } } : {}) });
   }
 
   /** 처음 붙거나 다시 붙었다. 그 사이 끝난 턴이 있을 수 있어 기록부터 맞추고 진행 칸을 서버 상태로 새로 그린다. */
@@ -228,7 +230,7 @@ export class ChatStore {
     let shown = reduceLive(next, { kind: "subagents", subagents: ev.subagents ?? [] });
     if (ev.shell) shown = reduceLive(shown, { kind: "shell-start", shell: ev.shell });
     this.set({
-      live: shown, kept: left, busy, queue: (busy && ev.pendingItems) || [], status: ev.status ?? null, background: background(ev),
+      live: shown, kept: left, busy, queue: (busy && ev.pendingItems) || [], unsent: ev.unsent ?? [], status: ev.status ?? null, background: background(ev),
       face: ev.face ? { name: ev.face, first: this.state.face === null } : this.state.face,
     });
     if (busy) void this.loadRuns(1);

@@ -12,11 +12,11 @@ internal static class RoomFiles
     private const string AttachmentFolder = "attachments", ChatFolder = "codex-chat";
 
     /// <summary>
-    /// 방 ID가 든 파일 (폴더, ID 앞, ID 뒤): 고친 파일 기록 · 메모 · 변경 탭 코멘트 · 작업 승인, 실행 도중 앱이 죽어 남은 방별 MCP 설정(실행 토큰 · 서버 env가 들어 있다).
+    /// 방 ID가 든 파일 (폴더, ID 앞, ID 뒤): 고친 파일 기록 · 보내지 못한 말 · 메모 · 변경 탭 코멘트 · 작업 승인, 실행 도중 앱이 죽어 남은 방별 MCP 설정(실행 토큰 · 서버 env가 들어 있다).
     /// </summary>
     private static readonly (string Folder, string Before, string After)[] Files =
     [
-        ("room-edits", "", ".json"), ("room-edits", "", ".json.broken"), ("room-memo", "", ".md"), ("diff-comments", "", ".json"), ("work-approvals", "", ".json"),
+        ("room-edits", "", ".json"), ("room-edits", "", ".json.broken"), ("room-queue", "", ".json"), ("room-queue", "", ".json.broken"), ("room-memo", "", ".md"), ("diff-comments", "", ".json"), ("work-approvals", "", ".json"),
         ("", "mcp-room-", ".json"), ("", "mcp-terminal-", ".json"),
     ];
 

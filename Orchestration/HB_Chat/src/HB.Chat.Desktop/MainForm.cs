@@ -56,7 +56,7 @@ public sealed class MainForm : Form
     private readonly Button _restart = new()
     {
         Text = "다시 켜기", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.None, FlatStyle = FlatStyle.Flat,
-        Padding = new Padding(12, 4, 12, 4), Margin = new Padding(3, 14, 3, 3), ForeColor = Color.White,
+        Padding = new Padding(12, 4, 12, 4), Margin = new Padding(3, 14, 3, 3),
     };
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
     private readonly CancellationTokenSource _cts = new();
@@ -849,7 +849,7 @@ public sealed class MainForm : Form
         _titleBar.Colors = colors;
         BackColor = _body.BackColor = _notice.BackColor = _message.BackColor = colors.Page;
         _message.ForeColor = colors.Text;
-        _restart.BackColor = colors.Accent;
+        (_restart.BackColor, _restart.ForeColor) = (colors.Accent, colors.OnAccent);
         _chatView.DefaultBackgroundColor = _dashView.DefaultBackgroundColor = colors.Page; // 화면이 뜨기 전 흰 번쩍임 없게
         if (_chatView.CoreWebView2 is { } core) core.Profile.PreferredColorScheme = Appearance.Scheme(theme); // 두 탭 · 미니 창이 같은 프로필
         _apps.ApplyTheme(colors, Appearance.Scheme(theme)); // 앱 탭은 따로 된 프로필

@@ -86,7 +86,7 @@
 .relay { max-height: 380px; padding: 10px 14px; overflow-y: auto; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-secondary); font-size: 12.5px; overflow-wrap: anywhere; }
 .relay .when { float: right; margin-left: 10px; font-size: 11.5px; color: var(--text-muted); } .relay.failed { border-color: var(--rose); }
 .system, .live-line, .bg-wait { text-align: center; font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
-.system .when { margin-left: 6px; font-size: 11.5px; } .system a { margin-left: 6px; }
+.system .when { margin-left: 6px; font-size: 11.5px; } .system :is(a, .link) { margin-left: 6px; }
 .system .body, .system .body > div, .system .body p { display: inline; margin: 0; }
 .note.system { font-size: 12.5px; } .note.denied .body, .live-line.denied { color: var(--ochre); }
 .note-shot { display: block; margin: 6px 0 0 !important; } .note-shot img { max-width: min(480px, 100%); max-height: 300px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
@@ -103,7 +103,10 @@
 /* 입력칸 */
 .composer { flex: none; padding: 4px 18px 10px; }
 .composer > * { max-width: 860px; margin-inline: auto; }
-.composer > .warn-line, .queue { margin-bottom: 6px; }
+.composer > .warn-line, .queue, .unsent { margin-bottom: 6px; }
+.unsent { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); font-size: 12px; }
+.unsent ul { max-height: min(132px, 22vh); margin: 4px 0 0; padding: 0; overflow-y: auto; list-style: none; } .unsent li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 2px 0; }
+.unsent li .cut { flex: 1 1 120px; } .unsent li .link { flex: none; } .unsure { flex: none; color: var(--ochre); }
 .queue, .attach-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
 .queued, .attach-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 320px; } .queued .link { flex: none; }
 .attach-chip img { width: 22px; height: 22px; object-fit: cover; border-radius: 4px; flex: none; }
@@ -123,5 +126,13 @@
 .cmd-item { display: grid; grid-template-columns: minmax(110px, max-content) auto minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
 .cmd-item:hover, .cmd-item[aria-selected=true] { background: var(--bg-hover); }
 .mode-pick { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; max-height: 60vh; overflow-y: auto; }
+.find { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg-surface); }
+.find-bar { display: flex; align-items: center; gap: 6px; }
+.find-bar .field { flex: 1; min-width: 60px; }
+.find-count { flex: none; min-width: 52px; font-size: 12px; text-align: right; }
+.find-hits { max-height: min(220px, 26vh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.find-hits [aria-current] { background: var(--bg-hover); }
+.find-note { margin: 0; font-size: 11.5px; }
+::highlight(find) { background: var(--accent); color: var(--on-accent); }
 .reach-fail { position: sticky; top: 8px; z-index: 2; }
 .info-fail { margin: 0 16px 8px; }
