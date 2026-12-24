@@ -104,7 +104,7 @@ public sealed record FindingFormat(string Name, int Version, IReadOnlyList<strin
         - 총 건수 요약은 쓰지 않는다 (서버가 계산한다).
         """;
 
-    /// <summary>OpenAI strict json_schema 규칙을 따르는 스키마 (모든 속성 required, 선택 값은 null 허용 타입).</summary>
+    /// <summary>OpenAI strict 규칙(Codex --output-schema)을 따르는 스키마 (모든 속성 required, 선택 값은 null 허용 타입).</summary>
     public JsonElement Schema()
     {
         static JsonObject Str() => new() { ["type"] = "string" };

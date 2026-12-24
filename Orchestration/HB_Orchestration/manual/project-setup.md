@@ -113,10 +113,10 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 
 | 파일 | 명령 | 내용 |
 |---|---|---|
-| `cross-review.md` | `/cross-review [main\|high]` | `review_main` · `review_high`. 2단계에서 self-reviewer(보안 영역이면 묻고 security-reviewer도)를 먼저 돌려 그 원문을 ownReview로 넣습니다 |
+| `cross-review.md` | `/cross-review [main\|high]` | `review_main` (high는 `second=true`). 2단계에서 self-reviewer(보안 영역이면 묻고 security-reviewer도)를 먼저 돌려 그 원문을 ownReview로 넣습니다 |
 | `self-review.md` | `/self-review [perf\|security\|direction]` | 지휘자 + 검토형 서브에이전트만 (외부 에이전트 없음) |
 | `image-prep.md` | `/image-prep <제목> <xlsx...>` | 기획서 이미지를 외부 에이전트에게도 보여야 할 때. collect → 사용자 정리 → shrink → `run_mode` `images` (`image_prep.py`) |
-| `mode.md` | `/mode <모드> ...` | 예: `/mode design_main ...`, `/mode design_high ...`, `/mode research_main ...`, `/mode parallel_main ...`, `/mode perf_main ...` |
+| `mode.md` | `/mode <모드> ...` | 예: `/mode design_main ...`, `/mode design_high ...`, `/mode research_main ...`, `/mode review_main ...` (성능은 `kind=perf`) |
 | `unity-test.md` | `/unity-test` | 예: `/unity-test`, `/unity-test PlayMode MyGame.Combat` |
 | `work-order.md` | `/work-order <요청> [첨부]` | 오케스트레이션에 맡길 작업 지시서를 만듭니다. 코드는 고치지 않습니다 |
 | `preflight.md` | `/preflight <요청> [첨부]` | 큰 작업의 실행 전 점검 |
@@ -142,7 +142,7 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
   - 단계마다 멈춥니다. P5에는 앞 단계 논의를 붙이지 않습니다.
   - 산출물은 `docs/preflight/<날짜>_<주제>/`.
   - 첨부 xlsx · csv는 `xlsx_dump.py`로 Markdown을 만들어 `context`로 붙입니다.
-  - 성능만 볼 때는 `/mode perf_main …`(sol, 기본) · `perf_high`(sol · neon(agy) 동시).
+  - 성능만 볼 때는 `review_main`에 `kind=perf`(sol, 기본), neon(agy)도 함께면 `second=true`.
 
 **스크립트 (`.claude/scripts/`)**
 
@@ -188,8 +188,6 @@ powershell -ExecutionPolicy Bypass -File tools\Test-SyncProjectFiles.ps1
 | `.mcp.example.json` | `.mcp.json` | dll 경로를 publish 폴더로. env는 `OPENAI_API_KEY` · `GEMINI_API_KEY` · `FIREWORKS_API_KEY`를 넘깁니다 |
 
 `.mcp.json` 안에서는 경로를 `/`로 씁니다. `\`는 JSON에서 특수 문자입니다.
-
-API 키는 시스템 환경 변수로만 둡니다. 각 제공사 대시보드에서도 월 한도를 설정합니다.
 
 ## Unity CLI 연동 (지휘자가 직접 테스트)
 

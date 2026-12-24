@@ -47,16 +47,10 @@ public sealed class VerdictRow(string key)
     /// <summary>Claude만 지적해 채택·부분 채택된 것 중, 이 에이전트가 그 실행에 있었는데 놓친 수.</summary>
     public int Missed { get; set; }
 
-    /// <summary>판정이 있는 실행에서 이 줄에 속한 호출(재시도 포함)의 비용 합계. 단가가 하나도 없으면 null.</summary>
-    public decimal? Cost { get; set; }
-
     public int Findings => Adopted + Partial + Rejected + Deferred + Duplicate;
 
     /// <summary>(채택 + 부분 채택 × 0.5) / (채택 + 부분 채택 + 기각). 분모가 0이면 null.</summary>
     public double? Rate => Adopted + Partial + Rejected is var d and > 0 ? (Adopted + Partial * Verdicts.PartialWeight) / d : null;
-
-    /// <summary>채택 1건당 비용 (부분 채택은 0.5건). 채택이 없거나 비용을 모르면 null.</summary>
-    public decimal? CostPerAdopted => Cost is { } c && Adopted + Partial * Verdicts.PartialWeight is var n and > 0 ? c / (decimal)n : null;
 
     public void Add(VerdictRecord v)
     {
@@ -120,7 +114,7 @@ public sealed record RequestWeek(DateOnly WeekStart, int Runs, int RunsWithReque
 public static class VerdictStats
 {
     public static VerdictSummary Build(
-        IReadOnlyList<VerdictRecord> latest, IReadOnlyList<CallRecord> calls, Func<CallRecord, decimal?> costOf,
+        IReadOnlyList<VerdictRecord> latest, IReadOnlyList<CallRecord> calls,
         DateTimeOffset? since = null, int recent = 30)
     {
         var runs = calls.Where(c => c.RunId is not null).GroupBy(c => c.RunId!)
@@ -130,7 +124,7 @@ public static class VerdictStats
         bool InPeriod(string runId) => since is null || firsts[runId].Timestamp >= since;
 
         var all = latest.Where(v => runs.ContainsKey(v.RunId) && InPeriod(v.RunId)).ToList();
-        var verdicts = all.Where(v => !v.IsRequest).ToList(); // 자료 요청 처리는 채택률·비용·판정 여부에 넣지 않는다
+        var verdicts = all.Where(v => !v.IsRequest).ToList(); // 자료 요청 처리는 채택률·판정 여부에 넣지 않는다
         var judged = verdicts.Select(v => v.RunId).ToHashSet(); // 요청 처리만 있는 실행은 "판정 없는 실행"에 남는다
         var requestSummary = Requests(all.Where(v => v.IsRequest).ToList(), runs, firsts, InPeriod);
 
@@ -166,17 +160,6 @@ public static class VerdictStats
             var stepCalls = v.Steps.Select(s => StepCall(run, s)).OfType<CallRecord>().ToList();
             foreach (var agent in stepCalls.Select(AgentOf).Distinct()) Row(byAgent, agent).Add(v);
             foreach (var mr in stepCalls.Select(ModeRoleOf).Distinct()) Row(byModeRole, mr).Add(v);
-        }
-
-        // 비용: 판정이 있는 실행의 호출만 (판정하지 않은 실행의 비용으로 채택 1건당 비용이 부풀지 않도록).
-        // 지적이 없던 에이전트·역할(실패만 한 단계, 판정자)도 줄을 만들어 비용을 보인다 — 채택이 없으니 건당 비용은 "-" (review 7c780ad3cd).
-        foreach (var c in judged.SelectMany(id => runs[id]))
-        {
-            if (costOf(c) is not { } cost) continue;
-            var a = Row(byAgent, AgentOf(c));
-            a.Cost = (a.Cost ?? 0) + cost;
-            var m = Row(byModeRole, ModeRoleOf(c));
-            m.Cost = (m.Cost ?? 0) + cost;
         }
 
         var views = verdicts.OrderByDescending(v => v.Timestamp).Take(recent).Select(v => View(v, runs[v.RunId])).ToList();

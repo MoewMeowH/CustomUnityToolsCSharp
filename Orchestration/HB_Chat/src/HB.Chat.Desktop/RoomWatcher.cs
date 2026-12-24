@@ -4,17 +4,23 @@ namespace HB.Chat.Desktop;
 /// 방 상태 듣기: 앱이 채팅 서버의 앱 전체 SSE `/events`를 직접 듣고, 신호마다(잠깐 모아서) `/api/rooms`를 받아
 /// UI 스레드로 넘긴다. 페이지 → 앱 메시지를 쓰지 않는다 (페이지 · 위젯이 앱에 닿는 다리가 없게).
 /// 받기는 일꾼 하나가 차례로 한다 — 겹친 받기의 옛 응답이 새 응답 뒤에 적용되지 않게.
+/// 방 목록 받기가 실패하면 <see cref="DefaultRetries"/>만큼 다시 해 본다 — 그 신호의 알림을 놓치지 않게. 그래도 안 되면 다음 신호 · hello에 맡긴다.
 /// 끊기면(서버를 다시 켬 등) 알리고 잠시 뒤 다시 붙는다. 붙을 때마다 서버가 hello를 보내 목록을 다시 받는다.
 /// onAlerts가 있으면 같은 신호마다 `/api/limits/alerts`(한도 문턱 알림)도 받는다 — 서버가 새 알림 때 목록 신호를 보낸다.
 /// </summary>
 public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> onRooms, Action<bool> onConnection, SynchronizationContext ui,
-    Action<IReadOnlyList<LimitAlertRow>>? onAlerts = null)
+    Action<IReadOnlyList<LimitAlertRow>>? onAlerts = null, HttpMessageHandler? handler = null)
     : IDisposable
 {
+    public static readonly IReadOnlyList<TimeSpan> DefaultRetries = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)];
+
+    /// <summary>방 목록 받기 실패 뒤 다시 할 때까지의 시간들 (시험에서 줄인다).</summary>
+    internal IReadOnlyList<TimeSpan> Retries { get; init; } = DefaultRetries;
+
     public static readonly TimeSpan Gather = TimeSpan.FromMilliseconds(300), Reconnect = TimeSpan.FromSeconds(3);
 
-    private readonly HttpClient _stream = new() { Timeout = Timeout.InfiniteTimeSpan };
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly HttpClient _stream = Client(handler, Timeout.InfiniteTimeSpan);
+    private readonly HttpClient _http = Client(handler, TimeSpan.FromSeconds(5));
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _wake = new(0);
     private volatile bool _dirty;
@@ -25,6 +31,9 @@ public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> on
         _ = Task.Run(() => ListenAsync(ct));
         _ = Task.Run(() => FetchLoopAsync(ct));
     }
+
+    private static HttpClient Client(HttpMessageHandler? handler, TimeSpan timeout) =>
+        handler is null ? new() { Timeout = timeout } : new(handler, disposeHandler: false) { Timeout = timeout };
 
     /// <summary>SSE 줄 중 신호(data:)인지. 빈 줄 · 주석(:) · 다른 필드는 아니다.</summary>
     public static bool IsSignal(string line) => line.StartsWith("data:", StringComparison.Ordinal);
@@ -82,24 +91,18 @@ public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> on
                 while (_dirty)
                 {
                     _dirty = false;
-                    try
+                    var got = await FetchRoomsAsync(ct);
+                    await FetchAlertsAsync(ct); // 방 목록을 다시 받기 전에 — 목록만 실패하는 동안에도 알림이 오게
+                    for (var i = 0; !got && i < Retries.Count; i++)
                     {
-                        var json = await _http.GetStringAsync(new Uri(chatUrl, "/api/rooms"), ct);
-                        if (RoomStates.Parse(json) is { } rooms && !ct.IsCancellationRequested) ui.Post(_ => onRooms(rooms), null);
-                    }
-                    catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested)
-                    {
-                        // 이번 받기는 건너뛴다 — 다음 신호 때 다시
-                    }
-                    if (onAlerts is null) continue;
-                    try
-                    {
-                        var json = await _http.GetStringAsync(new Uri(chatUrl, "/api/limits/alerts"), ct);
-                        if (LimitNotices.Parse(json) is { } alerts && !ct.IsCancellationRequested) ui.Post(_ => onAlerts(alerts), null);
-                    }
-                    catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested)
-                    {
-                        // 옛 서버(404) · 끊김 — 다음 신호 때 다시
+                        // 기다리는 동안 새 신호 · hello가 오면 그 신호로 처음부터
+                        if (await _wake.WaitAsync(Retries[i], ct))
+                        {
+                            await Task.Delay(Gather, ct);
+                            _dirty = true;
+                            break;
+                        }
+                        got = await FetchRoomsAsync(ct);
                     }
                 }
             }
@@ -107,6 +110,37 @@ public sealed class RoomWatcher(Uri chatUrl, Action<IReadOnlyList<RoomState>> on
         catch (OperationCanceledException)
         {
             // 끝
+        }
+    }
+
+    /// <summary>방 목록을 한 번 받아 넘긴다. 못 받았으면 false.</summary>
+    private async Task<bool> FetchRoomsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var json = await _http.GetStringAsync(new Uri(chatUrl, "/api/rooms"), ct);
+            if (RoomStates.Parse(json) is not { } rooms) return false;
+            if (!ct.IsCancellationRequested) ui.Post(_ => onRooms(rooms), null);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>한도 알림을 한 번 받아 넘긴다.</summary>
+    private async Task FetchAlertsAsync(CancellationToken ct)
+    {
+        if (onAlerts is null) return;
+        try
+        {
+            var json = await _http.GetStringAsync(new Uri(chatUrl, "/api/limits/alerts"), ct);
+            if (LimitNotices.Parse(json) is { } alerts && !ct.IsCancellationRequested) ui.Post(_ => onAlerts(alerts), null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            // 옛 서버(404) · 끊김 — 다음 신호 때 다시
         }
     }
 

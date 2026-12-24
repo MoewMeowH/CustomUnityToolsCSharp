@@ -125,14 +125,7 @@ public sealed class UsageLimits(Func<string> dataFolder, Func<string?>? codexHom
         var snapshot = new LimitSnapshot("claude", now ?? DateTimeOffset.Now, ev.Windows) { Status = ev.Status, UsingOverage = ev.UsingOverage };
         try
         {
-            lock (_gate)
-            {
-                var path = FilePath();
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                var tmp = path + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(new { claude = snapshot }), new UTF8Encoding(false));
-                File.Move(tmp, path, overwrite: true);
-            }
+            lock (_gate) AtomicFile.WriteAllText(FilePath(), JsonSerializer.Serialize(new { claude = snapshot }));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         CheckAlerts(snapshot);
@@ -144,11 +137,7 @@ public sealed class UsageLimits(Func<string> dataFolder, Func<string?>? codexHom
         try
         {
             lock (_gate)
-            {
-                var path = FilePath();
-                if (!File.Exists(path)) return null;
-                return JsonNode.Parse(File.ReadAllText(path))?["claude"]?.Deserialize<LimitSnapshot>();
-            }
+                return AtomicFile.ReadAllText(FilePath()) is { } text ? JsonNode.Parse(text)?["claude"]?.Deserialize<LimitSnapshot>() : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
     }

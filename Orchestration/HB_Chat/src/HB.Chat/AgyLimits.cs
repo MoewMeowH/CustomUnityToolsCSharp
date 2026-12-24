@@ -60,10 +60,7 @@ public static class AgyLimits
         {
             if (File.Exists(path) && File.ReadAllText(path) == Script) return;
             // BOM: Windows PowerShell 5.1은 BOM 없는 파일을 ANSI 코드 페이지로 읽는다 (주석의 한글)
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, Script, new UTF8Encoding(true));
-            File.Move(tmp, path, overwrite: true);
+            AtomicFile.WriteAllText(path, Script, bom: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }

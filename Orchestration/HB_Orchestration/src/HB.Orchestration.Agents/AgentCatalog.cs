@@ -29,8 +29,7 @@ public sealed record OrchestrationSource(Func<OrchestrationOptions> Load, string
 /// <summary>
 /// 설정과 에이전트 목록.
 /// appsettings.json이 바뀌면 다음 호출 때 자동으로 다시 만든다 → 모델·에이전트 변경에 서버 재시작이 필요 없다.
-/// (API 키 환경 변수만은 프로세스 시작 때 정해지므로 바뀌어도 반영되지 않는다.)
-/// 한 에이전트 설정이 잘못돼도(키 누락 등) 그 에이전트만 건너뛴다.
+/// 한 에이전트 설정이 잘못돼도(없는 제공사 등) 그 에이전트만 건너뛴다.
 /// </summary>
 public sealed partial class AgentCatalog
 {
@@ -88,6 +87,10 @@ public sealed partial class AgentCatalog
     /// <summary>에이전트를 쓸 수 없는 이유. 없는 이름이면 "정의되지 않음".</summary>
     public string WhyUnavailable(string name) =>
         Current.Skipped.TryGetValue(name, out var reason) ? reason : "appsettings.json에 정의되지 않음";
+
+    /// <summary>등록된 에이전트를 지금 부르면 실패할 것이 뻔한 이유 (제공사가 판단). 부를 수 있으면 null.</summary>
+    public Task<string?> WhyNotNowAsync(AgentEntry agent, CancellationToken ct) =>
+        agent.ProviderOptions is { } options && _providers.TryGetValue(options.Type, out var provider) ? provider.WhyNotNowAsync(ct) : Task.FromResult<string?>(null);
 
     private Snapshot Current
     {
@@ -191,7 +194,7 @@ public sealed partial class AgentCatalog
         }
 
         if (agents.Count == 0)
-            _logger.LogWarning("사용 가능한 에이전트가 없습니다. appsettings.json과 API 키 환경 변수를 확인하세요.");
+            _logger.LogWarning("사용 가능한 에이전트가 없습니다. appsettings.json을 확인하세요.");
 
         // 단가 변경 구간 오류는 경고만 한다 (읽지 못한 변경은 적용하지 않음).
         foreach (var (model, price) in options.Pricing.Models)

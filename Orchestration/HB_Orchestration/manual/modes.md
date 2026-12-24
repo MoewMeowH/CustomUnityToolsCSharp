@@ -41,7 +41,7 @@
       "MaxInputChars": 100000,
       "Steps": [
         { "Role": "Rebuttal",   "Agent": "codex_cli_sol", "CodexMaterial": "Prompt" },
-        { "Role": "LogicCheck", "Agent": "gemini_main_hydrogen", "Sees": "InputAndPrevious" }
+        { "Role": "LogicCheck", "Agent": "agy_cli_neon", "Sees": "InputAndPrevious" }
       ]
     }
   }
@@ -118,30 +118,44 @@
 
 이름 규칙:
 
-- 고를 수 있는 모드: `{종류}_{등급}` — lite · main · high (high는 비싸거나 두 회사 동시).
+- 고를 수 있는 모드: `{종류}_{등급}` — lite · main · high (high는 비쌈).
 - 단계 모드: `{종류}_{단계}`.
+- 보는 관점만 다른 리뷰는 모드를 따로 두지 않고 `run_mode`의 `kind`로 고릅니다. 다른 회사 모델도 함께 보게 하려면 `second=true`입니다.
 
 | 종류 | 모드 | 구성 | 부르는 곳 |
 |---|---|---|---|
-| 리뷰 | `review_main` · `review_high` | sol · (sol \| neon) | `/cross-review [main\|high]` |
-| 성능 | `perf_main` · `perf_high` | sol · (sol \| neon) | `/mode`, ownReview는 perf-reviewer |
+| 리뷰 | `review_main` (`kind`: code · perf) | sol, `second=true`면 sol \| neon | `/cross-review` · `/mode`, 성능의 ownReview는 perf-reviewer |
+| 검토형 리뷰 | `sub_main` (`kind`: self · perf · security · direction) | sol ([agents.md](agents.md#sub_main-검토형-리뷰)) | `/self-review` |
 | 설계 판단 | `design_lite` · `design_main` · `design_high` | 비평(sol) · 반박(sol) → 논리 검증(helium) · 반박 ⇄ 옹호(helium) → 판정 | `/mode` |
 | 조사 | `research_main` | sol(웹검색 없음) → sol | `/mode` |
 | 크래시 | `crash_main` → `crash_check` | neon · sol (웹 검색은 지휘자) | `/mode` |
-| 구현 | `parallel_main` | sol \| helium | `/mode` (요청할 때만) |
 | 작업 | `work_main` (+ 도구 `work_revert`) | sol(Codex, 실제 작업 폴더에 씀) | `/mode` (요청할 때만, HB_Chat 방만 — 아래 [작업 모드](#작업-모드-work_main--work_revert)) |
 | 지시서 | `work_order_main` | sol \| helium | `/work-order` |
 | 실행 전 점검 | `preflight_p1` · `p2` · `p3` · `preflight_check` · `preflight_perf` | 단계 모드 (B · check는 neon) | `/preflight` |
 
-neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google 구독)입니다. HB_Chat에서 agy를 켠 방에서만 돌고, Vision이 없어 `images`를 붙이면 실행 전에 거절됩니다. 2026-12-19부터 API 호출 에이전트(OpenAI · Gemini API · DeepSeek)는 기본 설정에 없습니다.
+neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google 구독)입니다. HB_Chat에서 agy를 켠 방에서만 돌고, Vision이 없어 `images`를 붙이면 실행 전에 거절됩니다. API로 부르는 에이전트는 없습니다.
 
 **예전 이름**
 
-- 예전 이름(review · panel · perf_sol · perf_argon · critique · debate · deliberate · research · parallel · work_order · crash · crash_review)으로 부르면 실행하지 않고 새 이름을 알려 줍니다.
+- 예전 이름(review · panel · perf_sol · perf_argon · critique · debate · deliberate · research · work_order · crash · crash_review)으로 부르면 실행하지 않고 새 이름을 알려 줍니다.
+- 한 모드로 합친 이름은 아래 새 호출로 바꿔 **그대로 실행**하고, 결과 끝에 새 이름을 알려 줍니다. 기록에는 새 이름이 남습니다.
+
+  | 예전 이름 | 지금 부르는 법 |
+  |---|---|
+  | `review_high` | `review_main` + `second=true` |
+  | `perf_main` | `review_main` + `kind=perf` |
+  | `perf_high` | `review_main` + `kind=perf` · `second=true` |
+  | `sub_self` | `sub_main` |
+  | `sub_perf` · `sub_security` · `sub_direction` | `sub_main` + `kind=perf` · `security` · `direction` |
+
+  - 쓰는 modes.json에 예전 이름이 그대로 있으면 바꾸지 않고 그 모드를 실행합니다.
+  - 예전 이름에 `kind` · `second`를 같이 주면 거절합니다.
+  - 기록은 합치지 않습니다. 예전 실행은 예전 이름 그대로 보이고, 새 실행의 종류는 단계의 역할(`PerfReviewer` 등)로 구별됩니다.
+- 없앤 `parallel_main`은 쓸 수 있는 모드 목록과 함께 거절합니다.
 - 호출 기록 · 골든 사례 · 세션 기록에 남은 예전 이름은 **읽을 때만** 새 이름으로 바꿔 읽습니다 (`ModeNames`, 파일은 그대로). 없앤 `perf_astra`는 기록에 그대로 보입니다.
 - 구성이 바뀐 모드는 예전 실행과 **한 모드로 합쳐 집계**됩니다. 구성별로 보려면 판정 화면의 에이전트 축을 봅니다.
   - `perf_argon`(argon 단독) → `perf_high`(sol | argon)
-  - `review_high` · `perf_high`: sol | argon → sol | DeepSeek → sol | neon
+  - `review_high` · `perf_high`(지금은 `second=true`): sol | argon → sol | DeepSeek → sol | neon
 - modes.json에 예전 이름 키가 남아 있으면 `list_modes`가 `[주의]`로 알립니다. 그 키는 예전 이름 그대로 실행되지만, 기록은 새 이름으로 읽혀 followUp이 어긋납니다. 새 이름으로 바꿉니다.
 
 ### 모드 (`Modes.<이름>`)
@@ -153,20 +167,14 @@ neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google �
 | `Steps` | 배열 | 단계 목록 (아래 표) |
 | `Return` | `Last`(기본) / `All` | Claude에게 돌려줄 범위. `Last`는 끝 단계(다른 단계가 기다리지 않는 단계)와 실패한 단계 — Sequential은 마지막 하나, Concurrent는 전부 |
 | `MaxInputChars` | 숫자 | 이 모드의 입력 길이 상한. 없으면 `Budget.MaxInputChars` |
-| `PromptCache` | `Off` / `Context` / 없음 | 이 모드의 프롬프트 캐시 방식 (아래) |
 | `RequireOwnReview` | `true` / 없음 | `true`면 `run_mode`의 `ownReview`가 필수 (review 계열). `list_modes`에 `[ownReview 필수]` 표시 |
-| `RequireContext` | `true` / 없음 | `true`면 context 없이 부를 수 없습니다 (기본 모드: `sub_*` 넷). 없으면 codex-cli 단계는 context 없이 빈 폴더에서 돕니다 |
+| `RequireContext` | `true` / 없음 | `true`면 context 없이 부를 수 없고, 응답의 `## 읽은 파일`이 작업 폴더 기준 상대 경로인지 검사합니다 (기본 모드: `sub_main`). 없으면 codex-cli 단계는 context 없이 빈 폴더에서 돕니다 |
+| `Kinds` | `{ "종류": "역할" }` | `run_mode`의 `kind`로 고를 수 있는 종류. 고르면 **모든 단계의 역할**이 그 역할로 바뀝니다. `kind`가 없으면 `Steps`에 적은 역할 그대로. 없으면 `kind`를 받지 않는 모드. `list_modes`에 `[kind: …]` 표시 |
 | `MaxRounds` (Debate) | 1~5 | 최대 회차. 1회차 = 두 토론자가 한 번씩. 기본 2, 서버 절대 상한 5 |
 | `HistoryWindow` (Debate) | 숫자 | 각 턴이 볼 직전 발언 수 (기본 2). 판정자는 항상 전체 |
 | `Work` | `true` / 없음 | 작업 모드 — 단계 하나 · Sequential · `FallbackAgent` 없음 · codex 제공사의 `Work` 에이전트만. 어기면 실행 전 설정 오류 (아래 [작업 모드](#작업-모드-work_main--work_revert)) |
 
-`PromptCache`:
-
-- 없으면 제공사 설정(`Providers.<이름>.PromptCache`)을 따릅니다. 제공사가 정책 없음(`ProviderDefault`)이면 무시합니다.
-- 같은 첨부를 30분 안에 다시 보내지 않는 모드는 `Off`로 둡니다 (쓰기 1.25배만 내지 않게).
-- 기본 modes.json에서 `Off`인 모드: preflight 단계 5개 · `parallel_main` · `work_order_main` · `work_main`.
-
-`RequireOwnReview`가 `true`인 기본 모드: `review_main` · `review_high` · `perf_main` · `perf_high` · `crash_main` · `crash_check` · `work_order_main` · `preflight_p1` · `preflight_check` · `preflight_perf`.
+`RequireOwnReview`가 `true`인 기본 모드: `review_main` · `crash_main` · `crash_check` · `work_order_main` · `preflight_p1` · `preflight_check` · `preflight_perf`.
 
 ### 단계 (`Steps[]`)
 
@@ -174,13 +182,14 @@ neon · helium은 agy 에이전트(`agy_cli_neon` · `agy_cli_helium`, Google �
 |---|---|---|
 | `Role` | 역할 이름 | 이 단계가 맡을 역할 |
 | `Agent` | 에이전트 이름 | appsettings.json `Agents`의 `Name` |
+| `Second` | `true` / 없음 | 둘째 검토자. `run_mode`에 `second=true`를 줄 때만 도는 단계입니다. 다른 단계 **뒤**에 적습니다 (앞에 두면 설정 오류로 거절합니다 — 부르지 않을 때 뒤 단계 번호가 밀립니다) |
 | `Sees` (Sequential) | 아래 표 | 이 단계가 볼 내용 |
 | `Id` | 영문 · 숫자 · `_` · `-` 1~32자 | 다른 단계가 `From`으로 가리킬 이름 (선택). 모드 안에서 겹치지 않고 `input`은 쓸 수 없습니다 |
 | `From` (Graph) | `"input"` · 앞 단계의 `Id` 배열 | 이 단계가 보는 것. 없으면 `["input"]` |
 | `FallbackAgent` | 에이전트 이름 | 한도 소진(Quota)이면 같은 입력으로 대신 부를 에이전트 (기본 모드에는 없음) |
 | `CodexMaterial` | `Repository`(없으면) / `Prompt` | codex-cli 단계의 자료 방식 — 저장소 사본 + 주목 범위 / 첨부 본문 + 빈 폴더. [agents.md 자료 방식](agents.md#자료-방식-stepdefinitioncodexmaterial) |
 
-codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니다 (단계마다 입력을 따로 만든다).
+codex-cli 단계는 agy 단계와 한 모드에 섞을 수 있습니다 (단계마다 입력을 따로 만든다).
 
 | `Sees` 값 | 보는 것 |
 |---|---|
@@ -200,9 +209,9 @@ codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니�
   "Description": "두 리뷰어 동시 → 한 판정자가 합쳐 봄",
   "Flow": "Graph",
   "Steps": [
-    { "Id": "a", "Role": "Reviewer", "Agent": "gpt_main_sol" },
-    { "Id": "b", "Role": "Reviewer", "Agent": "deepseek_main_flash" },
-    { "Role": "Judge", "Agent": "gemini_high_carbon", "From": ["input", "a", "b"] }
+    { "Id": "a", "Role": "Reviewer", "Agent": "codex_cli_sol" },
+    { "Id": "b", "Role": "Reviewer", "Agent": "agy_cli_neon" },
+    { "Role": "Judge", "Agent": "agy_cli_helium", "From": ["input", "a", "b"] }
   ]
 }
 ```
@@ -215,7 +224,7 @@ codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니�
 - 단계는 8개까지입니다 (서버 상한).
 - 실행 전에 거절하는 설정: `Id` 형식 · 겹침, 없는 `Id` · 뒤 단계 · 자기 자신을 가리키는 `From`, 빈 `From`, 같은 값을 두 번 적은 `From`, Graph에 적은 `Sees`, Graph가 아닌 흐름에 적은 `From`, 네 흐름 이름이 아닌 `Flow` 값(숫자 등).
 - `images`는 요청을 보는 단계에만 갑니다. 이미지 입력(Vision) 검사도 그 단계의 에이전트만 봅니다.
-- `list_modes`는 요청만 보는 단계가 아니면 보는 것을 붙여 보여 줍니다: `[Reviewer@gpt_main_sol, Reviewer@deepseek_main_flash, Judge@gemini_high_carbon←요청·1·2]`.
+- `list_modes`는 요청만 보는 단계가 아니면 보는 것을 붙여 보여 줍니다: `[Reviewer@codex_cli_sol, Reviewer@agy_cli_neon, Judge@agy_cli_helium←요청·1·2]`.
 - 골든 replay 사례는 Sequential 모드만 받습니다.
 
 ### Debate 흐름
@@ -249,6 +258,8 @@ codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니�
 | `ownReview` | `[ownReview 필수]` 모드 | 결과를 보기 전에 완성한 자체 검토 원문 ([아래](#지휘자의-판단-근거-reason--ownreview)) |
 | `agents` | | 이번 실행만 에이전트 교체 `from=to` · `*=to` ([아래](#실행할-때만-에이전트-바꾸기)) |
 | `reasoning` | | 이번 실행만 추론 강도 `에이전트=강도` · `*=강도` ([agents.md](agents.md#추론-강도-reasoningeffort)) |
+| `kind` | | 모드의 종류. `list_modes`에 `[kind: …]`가 있는 모드만, 없는 모드 · 모르는 종류는 호출 전에 거절. 빼면 기본 종류 |
+| `second` | | `true`면 둘째 검토자(다른 회사 모델)도 동시에. `list_modes`에 `(second=true일 때만)` 단계가 있는 모드만 |
 | `work` | | 작업 모드만. `{mcpServers, workdir}` — 빼면 서버 없음 · 방 루트 ([아래](#작업-모드-work_main--work_revert)) |
 | `followUp` | | `{runId, step, requests}` 자료 보충 재질문 ([아래](#자료-보충-재질문-run_mode의-followup)) |
 
@@ -274,7 +285,7 @@ codex-cli 단계는 API 제공사 단계와 한 모드에 섞을 수 있습니�
 | 값 | 뜻 |
 |---|---|
 | `"agy_cli_neon=agy_cli_carbon"` | 그 에이전트만 교체 |
-| `"*=gpt_high_astra"` | 모든 단계를 교체. 단계마다 다른 에이전트를 쓰는 모드(`review_high` 같은 비교 · 단계별 분담)에서는 서버가 거절합니다 — 바꿀 에이전트만 지정 |
+| `"*=codex_cli_astra63"` | 모든 단계를 교체. 단계마다 다른 에이전트를 쓰는 실행(`second=true` 비교 · 단계별 분담)에서는 서버가 거절합니다 — 바꿀 에이전트만 지정 |
 
 - 교체 대상은 appsettings에 등록 · 활성화된 에이전트여야 합니다. 잘못되면 토큰 없이 거절됩니다.
 - 결과 끝에 `(에이전트 교체: a→b)`가 붙고, 대시보드에는 실제 실행한 에이전트로 기록됩니다.
@@ -425,7 +436,7 @@ review 계열(`Reviewer` · `PerfReviewer`)의 응답을 JSON으로 받아 지�
 
 ### 자료 보충 재질문 (`run_mode`의 `followUp`)
 
-API 에이전트에게는 직접 코드를 읽는 도구를 두지 않습니다. 경로 검사를 통과해도 외부 전송 허가는 아니기 때문입니다. 대신 지휘자가 요청을 보고 로컬에서 찾아 **승인한 범위만** 보냅니다. (codex-cli는 작업 폴더 · 자료 도구로 읽습니다 — [agents.md](agents.md#codex-cli-제공사-sol-자리).)
+agy 에이전트와 빈 폴더에서 도는 codex-cli 단계는 받은 본문만 봅니다. 모자란 코드는 지휘자가 요청을 보고 로컬에서 찾아 **승인한 범위만** 보냅니다. (저장소 방식인 codex-cli 단계는 작업 폴더 · 자료 도구로 읽습니다 — [agents.md](agents.md#codex-cli-제공사-sol-자리).)
 
 ```
 run_mode(mode, input, context, reason, followUp: { runId, step, requests: ["1-N1", …] })
@@ -437,7 +448,6 @@ run_mode(mode, input, context, reason, followUp: { runId, step, requests: ["1-N1
   - 보충 자료 (`context`)
   - 지휘자 메모 (`input`)
   - 보충 지시
-- 앞부분이 원래 호출과 같아 제공사 프롬프트 캐시에 걸립니다.
 - **codex-cli**는 assistant 메시지를 받지 않아 `## 앞 호출 프롬프트` · `## 앞 응답` · 보충을 **한 user 글**로 합쳐 새로 부릅니다 (캐시는 기대하지 않음). 보충 자료는 원래 단계의 자료 방식대로 — 저장소 방식이고 보충 context가 있으면 새 저장소 사본 + 주목 범위, 아니면 빈 폴더 + 본문 (빈 폴더는 제공사 `CodexEvidenceTools=true` 필요). 최근 한도 소진 기록이 있으면 부르지 않습니다.
 - 계획은 그 단계 하나만, 원래 실행의 에이전트로 다시 조립합니다.
 - 시스템 프롬프트 해시가 원래 호출과 다르면 결과에 `(주의: 시스템 프롬프트가 원래 실행 때와 다르다)`.
@@ -636,7 +646,6 @@ item: `findingKey`, `summary?`, `verdict`, `steps?`, `reason?`, `severity?`, `cl
 | 채택률 | (채택 + 부분 채택 × 0.5) / (채택 + 부분 채택 + 기각). 보류 · 중복은 뺍니다. **지휘자가 받아들인 비율**이지 정확도가 아닙니다 |
 | 에이전트만 | 채택 · 부분 채택 중 ownReview에 없던 것 |
 | 놓침 | Claude만 지적해 채택된 것이 있던 실행에서, 그 에이전트가 **지적을 내는 단계**였던 수 |
-| 비용 · 채택 1건당 | 판정이 있는 실행의 호출(재시도 포함) 비용 합계와, 그것을 (채택 + 부분 채택 × 0.5)로 나눈 값. 기록에서 계산만 합니다 |
 
 - "지적을 내는 단계" = 구조화 출력을 냈거나, 그 실행에서 지적을 하나라도 낸 단계 (판정자 · 검증 역할 제외). 자유 텍스트로 지적 0건을 낸 리뷰어는 빠집니다.
 - 절: 에이전트별 · 모드 · 역할별 · Claude만 지적(에이전트가 놓친 것) · 최근 판정 · 자료 요청 처리 · 판정 없는 실행.

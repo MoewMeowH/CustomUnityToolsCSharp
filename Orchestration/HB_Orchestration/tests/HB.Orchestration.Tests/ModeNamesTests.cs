@@ -53,7 +53,7 @@ public sealed class ModeNamesTests : IDisposable
             Assert.DoesNotContain("한도", await _h.Run("review_main"));
 
         Assert.Equal(3, _h.Client.Calls);
-        Assert.DoesNotContain("남은 실행", _h.Runner.Describe());
+        Assert.DoesNotContain("남은 실행", _h.Runner.Listing.Describe());
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class ModeNamesTests : IDisposable
               "Modes": { "review": { "Steps": [ { "Role": "R", "Agent": "a1" } ] } } }
             """);
 
-        Assert.Contains("[주의] modes.json에 예전 모드 이름이 남아 있습니다: review→review_main", h.Runner.Describe());
+        Assert.Contains("[주의] modes.json에 예전 모드 이름이 남아 있습니다: review→review_main", h.Runner.Listing.Describe());
         var result = await h.Run("review_main");
         Assert.Contains("예전 이름 'review'로 남아 있습니다", result);
         Assert.Equal(0, h.Client.Calls);

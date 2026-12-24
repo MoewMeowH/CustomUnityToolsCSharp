@@ -46,7 +46,7 @@ internal static class Program
             MessageBox.Show(HB.Chat.RedirectedFolder.Message(settings.DataFolder, redirected), "HB Chat", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
         }
-        Application.Run(new MainForm(settings, warning, show, exitSignal));
+        Application.Run(new MainForm(settings, warning, show, exitSignal, args));
         GC.KeepAlive(mutex);
         return 0;
     }

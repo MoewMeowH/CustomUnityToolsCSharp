@@ -123,24 +123,15 @@ public static class ReviewWorkFolder
             if (range.StartLine < 1 || range.EndLine < range.StartLine)
                 return Fail(folder, $"'{range}': 줄 범위가 잘못됐습니다 (1 ≤ startLine ≤ endLine).");
 
-            // ContextLoader와 같은 규칙: "@이름/…"이고 등록된 이름이면 그 추가 루트. 폴더 안 자리도 "@이름/…" (로컬 절대 경로는 보이지 않음).
-            // 접두는 이 분기에서만 정한다 — '@'로 시작하지만 추가 루트가 아닌 경로(예: 메인 루트의 "@lib/x.cs")를 다시 해석하지 않게 (/self-review C3).
-            var relative = range.Path;
-            var rangeRoot = root;
-            var prefix = "";
-            if (ContextLoader.TrySplitRootPrefix(range.Path, out var name, out var rest) && options.TryGetExtraRoot(name, out var key, out var rootPath))
-            {
-                if (ContextLoader.ExtraRootProblem(key, rootPath) is { } problem) return Fail(folder, $"'{range.Path}': ExtraRoots '{key}' — {problem}");
-                rangeRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
-                relative = rest;
-                prefix = $"@{key}/";
-            }
+            // 추가 루트의 파일은 폴더 안 자리도 "@이름/…" (로컬 절대 경로는 보이지 않음).
+            var (at, rootError) = ContextLoader.ResolveRoot(range.Path, root, options);
+            if (rootError is not null) return Fail(folder, rootError);
 
-            var (full, pathError) = SafePath.Resolve(relative, rangeRoot, options.AllDenyPatterns, SafePath.Access.Read);
+            var (full, pathError) = SafePath.Resolve(at.Relative, at.Root, options.AllDenyPatterns, SafePath.Access.Read);
             if (pathError is not null) return Fail(folder, $"'{range.Path}': {pathError}");
 
             // 폴더 안 자리: 루트 기준 정규화한 상대 경로 (a/../b 같은 표기가 폴더 밖으로 나가지 않게 다시 확인).
-            var inside = prefix + Path.GetRelativePath(rangeRoot, full!).Replace('\\', '/');
+            var inside = at.Prefix + Path.GetRelativePath(at.Root, full!).Replace('\\', '/');
             // Codex: 지휘자가 넘겼어도 Codex가 지시 · 설정으로 읽는 파일은 작업 폴더에 두지 않는다 (diff 본문에는 남는다 — b476ab3099 1-N1).
             if (IsCodexInstructionPath(inside))
             {
@@ -390,8 +381,8 @@ public static class ReviewWorkFolder
         // 목록 = 추적 파일 + .gitignore 밖 새 파일 — 새로 만든 파일은 보이고 무시 파일(개인 설정 · 산출물 · 사내 자료)은 빠진다 (/cross-review 9d03bc8d2b, 사용자 결정).
         foreach (var a in new[] { "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "ls-files", "-z", "--cached", "--others", "--exclude-standard" }) psi.ArgumentList.Add(a);
         // XDG_CONFIG_HOME은 남긴다 — 목록 범위가 무시 규칙으로 정해지므로 전역 무시 파일($XDG_CONFIG_HOME/git/ignore)이 빠지면 안 된다.
-        // 자료 서버에는 Codex가 MCP 서버 env로 이 값을 넘긴다 (CodexCliChatClient.Arguments).
-        foreach (var (k, v) in Providers.CodexCliChatClient.ChildEnvironment(npmMarker: false))
+        // 자료 서버에는 Codex가 MCP 서버 env로 이 값을 넘긴다 (CodexArguments.Review).
+        foreach (var (k, v) in Providers.CodexArguments.ChildEnvironment(npmMarker: false))
             if (v is null && !k.Equals(XdgConfigHome, StringComparison.OrdinalIgnoreCase)) psi.Environment.Remove(k);
         return psi;
     }

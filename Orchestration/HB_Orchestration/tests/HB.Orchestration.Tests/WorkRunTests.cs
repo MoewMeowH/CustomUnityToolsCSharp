@@ -25,7 +25,7 @@ public sealed class WorkRunTests
         """;
 
     private static Task<string> Run(ModeRunnerHarness h, string mode, string[]? agents = null, WorkRequest? work = null) =>
-        h.Runner.RunAsync(mode, "요청", null, agents, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, work: work);
+        h.Runner.RunText(mode, "요청", null, agents, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None, work: work);
 
     /// <summary>ModeRunner 작업 검사용: 방 환경이 있는 WorkRun (실행 폴더는 없는 경로 — 검사에서 멈추는 호출만 쓴다).</summary>
     private sealed class HostedHarness : IDisposable
@@ -40,10 +40,10 @@ public sealed class WorkRunTests
         /// <summary>승인 파일을 두고 부른다. 돌아온 뒤 승인 파일은 늘 없어야 한다 (어느 검사에서 걸려도 소비됨).</summary>
         public async Task<string> Approved(string mode, string[]? agents = null)
         {
-            File.WriteAllBytes(WorkApproval.PathFor(Approvals, "r1"), JsonSerializer.SerializeToUtf8Bytes(
+            File.WriteAllBytes(ChatContract.WorkApprovalPath(Approvals, "r1"), JsonSerializer.SerializeToUtf8Bytes(
                 new WorkApprovalFile(WorkApprovalFile.RunKind, "r1", mode, [], null, null, new JsonObject(), DateTimeOffset.UtcNow), WorkApprovalFile.Json));
             var result = await Run(H, mode, agents);
-            Assert.False(File.Exists(WorkApproval.PathFor(Approvals, "r1")), $"{mode}: 승인 파일이 남음 — {result}");
+            Assert.False(File.Exists(ChatContract.WorkApprovalPath(Approvals, "r1")), $"{mode}: 승인 파일이 남음 — {result}");
             return result;
         }
 
@@ -71,7 +71,7 @@ public sealed class WorkRunTests
         using (var bare = new ModeRunnerHarness(WorkModes, providerType: CodexCliProvider_TypeName, withWorkAgent: true))
             Assert.StartsWith("[work_main] HB_Chat 방", await Run(bare, "work"));
 
-        var followUp = await h.Runner.RunFollowUpAsync("work", new FollowUpRequest("0123456789", 1, ["1-N1"]), "보충", null, null, "이유", CancellationToken.None);
+        var followUp = await h.Runner.FollowUp.RunAsync("work", new FollowUpRequest("0123456789", 1, ["1-N1"]), "보충", null, null, "이유", CancellationToken.None);
         Assert.StartsWith("[followUp 불가] work_main 결과에는", followUp);
         Assert.Equal(1, AgentSettings.ResolveMaxAttempts(new AgentOptions { Work = true, MaxAttempts = 3 }, new ProviderOptions { MaxAttempts = 4 }));
     }
@@ -102,7 +102,7 @@ public sealed class WorkRunTests
         }
 
         public void Approve(string? workdir = null, string mode = "work_main", DateTimeOffset? at = null) =>
-            File.WriteAllBytes(WorkApproval.PathFor(Approvals, RoomId), JsonSerializer.SerializeToUtf8Bytes(
+            File.WriteAllBytes(ChatContract.WorkApprovalPath(Approvals, RoomId), JsonSerializer.SerializeToUtf8Bytes(
                 new WorkApprovalFile(WorkApprovalFile.RunKind, RoomId, mode, [], workdir, null, new JsonObject(), at ?? DateTimeOffset.UtcNow), WorkApprovalFile.Json));
 
         public WorkMeta Meta(string result)
@@ -143,7 +143,7 @@ public sealed class WorkRunTests
         Assert.Contains("A new.txt", result);
         Assert.Contains("셸 명령 1 (실패 0)", result);
         Assert.Contains("work_revert(runId=", result);
-        Assert.False(File.Exists(WorkApproval.PathFor(room.Approvals, room.RoomId)));   // 승인은 한 번만
+        Assert.False(File.Exists(ChatContract.WorkApprovalPath(room.Approvals, room.RoomId)));   // 승인은 한 번만
         Assert.Equal(WorkPaths.RealPath(room.Repo.Root), seenWorkdir);
 
         var meta = room.Meta(result);
@@ -345,7 +345,7 @@ public sealed class WorkRunTests
         var data = Directory.CreateTempSubdirectory("hb-work-data-").FullName;
         try
         {
-            File.WriteAllBytes(WorkApproval.PathFor(approvals, "r1"), JsonSerializer.SerializeToUtf8Bytes(
+            File.WriteAllBytes(ChatContract.WorkApprovalPath(approvals, "r1"), JsonSerializer.SerializeToUtf8Bytes(
                 new WorkApprovalFile(WorkApprovalFile.RunKind, "r1", "work_main", [], null, null, new JsonObject(), DateTimeOffset.UtcNow), WorkApprovalFile.Json));
             var run = new WorkRun(data, () => new WorkHost(plain.Root, "r1", approvals));
             var result = await run.ExecuteAsync("work_main", null, (_, spec, _) => { spec.Events.ProcessTreeEnded = true; return Task.FromResult(Ok()); }, CancellationToken.None);

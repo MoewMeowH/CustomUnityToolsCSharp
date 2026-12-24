@@ -74,7 +74,7 @@ public sealed class ModeFlowBehaviorTests
     public async Task Sequential_stops_after_a_failed_step_and_shows_only_that_step()
     {
         using var h = Harness();
-        h.Client.Script = [ScriptedChatClient.Reply("하나"), ScriptedChatClient.Throw(FakeResponse.Error(500)), ScriptedChatClient.Reply("셋")];
+        h.Client.Script = [ScriptedChatClient.Reply("하나"), ScriptedChatClient.Throw(FakeError.Status(500)), ScriptedChatClient.Reply("셋")];
 
         var result = await h.Run("seq3");
 
@@ -102,7 +102,7 @@ public sealed class ModeFlowBehaviorTests
     public async Task Concurrent_shows_every_step_even_when_one_fails()
     {
         using var h = Harness();
-        h.Client.Script = [ScriptedChatClient.Throw(FakeResponse.Error(500)), ScriptedChatClient.Reply("둘")];
+        h.Client.Script = [ScriptedChatClient.Throw(FakeError.Status(500)), ScriptedChatClient.Reply("둘")];
 
         var result = await h.Run("conc");
 

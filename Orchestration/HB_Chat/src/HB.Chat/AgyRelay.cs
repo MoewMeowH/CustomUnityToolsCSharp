@@ -102,15 +102,9 @@ public sealed class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPa
         error = null;
         lock (_gate)
         {
-            try
-            {
-                return File.Exists(StatePath) ? JsonSerializer.Deserialize<State>(File.ReadAllText(StatePath), Json) ?? new State() : new State();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-            {
-                error = $"agy.json을 읽지 못해 agy를 막았습니다 (덮어쓰지 않음): {ex.Message}";
-                return new State();
-            }
+            var read = new JsonFile<State>(StatePath, Json).Read();
+            if (read.Error is { } why) error = $"agy.json을 읽지 못해 agy를 막았습니다 (덮어쓰지 않음): {why}";
+            return read.Value ?? new State();
         }
     }
 
@@ -229,7 +223,7 @@ public sealed class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPa
         var json = AgyCheck.RelaySettings(RequiredDeny(), RecommendedDeny(), CurrentFolder, O.DataFolder);
         try
         {
-            // 설정 화면 · 실행 준비가 겹치면 AtomicFile의 같은 .tmp가 부딪힌다 — 비교와 쓰기를 한 번에 하나만
+            // 설정 화면 · 실행 준비가 겹쳐도 비교와 쓰기를 한 번에 하나만
             lock (_gate)
                 if (!File.Exists(RelaySettingsPath) || File.ReadAllText(RelaySettingsPath) != json) AtomicFile.WriteAllText(RelaySettingsPath, json);
             return (json, null);

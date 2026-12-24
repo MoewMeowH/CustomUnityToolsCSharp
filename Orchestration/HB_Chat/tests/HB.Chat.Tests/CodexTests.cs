@@ -21,6 +21,22 @@ public sealed class CodexTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
+    [Theory]
+    [InlineData("{ broken")]
+    [InlineData("""{"workspaces":3}""")]
+    public void Settings_UnreadableFile_IsNotOverwritten(string text)
+    {
+        Assert.Null(_settings.LoadError);
+        _settings.Save(["ws"]);
+        Assert.Null(_settings.LoadError);
+        var file = Path.Combine(_dir, "data", "codex.json");
+        File.WriteAllText(file, text);
+        Assert.NotNull(_settings.LoadError);
+        Assert.False(_settings.Allowed("ws"));
+        Assert.Contains("codex.json", Assert.ThrowsAny<IOException>(() => _settings.Save([])).Message);
+        Assert.Equal(text, File.ReadAllText(file));
+    }
+
     [Fact]
     public void Models_ReadsVisibleListByPriority_Settings_SaveAndAllow()
     {

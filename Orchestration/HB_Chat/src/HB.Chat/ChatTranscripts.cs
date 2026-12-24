@@ -21,6 +21,13 @@ public sealed class ChatTranscripts(Func<string> projectsRoot, Func<string>? dat
     private readonly ConcurrentDictionary<string, string> _paths = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Entry> _cache = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>지운 방의 읽어 둔 기록을 버린다.</summary>
+    public void Forget(string sessionId)
+    {
+        _paths.TryRemove(sessionId, out _);
+        _cache.TryRemove(sessionId, out _);
+    }
+
     /// <summary>세션 기록 파일. 아직 없으면(첫 말 전) null.</summary>
     public string? Find(string sessionId)
     {
@@ -35,7 +42,10 @@ public sealed class ChatTranscripts(Func<string> projectsRoot, Func<string>? dat
         return null;
     }
 
-    public long? Size(string sessionId) => (CodexPath(sessionId) ?? Find(sessionId)) is { } path ? new FileInfo(path).Length : null;
+    /// <summary>그 방 대화 기록 파일 (Codex 방이면 앱 데이터 폴더의 것). 없으면 null.</summary>
+    public string? RecordPath(string sessionId) => CodexPath(sessionId) ?? Find(sessionId);
+
+    public long? Size(string sessionId) => RecordPath(sessionId) is { } path ? new FileInfo(path).Length : null;
 
     /// <summary>Codex 지휘자 방 기록 파일 (있을 때만).</summary>
     private string? CodexPath(string sessionId) =>

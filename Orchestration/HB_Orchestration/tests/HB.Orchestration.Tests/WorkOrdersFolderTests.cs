@@ -18,7 +18,7 @@ public sealed class WorkOrdersFolderTests : IDisposable
     private string Describe(string? folder)
     {
         _h.Options.WorkOrders.Folder = folder;
-        return _h.Runner.Describe();
+        return _h.Runner.Listing.Describe();
     }
 
     [Theory]

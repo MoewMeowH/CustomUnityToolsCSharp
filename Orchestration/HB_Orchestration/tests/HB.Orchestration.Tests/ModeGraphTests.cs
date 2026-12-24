@@ -1,4 +1,3 @@
-using System.ClientModel;
 using HB.Orchestration.Agents;
 using HB.Orchestration.Dashboard;
 using HB.Orchestration.Tests.Fakes;
@@ -154,7 +153,7 @@ public sealed class ModeGraphTests
 
         Assert.StartsWith("[모드 'g'] Flow 값 '7'", result);
         Assert.Equal(0, h.Client.Calls);
-        Assert.Contains("(설정 오류: Flow 값 '7'", h.Runner.Describe());
+        Assert.Contains("(설정 오류: Flow 값 '7'", h.Runner.Listing.Describe());
         Assert.Contains(ModesConfigService.Validate(json, [new AgentInfo("a1", "p", "m", null, true)]).Errors,
             e => e.StartsWith("[g] Flow 값 '7'", StringComparison.Ordinal));
     }
@@ -229,7 +228,7 @@ public sealed class ModeGraphTests
     public async Task Failed_branch_skips_only_the_steps_that_wait_for_it()
     {
         using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
-        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeResponse.Error(500))]; // 2단계(a2)만 실패
+        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeError.Status(500))]; // 2단계(a2)만 실패
 
         var result = await h.Run("diamond");
 
@@ -246,7 +245,7 @@ public sealed class ModeGraphTests
     public async Task Skip_note_lists_failures_and_skipped_steps_separately()
     {
         using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
-        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeResponse.Error(500))]; // 2 · 3단계(a2) 실패, 4단계는 2단계만 기다린다
+        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeError.Status(500))]; // 2 · 3단계(a2) 실패, 4단계는 2단계만 기다린다
 
         var result = await h.Run("twofail");
 
@@ -261,7 +260,7 @@ public sealed class ModeGraphTests
         h.Client.Script = [_ => { cts.Cancel(); throw new OperationCanceledException(cts.Token); }];
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            h.Runner.RunAsync("blind", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, cts.Token));
+            h.Runner.RunText("blind", "요청", null, null, null, null, ModeRunnerHarness.DefaultReason, null, cts.Token));
 
         Assert.Equal(1, h.Client.Calls); // 1단계를 기다리던 2단계는 부르지 않는다
     }
@@ -275,7 +274,7 @@ public sealed class ModeGraphTests
         h.Options.Agents[1].Vision = false; // a2
 
         Task<string> Run(string mode) =>
-            h.Runner.RunAsync(mode, "질문", null, null, null, ["@tc/a.png"], ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+            h.Runner.RunText(mode, "질문", null, null, null, ["@tc/a.png"], ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
         Assert.StartsWith("runId: ", await Run("imgOk"));   // a2 단계는 앞 단계 결과만 본다 — 이미지가 가지 않는다
         Assert.StartsWith("[모드 'imgNo'] 이미지를 받지 않는 에이전트(Vision=false): a2", await Run("imgNo"));
@@ -302,7 +301,7 @@ public sealed class ModeGraphTests
         var run = await h.Run("gfu");
         var runId = run.Split('\n')[0]["runId: ".Length..].Trim();
 
-        var result = await h.Runner.RunFollowUpAsync("gfu", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
+        var result = await h.Runner.FollowUp.RunAsync("gfu", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
 
         Assert.StartsWith($"runId: {runId}", result);
         Assert.Contains("(보충 재질문: 1단계 → 3단계 · 보충한 요청 1-N1)", result);
@@ -317,11 +316,11 @@ public sealed class ModeGraphTests
             """;
         using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
         h.Client.Script = [ScriptedChatClient.Reply(first), ScriptedChatClient.Reply("""{"findings":[],"needsInfo":[]}""")];
-        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeResponse.Error(500))]; // 2단계 실패 → 3단계는 실행되지 않는다
+        h.FallbackClient.Script = [ScriptedChatClient.Throw(FakeError.Status(500))]; // 2단계 실패 → 3단계는 실행되지 않는다
         var run = await h.Run("gfu3");
         var runId = run.Split('\n')[0]["runId: ".Length..].Trim();
 
-        var result = await h.Runner.RunFollowUpAsync("gfu3", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
+        var result = await h.Runner.FollowUp.RunAsync("gfu3", new FollowUpRequest(runId, 1, ["1-N1"]), "찾은 것", null, null, "자료 보충", CancellationToken.None);
 
         Assert.Contains("(보충 재질문: 1단계 → 4단계 · 보충한 요청 1-N1)", result); // 실행되지 않은 3단계 번호를 쓰지 않는다
     }
@@ -330,7 +329,7 @@ public sealed class ModeGraphTests
     public async Task Quota_failure_reruns_the_graph_mode_on_the_fallback_agent()
     {
         using var h = new ModeRunnerHarness(Modes, withFallbackAgent: true);
-        h.Client.Script = [ScriptedChatClient.Throw(new ClientResultException("HTTP 429 (insufficient_quota: credit_balance_exhausted)", new FakeResponse(429)))];
+        h.Client.Script = [ScriptedChatClient.Throw(FakeError.Quota())];
 
         var result = await h.Run("gfb");
 
@@ -346,9 +345,9 @@ public sealed class ModeGraphTests
     {
         using var h = new ModeRunnerHarness(Modes);
 
-        Assert.Null(h.Runner.PreviewFixedPrompt("gone", null, 10).Error);
-        Assert.Contains("1단계의 From 'x'은(는) 이 모드에 없는 Id", h.Runner.PreviewFixedPrompt("gbad", null, 10).Error);
-        Assert.Contains("골든 replay 실행은 Sequential 모드만 됩니다", h.Runner.PreviewFixedMode("merge", null, 10).Error);
+        Assert.Null(h.Runner.Fixed.PreviewPrompt("gone", null, 10).Error);
+        Assert.Contains("1단계의 From 'x'은(는) 이 모드에 없는 Id", h.Runner.Fixed.PreviewPrompt("gbad", null, 10).Error);
+        Assert.Contains("골든 replay 실행은 Sequential 모드만 됩니다", h.Runner.Fixed.PreviewReplay("merge", null, 10).Error);
     }
 
     // ── 표기 ────────────────────────────────────────────────────────────────
@@ -358,7 +357,7 @@ public sealed class ModeGraphTests
     {
         using var h = new ModeRunnerHarness(Modes);
 
-        var lines = h.Runner.Describe().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        var lines = h.Runner.Listing.Describe().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
 
         Assert.Contains("- merge:  [R@a1, R@a1, R@a1←요청·1·2]", lines);
         Assert.Contains("- blind:  [R@a1, R@a1←1]", lines);

@@ -36,35 +36,11 @@ public static class McpConfigFile
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(workspaceDir).ToLowerInvariant())))[..12];
         var path = Path.Combine(dataDir, $"mcp-{server}-{hash}.json");
         var json = config.ToJsonString(new() { WriteIndented = true });
-        Directory.CreateDirectory(dataDir);
-        // 같은 작업 폴더의 방들이 같은 파일을 쓴다: 내용이 같으면 쓰지 않고, 쓸 때는 임시 파일 이름을 실행마다 다르게.
+        // 같은 작업 폴더의 방들이 같은 파일을 쓴다: 내용이 같으면 쓰지 않고, 쓰지 못해도 다른 방이 같은 내용을 이미 넣었으면 그대로 쓴다.
         if (SameContent(path, json)) return path;
-        var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllText(tmp, json, new UTF8Encoding(false));
-        // Windows에서는 같은 대상으로 동시에 바꾸면(File.Move overwrite) 한쪽이 실패한다 (테스트에서 확인).
-        // 다른 방이 같은 내용을 이미 넣었으면 그대로 쓰고, 아니면 잠깐 뒤 다시 한다.
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                File.Move(tmp, path, overwrite: true);
-                return path;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                if (SameContent(path, json))
-                {
-                    TryDelete(tmp);
-                    return path;
-                }
-                if (attempt >= 4)
-                {
-                    TryDelete(tmp);
-                    throw;
-                }
-                Thread.Sleep(20);
-            }
-        }
+        try { AtomicFile.WriteAllText(path, json); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && SameContent(path, json)) { }
+        return path;
     }
 
     /// <summary>
@@ -128,13 +104,8 @@ public static class McpConfigFile
     }
 
     /// <summary>작업 승인 파일을 임시 파일 → 바꾸기로 쓴다 (hb-orchestration이 반쯤 쓴 파일을 읽지 않게). 서버 env 값이 들어 있다.</summary>
-    public static void WriteWorkApproval(string path, WorkApprovalFile approval)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllBytes(tmp, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(approval, WorkApprovalFile.Json));
-        File.Move(tmp, path, overwrite: true);
-    }
+    public static void WriteWorkApproval(string path, WorkApprovalFile approval) =>
+        AtomicFile.WriteAllBytes(path, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(approval, WorkApprovalFile.Json));
 
     /// <summary>작업 승인 파일 지우기 (턴 시작 · 끝 — 쓰이지 않은 승인이 다음 턴으로 넘어가지 않게). 실패는 무시.</summary>
     public static void DeleteWorkApproval(string path) => TryDelete(path);
@@ -171,11 +142,8 @@ public static class McpConfigFile
             if (target["env"] is not JsonObject env) target["env"] = env = [];
             foreach (var (k, v) in add.Env) env[k] = v;
         }
-        Directory.CreateDirectory(dataDir);
         var path = RoomPath(dataDir, roomId);
-        var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllText(tmp, new JsonObject { ["mcpServers"] = picked }.ToJsonString(new() { WriteIndented = true }), new UTF8Encoding(false));
-        File.Move(tmp, path, overwrite: true); // 한 방은 한 번에 한 실행만 돈다
+        AtomicFile.WriteAllText(path, new JsonObject { ["mcpServers"] = picked }.ToJsonString(new() { WriteIndented = true }));
         return (path, missing);
     }
 

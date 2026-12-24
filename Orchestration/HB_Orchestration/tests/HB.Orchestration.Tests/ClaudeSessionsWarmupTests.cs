@@ -28,7 +28,7 @@ public sealed class ClaudeSessionsWarmupTests : IDisposable
         File.WriteAllText(Path.Combine(folder, "not-a-session.jsonl"), "{}\n");
         var options = Microsoft.Extensions.Options.Options.Create(new DashboardOptions
         {
-            LogPath = Path.Combine(_dir, "calls.jsonl"), ClaudeProjectsDir = root, ClaudeSessionLimit = 3,
+            LogPath = Path.Combine(_dir, "calls.jsonl"), ClaudeProjectsDir = root,
         });
         return (new ClaudeSessionsService(options, NullLogger<ClaudeSessionsService>.Instance), folder);
     }
@@ -42,7 +42,7 @@ public sealed class ClaudeSessionsWarmupTests : IDisposable
 
         var snap = service.Load([]);
         Assert.Equal(12, service.ReadCount);                    // 미리 읽은 것은 다시 읽지 않음
-        Assert.Equal((12, 12, 3), (snap.TotalFiles, snap.AllSessions.Count, snap.Sessions.Count));
+        Assert.Equal(12, snap.AllSessions.Count);
         // 병렬로 읽어도 순서는 수정 시각 내림차순 그대로
         Assert.Equal(Enumerable.Range(0, 12).Reverse().Select(i => $"00000000-0000-0000-0000-{i:000000000000}"),
             snap.AllSessions.Select(s => Path.GetFileNameWithoutExtension(s.FilePath)));

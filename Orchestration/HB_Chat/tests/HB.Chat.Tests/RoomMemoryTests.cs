@@ -175,6 +175,16 @@ public sealed class RoomMemoryTests : IDisposable
     // ── 메모 ──
 
     [Fact]
+    public void MemoRead_LockedFile_IsNotEmptyMemo()
+    {
+        var room = Room();
+        Assert.Null(_memos.Write(room.Id, "결정: 포트 5272"));
+        using (new FileStream(Path.Combine(_data, "room-memo", room.Id + ".md"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.StartsWith("[실패]", ToolsFor(room).MemoRead()); // "없음"이면 지휘자가 새로 써서 덮는다
+        Assert.Contains("결정: 포트 5272", ToolsFor(room).MemoRead());
+    }
+
+    [Fact]
     public void Memo_WriteReadReplace_EmptyDeletes_TooLongRefused()
     {
         var room = Room();
@@ -205,7 +215,6 @@ public sealed class RoomMemoryTests : IDisposable
     {
         Assert.NotNull(_memos.Write("../x", "글"));
         Assert.Null(_memos.Read("../x"));
-        _memos.Delete("../x");
         Assert.False(Directory.Exists(Path.Combine(_data, "room-memo")));
     }
 

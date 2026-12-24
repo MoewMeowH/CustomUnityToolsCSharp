@@ -21,7 +21,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | 하는 일 | 방법 |
 |---|---|
 | 웹 앱 | `HB_Chat.bat` — Release로 빌드해 따로 창에서 띄우고 브라우저를 연다 (기본 http://localhost:5290). 이미 떠 있으면 브라우저만 |
-| 데스크톱 앱 | `HB_Chat_Desktop.bat` — 채팅 서버 · 대시보드 · 데스크톱 앱을 빌드하고 띄운다. 앱이 띄운 서버는 앱을 끌 때 같이 끈다 |
+| 데스크톱 앱 | `HB_Chat_Desktop.bat` — 채팅 서버 · 대시보드 · 데스크톱 앱을 빌드하고 띄운다. 앱이 띄운 서버는 앱을 끌 때 같이 끈다. 코드를 고친 뒤에는 트레이 메뉴 **다시 빌드하고 켜기**나 `HB_Chat_Desktop.bat --rebuild`(떠 있는 앱을 끄고 빌드한 뒤 다시 켬) — 채팅 안 `!` 명령으로 부르면 서버와 함께 꺼지므로 트레이나 탐색기에서 쓴다 |
 | 빌드 · 시험 | `dotnet build HB_Chat.slnx` · `dotnet test HB_Chat.slnx` |
 
 설정은 켤 때 한 번만 읽습니다 — 바꾸면 앱을 다시 켭니다.
@@ -39,7 +39,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `Chat:ClaudeProjectsDir` | (비움 = `~/.claude/projects`) | 세션 기록을 읽는 곳 |
 | `Chat:Workspaces` | — | 방에서 고를 작업 폴더 (`이름: 경로`). 설정 화면에서도 더함 |
 | `Chat:Models` · `Chat:DefaultModel` | `opus` · `sonnet` · `haiku` / `opus` | 고를 수 있는 모델 |
-| `Chat:AutoCompactWindow` | `233000` | Claude 방의 자동 압축 창(토큰, `claude --autocompact`). 실제 압축은 약 3.3만 아래(약 20만)에서 걸린다. `0`이면 CLI 기본값, 그 밖은 100000 이상 |
+| `Chat:AutoCompactWindow` | `283000` | Claude 방의 자동 압축 창(토큰, `claude --autocompact`). 실제 압축은 약 3.3만 아래(약 25만)에서 걸린다. `0`이면 CLI 기본값, 그 밖은 100000 이상 |
 | `Chat:McpServer` | `hb-orchestration` | 외부 에이전트 말풍선 · 모델 선택 카드에 쓰는 MCP 서버 이름 |
 | `Chat:DashboardUrl` | `http://localhost:5280` | 대시보드 주소 (데스크톱 앱 탭 · 링크) |
 | `Chat:StickerSettingsDir` | 대시보드 폴더 | 스티커 설정을 읽을 곳 (상대 경로 = 앱 폴더 기준) |
@@ -49,6 +49,8 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | 경로 | 내용 |
 |---|---|
 | `rooms.json` · `profiles.json` · `workspaces.json` | 방 목록 · 프로필 · 작업 폴더 |
+| `rooms.json.prev` | 방 목록의 바로 앞 저장본. `rooms.json`이 깨지거나 없으면 켤 때 이것으로 되살림 |
+| `rooms.json.broken-<시각>` | 되살릴 때 옮겨 둔 깨진 방 목록. 이 파일이 있는 동안은 주인 없는 파일을 자동으로 지우지 않음 (확인한 뒤 치우고 다시 켬) |
 | `attachments/` | 방별 첨부 |
 | `approvals.jsonl` | 승인 기록 |
 | `browser/` · `browser-shots/` | 지휘자 브라우저 프로필 · 스크린샷 |

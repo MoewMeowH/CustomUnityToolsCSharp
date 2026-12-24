@@ -51,6 +51,13 @@ if (args.Length > 0 && args[0] == ConfigDriftReport.Flag)
     return ConfigDriftReport.Run(args, Console.Out, Console.Error);
 }
 
+// 배포가 서버를 끄기 전에 부르는 확인: 지금 도는 외부 호출이 있는지. 서버를 띄우지 않는다.
+if (args.Length > 0 && args[0] == InflightReport.Flag)
+{
+    Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+    return InflightReport.Run(args, Console.Out, Console.Error);
+}
+
 // 호출 기록 압축 (사람이 가끔 돌림): 예전 기록의 큰 프롬프트를 blobs로 옮기고 원래 파일은 백업으로 남긴다. 서버를 띄우지 않는다.
 // 사용: HB.Orchestration.Mcp.exe --compact-log [calls.jsonl 경로]
 if (args.Length > 0 && args[0] == "--compact-log")
@@ -89,8 +96,7 @@ builder.Services.AddSingleton(new OrchestrationSource(
     },
     SettingsPath: Path.Combine(AppContext.BaseDirectory, "appsettings.json")));
 
-// 제공사 구현. 전용 SDK가 필요한 제공사가 생기면 여기에 추가.
-builder.Services.AddSingleton<IChatClientProvider, OpenAICompatibleProvider>();
+// 제공사 구현
 builder.Services.AddSingleton<IChatClientProvider, CodexCliProvider>(); // codex exec 읽기 전용 리뷰, ChatGPT 구독 (review_main)
 builder.Services.AddSingleton<IChatClientProvider, AgyCliProvider>(); // agy -p 헤드리스 — HB_Chat이 agy를 켠 방에서만 (Google 구독)
 

@@ -24,10 +24,6 @@
         border: 1px solid var(--line); background: var(--panel); color: var(--text); width: 140px; }
     .agents.edit input.wide { width: 200px; }
     .agents.edit input[type=number] { width: 90px; }
-    .agents.edit input.price { width: 72px; text-align: right; }
-    .agents.edit th.price { text-align: right; }
-    .rate { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
-    .rate input { font: inherit; width: 90px; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-align: right; }
     .agents.edit input[type=checkbox] { width: auto; }
     .agents.edit tr.newrow td { background: var(--code); }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0 4px; }
@@ -160,9 +156,9 @@
     else
     {
         <form method="post" asp-page-handler="Agents">
-            <input type="hidden" name="stamp" value="@snap.Stamp" />
-            <input type="hidden" name="settingsStamp" value="@snap.SettingsStamp" />
-            <input type="hidden" name="rowCount" value="@(snap.Agents.Count + 1)" />
+            <input type="hidden" name="stamp" value="@Model.AgentsStamp" />
+            <input type="hidden" name="settingsStamp" value="@Model.AgentsSettingsStamp" />
+            <input type="hidden" name="rowCount" value="@Model.AgentRows.Count" />
             <section class="panel">
                 <div class="table-scroll">
                     <table class="agents edit">
@@ -170,46 +166,46 @@
                         <tr><th>이름</th><th>제공사</th><th>모델 ID</th><th>출력 상한</th><th title="요청 하나의 네트워크 타임아웃. 비우면 제공사 값 → 100초">타임아웃(초)</th><th title="추론 강도. 비우면 보내지 않음(제공사·모델 기본값). 모델마다 받는 값이 다르다 — 설명서 manual/agents.md. 실행마다 run_mode reasoning으로 덮어쓸 수 있다">추론 강도</th><th>사용</th><th title="이미지 입력을 받는지 (Vision). 표시 전용 — 바꾸려면 appsettings.json을 직접 고친다">이미지</th><th>삭제</th><th>쓰는 모드</th></tr>
                         </thead>
                         <tbody>
-                        @for (var i = 0; i <= snap.Agents.Count; i++)
+                        @foreach (var (i, row) in Model.AgentRows.Index())
                         {
-                            var a = i < snap.Agents.Count ? snap.Agents[i] : null;
+                            var a = string.IsNullOrEmpty(row.OriginalName) ? null : Model.FindAgent(row.OriginalName);
                             var used = a is null ? new List<string>() : Model.UsedBy(a.Name).ToList();
                             <tr class="@(a is null ? "newrow" : null)">
                                 <td>
-                                    <input type="hidden" name="@("ag.orig." + i)" value="@(a?.Name)" />
-                                    <input class="mono" name="@("ag.name." + i)" value="@(a?.Name)" placeholder="@(a is null ? "새 에이전트 이름" : null)" />
+                                    <input type="hidden" name="@("ag.orig." + i)" value="@row.OriginalName" />
+                                    <input class="mono" name="@("ag.name." + i)" value="@row.Name" placeholder="@(a is null ? "새 에이전트 이름" : null)" />
                                 </td>
                                 <td>
                                     <select name="@("ag.provider." + i)">
                                         @foreach (var p in snap.ProviderNames)
                                         {
-                                            <option value="@p" selected="@(a is not null && string.Equals(a.Provider, p, StringComparison.OrdinalIgnoreCase))">@p</option>
+                                            <option value="@p" selected="@string.Equals(row.Provider, p, StringComparison.OrdinalIgnoreCase)">@p</option>
                                         }
                                     </select>
                                 </td>
-                                <td><input class="mono wide" name="@("ag.model." + i)" value="@(a?.Model)" placeholder="모델 ID" /></td>
-                                <td><input type="number" min="1" name="@("ag.max." + i)" value="@(a?.MaxOutputTokens)" placeholder="없음" /></td>
-                                <td><input type="number" min="1" name="@("ag.timeout." + i)" value="@(a?.TimeoutSeconds)" placeholder="@Model.TimeoutPlaceholder(a)" /></td>
+                                <td><input class="mono wide" name="@("ag.model." + i)" value="@row.Model" placeholder="모델 ID" /></td>
+                                <td><input type="number" min="1" name="@("ag.max." + i)" value="@row.MaxOutputTokens" placeholder="없음" /></td>
+                                <td><input type="number" min="1" name="@("ag.timeout." + i)" value="@row.TimeoutSeconds" placeholder="@Model.TimeoutPlaceholder(a)" /></td>
                                 <td>
                                     <select name="@("ag.effort." + i)">
-                                        <option value="" selected="@(string.IsNullOrWhiteSpace(a?.ReasoningEffort))">기본</option>
-                                        @if (!string.IsNullOrWhiteSpace(a?.ReasoningEffort) && HB.Orchestration.Agents.AgentSettings.ParseEffort(a.ReasoningEffort).Error is not null)
+                                        <option value="" selected="@string.IsNullOrWhiteSpace(row.ReasoningEffort)">기본</option>
+                                        @if (!string.IsNullOrWhiteSpace(row.ReasoningEffort) && HB.Orchestration.Agents.AgentSettings.ParseEffort(row.ReasoningEffort).Error is not null)
                                         {
                                             @* 설정 파일의 잘못된 값: 말없이 "기본"으로 바뀌어 저장되지 않도록 그대로 선택해 두고, 저장 때 오류로 막는다 *@
-                                            <option value="@a.ReasoningEffort" selected>@a.ReasoningEffort (잘못된 값)</option>
+                                            <option value="@row.ReasoningEffort" selected>@row.ReasoningEffort (잘못된 값)</option>
                                         }
                                         @foreach (var e in HB.Orchestration.Agents.AgentSettings.EffortNames)
                                         {
-                                            <option value="@e" selected="@(string.Equals(a?.ReasoningEffort?.Trim(), e, StringComparison.OrdinalIgnoreCase))">@e</option>
+                                            <option value="@e" selected="@(string.Equals(row.ReasoningEffort.Trim(), e, StringComparison.OrdinalIgnoreCase))">@e</option>
                                         }
                                     </select>
                                 </td>
-                                <td><input type="checkbox" name="@("ag.enabled." + i)" value="true" checked="@(a?.Enabled ?? true)" /></td>
+                                <td><input type="checkbox" name="@("ag.enabled." + i)" value="true" checked="@row.Enabled" /></td>
                                 <td class="@(a is { Vision: false } ? "muted" : "ok")" title="표시 전용">@(a is null ? "" : a.Vision ? "✓" : "✗")</td>
                                 <td>
                                     @if (a is not null)
                                     {
-                                        <input type="checkbox" name="@("ag.del." + i)" value="true" disabled="@(used.Count > 0)"
+                                        <input type="checkbox" name="@("ag.del." + i)" value="true" checked="@(row.Delete && used.Count == 0)" disabled="@(used.Count > 0)"
                                                title="@(used.Count > 0 ? "모드에서 쓰는 중이라 삭제할 수 없습니다" : "삭제")" />
                                     }
                                 </td>
@@ -248,76 +244,5 @@
             </div>
         </section>
         <div class="actions"><span class="muted">에이전트별 이미지 입력 여부는 위 에이전트 표의 "이미지" 열 · 바꾸려면 appsettings.json을 직접 고친다</span></div>
-    }
-
-    <h2 class="section">모델 단가 (appsettings.json · Orchestration:Pricing)</h2>
-    if (snap.McpSettingsPath is not null)
-    {
-        var priceRows = Model.PriceRows();
-        <form method="post" asp-page-handler="Prices">
-            <input type="hidden" name="settingsStamp" value="@snap.SettingsStamp" />
-            <input type="hidden" name="rowCount" value="@(priceRows.Count + 1)" />
-            <div class="rate">
-                <span>환율 1$ =</span>
-                <input name="krwPerUsd" inputmode="decimal" value="@PricingService.Number(snap.Pricing.KrwPerUsd)" placeholder="비우면 $만" />
-                <span>원 · 단가는 USD / 1M 토큰 · 호출 기록 화면의 비용은 $와 ₩를 함께 표시</span>
-            </div>
-            <section class="panel">
-                <div class="table-scroll">
-                    <table class="agents edit">
-                        <thead>
-                        <tr><th>모델 ID</th><th class="price">입력 $</th><th class="price">캐시 입력 $</th><th class="price">출력 $</th><th>쓰는 에이전트</th><th>기록</th></tr>
-                        </thead>
-                        <tbody>
-                        @for (var i = 0; i <= priceRows.Count; i++)
-                        {
-                            var r = i < priceRows.Count ? priceRows[i] : null;
-                            <tr class="@(r is null ? "newrow" : null)">
-                                <td>
-                                    @if (r is null)
-                                    {
-                                        <input class="mono wide" name="@("pr.model." + i)" placeholder="새 모델 ID" />
-                                    }
-                                    else
-                                    {
-                                        <input type="hidden" name="@("pr.model." + i)" value="@r.Model" />
-                                        <span class="mono">@r.Model</span>
-                                        @if (r.Price is null) { <span class="err"> · 단가 없음</span> }
-                                        @if (r.Price is { Changes.Count: > 0 } p)
-                                        {
-                                            // 칸은 처음 단가 그대로 (표를 저장해도 구간은 남는다). 변경은 appsettings에서 직접 고친다.
-                                            // 같은 날짜 항목은 한 줄로 (PriceAt이 그날 항목을 모두 겹친 값). 지난 날짜 중 마지막 것만 적용 중.
-                                            var now = DateTimeOffset.UtcNow;
-                                            var dates = p.ParsedChanges().Select(x => x.From).Distinct().ToList();
-                                            var current = dates.LastOrDefault(d => d <= now);
-                                            foreach (var from in dates)
-                                            {
-                                                var at = p.PriceAt(from);
-                                                var state = from > now ? "예정" : from == current ? "적용 중" : "이전";
-                                                <div class="muted">@state · @from.ToString("yyyy-MM-dd") UTC부터 $@PricingService.Number(at.InputPerMillion) / @PricingService.Number(at.CachedInputPerMillion ?? at.InputPerMillion) / @PricingService.Number(at.OutputPerMillion)</div>
-                                            }
-                                            foreach (var problem in p.ChangeProblems())
-                                            {
-                                                <div class="err">@problem</div>
-                                            }
-                                        }
-                                    }
-                                </td>
-                                <td><input class="price mono" inputmode="decimal" name="@("pr.in." + i)" value="@PricingService.Number(r?.Price?.InputPerMillion)" placeholder="-" /></td>
-                                <td><input class="price mono" inputmode="decimal" name="@("pr.cache." + i)" value="@PricingService.Number(r?.Price?.CachedInputPerMillion)" placeholder="=입력" /></td>
-                                <td><input class="price mono" inputmode="decimal" name="@("pr.out." + i)" value="@PricingService.Number(r?.Price?.OutputPerMillion)" placeholder="-" /></td>
-                                <td class="muted">@(r is { Agents.Count: > 0 } ? string.Join(", ", r.Agents) : "-")</td>
-                                <td class="muted">@(r is { Calls: > 0 } ? $"{r.Calls}회 · 마지막 {r.LastUsed!.Value.LocalDateTime:MM-dd}" : "-")</td>
-                            </tr>
-                        }
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-            <div class="actions">
-                <button type="submit" class="btn primary">단가 저장</button>
-                <span class="muted">설정 · 에이전트 · 호출 기록에 나온 모델을 모두 보여줍니다 · 캐시를 비우면 입력 단가와 같음 · 세 칸을 다 비우면 그 모델의 단가 삭제 · 마지막 빈 줄 = 새 모델 · 칸은 처음 단가, 날짜별 변경(Changes)은 appsettings.json에서 고침</span>
-            </div>
-        </form>
     }
 }

@@ -25,7 +25,7 @@ public sealed partial class AppMcpStore
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly Lock _lock = new();
-    private readonly string _path;
+    private readonly JsonFile<JsonNode> _file;
     private readonly IReadOnlyCollection<string> _reserved;
     private readonly SortedDictionary<string, JsonObject> _servers = new(StringComparer.OrdinalIgnoreCase);
     private readonly SortedSet<string> _alwaysOn = new(StringComparer.OrdinalIgnoreCase);
@@ -38,24 +38,26 @@ public sealed partial class AppMcpStore
     /// <param name="reserved">쓸 수 없는 이름 — 기본 서버(hb-orchestration) · 앱 MCP(hb-chat) · unity.</param>
     public AppMcpStore(string path, IEnumerable<string> reserved)
     {
-        _path = path;
+        _file = new(path, Json, version: 1);
         _reserved = [.. reserved];
         var warnings = new List<string>();
+        var read = _file.Read(patient: true);
+        LoadError = read.Error;
         try
         {
-            if (File.Exists(path))
+            if (read.Value is { } node)
             {
                 // JSON이어도 모양이 다르면(객체가 아님 · servers가 객체가 아님) 깨진 것으로 — 빈 목록으로 읽으면 다음 저장이 원래 파일을 덮었다
-                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject root || root["servers"] is { } s && s is not JsonObject)
+                if (node is not JsonObject root || root["servers"] is { } s && s is not JsonObject)
                     LoadError = "mcp-servers.json 모양이 아닙니다 ({\"servers\": {…}} 객체여야 함)";
                 else if (root["alwaysOn"] is { } a && (a is not JsonArray list || list.Any(n => Text(n) is null)))
                     LoadError = "mcp-servers.json의 alwaysOn이 이름(글자) 배열이 아닙니다";
                 else
                 {
                     if (root["servers"] is JsonObject saved)
-                        foreach (var (name, node) in saved)
+                        foreach (var (name, item) in saved)
                         {
-                            if (node is not JsonObject entry) { warnings.Add($"{name}: 항목 모양이 아닙니다"); continue; }
+                            if (item is not JsonObject entry) { warnings.Add($"{name}: 항목 모양이 아닙니다"); continue; }
                             if (Validate(name, entry, _reserved) is { } why) { warnings.Add($"{name}: {why}"); continue; }
                             _servers[name] = (JsonObject)entry.DeepClone();
                         }
@@ -69,7 +71,7 @@ public sealed partial class AppMcpStore
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) // 같은 칸이 두 번 있으면 ArgumentException
         {
             LoadError = $"{ex.GetType().Name}: {ex.Message}";
         }
@@ -108,17 +110,13 @@ public sealed partial class AppMcpStore
         if (saved["url"] is not null && saved["type"] is null) saved["type"] = "http";
         lock (_lock)
         {
-            if (LoadError is not null) return $"mcp-servers.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             if (_servers.ContainsKey(n)) return "이미 있는 이름입니다.";
             _servers[n] = saved;
-            try
-            {
-                Save();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (Save() is { } error)
             {
                 _servers.Remove(n);
-                return $"저장하지 못했습니다: {ex.Message}";
+                return error;
             }
         }
         return null;
@@ -130,18 +128,14 @@ public sealed partial class AppMcpStore
         var n = name?.Trim() ?? "";
         lock (_lock)
         {
-            if (LoadError is not null) return $"mcp-servers.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             if (!_servers.Remove(n, out var before)) return "없는 서버입니다.";
             var wasOn = _alwaysOn.TryGetValue(n, out var onName) && _alwaysOn.Remove(onName);
-            try
-            {
-                Save();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (Save() is { } error)
             {
                 _servers[n] = before;
                 if (wasOn) _alwaysOn.Add(onName!);
-                return $"저장하지 못했습니다: {ex.Message}";
+                return error;
             }
         }
         return null;
@@ -165,18 +159,14 @@ public sealed partial class AppMcpStore
         var n = name?.Trim() ?? "";
         lock (_lock)
         {
-            if (LoadError is not null) return $"mcp-servers.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             if (_servers.Keys.FirstOrDefault(k => string.Equals(k, n, StringComparison.OrdinalIgnoreCase)) is not { } canonical) return "없는 서버입니다.";
             if (_alwaysOn.Contains(canonical) == on) return null;
             if (on) _alwaysOn.Add(canonical); else _alwaysOn.Remove(canonical);
-            try
-            {
-                Save();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (Save() is { } error)
             {
                 if (on) _alwaysOn.Remove(canonical); else _alwaysOn.Add(canonical);
-                return $"저장하지 못했습니다: {ex.Message}";
+                return error;
             }
         }
         return null;
@@ -194,13 +184,13 @@ public sealed partial class AppMcpStore
         return [.. room.McpExtra.Concat(on.Where(n => !room.McpOff.Contains(n) && !workspaceNames.Contains(n))).Distinct(StringComparer.Ordinal)];
     }
 
-    private void Save()
+    private string? Save()
     {
         var servers = new JsonObject();
         foreach (var (name, entry) in _servers) servers[name] = entry.DeepClone();
         var root = new JsonObject { ["version"] = 1, ["servers"] = servers };
         if (_alwaysOn.Count > 0) root["alwaysOn"] = new JsonArray([.. _alwaysOn.Select(n => (JsonNode?)JsonValue.Create(n))]);
-        AtomicFile.WriteAllText(_path, root.ToJsonString(Json));
+        return _file.TryWrite(root);
     }
 
     /// <summary>

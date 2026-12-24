@@ -5,9 +5,10 @@ namespace HB.Chat.Desktop;
 /// <summary>
 /// `/api/rooms`의 방 한 줄 (데스크톱이 쓰는 칸만). Preview는 늘 온다 (옛 서버는 설정을 켰을 때만) — 토스트 본문은 notifyBody로 가리고 펫 말풍선은 늘 보인다.
 /// FaceUrl은 그 방 스티커 팩의 지금 표정 그림 주소 (서버 기준 상대 경로 — 바탕화면 펫).
+/// Background는 답이 끝난 뒤에도 도는 백그라운드 작업 수 (칸이 없는 옛 서버는 0).
 /// </summary>
 public sealed record RoomState(string Id, string Title, string Activity, bool Failed, int Unread, string? Face = null, string? Preview = null,
-    string? FaceUrl = null)
+    string? FaceUrl = null, int Background = 0)
 {
     public bool IsIdle => Activity.Equals("Idle", StringComparison.OrdinalIgnoreCase);
     /// <summary>승인 · 질문 카드가 답을 기다린다 (서버는 둘 다 Approval). 알림 · 트레이 우선순위는 같게 둔다.</summary>
@@ -39,22 +40,43 @@ public static class RoomStates
     }
 
     /// <summary>
-    /// 도는 턴(Busy · Approval)이 있는 방이 하나라도 있으면 true. 읽지 못하면 false (끄기를 막지 않는다).
-    /// 알림용 Parse와 달리 id가 없는 줄도 활동만 본다 — 끌 때 확인은 묻는 쪽이 안전하다.
+    /// 끄면 멈출 일: 도는 턴(Busy · Approval)이 있는 방 수와 백그라운드 작업 수. 읽지 못하면 null (모름).
+    /// 알림용 Parse와 달리 id가 없는 줄도 센다 — 끌 때 확인은 묻는 쪽이 안전하다.
     /// </summary>
-    public static bool AnyRunning(string json)
+    public static RunningWork? Running(string json)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.EnumerateArray().Any(room =>
-                room.ValueKind == JsonValueKind.Object && room.TryGetProperty("activity", out var a) && a.ValueKind == JsonValueKind.String
-                && !string.Equals(a.GetString(), "Idle", StringComparison.OrdinalIgnoreCase));
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+            int turns = 0, background = 0;
+            foreach (var room in doc.RootElement.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object))
+            {
+                if (room.TryGetProperty("activity", out var a) && a.ValueKind == JsonValueKind.String
+                    && !string.Equals(a.GetString(), "Idle", StringComparison.OrdinalIgnoreCase)) turns++;
+                if (room.TryGetProperty("background", out var b) && b.ValueKind == JsonValueKind.Number && b.TryGetInt32(out var n) && n > 0)
+                    background += n;
+            }
+            return new(turns, background);
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
+    }
+}
+
+/// <summary>앱을 끄면 멈출 일의 수.</summary>
+public readonly record struct RunningWork(int Turns, int Background)
+{
+    /// <summary>끄기 전에 물을 글. 멈출 일이 없으면 null (묻지 않음), work가 null이면 확인하지 못한 것이라 그렇게 묻는다.</summary>
+    public static string? ExitQuestion(RunningWork? work)
+    {
+        if (work is not { } w) return "도는 턴이 있는지 확인하지 못했습니다. 있으면 멈춥니다. 끌까요?";
+        var parts = new List<string>();
+        if (w.Turns > 0) parts.Add($"도는 턴 {w.Turns}개");
+        if (w.Background > 0) parts.Add($"백그라운드 작업 {w.Background}개");
+        return parts.Count == 0 ? null : string.Join(" · ", parts) + "가 있습니다. 끄면 멈춥니다. 끌까요?";
     }
 }
 

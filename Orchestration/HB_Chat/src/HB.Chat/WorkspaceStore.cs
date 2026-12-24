@@ -24,7 +24,7 @@ public sealed partial class WorkspaceStore
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     private readonly Lock _lock = new();
-    private readonly string _path;
+    private readonly JsonFile<WorkspaceFile> _file;
     private readonly IReadOnlyDictionary<string, string> _configured;
     private readonly IReadOnlyList<string> _protectedFolders;
     /// <summary>방이 이 목록의 이름을 가리키는 칸 — 작업 폴더면 Workspace, Unity 프로젝트면 UnityProject (지우기 · 이름 다시 쓰기 막기).</summary>
@@ -32,7 +32,6 @@ public sealed partial class WorkspaceStore
     /// <summary>더할 때 더 보는 검사 (Unity 프로젝트: ProjectSettings/ProjectVersion.txt). null이면 없음.</summary>
     private readonly Func<string, string?>? _extraCheck;
     private readonly string _noun;
-    private string FileName => System.IO.Path.GetFileName(_path);
 
     /// <summary>파일에 있는 그대로 (쓸 수 없는 항목도 — 저장할 때 잃지 않게, 460430d647 C5).</summary>
     private readonly Dictionary<string, string> _saved = new(StringComparer.OrdinalIgnoreCase);
@@ -63,7 +62,7 @@ public sealed partial class WorkspaceStore
     public WorkspaceStore(string path, IReadOnlyDictionary<string, string> configured, IEnumerable<string> protectedFolders,
         Func<Room, string?>? usedBy = null, Func<string, string?>? extraCheck = null, string noun = "작업 폴더")
     {
-        _path = path;
+        _file = new(path, Json, version: 1);
         _noun = noun;
         _configured = configured;
         _usedBy = usedBy ?? (r => r.Workspace);
@@ -71,9 +70,10 @@ public sealed partial class WorkspaceStore
         _protectedFolders = [.. protectedFolders.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => Resolve(p) ?? Full(p)).OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase)];
         var warnings = new List<string>();
+        var (_, loaded, error) = _file.Read(patient: true);
+        LoadError = error;
         try
         {
-            var loaded = File.Exists(path) ? JsonSerializer.Deserialize<WorkspaceFile>(File.ReadAllText(path), Json) : null;
             foreach (var (name, marked) in loaded?.Measure ?? [])
                 if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(marked)) _measure[name.Trim()] = marked;
             if (loaded?.Workspaces is { } saved)
@@ -89,7 +89,7 @@ public sealed partial class WorkspaceStore
                     else warnings.Add($"{name}: {why}");
                 }
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             LoadError = $"{ex.GetType().Name}: {ex.Message}";
         }
@@ -124,7 +124,7 @@ public sealed partial class WorkspaceStore
         var n = name?.Trim() ?? "";
         lock (_lock)
         {
-            if (LoadError is not null) return $"{FileName}을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             if (!NameShape().IsMatch(n)) return "이름은 글자 · 숫자로 시작하고 글자 · 숫자 · 공백 · . _ - 만 40자까지 씁니다.";
             if (_configured.ContainsKey(n) || _saved.ContainsKey(n)) return "이미 있는 이름입니다.";
             if (rooms.Any(r => string.Equals(_usedBy(r), n, StringComparison.OrdinalIgnoreCase)))
@@ -138,17 +138,13 @@ public sealed partial class WorkspaceStore
             _added[n] = final;
             var hadMeasure = _measure.Remove(n, out var marked);
             if (measure) _measure[n] = final;
-            try
-            {
-                Save();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (Save() is { } error)
             {
                 _saved.Remove(n);
                 _added.Remove(n);
                 _measure.Remove(n);
                 if (hadMeasure) _measure[n] = marked!;
-                return $"저장하지 못했습니다: {ex.Message}";
+                return error;
             }
         }
         return null;
@@ -160,7 +156,7 @@ public sealed partial class WorkspaceStore
         var n = name?.Trim() ?? "";
         lock (_lock)
         {
-            if (LoadError is not null) return $"{FileName}을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             if (!_saved.TryGetValue(n, out var before))
                 return _configured.ContainsKey(n) ? $"설정 파일(appsettings)의 {_noun}는 앱에서 지울 수 없습니다." : $"없는 {_noun}입니다.";
             // 설정 파일에 같은 이름이 있으면 방은 그쪽을 쓰고 있다 — 앱 항목만 지운다
@@ -171,16 +167,12 @@ public sealed partial class WorkspaceStore
             // 설정 파일에 같은 이름이 남으면 표시는 그쪽 것이라 둔다
             string? marked = null;
             var hadMeasure = !_configured.ContainsKey(n) && _measure.Remove(n, out marked);
-            try
-            {
-                Save();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (Save() is { } error)
             {
                 _saved[n] = before;
                 if (hadAdded) _added[n] = added!;
                 if (hadMeasure) _measure[n] = marked!;
-                return $"저장하지 못했습니다: {ex.Message}";
+                return error;
             }
         }
         return null;
@@ -199,20 +191,16 @@ public sealed partial class WorkspaceStore
         var n = name?.Trim() ?? "";
         lock (_lock)
         {
-            if (LoadError is not null) return $"{FileName}을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             if (CurrentKey(n) is not { } now) return $"없는 {_noun}입니다.";
             var had = _measure.Remove(n, out var marked);
             if (on) _measure[n] = now;
             if (had == on && (!on || Same(marked!, now))) return null;
-            try
-            {
-                Save();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (Save() is { } error)
             {
                 _measure.Remove(n);
                 if (had) _measure[n] = marked!;
-                return $"저장하지 못했습니다: {ex.Message}";
+                return error;
             }
         }
         return null;
@@ -573,11 +561,11 @@ public sealed partial class WorkspaceStore
         child.Length > parent.Length && child.StartsWith(parent, StringComparison.OrdinalIgnoreCase)
         && (child[parent.Length] is '\\' or '/' || parent.EndsWith('\\') || parent.EndsWith('/'));
 
-    private void Save()
+    private string? Save()
     {
         var workspaces = _saved.ToDictionary(p => p.Key, p => (string?)p.Value, StringComparer.OrdinalIgnoreCase);
         var measure = _measure.Count > 0 ? new Dictionary<string, string>(_measure, StringComparer.OrdinalIgnoreCase) : null;
-        AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(new WorkspaceFile { Workspaces = workspaces, Measure = measure }, Json));
+        return _file.TryWrite(new WorkspaceFile { Workspaces = workspaces, Measure = measure });
     }
 
     private sealed class WorkspaceFile

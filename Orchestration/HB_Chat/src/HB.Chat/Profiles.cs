@@ -27,7 +27,7 @@ public sealed partial class ProfileStore
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     private readonly Lock _lock = new();
-    private readonly string _file;
+    private readonly JsonFile<ProfileFile> _file;
     private readonly string _imageDir;
     private Dictionary<string, Profile> _profiles = new(StringComparer.Ordinal);
     private Dictionary<string, string> _faces = new(StringComparer.OrdinalIgnoreCase);
@@ -45,28 +45,21 @@ public sealed partial class ProfileStore
     public ProfileStore(string dataFolder)
     {
         // 절대 경로로 — 그림 끝점이 PhysicalFile로 보내고, 데이터 폴더가 상대 경로여도 현재 폴더에 따라 바뀌지 않게
-        _file = Path.GetFullPath(Path.Combine(dataFolder, "profiles.json"));
+        _file = new(Path.GetFullPath(Path.Combine(dataFolder, "profiles.json")), Json, version: 1);
         _imageDir = Path.GetFullPath(Path.Combine(dataFolder, "profiles"));
-        try
-        {
-            if (File.Exists(_file) && JsonSerializer.Deserialize<ProfileFile>(File.ReadAllText(_file), Json) is { } saved)
-            {
-                // 읽을 때도 모양을 본다 — 앱 밖에서 고친 값이 화면(style · src)에 그대로 들어가지 않게
-                foreach (var (key, p) in saved.Profiles ?? [])
-                    if (IsKey(key) && p is not null)
-                        _profiles[key] = new Profile(CleanName(p.Name, key), IsColor(p.Color) ? p.Color : null, IsImageName(p.Image) ? p.Image : null);
-                _stickerPack = StickerPacks.IsPackName(saved.StickerPack) ? saved.StickerPack : null;
-                _theme = saved.Theme is { } t && Themes.Contains(t) ? t : DefaultTheme;
-                _notifyBody = saved.NotifyBody;
-                _chromeBrowser = CleanChromeBrowser(saved.ChromeBrowser, out _);
-                foreach (var (face, tag) in saved.Faces ?? [])
-                    if (IsFaceName(face) && !string.IsNullOrWhiteSpace(tag) && tag.Length <= 40) _faces[face] = tag.Trim();
-            }
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException)
-        {
-            LoadError = $"{ex.GetType().Name}: {ex.Message}";
-        }
+        var read = _file.Read(patient: true);
+        LoadError = read.Error;
+        if (read.Value is not { } saved) return;
+        // 읽을 때도 모양을 본다 — 앱 밖에서 고친 값이 화면(style · src)에 그대로 들어가지 않게
+        foreach (var (key, p) in saved.Profiles ?? [])
+            if (IsKey(key) && p is not null)
+                _profiles[key] = new Profile(CleanName(p.Name, key), IsColor(p.Color) ? p.Color : null, IsImageName(p.Image) ? p.Image : null);
+        _stickerPack = StickerPacks.IsPackName(saved.StickerPack) ? saved.StickerPack : null;
+        _theme = saved.Theme is { } t && Themes.Contains(t) ? t : DefaultTheme;
+        _notifyBody = saved.NotifyBody;
+        _chromeBrowser = CleanChromeBrowser(saved.ChromeBrowser, out _);
+        foreach (var (face, tag) in saved.Faces ?? [])
+            if (IsFaceName(face) && !string.IsNullOrWhiteSpace(tag) && tag.Length <= 40) _faces[face] = tag.Trim();
     }
 
     public Profile Get(string key)
@@ -104,7 +97,7 @@ public sealed partial class ProfileStore
         if (theme is null || !Themes.Contains(theme)) return "알 수 없는 테마입니다.";
         lock (_lock)
         {
-            if (LoadError is not null) return $"profiles.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             var before = _theme;
             _theme = theme;
             return TrySave(() => _theme = before);
@@ -125,7 +118,7 @@ public sealed partial class ProfileStore
     {
         lock (_lock)
         {
-            if (LoadError is not null) return $"profiles.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             var before = _notifyBody;
             _notifyBody = on;
             return TrySave(() => _notifyBody = before);
@@ -148,7 +141,7 @@ public sealed partial class ProfileStore
         if (bad) return "deviceId는 uuid 모양이어야 합니다 (list_connected_browsers 결과의 deviceId).";
         lock (_lock)
         {
-            if (LoadError is not null) return $"profiles.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             var before = _chromeBrowser;
             _chromeBrowser = clean;
             return TrySave(() => _chromeBrowser = before);
@@ -178,7 +171,7 @@ public sealed partial class ProfileStore
         if (p is not null && !HB.Chat.StickerPacks.IsPackName(p)) return "팩 이름 모양이 아닙니다.";
         lock (_lock)
         {
-            if (LoadError is not null) return $"profiles.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             var before = _stickerPack;
             _stickerPack = p;
             return TrySave(() => _stickerPack = before);
@@ -261,7 +254,7 @@ public sealed partial class ProfileStore
         }
         lock (_lock)
         {
-            if (LoadError is not null) return $"profiles.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             var before = _faces;
             _faces = next;
             return TrySave(() => _faces = before);
@@ -301,7 +294,7 @@ public sealed partial class ProfileStore
     {
         lock (_lock)
         {
-            if (LoadError is not null) return $"profiles.json을 읽지 못해 쓰지 않습니다: {LoadError}";
+            if (LoadError is not null) return _file.Refusal(LoadError);
             if (!_profiles.ContainsKey(key) && IsNamed(key) && _profiles.Keys.Count(IsNamed) >= MaxAgents)
                 return $"외부 에이전트 · 서브에이전트 프로필은 합쳐 {MaxAgents}개까지입니다.";
             var had = _profiles.TryGetValue(key, out var before);
@@ -314,16 +307,9 @@ public sealed partial class ProfileStore
     /// <summary>원자적 쓰기 (잠금 안에서). 실패하면 되돌리고 오류 문구.</summary>
     private string? TrySave(Action rollback)
     {
-        try
-        {
-            AtomicFile.WriteAllText(_file, JsonSerializer.Serialize(new ProfileFile { Profiles = new(_profiles), Faces = new(_faces), StickerPack = _stickerPack, Theme = _theme, NotifyBody = _notifyBody, ChromeBrowser = _chromeBrowser }, Json));
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            rollback();
-            return $"저장하지 못했습니다: {ex.Message}";
-        }
+        var error = _file.TryWrite(new ProfileFile { Profiles = new(_profiles), Faces = new(_faces), StickerPack = _stickerPack, Theme = _theme, NotifyBody = _notifyBody, ChromeBrowser = _chromeBrowser });
+        if (error is not null) rollback();
+        return error;
     }
 
     private void DeleteImage(string? file)

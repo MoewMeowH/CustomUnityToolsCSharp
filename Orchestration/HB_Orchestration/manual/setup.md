@@ -15,7 +15,7 @@ dotnet test tests/HB.Orchestration.Tests
 
 | 프로젝트 | 패키지 |
 |---|---|
-| Agents | `Microsoft.Agents.AI` 1.25.0 · `Microsoft.Extensions.AI` 10.11.0 · `Microsoft.Extensions.AI.OpenAI` 10.11.0 · `Microsoft.Extensions.Logging.Abstractions` 10.0.13 |
+| Agents | `Microsoft.Agents.AI` 1.25.0 · `Microsoft.Extensions.AI` 10.11.0 · `Microsoft.Extensions.Logging.Abstractions` 10.0.13 |
 | Mcp | `ModelContextProtocol` 2.2.0 · `Microsoft.Extensions.Hosting` 10.0.13 |
 | Dashboard | `Markdig` 1.4.0 |
 
@@ -38,7 +38,7 @@ publish와 대시보드 실행을 맡는 배치 파일입니다. 솔루션 폴�
 |---|---|
 | 1 | MCP 서버를 `PUBLISH_DIR`에 publish. 실행 중인 MCP 서버가 있으면 **서버만 종료할지 묻고** 진행합니다. 설정 파일은 백업 후 그대로 두고, 원본에만 있는 경로를 알립니다 |
 | 2 | 대시보드를 빌드하고 별도 창에서 실행한 뒤 브라우저를 엽니다. 이미 떠 있으면 브라우저만 엽니다 |
-| 3 | 1 + 2 |
+| 3 | 1 + 2. publish가 실패하면 대시보드를 띄우지 않습니다 |
 | 4 | `HB_Orchestration.config`를 메모장으로 엽니다. 메모장을 닫으면 바로 다시 읽습니다 |
 
 명령줄로도 쓸 수 있습니다.
@@ -47,11 +47,19 @@ publish와 대시보드 실행을 맡는 배치 파일입니다. 솔루션 폴�
 HB_Orchestration.bat publish
 HB_Orchestration.bat dashboard
 HB_Orchestration.bat all
-HB_Orchestration.bat publish --yes   # 실행 중인 MCP 서버를 묻지 않고 종료
-HB_Orchestration.bat all --yes
+HB_Orchestration.bat modes             # 사용 중 modes.json을 원본으로 바꿈
+HB_Orchestration.bat publish --yes     # 실행 중인 MCP 서버를 묻지 않고 종료
+HB_Orchestration.bat publish --force   # 도는 외부 호출이 있어도 종료
 ```
 
-두 번째 인자는 `--yes`만 받습니다. 그 밖의 값은 오류입니다.
+두 번째 인자는 `--yes`와 `--force`만 받습니다. 그 밖의 값은 오류입니다.
+
+| 종료 코드 | 뜻 |
+|---|---|
+| 0 | 끝남 |
+| 1 | 실패. 도는 호출이 있어 멈춘 것도 포함 |
+| 2 | 모르는 인자 |
+| 4 | 질문에 Yes로 답하지 않아 취소 |
 
 ### 설정 (`HB_Orchestration.config`)
 
@@ -70,7 +78,12 @@ HB_Orchestration.bat all --yes
 
 실행 중인 MCP 서버는 dll을 잡고 있어서, 그대로는 publish가 실패합니다.
 
-- 배치가 서버 프로세스를 찾아 **서버만 종료할지** `[y/N]`로 묻습니다.
+- **먼저 빌드합니다.** 빌드가 실패하면 서버를 끄지 않고 멈춥니다.
+- **도는 외부 호출이 있으면 멈춥니다.** 모드 · 시작 시각 · PID를 보여 줍니다. `--yes`여도 멈춥니다.
+  - 서버를 끄면 그 호출의 답을 잃습니다. `work_main`은 되돌릴 기록도 남지 않습니다.
+  - 끊고라도 하려면 `--force`를 줍니다.
+  - 표시 파일이 깨져 상태를 모를 때도 멈춥니다. 기다려도 풀리지 않으니, 도는 것이 없는지 보고 나온 파일을 지운 뒤 다시 합니다.
+- 배치가 서버 프로세스를 찾아 **서버만 종료할지** `[y/N]`로 묻습니다. `dotnet`으로 뜬 것과 `HB.Orchestration.Mcp.exe`로 뜬 것(리뷰 자료 서버)을 모두 찾습니다.
   - 기본은 No입니다. `Y` · `YES`만 진행합니다.
   - Claude Code와 대화는 그대로 남습니다.
 - 취소하면:
@@ -81,7 +94,6 @@ HB_Orchestration.bat all --yes
   | 메뉴 3 · 명령줄 `all` | publish만 건너뛰고 대시보드는 그대로 띄웁니다 |
   | 명령줄 `publish` | 종료합니다 |
 
-- 서버를 종료한 순간 그 세션에서 `run_mode`가 진행 중이었다면 그 호출은 실패합니다. 에이전트 호출 중이 아닐 때 publish합니다.
 - 실행 중인 서버가 없으면 그냥 publish합니다. 다음에 Claude Code를 열 때 새 서버가 뜹니다.
 
 **재연결은 수동입니다.** publish가 끝나면 각 Claude Code 세션에서 `/mcp` → `hb-orchestration`을 재연결합니다.
@@ -106,12 +118,22 @@ HB_Orchestration.bat all --yes
 - 백업에 실패하면 publish하지 않고 멈춥니다.
 - 되돌리기에 실패하면 `[ERROR]`와 백업 경로를 보여 주고 멈춥니다. 이때는 손으로 복사합니다.
 
+**사용 중 modes.json을 원본으로 바꾸기**
+
+publish는 사용 중 `modes.json`을 바꾸지 않습니다. 원본으로 바꾸려면 `HB_Orchestration.bat modes`를 씁니다.
+
+- 다른 줄을 `git diff`로 보여 주고(`-` 지금 · `+` 바꾼 뒤, 순서만 바뀐 것도 보임) `[y/N]`로 묻습니다. 바꾸기 전에 위 폴더에 백업합니다.
+- 사용 중 파일에만 있던 수정은 사라집니다. 필요하면 백업에서 옮깁니다.
+- 서버는 호출마다 `modes.json`을 읽으므로 다시 띄우지 않아도 됩니다.
+- 게시된 서버가 원본 `modes.json`의 칸(`Kinds` · `Second`)을 모르는 옛 빌드면 바꾸지 않고 멈춥니다. 먼저 `publish`를 합니다.
+- 합치기 전 모드 이름(`review_high` · `perf_*` · `sub_self` 등)을 쓰는 앱 · 명령 파일이 새 이름을 쓰게 된 뒤에 바꿉니다. 이름으로 구성을 보는 HB_Chat 카드가 옛 이름을 찾지 못합니다.
+
 **원본과의 차이 알림**
 
 publish가 끝나면 원본(`src/HB.Orchestration.Mcp/`)과 사용 중 설정을 비교해 알려 줍니다.
 
 ```
-[알림] modes.json: 원본에만 있음 Modes.perf_high
+[알림] modes.json: 원본에만 있음 Modes.review_main.Kinds
 [알림] appsettings.json: 원본에만 있음 Agents[Name=gpt_new].MaxOutputTokens
 [알림] appsettings.json: 원본 값 바뀜 Orchestration.Agents[Name=codex_cli_sol].MaxAttempts (사용 중 1 → 원본 3)
 [알림] modes.json: 원본과 사용 중이 둘 다 바뀜 Modes.review_main.Steps (내용 다름)
@@ -150,7 +172,14 @@ modes.json: 알릴 것 없음
 - 기준이 없는 처음에는 값이 다른 경로를 모두 `[참고]`로 보여 줍니다. 기준 파일이 깨졌으면 `[경고]` 뒤 같습니다.
 - 글자 값은 40자까지 보여 주고, 더 길거나 줄바꿈이 있으면 길이만 보여 줍니다.
 
-직접 실행할 수도 있습니다. 인자 없이 실행하면 평소의 MCP 서버입니다. 기준 폴더를 빼면 값은 비교하지 않습니다.
+도는 실행과 외부 호출만 볼 수도 있습니다. 종료 코드는 0 없음 · 1 읽지 못함 · 2 사용법 오류 · 3 있음입니다.
+확인한 폴더를 첫 줄에 보여 줍니다. `HB_ORCH_LOG_PATH`를 따로 준 서버의 실행은 같은 값을 준 셸에서만 보입니다.
+
+```powershell
+dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --inflight
+```
+
+설정 비교도 직접 실행할 수 있습니다. 인자 없이 실행하면 평소의 MCP 서버입니다. 기준 폴더를 빼면 값은 비교하지 않습니다.
 
 ```powershell
 dotnet <publish 폴더>\HB.Orchestration.Mcp.dll --config-drift <원본 폴더> <publish 폴더> [기준 폴더]

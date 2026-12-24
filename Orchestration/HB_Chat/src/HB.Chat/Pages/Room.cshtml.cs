@@ -462,18 +462,18 @@ public sealed partial class RoomModel(
         var (title, _) = RoomList.CleanTitle(RoomList.Cut(Title, 190) + " (갈래)");
         try
         {
-            // 워크트리 방의 갈래는 같은 워크트리 — 만들 때 함께 저장한다 (정리 예약과 같은 잠금 안)
-            var (fork, refused) = worktrees.CreateShared(Room, () => store.Create(Room.Workspace, Room.Level, Room.Model, title, forkOf: Room.SessionId,
-                forkSourceSize: transcripts.Size(Room.SessionId), shape: r => r with { Worktree = Room.Worktree }));
-            if (fork is null) return BadRequest($"복제하지 못했습니다: {refused}");
+            // 이어받기는 만들 때 한 번에 저장한다 — 따로 저장하다 실패하면 끈 연결이 켜지고 묻기가 꺼진 방이 남는다
             // 이 방에 고른 스티커 팩 · 추론 강도도 따라간다 (4차 D2 — ef2c83416c C6)
-            // 연결(더한 서버 · 끈 기본 연결 · Unity)도 따라간다 — 갈래가 원래 방과 다른 도구로 시작하지 않게
+            // 연결(더한 서버 · 끈 기본 연결 · Unity)과 외부 요청 전에 묻기도 따라간다 — 갈래가 원래 방과 다른 도구 · 느슨한 승인으로 시작하지 않게
             // 원래 방(과 그 조상)의 첨부 폴더도 읽게 — 이어받은 대화의 [첨부] 줄이 그 폴더를 가리킨다
-            store.Update(fork.Id, r => r with
-            {
-                StickerPack = Room.StickerPack, Effort = Room.Effort, McpExtra = Room.McpExtra, McpOff = Room.McpOff, UnityProject = Room.UnityProject,
-                AttachFrom = [.. Room.AttachFrom.Where(a => a != Room.Id), Room.Id],
-            });
+            // 워크트리 방의 갈래는 같은 워크트리 (정리 예약과 같은 잠금 안)
+            var (fork, refused) = worktrees.CreateShared(Room, () => store.Create(Room.Workspace, Room.Level, Room.Model, title, forkOf: Room.SessionId,
+                forkSourceSize: transcripts.Size(Room.SessionId), effort: Room.Effort, shape: r => r with
+                {
+                    Worktree = Room.Worktree, StickerPack = Room.StickerPack, McpExtra = Room.McpExtra, McpOff = Room.McpOff, UnityProject = Room.UnityProject,
+                    AskRunMode = Room.AskRunMode, AttachFrom = [.. Room.AttachFrom.Where(a => a != Room.Id), Room.Id],
+                }));
+            if (fork is null) return BadRequest($"복제하지 못했습니다: {refused}");
             memos.Copy(Room.Id, fork.Id); // 방 메모도 — 이어받은 대화의 결정 · 기다리는 일
 
             hub.Touch(fork.Id);

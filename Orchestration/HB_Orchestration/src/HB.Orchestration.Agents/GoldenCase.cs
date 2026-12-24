@@ -22,7 +22,7 @@ public sealed record GoldenCase(GoldenCaseInfo Info, string Folder, string Input
 
 /// <summary>
 /// case.json. Kind는 "record"(판정 기록에서 옴) · "seeded"(고친 결함을 되돌린 코드)
-/// · "replay"(과거 검토형 서브에이전트 리뷰를 복원, API 리뷰 sub_* 모드로 돌림).
+/// · "replay"(과거 검토형 서브에이전트 리뷰를 복원, 검토형 리뷰 모드 sub_main으로 돌림).
 /// replay 사례의 input.md는 run_mode input (서버가 "## 요청"으로 감쌈), 리뷰 사례는 보낼 프롬프트 원문이다.
 /// </summary>
 public sealed record GoldenCaseInfo
@@ -34,6 +34,9 @@ public sealed record GoldenCaseInfo
     /// <summary>모드 이름. 예전 이름(review · crash 등)으로 적힌 사례도 새 이름으로 읽는다 (ModeNames, 파일은 그대로).</summary>
     public string Mode { get => _mode; init => _mode = ModeNames.Normalize(value) ?? ""; }
     private readonly string _mode = "review_main";
+
+    /// <summary>모드의 종류 (run_mode의 kind). 없으면 그 모드의 기본.</summary>
+    public string? ModeKind { get; init; }
 
     [JsonIgnore] public bool IsReplay => Kind == Replay;
 

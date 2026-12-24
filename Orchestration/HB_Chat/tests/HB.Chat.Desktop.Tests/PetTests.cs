@@ -62,15 +62,112 @@ public sealed class PetTests : IDisposable
     }
 
     [Fact]
-    public void Bubble_PrefersApprovalAndCutsTitle()
+    public void Bubble_LeavesApprovalToWaitingAndCutsTitle()
     {
         Assert.Null(PetMood.Bubble([]));
-        // 글씨 두 단계 (실제 확인 뒤): 상태 + 방 이름, 종류는 점 색
-        Assert.Equal(new PetSaying(NoticeKind.Approval, "질문", "방 b"),
-            PetMood.Bubble([new Notice(NoticeKind.Done, "a", "방 a"), new Notice(NoticeKind.Approval, "b", "방 b", Question: true)]));
+        // 글씨 두 단계 (실제 확인 뒤): 상태 + 방 이름, 종류는 점 색. 승인 · 질문은 남는 말풍선(Waiting)이 보인다
+        Assert.Equal(new PetSaying(NoticeKind.Done, "답 끝", "방 a"),
+            PetMood.Bubble([new Notice(NoticeKind.Approval, "b", "방 b", Question: true), new Notice(NoticeKind.Done, "a", "방 a")]));
+        Assert.Null(PetMood.Bubble([new Notice(NoticeKind.Approval, "b", "방 b")]));
         Assert.Equal(new PetSaying(NoticeKind.Failed, "실패", "방 a"), PetMood.Bubble([new Notice(NoticeKind.Failed, "a", "방 a")]));
         Assert.Equal("앞 답", PetMood.Bubble([new Notice(NoticeKind.Done, "a", "방 a", Preview: "  앞 답 ")])!.Preview); // 답 앞부분 (결정 "말풍선은 늘")
         Assert.EndsWith("…", PetMood.Bubble([new Notice(NoticeKind.Done, "a", new string('가', 50))])!.Room);
+    }
+
+    [Fact]
+    public void Waiting_FirstRoomAndCount_WithoutViewingOrDismissed()
+    {
+        RoomState[] rooms = [R("a", "Busy"), R("b", "Approval", face: "Question"), R("c", "Approval"), R("d", "Approval"), R("e", "Idle")];
+        PetSaying? Say(string? viewing, params string[] dismissed) => PetMood.Waiting(PetMood.WaitingRooms(rooms, viewing, dismissed.ToHashSet()));
+
+        Assert.Equal(new PetSaying(NoticeKind.Approval, "질문", "방 b 외 2개"), Say(null));
+        Assert.Equal(new PetSaying(NoticeKind.Approval, "승인 요청", "방 c 외 1개"), Say("b")); // 보고 있는 방은 뺀다 · 떠나면 위와 같이 돌아온다
+        Assert.Equal(new PetSaying(NoticeKind.Approval, "승인 요청", "방 d"), Say("b", "c"));
+        Assert.Null(Say(null, "b", "c", "d"));
+        Assert.Null(PetMood.Waiting(PetMood.WaitingRooms([], null, new HashSet<string>()))); // 끊김
+
+        // 눌러 숨긴 방: 계속 기다리면 숨긴 채, 벗어나면 잊어서 다시 기다릴 때 또 뜬다
+        Assert.Equal(["c"], PetMood.StillDismissed(new HashSet<string> { "a", "c", "gone" }, rooms));
+        // 긴 이름이라도 "외 N개"가 잘리지 않게 짧게
+        var longName = R("x", "Approval") with { Title = new string('가', 50) };
+        Assert.Equal(new string('가', 14) + "… 외 1개", PetMood.Waiting([longName, rooms[2]])!.Room);
+        Assert.Equal(41, PetMood.Waiting([longName])!.Room.Length);
+    }
+
+    [Fact]
+    public void Click_OpensRoomTheBubbleShows()
+    {
+        RoomState[] rooms = [R("a", "Busy"), R("b", "Approval"), R("c", "Approval")];
+        string? Room(string? viewing, params string[] dismissed) => PetMood.ClickRoom(rooms, viewing, dismissed.ToHashSet(), PetMood.Pick(rooms));
+
+        Assert.Equal("b", Room(null));
+        Assert.Equal("c", Room("b"));
+        Assert.Equal("c", Room(null, "b"));
+        Assert.Equal("b", Room(null, "b", "c")); // 말풍선이 없으면 따라가는 방
+        Assert.Null(PetMood.ClickRoom([], null, new HashSet<string>(), null));
+    }
+
+    [Fact]
+    public void WaitingBubble_StaysAfterNotice_ClickClosesOnlyWhatIsShown()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var bubble = new PetBubble();
+                var pet = new Rectangle(-30000, -30000, 96, 104); // 화면 밖
+                PetSaying waiting = new(NoticeKind.Approval, "승인 요청", "방 b"), done = new(NoticeKind.Done, "답 끝", "방 a");
+                var dismissed = 0;
+                bubble.StayDismissed += () => { dismissed++; bubble.Stay(null, pet, false); };
+
+                bubble.Stay(waiting, pet, false);
+                Assert.Equal(waiting, bubble.Saying);
+                bubble.Say(done, pet, false, 200);
+                bubble.Stay(waiting, pet, false); // 방 목록이 또 와도 잠깐 말을 덮지 않는다
+                Assert.Equal(done, bubble.Saying);
+                Pump(() => bubble.Saying == waiting);
+                Assert.True(bubble.Visible);
+
+                bubble.Say(done, pet, false, 60_000);
+                bubble.PressDown(1); // 잠깐 말을 누르면 그것만 닫힌다
+                bubble.PressUp();
+                Assert.Equal((waiting, 0), (bubble.Saying, dismissed));
+                bubble.PressDown(2); // 두 번 누르기의 두 번째는 막 바뀌어 나온 기다림을 닫지 않는다
+                bubble.PressUp();
+                Assert.Equal((waiting, 0), (bubble.Saying, dismissed));
+
+                bubble.Say(done, pet, false, 200);
+                bubble.PressDown(1); // 누르고 있는 사이 바뀐 말도 닫지 않는다
+                Pump(() => bubble.Saying == waiting);
+                bubble.PressUp();
+                Assert.Equal(0, dismissed);
+
+                bubble.PressDown(1);
+                bubble.PressUp();
+                Assert.Equal(1, dismissed);
+                Pump(() => !bubble.Visible);
+
+                bubble.Say(done, pet, false, 200); // 기다림이 없으면 그냥 사라진다
+                Pump(() => !bubble.Visible);
+            }
+            catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(error);
+
+        static void Pump(Func<bool> done)
+        {
+            var until = DateTime.UtcNow.AddSeconds(5);
+            while (!done())
+            {
+                Assert.True(DateTime.UtcNow < until, "말풍선이 바뀌지 않음");
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+        }
     }
 
     [Theory]

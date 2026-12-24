@@ -18,7 +18,7 @@ public class AgentSwapGuardTests
         """;
 
     private static Task<string> Run(ModeRunnerHarness h, string mode, params string[] agents) =>
-        h.Runner.RunAsync(mode, "요청", null, agents, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
+        h.Runner.RunText(mode, "요청", null, agents, null, null, ModeRunnerHarness.DefaultReason, null, CancellationToken.None);
 
     [Fact]
     public async Task Star_swap_on_mode_with_different_agents_is_rejected_before_calling()

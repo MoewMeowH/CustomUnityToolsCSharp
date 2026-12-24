@@ -1,6 +1,6 @@
-# 채팅방 스티커
+# 대화 스티커
 
-대시보드 채팅방(`/Rooms`)이 말풍선 안의 `[[icon:태그]]`를 그림으로 바꾼다. 설정은 `appsettings.json`의 `Dashboard:Stickers`, 개인 값(그림 폴더)은 `appsettings.local.json`(git 제외).
+대시보드 세션 화면(`/Room/{세션}`)이 말풍선 안의 `[[icon:태그]]`를 그림으로 바꾼다. 설정은 `appsettings.json`의 `Dashboard:Stickers`, 개인 값(그림 폴더)은 `appsettings.local.json`(git 제외).
 
 ## 설정
 
@@ -24,4 +24,4 @@ HB_Chat이 Claude 방 규칙(시스템 프롬프트)으로 알려 준다 (`HB_Ch
 
 규칙 글: 노가리나 작업 보고의 맨 끝에 따로 한 줄로 0~1개 · 목록에 없는 태그는 만들지 않음 · 같은 태그 연달아 안 씀 · 노가리는 감정 쪽 먼저 · 사용자가 화났거나 심각하면 안 씀 · 계획서 · 로그 · 커밋 · run_mode input · record_verdicts · Slack 글 · 파일 내용에는 안 씀.
 
-HB_Chat 밖 세션(터미널 · 데스크톱 앱)에는 안내가 없다 — 대시보드 `/Rooms`에서는 `Auto` 스티커만 보인다.
+HB_Chat 밖 세션(터미널 · 데스크톱 앱)에는 안내가 없다 — 대시보드 세션 화면에서는 `Auto` 스티커만 보인다.

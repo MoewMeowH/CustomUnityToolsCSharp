@@ -16,6 +16,32 @@ public sealed class CliCheckTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>못 읽은 기록은 처음 쓰는 것이 아니다 — 지금 판을 확인한 것으로 적으면 바뀐 판의 띠가 사라진다.</summary>
+    [Fact]
+    public void Versions_UnreadableRecord_IsNotFirstSeen()
+    {
+        var file = Path.Combine(_dir, "cli.json");
+        var cli = new CliVersions(() => _dir);
+        cli.Note("2.1.312");
+        var good = File.ReadAllText(file);
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Delete)) // 읽기는 막고 바꾸기는 되게
+        {
+            Assert.False(cli.Note("2.1.320"));
+            cli.Save(new CliVersions.TestResult(DateTimeOffset.Now, "2.1.320", false, [], "x"));
+        }
+        Assert.Equal(good, File.ReadAllText(file));
+
+        File.WriteAllText(file, "{ broken");
+        for (var start = 0; start < 2; start++)
+        {
+            cli.Note("2.1.320");
+            Assert.True(cli.Read().NeedsCheck); // 확인한 판을 모르니 띠를 띄운다
+            Assert.Null(cli.Read().Checked);
+        }
+        cli.Save(new CliVersions.TestResult(DateTimeOffset.Now, "2.1.320", true, [], null));
+        Assert.False(cli.Read().NeedsCheck);
+    }
+
     [Fact]
     public void Versions_FirstSeenIsChecked_ChangeNeedsCheck_PassClears()
     {
