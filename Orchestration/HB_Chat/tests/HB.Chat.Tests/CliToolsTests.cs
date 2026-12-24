@@ -460,10 +460,7 @@ public sealed class CliToolsProcessTests
         var (exit, output) = await CliTools.RunProcessAsync(command, TimeSpan.FromSeconds(60), CancellationToken.None);
         Assert.Equal(0, exit);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"걸린 시간 {watch.Elapsed}");
-        foreach (var p in System.Diagnostics.Process.GetProcessesByName("PING")) // 남긴 ping 정리 (이 시험이 띄운 것만 — 방금 시작한 것)
-            using (p)
-                try { if (p.StartTime > DateTime.Now.AddSeconds(-30)) p.Kill(); }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        // 남은 ping은 스스로 끝난다 — 이름으로 끄면 함께 도는 다른 시험의 ping까지 끈다
         _ = output;
     }
 

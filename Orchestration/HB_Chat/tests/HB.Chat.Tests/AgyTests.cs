@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HB.Chat;
+using HB.Orchestration.Shared;
 
 namespace HB.Chat.Tests;
 
@@ -584,7 +585,7 @@ public sealed class AgyTests : IDisposable
         // 허용 답은 카드에 보인 두 키만
         var input = JsonNode.Parse(AgyTools.RunInput("봐줘", ["src/a.cs"]))!.AsObject();
         Assert.Equal(["request", "files"], input.Select(p => p.Key));
-        var summary = RoomHub.AgyCardSummary(new string('가', 5000), ["src/a.cs", "b.cs"]);
+        var summary = ToolGate.AgyCardSummary(new string('가', 5000), ["src/a.cs", "b.cs"]);
         Assert.Contains("보낼 파일 2개", summary);
         Assert.Contains("- src/a.cs", summary);
         Assert.Contains("5,000자 중 앞 4,000자", summary);
@@ -610,11 +611,11 @@ public sealed class AgyTests : IDisposable
         File.WriteAllText(Path.Combine(_ws, ".mcp.json"),
             """{"mcpServers":{"hb-orchestration":{"command":"x.exe","env":{"KEEP":"1"}},"other":{"command":"y.exe"}}}""");
         var (path, missing) = McpConfigFile.WriteRoom(_ws, ["hb-orchestration", "other"], null, _data, "abcdef123456", null,
-            ("hb-orchestration", new Dictionary<string, string> { [RoomHub.AgySettingsVariable] = @"C:\data\agy-relay-settings.json", [RoomHub.AgyWorkDirVariable] = "t" }));
+            ("hb-orchestration", new Dictionary<string, string> { [ChatContract.AgySettings] = @"C:\data\agy-relay-settings.json", [ChatContract.AgyWorkDir] = "t" }));
         Assert.Empty(missing);
         var servers = JsonNode.Parse(File.ReadAllText(path))!["mcpServers"]!;
         Assert.Equal("1", servers["hb-orchestration"]!["env"]!["KEEP"]!.GetValue<string>());
-        Assert.Equal("t", servers["hb-orchestration"]!["env"]![RoomHub.AgyWorkDirVariable]!.GetValue<string>());
+        Assert.Equal("t", servers["hb-orchestration"]!["env"]![ChatContract.AgyWorkDir]!.GetValue<string>());
         Assert.Null(servers["other"]!["env"]);
     }
 
@@ -629,9 +630,9 @@ public sealed class AgyTests : IDisposable
         var (room, _) = McpConfigFile.WriteRoom(_ws, ["hb-orchestration"], null, _data, "abcdef123456", null);
         Assert.Equal(["KEEP"], JsonNode.Parse(File.ReadAllText(room))!["mcpServers"]!["hb-orchestration"]!["env"]!.AsObject().Select(p => p.Key));
         var (withAgy, _) = McpConfigFile.WriteRoom(_ws, ["hb-orchestration"], null, _data, "abcdef123456", null,
-            ("hb-orchestration", new Dictionary<string, string> { [RoomHub.AgyExeVariable] = @"C:\agy\agy.exe" }));
+            ("hb-orchestration", new Dictionary<string, string> { [ChatContract.AgyExe] = @"C:\agy\agy.exe" }));
         var env = JsonNode.Parse(File.ReadAllText(withAgy))!["mcpServers"]!["hb-orchestration"]!["env"]!.AsObject();
-        Assert.Equal(@"C:\agy\agy.exe", env[RoomHub.AgyExeVariable]!.GetValue<string>());
+        Assert.Equal(@"C:\agy\agy.exe", env[ChatContract.AgyExe]!.GetValue<string>());
         Assert.Null(env["HB_AGY_SETTINGS"]);
     }
 

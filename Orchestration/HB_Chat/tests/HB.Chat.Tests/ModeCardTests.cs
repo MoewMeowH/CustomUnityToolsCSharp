@@ -74,7 +74,7 @@ public sealed class ModeCardTests : IDisposable
         Assert.Null(list.Agent("gpt_main_sol")!.Reasoning);
         var review = list.Find("REVIEW_MAIN")!;
         Assert.True(review.OwnReview);
-        Assert.Equal("gpt_main_sol", review.Steps.Single().Fallback);
+        Assert.Equal(new ModeStep("Reviewer", "codex_cli_sol"), review.Steps.Single()); // 옛 파일의 FallbackAgent 칸은 읽지 않고 넘어간다
         Assert.Equal("Debate", list.Find("design_high")!.Flow);
     }
 
@@ -141,7 +141,6 @@ public sealed class ModeCardTests : IDisposable
         var other = ModeCard.Build("""{"mode":"review_main","input":"x"}""", list, pick)!;
         Assert.False(other.Prefilled);
         Assert.Equal("codex_cli_sol", other.Rows.Single().Pick);
-        Assert.Equal("gpt_main_sol", other.Rows.Single().Fallback);
     }
 
     [Fact]
@@ -212,7 +211,7 @@ public sealed class ModeCardTests : IDisposable
     [Fact]
     public void Apply_KeepsConductorEntriesOutsideRows_DropsSwappedNames()
     {
-        // 카드 줄이 아닌 이름(대신 에이전트 등)의 값은 남기고, 교체로 빠진 원래 이름의 강도는 버린다 (서버가 쓰지 않는 이름을 거절)
+        // 카드 줄이 아닌 이름의 값은 남기고, 교체로 빠진 원래 이름의 강도는 버린다 (서버가 쓰지 않는 이름을 거절)
         var list = Read();
         const string input = """{"mode":"review_main","input":"x","reasoning":["codex_cli_sol=low","gpt_main_sol=high"]}""";
         var card = ModeCard.Build(input, list, null)!;
@@ -295,28 +294,152 @@ public sealed class ModeCardTests : IDisposable
         Assert.NotNull(ModeCard.CheckPick(mode, list, new Dictionary<string, ModeRowPick> { ["codex_cli_sol"] = new("gpt_main_sol", null) }));
     }
 
+    /// <summary>종류 · 둘째 검토자가 있는 modes.json (HB_Orchestration 새 판과 같은 칸).</summary>
+    internal const string KindsModes = """
+        {
+          "Modes": {
+            "review_main": { "Description": "리뷰", "Flow": "Concurrent", "Kinds": { "code": "Reviewer", "perf": "PerfReviewer" },
+              "Steps": [ { "Role": "Reviewer", "Agent": "codex_cli_sol" }, { "Role": "Reviewer", "Agent": "gemini_main_flash", "Second": true } ] }
+          }
+        }
+        """;
+
+    private ModeList ReadKinds()
+    {
+        WriteServer(Srv, ws: Ws);
+        File.WriteAllText(Path.Combine(Srv, "modes.json"), KindsModes);
+        return ModeCatalog.Read(Ws, "hb-orchestration");
+    }
+
+    private static string[] Items(JsonObject o, string key) => o[key] is JsonArray a ? [.. a.Select(n => (string)n!)] : [];
+
+    [Fact]
+    public void Kinds_OldFileHasNone_NewFileShowsThem_FollowUpHidesThem()
+    {
+        var old = ModeCard.Build("""{"mode":"review_main","input":"x"}""", Read(), null)!;
+        Assert.Empty(old.Kinds);
+        Assert.False(old.HasSecond);
+        Assert.False(old.Rows.Single().Second);
+
+        var list = ReadKinds();
+        var card = ModeCard.Build("""{"mode":"review_main","input":"x","kind":"PERF"}""", list, null)!;
+        Assert.Equal(["code", "perf"], card.Kinds.Select(k => k.Name));
+        Assert.True(card.HasSecond);
+        Assert.Equal(new ModeCall("perf", false), card.Call);
+        Assert.Equal([false, true], card.Rows.Select(r => r.Second));
+        Assert.Equal("codex_cli_sol", card.Running(null).Single().Agent);
+
+        const string followUp = """{"mode":"review_main","input":"x","followUp":{"runId":"r","step":2,"requests":["2-N1"]}}""";
+        var follow = ModeCard.Build(followUp, list, null)!;
+        Assert.Empty(follow.Kinds);
+        Assert.False(follow.HasSecond);
+        Assert.NotNull(follow.Check(null, new ModeCall("perf", false)));
+        Assert.Equal(followUp, follow.Apply(followUp, null));
+    }
+
+    [Fact]
+    public void Apply_KindAndSecond_WrittenOnlyWhenChanged()
+    {
+        var list = ReadKinds();
+        const string input = """{"mode":"review_main","input":"x","agents":["gemini_main_flash=gpt_main_sol"],"second":true,"reasoning":["gpt_main_sol=low"]}""";
+        var card = ModeCard.Build(input, list, null)!;
+        Assert.Equal(new ModeCall(null, true), card.Call);
+        Assert.Equal(input, card.Apply(input, null)); // 그대로면 원래 입력
+        Assert.Equal(input, card.Apply(input, null, new ModeCall(null, true)));
+
+        // 둘째 검토자를 끄면 그 줄의 교체 · 강도도 빠진다 (서버는 쓰지 않는 이름을 거절한다)
+        var off = JsonNode.Parse(card.Apply(input, null, new ModeCall("perf", false)))!.AsObject();
+        Assert.Equal("perf", (string?)off["kind"]);
+        Assert.False(off.ContainsKey("second"));
+        Assert.Empty(Items(off, "agents"));
+        Assert.Empty(Items(off, "reasoning"));
+
+        const string plain = """{"mode":"review_main","input":"x","kind":"perf"}""";
+        var on = JsonNode.Parse(ModeCard.Build(plain, list, null)!.Apply(plain, null, new ModeCall(null, true)))!.AsObject();
+        Assert.False(on.ContainsKey("kind")); // 기본 종류
+        Assert.True((bool)on["second"]!);
+    }
+
+    [Fact]
+    public void Check_KindAndSecond_OnlyWhatTheModeTakes()
+    {
+        var list = ReadKinds();
+        var card = ModeCard.Build("""{"mode":"review_main","input":"x"}""", list, null)!;
+        Assert.Null(card.Check(null, new ModeCall("perf", true)));
+        Assert.Contains("종류", card.Check(null, new ModeCall("nope", false)));
+        var oldList = Read();
+        Assert.Contains("둘째", ModeCard.Build("""{"mode":"review_main","input":"x"}""", oldList, null)!.Check(null, new ModeCall(null, true)));
+        Assert.Contains("둘째", ModeCard.CheckPick(oldList.Find("review_main")!, oldList, new Dictionary<string, ModeRowPick>(), new ModeCall(null, true)));
+        // 요청 창: 끈 둘째 검토자 줄은 꺼진 에이전트여도 막지 않는다
+        var off = new Dictionary<string, ModeRowPick> { ["gemini_main_flash"] = new("off_agent", null) };
+        Assert.Null(ModeCard.CheckPick(list.Find("review_main")!, list, off, ModeCall.Default));
+        Assert.Contains("켜진 에이전트", ModeCard.CheckPick(list.Find("review_main")!, list, off, new ModeCall(null, true)));
+        // 지휘자가 넣은 모르는 종류를 그대로 허가하면 서버가 거절하게 둔다
+        var odd = ModeCard.Build("""{"mode":"review_main","input":"x","kind":"nope"}""", list, null)!;
+        Assert.Null(odd.Check(null, new ModeCall("nope", false)));
+
+        // 강도 충돌은 도는 줄끼리만
+        var clash = new Dictionary<string, ModeRowPick> { ["codex_cli_sol"] = new("codex_cli_sol", "high"), ["gemini_main_flash"] = new("codex_cli_sol", "low") };
+        Assert.Null(card.Check(clash, new ModeCall(null, false)));
+        Assert.Contains("강도가 다릅니다", card.Check(clash, new ModeCall(null, true)));
+    }
+
+    [Fact]
+    public void Header_KindAndSecond_PrefillCardAndReachInput()
+    {
+        var list = ReadKinds();
+        var mode = list.Find("review_main")!;
+        var rows = new Dictionary<string, ModeRowPick> { ["gemini_main_flash"] = new("gpt_main_sol", "high") };
+        var call = new ModeCall("perf", true);
+        Assert.Equal("[외부 요청] mode=review_main · kind=perf · second=true · agents=gemini_main_flash=gpt_main_sol · reasoning=gpt_main_sol=high", ModeCard.Header(mode, rows, call));
+        Assert.Equal("[외부 요청] mode=review_main", ModeCard.Header(mode, rows)); // 끈 둘째 검토자의 값은 보내지 않는다
+
+        // 지휘자가 고른 값을 빠뜨렸어도, 카드에 채워 보인 대로 나간다
+        const string input = """{"mode":"review_main","input":"x"}""";
+        var card = ModeCard.Build(input, list, new ModePick("review_main", rows) { Call = call })!;
+        Assert.Equal(call, card.Call);
+        var sent = JsonNode.Parse(card.Apply(input, null))!.AsObject();
+        Assert.Equal("perf", (string?)sent["kind"]);
+        Assert.True((bool)sent["second"]!);
+        Assert.Equal(["gemini_main_flash=gpt_main_sol"], Items(sent, "agents"));
+        Assert.Equal(["gpt_main_sol=high"], Items(sent, "reasoning"));
+        Assert.Equal("허용 (종류 perf, 둘째 검토자, gemini_main_flash→gpt_main_sol · high)", RoomCards.ModeLabel(card, null));
+        Assert.Equal("허용", RoomCards.ModeLabel(card, null, ModeCall.Default));
+    }
+
+    [Fact]
+    public void VisitAgents_SecondReviewerOnlyWhenAsked()
+    {
+        var list = ReadKinds();
+        static JsonObject In(string json) => JsonNode.Parse(json)!.AsObject();
+        Assert.Equal(["gpt"], RoomHub.VisitAgents(In("""{"mode":"review_main"}"""), list));
+        Assert.Equal(["gpt"], RoomHub.VisitAgents(In("""{"mode":"review_main","second":false}"""), list));
+        Assert.Equal(["gpt", "gemini"], RoomHub.VisitAgents(In("""{"mode":"review_main","second":true}"""), list));
+        Assert.Equal(["gemini"], RoomHub.VisitAgents(In("""{"mode":"review_main","followUp":{"runId":"r","step":2,"requests":[]}}"""), list));
+    }
+
     [Fact]
     public void Label_ShowsChangedRowsOnly()
     {
         var card = ModeCard.Build("""{"mode":"design_main","input":"x"}""", Read(), null)!;
-        Assert.Equal("허용", RoomHub.ModeLabel(card, null));
+        Assert.Equal("허용", RoomCards.ModeLabel(card, null));
         Assert.Equal("허용 (gpt_main_sol→codex_cli_sol · high)",
-            RoomHub.ModeLabel(card, new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("codex_cli_sol", "high"), ["gemini_main_flash"] = new("gemini_main_flash", null) }));
+            RoomCards.ModeLabel(card, new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("codex_cli_sol", "high"), ["gemini_main_flash"] = new("gemini_main_flash", null) }));
     }
 
     [Fact]
-    public void VisitAgents_SwapThenProvider_IgnoresFallbackAndOtherFamilies()
+    public void VisitAgents_SwapThenProvider_IgnoresOtherFamilies()
     {
         var list = new ModeList(
             [
-                new ModeInfo("m", "", "Sequential", [new("A", "claude_x", "gpt_x"), new("B", "agy_x", null), new("C", "gpt_x", null)], false),
-                new ModeInfo("solo", "", "Sequential", [new("A", "claude_x", "gpt_x")], false),
+                new ModeInfo("m", "", "Sequential", [new("A", "claude_x"), new("B", "agy_x"), new("C", "gpt_x")], false),
+                new ModeInfo("solo", "", "Sequential", [new("A", "claude_x")], false),
             ],
             [new ModeAgent("gpt_x", "openai-web", "", null), new ModeAgent("agy_x", "agy", "", null), new ModeAgent("claude_x", "anthropic-cli", "", null), new ModeAgent("codex_x", "codex", "", null)],
             null);
         static JsonObject In(string json) => JsonNode.Parse(json)!.AsObject();
         Assert.Equal(["gpt", "gemini"], RoomHub.VisitAgents(In("""{"mode":"m"}"""), list));
-        Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"solo"}"""), list)); // Fallback(gpt_x)은 보지 않는다
+        Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"solo"}"""), list));
         Assert.Equal(["gpt"], RoomHub.VisitAgents(In("""{"mode":"solo","agents":["claude_x=codex_x"]}"""), list));
         Assert.Equal(["gemini"], RoomHub.VisitAgents(In("""{"mode":"M","agents":["*=agy_x"]}"""), list));
         Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"nope"}"""), list));

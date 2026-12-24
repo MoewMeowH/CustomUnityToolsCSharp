@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using HB.Chat;
+using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat.Tests;
@@ -61,6 +62,16 @@ public sealed class ApprovalFlowTests : IDisposable
         _terminals.Dispose();
         _browser?.Dispose();
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>방을 새로 연 화면이 받는 "이 턴 동안 묻지 않기" 표시.</summary>
+    private bool ShownTrust(string roomId)
+    {
+        var ch = _hub.Subscribe(roomId);
+        _hub.Unsubscribe(roomId, ch);
+        Assert.True(ch.Reader.TryRead(out var snapshot));
+        Assert.Equal("snapshot", snapshot.Kind);
+        return snapshot.Trust == true;
     }
 
     private static async Task<List<LiveEvent>> Until(Channel<LiveEvent> ch, Func<LiveEvent, bool> last)
@@ -479,7 +490,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "terminal please");
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.TerminalTool, card.Tool);
+        Assert.Equal(ToolGate.TerminalTool, card.Tool);
         Assert.Equal("python -m http.server 8000", card.Summary);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
@@ -498,7 +509,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "browse please");
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.BrowserTool, card.Tool);
+        Assert.Equal(ToolGate.BrowserTool, card.Tool);
         Assert.Equal("https://example.com/a", card.Summary);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var seen = await Until(ch, e => e.Kind == "idle");
@@ -516,7 +527,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "peersend please");
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.PeerCardTool, card.Tool);
+        Assert.Equal(ToolGate.PeerCardTool, card.Tool);
         Assert.Equal("받는 이: desk [6e6da5]\n\nhello peer", card.Summary);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
@@ -557,16 +568,16 @@ public sealed class ApprovalFlowTests : IDisposable
         // Chrome 주소 (security C1): 이 앱 · 대시보드 포트(로컬 변형 포함)와 http · https 밖은 거절, 그 밖 · 기록 이동은 받는다
         using var browser = new AgentBrowser(() => _options.DataFolder, () => null, () => [5290, 5280]);
         using var hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options)) { Browser = browser };
-        string? Nav(string url) => hub.ChromeAddressProblem(ClaudeArgs.ChromeNavigateTool, System.Text.Json.JsonSerializer.Serialize(new { url }));
+        string? Nav(string url) => ToolGate.ChromeAddressProblem(browser, ClaudeArgs.ChromeNavigateTool, System.Text.Json.JsonSerializer.Serialize(new { url }));
         foreach (var bad in new[] { "http://localhost:5290/Room/x", "localhost:5290", "http://127.0.0.1:5280/", "http://[::1]:5290", "http://localhost.:5290", "javascript:alert(1)", "file:///C:/x", "chrome://settings", "" })
             Assert.NotNull(Nav(bad));
         foreach (var ok in new[] { "https://example.com", "example.com/a", "http://localhost:3000/", "forward", "back" })
             Assert.Null(Nav(ok));
         // browser_batch: navigate 항목 하나라도 막힌 주소면 거절, 다른 항목은 보지 않는다
-        string? Batch(object actions) => hub.ChromeAddressProblem(ClaudeArgs.ChromeBatchTool, System.Text.Json.JsonSerializer.Serialize(new { actions }));
+        string? Batch(object actions) => ToolGate.ChromeAddressProblem(browser, ClaudeArgs.ChromeBatchTool, System.Text.Json.JsonSerializer.Serialize(new { actions }));
         Assert.NotNull(Batch(new object[] { new { name = "computer", input = new { action = "left_click" } }, new { name = "navigate", input = new { url = "http://localhost:5290" } } }));
         Assert.Null(Batch(new object[] { new { name = "navigate", input = new { url = "https://example.com" } }, new { name = "find", input = new { query = "x" } } }));
-        Assert.NotNull(hub.ChromeAddressProblem(ClaudeArgs.ChromeBatchTool, "{}"));
+        Assert.NotNull(ToolGate.ChromeAddressProblem(browser, ClaudeArgs.ChromeBatchTool, "{}"));
     }
 
     [Fact]
@@ -862,17 +873,17 @@ public sealed class ApprovalFlowTests : IDisposable
         var push = seen.Last().Approval!;
         Assert.Equal("git push", push.Summary);
         Assert.False(push.TurnAllow);
-        Assert.True(_hub.TurnTrusted(room.Id));
+        Assert.True(ShownTrust(room.Id));
         Assert.NotNull(_hub.Decide(room.Id, push.Id, ApprovalChoice.AllowTurn, null));
         Assert.Null(_hub.Decide(room.Id, push.Id, ApprovalChoice.Allow, null));
 
         var end = await Until(ch, e => e.Kind == "idle");
         Assert.True(end.Single(e => e.Kind == "end").Ok);
         Assert.False(end.Single(e => e.Kind == "trust").Trust);
-        Assert.False(_hub.TurnTrusted(room.Id));
+        Assert.False(ShownTrust(room.Id));
         var log = Log();
         Assert.Contains("echo two", log);
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(log, "\"decision\":\"" + RoomHub.TurnAllowLabel + "\""));
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(log, "\"decision\":\"" + RoomCards.TurnAllowLabel + "\""));
         var (_, note) = RoomNotes.Parse(log.Split('\n').First(l => l.Contains("echo two")))!.Value;
         Assert.False(note.Denied); // 방 기록에서 거절 줄로 보이지 않는다
 
@@ -893,7 +904,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Null(_hub.Decide(room.Id, first.Id, ApprovalChoice.AllowTurn, null));
         await Until(ch, e => e.Kind == "approval");
         _hub.EndTurnTrust(room.Id);
-        Assert.False(_hub.TurnTrusted(room.Id));
+        Assert.False(ShownTrust(room.Id));
         Assert.False((await Until(ch, e => e.Kind == "trust")).Last().Trust);
         _hub.Stop(room.Id);
         await Until(ch, e => e.Kind == "idle");
@@ -902,9 +913,9 @@ public sealed class ApprovalFlowTests : IDisposable
         first = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
         Assert.Null(_hub.Decide(room.Id, first.Id, ApprovalChoice.AllowTurn, null));
         await Until(ch, e => e.Kind == "approval");
-        Assert.True(_hub.TurnTrusted(room.Id));
+        Assert.True(ShownTrust(room.Id));
         _hub.Stop(room.Id);
-        Assert.False(_hub.TurnTrusted(room.Id));
+        Assert.False(ShownTrust(room.Id));
         await Until(ch, e => e.Kind == "idle");
     }
 
@@ -1086,7 +1097,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Contains("echo auto", Log());
 
         _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
-        Assert.True(_hub.TurnTrusted(room.Id));
+        Assert.True(ShownTrust(room.Id));
         var late = _hub.RequestApprovalAsync(room.Id, new ApprovalRequest("Bash", "echo late", null), default);
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
         Assert.Equal("echo late", card.Summary);
@@ -1157,6 +1168,140 @@ public sealed class ApprovalFlowTests : IDisposable
             Assert.False(end.Ok);
             Assert.Contains(ClaudeRunner.NoWriteApprover, end.Text);
         }
+    }
+
+    /// <summary>
+    /// 도구 × 단계 판정 표: "허용"(카드 없이) · "카드 이름" · "거절"(카드 없이). 판정 차례가 바뀌거나 갈래가 빠지면 여기서 걸린다.
+    /// 카드에는 거절로 답한다 — 허용한 뒤의 일은 카드마다의 시험이 본다.
+    /// </summary>
+    [Theory]
+    [InlineData(PermissionLevel.Read)]
+    [InlineData(PermissionLevel.Command)]
+    [InlineData(PermissionLevel.App)]
+    public async Task VerdictTable_ToolByLevel(PermissionLevel level)
+    {
+        _options.AppWrites = new AppWriteStore(Path.Combine(_dir, "data", "app-writes.json"), p => Directory.Exists(p) ? null : "없는 폴더입니다.");
+        var room = WorkModeRoom(level);
+        string WriteInput(string folder) => new JsonObject { ["file_path"] = Path.Combine(_dir, folder, "a.txt"), ["content"] = "x" }.ToJsonString();
+        const string Question = """{"questions":[{"question":"Which?","header":"H","options":[{"label":"A"},{"label":"B"}],"multiSelect":false}]}""";
+        (string Name, string Tool, string Input, string Read, string Command, string App)[] table =
+        [
+            ("명령", "Bash", """{"command":"git status"}""", "거절", "카드 Bash", "카드 Bash"),
+            ("명령 PS", "PowerShell", """{"command":"Get-Date"}""", "거절", "카드 PowerShell", "카드 PowerShell"),
+            ("안쪽 쓰기", "Write", WriteInput("ws"), "거절", "거절", "허용"), // 명령 방: CLI가 스스로 허용하지 않고 넘긴 작업 폴더 안 쓰기 = 보호된 파일
+            ("바깥 쓰기", "Write", WriteInput("elsewhere"), "거절", "카드 Write", "카드 Write"),
+            ("설정 쓰기", "Edit", """{"file_path":"C:\\x\\.claude\\settings.json","old_string":"a","new_string":"b"}""", "거절", "거절", "거절"),
+            ("경로 없는 쓰기", "Write", """{"content":"x"}""", "거절", "거절", "거절"),
+            ("읽기", "Read", """{"file_path":"C:\\x.txt"}""", "거절", "거절", "거절"),
+            ("질문", "AskUserQuestion", Question, "질문", "질문", "질문"),
+            ("질문 모양 틀림", "AskUserQuestion", "{}", "거절", "거절", "거절"),
+            ("검색", "WebSearch", """{"query":"x"}""", "허용", "허용", "허용"),
+            ("웹 공개", "WebFetch", """{"url":"https://example.com/","prompt":"p"}""", "허용", "허용", "허용"),
+            ("웹 로컬", "WebFetch", """{"url":"http://localhost:1/","prompt":"p"}""", "거절", "거절", "거절"),
+            ("계획", "ExitPlanMode", """{"plan":"# P"}""", "거절", "거절", "거절"),
+            ("새 방", "mcp__hb-chat__room_open", """{"workspace":"ws","level":"read","model":"opus","prompt":"hi"}""", "카드 mcp__hb-chat__room_open", "카드 mcp__hb-chat__room_open", "카드 mcp__hb-chat__room_open"),
+            ("터미널", "mcp__hb-chat__terminal_start", """{"name":"web","command":"npm run dev"}""", "거절", "카드 터미널", "카드 터미널"),
+            ("터미널 이름 틀림", "mcp__hb-chat__terminal_start", """{"name":"a b","command":"x"}""", "거절", "거절", "거절"),
+            ("브라우저 밖", "mcp__hb-chat__browser_open", """{"url":"https://example.com/"}""", "거절", "카드 브라우저", "카드 브라우저"),
+            ("브라우저 로컬", "mcp__hb-chat__browser_open", """{"url":"http://localhost:5173/"}""", "거절", "허용", "허용"),
+            ("agy", "mcp__hb-chat__agy_run", """{"request":"look","files":[]}""", "거절", "카드 agy", "카드 agy"),
+            ("Chrome", "mcp__claude-in-chrome__navigate", """{"url":"https://example.com/"}""", "거절", "거절", "허용"),
+            ("Chrome 파일 주소", "mcp__claude-in-chrome__navigate", """{"url":"file:///C:/x"}""", "거절", "거절", "거절"),
+            ("다른 세션 꺼짐", "SendMessage", """{"to":"a [1]","message":"m"}""", "거절", "거절", "거절"),
+            ("외부 요청", "mcp__hb-orchestration__run_mode", """{"mode":"design_main","input":"x"}""", "허용", "허용", "카드 mcp__hb-orchestration__run_mode"),
+            ("작업 모드", "mcp__hb-orchestration__run_mode", WorkInput, "거절", "카드 작업 모드", "카드 작업 모드"),
+            ("되돌리기", "mcp__hb-orchestration__work_revert", """{"runId":"0123456789"}""", "거절", "카드 작업 되돌리기", "카드 작업 되돌리기"),
+            ("켠 서버", "mcp__tool1__do", "{}", "허용", "허용", "허용"),
+            ("모르는 서버", "mcp__nope__do", "{}", "거절", "거절", "거절"),
+            ("모르는 도구", "Nope", "{}", "거절", "거절", "거절"),
+        ];
+        var asks = Path.Combine(_dir, "asks.txt");
+        File.WriteAllLines(asks, table.Select(t => t.Tool + "\t" + t.Input));
+        int Answered() => File.Exists(asks + ".out") ? File.ReadAllLines(asks + ".out").Length : 0;
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "asks " + asks);
+        var cards = new Dictionary<int, string>();
+        while ((await Until(ch, e => e.Kind is "approval" or "question" or "idle")).Last() is { Kind: not "idle" } ev)
+        {
+            cards[Answered()] = ev.Approval is { } a ? "카드 " + a.Tool : "질문"; // 하나씩 묻고 답을 적으므로 지금까지의 답 수 = 묻는 줄
+            Assert.Null(ev.Approval is { } card ? _hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null) : _hub.Answer(room.Id, ev.Question!.Id, null));
+        }
+        var answers = File.ReadAllLines(asks + ".out").Select(l => (string?)JsonNode.Parse(l)!["behavior"]).ToList();
+        Assert.Equal(table.Length, answers.Count);
+        Assert.Equal(
+            table.Select(t => $"{t.Name}: {(level switch { PermissionLevel.Read => t.Read, PermissionLevel.Command => t.Command, _ => t.App })}"),
+            table.Select((t, i) => $"{t.Name}: {(cards.TryGetValue(i, out var card) ? card : answers[i] == "allow" ? "허용" : "거절")}"));
+    }
+
+    // ---- 겹침: 카드가 떠 있는 동안의 말 · 중지 · 끼어들기 · '!' 명령 ----
+
+    private async Task<(Room Room, Channel<LiveEvent> Ch, ApprovalView Card)> CardOpen()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "approve please");
+        return (room, ch, (await Until(ch, e => e.Kind == "approval")).Last().Approval!);
+    }
+
+    private static string[] Prompts(IEnumerable<LiveEvent> seen) => [.. seen.Where(e => e.Kind == "start").Select(e => e.Prompt ?? "(자동 턴)")];
+
+    /// <summary>중지는 기다리던 말까지 지우고 카드를 끝낸다 — 늦은 답은 받지 않고, 중지 직후에 보낸 말은 돈다.</summary>
+    [Fact]
+    public async Task CardOpen_StopDropsQueue_LateAnswerRefused_NextMessageRuns()
+    {
+        var (room, ch, card) = await CardOpen();
+        _hub.Send(room.Id, "waiting one");
+        _hub.Stop(room.Id);
+        Assert.Equal(RoomCards.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.AllowTurn, null));
+        Assert.Null(_hub.Send(room.Id, "after stop"));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("중지됨", seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.Equal(["after stop"], Prompts(seen));
+        Assert.DoesNotContain(seen, e => e.Kind == "trust");
+        Assert.Equal([false, true], seen.Where(e => e.Kind == "end").Select(e => e.Ok ?? false));
+    }
+
+    /// <summary>기다리던 말은 온 차례대로 돌고, "이 턴 동안 묻지 않기"는 다음 말이 시작되기 전에 꺼진다.</summary>
+    [Fact]
+    public async Task CardOpen_QueueRunsInOrder_TrustOffBeforeNext()
+    {
+        var (room, ch, card) = await CardOpen();
+        _hub.Send(room.Id, "first");
+        _hub.Send(room.Id, "second");
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.AllowTurn, null));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(["first", "second"], Prompts(seen));
+        Assert.Equal([true, false], seen.Where(e => e.Kind == "trust").Select(e => e.Trust ?? false));
+        Assert.True(seen.FindIndex(e => e.Kind == "trust" && e.Trust == false) < seen.FindIndex(e => e.Kind == "start"));
+    }
+
+    /// <summary>끼어들기는 카드를 끝내고 먼저 돈다 — 기다리던 말은 그 뒤에 그대로.</summary>
+    [Fact]
+    public async Task CardOpen_InterruptRunsFirst_QueueStays()
+    {
+        var (room, ch, card) = await CardOpen();
+        _hub.Send(room.Id, "waiting one");
+        _hub.Interrupt(room.Id, "right now");
+        Assert.Equal(RoomCards.ApprovalDone, _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("끼어들기", seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.Equal(["right now", "waiting one"], Prompts(seen));
+    }
+
+    /// <summary>카드를 기다리는 동안 끝난 '!' 명령은 카드를 건드리지 않고, 결과 말은 차례를 기다린다.</summary>
+    [Fact]
+    public async Task CardOpen_ShellResultWaitsItsTurn()
+    {
+        var (room, ch, card) = await CardOpen();
+        Assert.Null(_hub.RunShell(room.Id, "echo SIDE", Path.Combine(_dir, "ws")));
+        var seen = await Until(ch, e => e.Kind == "queued");
+        Assert.True(seen.Single(e => e.Kind == "shell-end").Ok);
+        Assert.Equal(RoomActivity.Approval, _hub.ActivityOf(room.Id));
+        Assert.Equal(RoomNow.Approval, _hub.StateOf(room.Id).Now);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("허용", seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.StartsWith("<bash-input>echo SIDE</bash-input>", Assert.Single(Prompts(seen)));
     }
 
     /// <summary>웹 검색은 읽기 이상 방에서 카드 없이 허용 (사용자 결정 "카드 없이").</summary>
@@ -1311,7 +1456,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Equal(WorkspaceStore.FinalFolder(outside), card.AlwaysFolder);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.AllowFolder, null));
         seen = await Until(ch, e => e.Kind == "idle");
-        Assert.Equal(RoomHub.AlwaysFolderLabel, seen.Single(e => e.Kind == "approval-done").Text);
+        Assert.Equal(RoomCards.AlwaysFolderLabel, seen.Single(e => e.Kind == "approval-done").Text);
         Assert.True(seen.Single(e => e.Kind == "end").Ok);
         Assert.Contains(_options.AppWrites.Folders(), f => string.Equals(f, card.AlwaysFolder, StringComparison.OrdinalIgnoreCase));
 
@@ -1502,6 +1647,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Equal("warm", q.Questions[0].Options[0].Description);
         Assert.True(q.Questions[1].MultiSelect);
         Assert.Equal(RoomActivity.Approval, _hub.ActivityOf(room.Id)); // 목록 · 데스크톱은 답 기다림으로 본다
+        Assert.Equal(RoomNow.Question, _hub.StateOf(room.Id).Now);
         Assert.Equal(Face.Question, _hub.FaceOf(room));
 
         // 빠진 답 · 없는 질문은 받지 않는다
@@ -1647,6 +1793,25 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Equal(["gpt_main_sol=codex_cli_sol"], sent["agents"]!.AsArray().Select(n => (string)n!));
         Assert.Equal(["codex_cli_sol=high"], sent["reasoning"]!.AsArray().Select(n => (string)n!));
         Assert.Contains("design_main", Log());
+    }
+
+    [Fact]
+    public async Task RunModeCard_KindAndSecond_ReachTheServer()
+    {
+        var room = ModeRoom();
+        File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), ModeCardTests.KindsModes.Replace("review_main", "design_main")); // 가짜 claude가 부르는 모드 이름
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "runmode");
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.True(card.Mode!.HasSecond);
+        Assert.NotNull(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null, call: new ModeCall("nope", false)));
+        Assert.NotNull(_hub.Decide(room.Id, card.Id, ApprovalChoice.AllowFolder, null)); // 이 카드에 없는 단추
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null, call: new ModeCall("perf", true)));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.StartsWith("허용 (종류 perf, 둘째 검토자", seen.Single(e => e.Kind == "approval-done").Text);
+        var sent = Allowed(seen.Single(e => e.Kind == "end"));
+        Assert.Equal("perf", (string?)sent["kind"]);
+        Assert.True((bool)sent["second"]!);
     }
 
     [Fact]
@@ -1895,7 +2060,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "mcpask run_mode " + WorkInput);
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.WorkCardTool, card.Tool);
+        Assert.Equal(ToolGate.WorkCardTool, card.Tool);
         Assert.Null(card.Mode); // 모델 선택 카드가 아니다 — 교체 · 강도 없음
         Assert.Contains("work_main", card.Summary);
         Assert.Contains(Path.Combine(_dir, "ws", "sub"), card.Summary);
@@ -1970,7 +2135,7 @@ public sealed class ApprovalFlowTests : IDisposable
         _hub.Send(room.Id, "mcpask run_mode " + input);
         var first = (await Until(ch, e => e.Kind is "approval" or "idle")).Last();
         Assert.Equal("approval", first.Kind);
-        Assert.Equal(RoomHub.WorkCardTool, first.Approval!.Tool);
+        Assert.Equal(ToolGate.WorkCardTool, first.Approval!.Tool);
         Assert.Contains("붙일 MCP 서버: apptool (node app.js)", first.Approval.Summary);
         Assert.Null(_hub.Decide(room.Id, first.Approval.Id, ApprovalChoice.Deny, null));
         await Until(ch, e => e.Kind == "idle");
@@ -2027,7 +2192,7 @@ public sealed class ApprovalFlowTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, """mcpask work_revert {"runId":"abc123def0"}""");
         var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
-        Assert.Equal(RoomHub.WorkRevertCardTool, card.Tool);
+        Assert.Equal(ToolGate.WorkRevertCardTool, card.Tool);
         Assert.Equal("runId abc123def0", card.Summary);
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var hold = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
@@ -2090,10 +2255,10 @@ public sealed class ApprovalFlowTests : IDisposable
 
         await Turn(); // 명령 방 · 켠 서버 없음
         var env = Env()!;
-        Assert.Equal(["KEEP", RoomHub.WorkRootVariable, RoomHub.WorkRoomVariable, RoomHub.WorkApprovalsVariable], env.Select(p => p.Key));
-        Assert.Equal(Path.GetFullPath(Path.Combine(_dir, "ws")), (string?)env[RoomHub.WorkRootVariable]);
-        Assert.Equal(room.Id, (string?)env[RoomHub.WorkRoomVariable]);
-        Assert.Equal(Path.Combine(_options.DataFolder, "work-approvals"), (string?)env[RoomHub.WorkApprovalsVariable]);
+        Assert.Equal(["KEEP", ChatContract.WorkRoot, ChatContract.WorkRoomId, ChatContract.WorkApprovals], env.Select(p => p.Key));
+        Assert.Equal(Path.GetFullPath(Path.Combine(_dir, "ws")), (string?)env[ChatContract.WorkRoot]);
+        Assert.Equal(room.Id, (string?)env[ChatContract.WorkRoomId]);
+        Assert.Equal(Path.Combine(_options.DataFolder, "work-approvals"), (string?)env[ChatContract.WorkApprovals]);
 
         _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
         await Turn(); // 읽기 방: 공용 설정 파일, 작업 폴더 값도 지움

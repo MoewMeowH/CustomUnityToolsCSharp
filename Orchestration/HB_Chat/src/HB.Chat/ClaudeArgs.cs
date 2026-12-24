@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using HB.Orchestration.Shared;
 
 namespace HB.Chat;
 
@@ -372,7 +373,7 @@ public static partial class ClaudeArgs
 
     /// <summary>
     /// 웹 도구 (사용자 결정): WebSearch는 카드 없이(검색어만 Anthropic으로), WebFetch는 공개 사이트면 카드 없이 · 로컬 · 사설망 주소는 거절 —
-    /// 승인 요청은 앱이 답한다 (RoomHub.DecideToolAsync).
+    /// 승인 요청은 앱이 답한다 (ToolGate.DecideAsync).
     /// claude에 내장된 공식 문서 사이트(2.1.312 기준 약 95개 — learn.microsoft.com · docs.python.org …)는 CLI가 묻지 않고 가져와 앱 주소 검사 · 기록을 거치지 않는다
     /// (사용자 실측 2026-10-30, 목록은 판마다 바뀔 수 있음 — 카드 자가 시험의 웹 가져오기 단계가 목록 밖 사이트를 묻는지 본다).
     /// 사용자 · 작업 폴더 설정의 WebFetch(domain:…) 허용 규칙에 든 사이트도 묻지 않아 앱의 주소 검사(로컬 · 사설망)를 거치지 않는다.
@@ -400,13 +401,13 @@ public static partial class ClaudeArgs
     /// 묻지 않는 기본 서버 도구 (모든 단계). run_mode · work_revert는 미리 허용하지 않고 앱 판정으로 간다 — 작업 모드는 늘 카드.
     /// 서버에 도구가 늘면 목록에 없어 카드 없이 거절된다.
     /// </summary>
-    public static readonly IReadOnlyList<string> QuietOrchestrationTools = ["list_modes", "save_result", "record_verdicts", "server_info"];
+    public static readonly IReadOnlyList<string> QuietOrchestrationTools = [ChatContract.ListModes, ChatContract.SaveResult, ChatContract.RecordVerdicts, ChatContract.ServerInfo];
 
     /// <summary>모델 선택 카드로 묻는 도구 이름 (기본 서버의 run_mode).</summary>
-    public const string RunModeTool = "run_mode";
+    public const string RunModeTool = ChatContract.RunMode;
 
     /// <summary>작업 모드 되돌리기 도구 (기본 서버의 work_revert) — 늘 카드.</summary>
-    public const string WorkRevertTool = "work_revert";
+    public const string WorkRevertTool = ChatContract.WorkRevert;
 
     /// <summary>agy 중계를 켜지 않은 실행은 agy 도구를 목록에서 뺀다 (--disallowedTools 가변 인자 안에서 부른다).</summary>
     private static void AddAgyDenied(List<string> args, RunSpec spec)

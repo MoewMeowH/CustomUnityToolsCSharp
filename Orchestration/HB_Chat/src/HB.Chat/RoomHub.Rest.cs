@@ -13,7 +13,7 @@ public sealed partial class RoomHub
     internal ClaudeSession.SessionTimings? SessionTimings { get; set; }
 
     /// <summary>이 방 실행 준비 중 규칙 글을 만드는 재료 — 이어 쓰는 턴이 같은 규칙을 다시 만든다.</summary>
-    internal sealed record RunSetup(bool Terminal, string? Unity, IReadOnlyList<string> Extras, bool McpOn, bool AskWrites, string Workspace, bool AppAskWrites,
+    internal sealed record RunSetup(bool Terminal, string? Unity, IReadOnlyList<string> Extras, bool McpOn, bool AskWrites,
         bool Agy = false, bool Chrome = false, bool Peers = false);
 
     /// <summary>실행 하나가 만든 자원 (터미널 토큰 · 설정 파일 · 방 MCP 설정 파일). 쉬는 실행이 가져가면(Adopted) 프로세스가 끝날 때 정리한다.</summary>
@@ -226,48 +226,8 @@ public sealed partial class RoomHub
         lock (live.Gate) return Resting(live) && live.BgTasks.Count > 0;
     }
 
-    /// <summary>
-    /// 이어 쓰기 열쇠: 프로세스 인자 · 붙는 자원을 바꾸는 방 설정. 모델 · 강도는 넣지 않는다(쉬는 프로세스에 바로 바꿈), 규칙 글도
-    /// 넣지 않는다(지금처럼 말 앞 안내로 전한다). "계획 먼저"는 <see cref="RoomRun.Plan"/>, + 요청 창 말은 <see cref="RoomRun.AskRunMode"/>로 따로 본다
-    /// (말마다 바뀌는 값이라 열쇠에 넣으면 설정을 안 바꿔도 작업이 끝났다 — af6ffa3da5 C2). 인자에 쓰이는 단계에서만 넣는다
-    /// (작업 폴더 목록 · 폴더 밖 쓰기 묻기는 앱 단계, 서브에이전트 강도는 서브에이전트를 쓰는 단계 — /cross-review 52ac1810e1 self C4).
-    /// 첨부 폴더는 쉬는 실행을 띄우기 전에 만들어 두어 첫 첨부로 열쇠가 바뀌지 않는다.
-    /// </summary>
-    private string RunKey(Room room)
-    {
-        var o = options.Value;
-        var app = room.Level == PermissionLevel.App;
-        return string.Join("\n",
-            room.SessionId, room.Level, room.Workspace, room.UnityProject ?? "",
-            string.Join(",", room.McpOff.Order(StringComparer.Ordinal)), string.Join(",", room.McpExtra.Order(StringComparer.Ordinal)),
-            // 모든 방 기본 켬 — 계산 결과(작업 폴더 .mcp.json을 읽음) 대신 재료만: 읽기가 잠깐 실패해도 열쇠가 바뀌지 않게
-            string.Join(",", o.AppMcp?.AlwaysOn() ?? []),
-            room.AskRunMode,
-            app && room.Chrome, app && room.Peers, // Chrome · 다른 세션과 대화 — 앱 단계 인자에만 쓰인다. 세션 이름(-n)은 넣지 않는다: 제목만 바꿔도 작업이 끝나지 않게
-            app && o.AskAppWrites, ClaudeArgs.AllowsAgents(room.Level) ? o.SubagentEffort ?? "" : "",
-            Directory.Exists(Attachments.Folder(o.DataFolder, room.Id)), string.Join(",", room.AttachFrom),
-            app ? string.Join(",", o.AllWorkspaces.Select(w => w.Path)) : "",
-            // 워크트리: 실행 폴더 · 지시 사본 지문(실행 전에 다시 복사했으면 새로 띄워 새 지시 · 훅을 읽게) · 앱 단계 보호 폴더(부모 폴더만 — 방을 만들고 지울 때마다 바뀌지 않게)
-            room.Worktree?.Root ?? "", Worktrees?.Revision(room) ?? "", app ? string.Join(",", ProtectedWorktreeFolders()) : "");
-    }
-
-    /// <summary>
-    /// 앱 단계 편집 금지 규칙에 넣을 워크트리 폴더들 (<see cref="RunSpec.ProtectedWorktreeFolders"/>): 지금 설정 폴더(규칙에 쓸 수 있을 때 — 아니면 그 폴더에는
-    /// 워크트리를 만들지 않는다) + 남은 워크트리 방(휴지통 포함)의 부모 폴더. 정렬 · 중복 제거.
-    /// </summary>
-    private IReadOnlyList<string> ProtectedWorktreeFolders()
-    {
-        var folders = store.All().Select(r => r.Worktree?.Root).OfType<string>().Where(Path.IsPathFullyQualified).Select(Path.GetDirectoryName).OfType<string>();
-        if (options.Value.WorktreeFolder is var now && ClaudeArgs.IsRuleSafePath(now)) folders = folders.Append(now);
-        return [.. folders.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
-    }
-
     /// <summary>쉬는 실행이 자동 턴으로 응답 중이라 말을 못 보냈을 때 다시 해 보는 간격.</summary>
     private static readonly TimeSpan BusyRetry = TimeSpan.FromMilliseconds(200);
-
-    /// <summary>쉬는 실행에 반드시 붙는 되돌림 인자 — 시험용 실행기(ProcessFactory)가 만든 인자에도.</summary>
-    private static ProcessSpec WithReplay(ProcessSpec spec) =>
-        spec.Args.Contains(ClaudeSession.ReplayFlag, StringComparer.Ordinal) ? spec : spec with { Args = [.. spec.Args, ClaudeSession.ReplayFlag] };
 
     /// <summary>
     /// 쉬는 실행의 줄 하나: 턴 경계(자동 턴 시작 · 턴 끝)와 작업 목록은 여기서, 나머지는 실행을 띄울 때 만든 화면 처리(view)로.
@@ -334,7 +294,7 @@ public sealed partial class RoomHub
     private void StartAutoTurn(string roomId, Live live, RoomRun run)
     {
         var current = store.Get(roomId);
-        if (current is not { DeletedAt: null } || RunKey(current) != run.Key)
+        if (current is not { DeletedAt: null } || SettingsOf(current).Key != run.Key)
         {
             // 조용히 사라지지 않게 알린다 (af6ffa3da5 C3 — 전역 설정 등 화면 확인을 거치지 않은 변경)
             if (current is { DeletedAt: null }) Notice(live, "방 설정이 바뀌어 백그라운드 작업이 끝난 뒤의 이어 답을 멈췄습니다 — 결과가 필요하면 다시 물어보세요.");
@@ -380,11 +340,7 @@ public sealed partial class RoomHub
         TurnEndedEvent? ended;
         using (ct.Register(() => run.Proc.Stop()))
             ended = await wait.Ended.Task;
-        var result = await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested);
-        if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
-            lock (live.Gate) Broadcast(live, new LiveEvent("steps") { Steps = last });
-        lock (live.Gate) live.StepsWatch = false;
-        return Record(room, result);
+        return FinishTurn(room, live, generation, await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested));
     }
 
     /// <summary>방 색인에 턴 시작 시각 — 저장 실패는 턴을 막지 않는다 (rooms.json이 잠깐 잠김, self C1).</summary>
@@ -428,7 +384,7 @@ public sealed partial class RoomHub
         var run = new RoomRun(key, generation, room.Model, room.Effort, plan, askRunMode, setup);
         var wait = new TurnWait(auto: false);
         run.Wait = wait;
-        var (proc, error) = await ClaudeSession.StartAsync(WithReplay(process), prompt, ev => OnRunEvent(roomId, live, run, ev, view), decide, SessionTimings);
+        var (proc, error) = await ClaudeSession.StartAsync(ClaudeSession.WithReplay(process), prompt, ev => OnRunEvent(roomId, live, run, ev, view), decide, SessionTimings);
         if (proc is null) return new RunResult(false, false, error, null, null, null, 0, 0, null);
         run.Proc = proc;
         started(run);
@@ -442,7 +398,7 @@ public sealed partial class RoomHub
         return await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested);
     }
 
-    /// <summary>쉬는 실행을 띄우기 전에 막힌 말 — 세션 기록에 들어가지 않았다 (화면이 입력칸에 돌려준다).</summary>
+    /// <summary>보내기 전에 막힌 말 — 세션 기록에 들어가지 않았다 (화면이 입력칸에 돌려준다).</summary>
     private RunResult NotSent(Room room, string error) => Record(room, new RunResult(false, false, error, null, null, null, 0, 0, null) { NotStarted = true });
 
     /// <summary>
@@ -454,7 +410,7 @@ public sealed partial class RoomHub
         RoomRun? run;
         lock (live.Gate) run = live.Session;
         if (run is null) return null;
-        var key = RunKey(room);
+        var key = SettingsOf(room).Key;
         var wantsPlan = room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null;
         bool picked;
         lock (live.Gate) picked = live.CurrentPick is not null;
@@ -468,13 +424,8 @@ public sealed partial class RoomHub
         if (room.Effort is { } level && !RoomEffort.Levels.Contains(level, StringComparer.Ordinal))
             return NotSent(room, $"알 수 없는 추론 강도: {level}");
 
-        var rules = RulesFor(room, run.Setup);
-        var rulesHash = RoomRules.Hash(rules);
-        var noted = room.RulesHash != rulesHash && !text.TrimStart().StartsWith('/');
-        var prompt = noted ? RoomRules.ChangedNote(rules) + text : text;
-        // 실제로 쓰는 줄은 uuid가 붙는다 (self C12)
-        if (System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D"))) is var lineBytes && lineBytes > ClaudeRunner.MaxStdinLineBytes)
-            return NotSent(room, $"말이 너무 깁니다 ({lineBytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요.");
+        var (prompt, rulesSent, tooLong) = PreparePrompt(room, text, RulesFor(room, run.Setup), continued: true);
+        if (tooLong is not null) return NotSent(room, tooLong);
 
         // 이 말의 턴을 맡는다 — 다른 턴(자동 턴)이 돌고 있으면 그 끝을 기다린다
         var wait = new TurnWait(auto: false);
@@ -537,16 +488,7 @@ public sealed partial class RoomHub
             if (ct.IsCancellationRequested) return Record(room, new RunResult(false, true, "중지됨", null, null, null, 0, 0, null));
             return await RetireAsync(live, run, null) ? null : NotSent(room, StillRunning);
         }
-        var result = await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested);
-        if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
-            lock (live.Gate) Broadcast(live, new LiveEvent("steps") { Steps = last });
-        lock (live.Gate) live.StepsWatch = false;
-        if (noted && (transcripts.Size(room.SessionId) ?? -1) > sizeBefore)
-        {
-            try { store.Update(room.Id, r => r with { RulesHash = rulesHash }); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
-        }
-        return Record(room, result);
+        return FinishTurn(room, live, generation, await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested), rulesSent, sizeBefore);
     }
 
     private const string StillRunning = "앞 실행이 아직 끝나지 않아 보내지 못했습니다 — 잠시 뒤 다시 보내거나 중지하세요.";
@@ -595,7 +537,7 @@ public sealed partial class RoomHub
         run.Resources?.Release();
         // 작업이 남은 채 정리했으면 방 기록 줄 ("지금 끝내기" · 상한 · 멈춤 · 설정 바뀜) — 화면이 작업 줄이 지워진 알림을 받기 전에 남긴다
         if (exit.Left > 0 && exit.ClosedBy is "wrapup" or "cap" or "stop" or "settings"
-            && BackgroundNote(new RunResult(true, false, null, null, null, null, 0, 0, null) { BackgroundClosedBy = exit.ClosedBy, BackgroundLeft = exit.Left }) is { } note)
+            && BackgroundNote(exit.ClosedBy, exit.Left) is { } note)
             Log?.Note(roomId, RoomNotes.BackgroundTool, note);
         TurnWait? wait;
         lock (live.Gate)
@@ -608,8 +550,8 @@ public sealed partial class RoomHub
                 // 화면 턴이 돌고 있으면 그 끝(LoopAsync)이 카드 · 이 턴 허용을 정리한다
                 if (!live.Busy)
                 {
-                    EndApprovals(live, "실행 끝남");
-                    SetTrust(live, false);
+                    live.Cards.End("실행 끝남");
+                    live.Cards.SetTrust(false);
                 }
                 // 작업 줄이 떠 있었으면 지운다 — 중지로 세대가 바뀌었어도 (지우기만 하는 알림). 작업이 없던 실행은 알리지 않는다
                 if (live.BackgroundCount > 0 || live.BackgroundUntil is not null)
@@ -648,7 +590,7 @@ public sealed partial class RoomHub
     // 실측 전용 표시는 스티커처럼 지금 값으로 읽는다 — 쉬는 실행이 띄울 때 값에 묶이면 작업용으로 돌린 것이 지휘자에게 안 간다
     internal string RulesFor(Room room, RunSetup s) =>
         RoomRules.For(room.Level, terminal: s.Terminal, unity: s.Unity, unityMeasure: s.Unity is { } u && options.Value.IsMeasureUnity(u),
-                askWrites: s.AppAskWrites, memory: s.Terminal, agy: s.Agy,
+                askWrites: s.AskWrites, memory: s.Terminal, agy: s.Agy,
                 extras: [.. s.Extras.Where(x => x != McpConfigFile.UnityServer)],
                 // 모델 선택창 안내는 기본 서버가 붙고 요청 창 · 스위치가 있는 방에만
                 modeCard: s.McpOn && !room.McpOff.Contains(options.Value.McpServer),

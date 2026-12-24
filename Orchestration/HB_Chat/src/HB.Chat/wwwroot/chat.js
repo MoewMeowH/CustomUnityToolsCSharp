@@ -2057,7 +2057,7 @@
             });
         }
         const modePick = $("#mode-pick"), modeChip = $("#mode-chip"), modeChipText = $("#mode-chip-text");
-        let modeReq = null; // { mode, picks, label }
+        let modeReq = null; // { mode, picks, call, label }
         function setModeReq(req) {
             modeReq = req;
             if (!modeChip) return;
@@ -2093,18 +2093,19 @@
             const render = () => {
                 const m = list.modes.find(x => x.name === select.value);
                 const arrow = m.flow === "Concurrent" ? " | " : m.flow === "Debate" ? " ⇄ " : m.flow === "Graph" ? ", " : " → ";
-                desc.textContent = (m.description || "") + "  [" + m.steps.map(s => s.role + "@" + s.agent).join(arrow) + "]" + (m.ownReview ? " · 지휘자 자체 검토 필수" : "");
+                desc.textContent = (m.description || "") + "  [" + m.steps.map(s => s.role + "@" + s.agent + (s.second ? "(둘째 검토자)" : "")).join(arrow) + "]" + (m.ownReview ? " · 지휘자 자체 검토 필수" : "");
                 // 에이전트별 줄 (카드와 같은 단위) — 지금 칩의 값이 같은 모드면 그 값으로
                 const rows = [];
+                const prevCall = modeReq?.mode === m.name ? modeReq.call : null;
                 for (const s of m.steps) {
                     let r = rows.find(x => x.agent.toLowerCase() === s.agent.toLowerCase());
                     if (!r) {
                         const prev = modeReq?.mode === m.name ? modeReq.picks[s.agent] : null;
-                        rows.push(r = { agent: s.agent, roles: [], fallback: s.fallback, pick: prev?.agent || s.agent, effort: prev?.effort || null });
+                        rows.push(r = { agent: s.agent, roles: [], pick: prev?.agent || s.agent, effort: prev?.effort || null, second: s.second });
                     }
                     if (!r.roles.includes(s.role)) r.roles.push(s.role);
                 }
-                editor = modeRows(rows, list.agents, list.efforts);
+                editor = modeRows(rows, list.agents, list.efforts, { kinds: m.kinds, kind: prevCall?.kind, hasSecond: m.steps.some(s => s.second), second: prevCall?.second });
                 rowsBox.replaceChildren(editor.el);
             };
             select.addEventListener("change", render);
@@ -2113,9 +2114,12 @@
             ok.type = "button";
             ok.addEventListener("click", () => {
                 const picks = editor.read();
+                const call = editor.readCall();
                 const changes = Object.entries(picks).filter(([from, p]) => p.agent !== from || p.effort)
                     .map(([from, p]) => (p.agent !== from ? from + "→" + p.agent : from) + (p.effort ? " · " + p.effort : ""));
-                setModeReq({ mode: select.value, picks, label: select.value + (changes.length ? " (" + changes.join(", ") + ")" : "") });
+                if (call?.second) changes.unshift("둘째 검토자");
+                if (call?.kind) changes.unshift("종류 " + call.kind);
+                setModeReq({ mode: select.value, picks, call, label: select.value + (changes.length ? " (" + changes.join(", ") + ")" : "") });
                 modePick.hidden = true;
                 textBox.focus();
             });
@@ -2190,6 +2194,7 @@
                 if (handler === "Interrupt") data.append("interrupt", "true");
                 handler = "ModeRequest";
                 data.append("mode", req.mode); data.append("picks", JSON.stringify(req.picks));
+                if (req.call) { data.append("kind", req.call.kind); data.append("second", req.call.second); }
             }
             // 이 탭이 보낸 말 (막혀서 돌아오면 입력칸에 돌려줄지 판단 — bd52c6f0d1 C6). 오래된 것은 버린다
             sentTexts.push(full.replace(/\r\n/g, "\n"));

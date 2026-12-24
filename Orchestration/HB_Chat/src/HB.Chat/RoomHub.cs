@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat;
@@ -133,25 +134,41 @@ public sealed record ApprovalView(string Id, string Tool, string Summary, string
 /// 중지는 세대(generation)를 올려 큐를 비우고 실행을 끝낸다 — 늦게 끝난 실행은 화면 · 큐에 손대지 않는다.
 /// 진행 중 턴의 흘림 글 · 도구 상태는 여기서만 들고 SSE로 흘린다. 끝난 말은 세션 기록에서 다시 읽는다.
 /// </summary>
-public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts, IOptions<ChatOptions> options) : IDisposable
+public sealed partial class RoomHub : IDisposable, IShellRooms
 {
+    private readonly RoomStore store;
+    private readonly ChatTranscripts transcripts;
+    private readonly IOptions<ChatOptions> options;
+
+    public RoomHub(RoomStore store, ChatTranscripts transcripts, IOptions<ChatOptions> options)
+    {
+        (this.store, this.transcripts, this.options) = (store, transcripts, options);
+        Shell = new ShellCommands(this, () => Log);
+    }
+
     /// <summary>한 번에 보낼 수 있는 글 길이 상한 (글자).</summary>
     public const int MaxPromptChars = 100_000;
 
     /// <summary>진행 중 흘림 글을 화면용으로 들고 있는 상한 (글자). 넘으면 앞을 버린다 (끝나면 세션 기록으로 바뀐다).</summary>
     private const int MaxPartialChars = 200_000;
 
-    private sealed class Live(string id)
+    private sealed class Live
     {
-        public readonly string Id = id;
+        public Live(string id, RoomHub hub)
+        {
+            Id = id;
+            Cards = new RoomCards(id, Gate, new CardHost(hub, this));
+        }
+
+        public readonly string Id;
         public readonly Lock Gate = new();
+
+        /// <summary>승인 · 질문 카드.</summary>
+        public readonly RoomCards Cards;
         public int Generation;
         public bool Busy;
         public readonly List<QueuedMessage> Pending = [];
         public CancellationTokenSource? Cts;
-
-        /// <summary>도는 '!' 명령 (방마다 하나). 바꿀 때는 잠금 안에서.</summary>
-        public ShellRun? Shell;
 
         /// <summary>답 뒤에 남은 백그라운드 작업 수 · 정리 시각 (snapshot용).</summary>
         public int BackgroundCount;
@@ -166,13 +183,13 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         public int PartialLogged;
         public bool TurnLogged;
         public ToolUse? Tool;
+        /// <summary>이 턴의 경고 — 여럿이면 줄바꿈으로 이어 다 보인다 (화면 칸은 하나).</summary>
         public string? Notice;
         public readonly List<Channel<LiveEvent>> Subscribers = [];
 
         /// <summary>실행 중 표정 (생각 중 → 답 쓰는 중 · 도구 · 승인 기다림). 쉴 때는 LastEnd · 방 색인으로 정한다 (<see cref="FaceOf"/>).</summary>
         public Face Phase = Face.Idle;
-        public Face? LastEnd;
-        public DateTimeOffset LastEndAt;
+        public TurnEnd? LastEnd;
 
         /// <summary>지금 실행을 끼어들기로 끝냈다 — end 알림 글을 "끼어들기로 멈춤"으로 (지휘자 검토 R5).</summary>
         public bool Interrupted;
@@ -184,16 +201,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         public ModePick? CurrentPick;
         public bool PickUsed;
 
-        /// <summary>
-        /// "이 턴 동안 묻지 않기": 켜져 있으면 명령을 카드 없이 허용한다. 저장하지 않는다 — 턴이 끝날 때 · 중지 · 명령 아래로 내릴 때 · 화면의 끄기로 꺼진다.
-        /// 바꿀 때는 <see cref="SetTrust"/>로 (화면 표시).
-        /// </summary>
-        public bool TrustCommands;
-
         /// <summary>계획 카드를 허용한 실행의 세대 — 그 뒤로는 계획 모드가 아니다 (앱 단계 쓰기 판정이 계획 중 쓰기를 그 전처럼 거절하게).</summary>
         public int PlanApprovedGeneration = -1;
-        public readonly Dictionary<string, PendingApproval> Approvals = [];
-        public readonly Dictionary<string, PendingQuestion> Questions = [];
 
         /// <summary>
         /// 지휘자 할 일 목록 (마지막으로 읽은 것, 3차 b). 이번 턴에 할 일 도구를 썼으면(StepsWatch) 그 뒤 글 조각이 아닌 출력마다 · 턴 끝에 다시 읽는다 —
@@ -223,130 +232,22 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         /// <summary>visit 알림의 열린 외부 에이전트 호출 (호출 id → 계열) · 백그라운드로 넘어간 호출 (작업 id → 호출 id). 잠금 안에서.</summary>
         public readonly Dictionary<string, IReadOnlyList<string>> Visits = new(StringComparer.Ordinal);
         public readonly Dictionary<string, string> VisitTasks = new(StringComparer.Ordinal);
-
-        /// <summary>답을 기다리는 카드(승인 · 질문)가 있는지.</summary>
-        public bool Waiting => Approvals.Values.Any(p => !p.Answer.Task.IsCompleted) || Questions.Values.Any(q => !q.Answer.Task.IsCompleted);
     }
 
-    private sealed class PendingApproval(ApprovalRequest request, DateTimeOffset expiresAt)
+    private sealed class CardHost(RoomHub hub, Live live) : ICardHost
     {
-        public readonly string Id = Guid.NewGuid().ToString("N")[..10];
-        public readonly ApprovalRequest Request = request;
-        public readonly DateTimeOffset ExpiresAt = expiresAt;
-        public readonly TaskCompletionSource<ApprovalAnswer> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        /// <summary>카드에 남길 결정 (허용 · 이 턴 허용 · 거절 …). 답을 정한 쪽이 적는다.</summary>
-        public string? Label;
-        /// <summary>화면 턴 도중 뜬 카드인지 — 쉬는 동안(턴 없음) 뜬 카드는 "이 턴 동안 묻지 않기"를 받지 않는다(턴 경계가 없어 쉬는 시간 전체로 넓어짐, self C8).</summary>
-        public bool InTurn;
-
-        /// <summary>백그라운드가 사는 최대 분(상한) — 카드에 보인다 (self C3).</summary>
-        public int RestMinutes;
-
-        /// <summary>결정을 기록하고 approval-done을 알린 뒤 끝난다 — 실행 끝 알림(end)이 그 뒤에 나가게 기다린다.</summary>
-        public readonly TaskCompletionSource Settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public ApprovalView View => new(Id, Request.Tool, Request.Summary, Request.Description, ExpiresAt, Request.Truncated)
-        {
-            Mode = Request.Mode,
-            RoomOpen = Request.RoomOpen,
-            Extra = Request.Extra,
-            OutsideWrite = Request.OutsideWrite,
-            Risky = Request.Risky,
-            Plan = Request.IsPlan,
-            FromAgent = Request.FromAgent,
-            TurnAllow = Request.TurnAllowable && InTurn,
-            AlwaysFolder = Request.DenyOnly ? null : Request.AlwaysFolder,
-            BackgroundMinutes = Request.Background ? RestMinutes : null,
-        };
-    }
-
-    /// <summary>질문 카드 하나 (3차 a). 답은 질문 글 → 답, null이면 답하지 않음(거절 — Label에 이유).</summary>
-    private sealed class PendingQuestion(QuestionRequest request, DateTimeOffset expiresAt)
-    {
-        public readonly string Id = Guid.NewGuid().ToString("N")[..10];
-        public readonly QuestionRequest Request = request;
-        public readonly DateTimeOffset ExpiresAt = expiresAt;
-        public readonly TaskCompletionSource<IReadOnlyDictionary<string, string>?> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public string? Label;
-
-        public QuestionView View => new(Id, Request.Items, ExpiresAt);
+        public void Show(LiveEvent ev) => hub.Broadcast(live, ev);
+        public void SetFace(Face face) => hub.SetFace(live, face);
+        public bool RunAlive(int generation) => RoomHub.RunAlive(live, generation);
+        public bool InTurn => live.Cts is not null;
+        public PermissionLevel? Level => hub.store.Get(live.Id)?.Level;
+        public int RestMinutes => (int)(hub.SessionTimings ?? ClaudeSession.DefaultTimings).Cap.TotalMinutes;
+        public string? CheckRoomOpen(RoomOpenSpec pick) => RoomOpen.Check(pick, hub.options.Value);
+        public TimeSpan Timeout => TimeSpan.FromSeconds(Math.Max(1, hub.options.Value.ApprovalTimeoutSeconds));
+        public ApprovalLog? Log => hub.Log;
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Live> _rooms = new();
-
-    /// <summary>승인 기록에 남길 계획 글 길이 (글자).</summary>
-    public const int PlanLogChars = 2_000;
-
-    /// <summary>터미널 시작 카드 · 기록 줄의 도구 이름 (방 기록 줄: "승인 허용 — 터미널: 명령").</summary>
-    public const string TerminalTool = "터미널";
-
-    /// <summary>지휘자 브라우저 사이트 카드의 도구 이름 (방 기록 줄: "승인 허용 — 브라우저: 주소").</summary>
-    public const string BrowserTool = "브라우저";
-
-    /// <summary>웹 가져오기(WebFetch) 승인 기록의 도구 이름 (승인 기록 줄: "웹 가져오기: 주소").</summary>
-    public const string WebFetchCardTool = "웹 가져오기";
-
-    /// <summary>agy_run 카드의 도구 이름 (방 기록 줄: "승인 허용 — agy: 파일 · 요청").</summary>
-    public const string AgyCardTool = "agy";
-
-    /// <summary>agy_run 카드 본문: 보낼 파일 목록 + 요청 글 (길면 앞부분 — 잘라도 허용을 막지 않게 상한 안으로).</summary>
-    internal static string AgyCardSummary(string request, IReadOnlyList<string> files)
-    {
-        const int head = 4000;
-        var text = request.Length <= head ? request : request[..head] + $"\n… (요청 글 {request.Length:N0}자 중 앞 {head:N0}자)";
-        return $"보낼 파일 {files.Count}개{(files.Count > 0 ? ":\n" + string.Join("\n", files.Select(f => "- " + f)) : "")}\n\n요청 글:\n{text}";
-    }
-
-    /// <summary>SendMessage 카드의 도구 이름 (방 기록 줄: "승인 허용 — 다른 세션에 보내기: 받는 이 · 글").</summary>
-    public const string PeerCardTool = "다른 세션에 보내기";
-
-    /// <summary>
-    /// SendMessage 입력 → (받는 이, 글). to · message가 문자열이 아니면 null. summary · notify_when_idle 같은 다른 키는 돌려주지 않는다 —
-    /// 허용 답은 카드에 보인 값만 다시 담는다 (claude 2.1.332 스키마: to · message 필수, 나머지 선택 — /cross-review d0d314549e self C3).
-    /// </summary>
-    internal static (string To, string Message)? ParsePeerMessage(string inputJson) =>
-        TerminalMcp.ParseString(inputJson, "to") is { } to && TerminalMcp.ParseString(inputJson, "message") is { } message ? (to, message) : null;
-
-    /// <summary>지금 그 방이 다른 세션과 대화를 쓸 수 있는지 (앱 단계 + 스위치 켬) — 카드 앞뒤로 본다.</summary>
-    private bool PeersOn(string roomId) => store.Get(roomId) is { Level: PermissionLevel.App, Peers: true };
-
-    /// <summary>
-    /// Chrome 주소 도구(navigate · browser_batch의 navigate 항목) 입력의 문제 — 없으면 null. 열지 않는 것: 이 앱 · 대시보드 주소(지휘자 브라우저와 같은
-    /// <see cref="AgentBrowser.IsForbidden"/>, 브라우저가 없으면 로컬 전부), http · https 밖 주소. "forward" · "back"(기록 이동)은 받는다.
-    /// 프로토콜 없는 주소는 확장처럼 https로 본다 (2.1.332 스키마 설명).
-    /// </summary>
-    internal string? ChromeAddressProblem(string tool, string inputJson)
-    {
-        JsonNode? input;
-        try { input = JsonNode.Parse(inputJson); }
-        catch (System.Text.Json.JsonException) { return "입력을 읽지 못함"; }
-        var urls = new List<string?>();
-        if (tool == ClaudeArgs.ChromeNavigateTool) urls.Add(TerminalMcp.ParseString(inputJson, "url"));
-        else if (input?["actions"] is JsonArray actions)
-        {
-            foreach (var action in actions)
-                if (action?["name"] is JsonValue name && name.TryGetValue<string>(out var n) && n.EndsWith("navigate", StringComparison.Ordinal))
-                    urls.Add(action["input"]?["url"] is JsonValue u && u.TryGetValue<string>(out var s) ? s : null);
-        }
-        else return "browser_batch 입력에 actions 목록이 없음";
-        foreach (var raw in urls)
-        {
-            var url = raw?.Trim();
-            if (string.IsNullOrEmpty(url)) return "주소가 비었음";
-            if (url.Equals("forward", StringComparison.OrdinalIgnoreCase) || url.Equals("back", StringComparison.OrdinalIgnoreCase)) continue;
-            // 'javascript:' · 'file:' · 'chrome:'처럼 프로토콜만 있는 주소는 거절, 'localhost:5290'처럼 포트가 붙은 이름은 https로
-            if (!url.Contains("://", StringComparison.Ordinal) && ChromeSchemeOnly().IsMatch(url)) return $"http · https 주소가 아님 ({Short(url)})";
-            var full = url.Contains("://", StringComparison.Ordinal) ? url : "https://" + url;
-            if (AgentBrowser.ParseUrl(full) is not { } uri) return $"http · https 주소가 아님 ({Short(url)})";
-            if (_browser?.IsForbidden(uri) ?? AgentBrowser.IsLocalHost(uri.Host)) return $"이 앱 · 대시보드 주소 ({Short(url)})";
-        }
-        return null;
-
-        static string Short(string s) => s.Length > 120 ? s[..120] + "…" : s;
-    }
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*:(?!\d)")]
-    private static partial System.Text.RegularExpressions.Regex ChromeSchemeOnly();
 
     /// <summary>실행 끝에 남은 승인 카드의 기록 · approval-done을 기다리는 상한 — 넘으면 end를 그대로 보낸다.</summary>
     private static readonly TimeSpan ApprovalSettleWait = TimeSpan.FromSeconds(2);
@@ -533,17 +434,27 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             if (live.Subscribers.Count > 0) Broadcast(live, make());
     }
 
-    public bool IsBusy(string roomId) => _rooms.TryGetValue(roomId, out var live) && live.Busy;
+    /// <summary>채팅창 '!' 명령.</summary>
+    internal ShellCommands Shell { get; }
 
-    /// <summary>방 목록에 보일 실행 상태: 쉼 · 실행 중 · 답 기다림(승인 · 질문 카드) (실패는 방 색인의 LastError로 따로 본다).</summary>
-    public RoomActivity ActivityOf(string roomId)
+    /// <inheritdoc cref="ShellCommands.Run"/>
+    public string? RunShell(string roomId, string command, string workspace) => Shell.Run(roomId, command, workspace);
+
+    /// <inheritdoc cref="ShellCommands.Stop(string)"/>
+    public bool StopShell(string roomId) => Shell.Stop(roomId);
+
+    string? IShellRooms.WhyNoShell(string roomId) =>
+        store.Get(roomId) is not { } room ? "없는 방입니다." : room.DeletedAt is not null ? "휴지통에 있는 방입니다." : null;
+
+    void IShellRooms.InRoom(string roomId, Func<LiveEvent> change)
     {
-        if (!_rooms.TryGetValue(roomId, out var live)) return RoomActivity.Idle;
-        lock (live.Gate)
-            return live.Waiting ? RoomActivity.Approval
-                : live.Busy ? RoomActivity.Busy
-                : RoomActivity.Idle;
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
+        lock (live.Gate) Broadcast(live, change());
     }
+
+    void IShellRooms.Notice(string roomId, string text) => Notice(_rooms.GetOrAdd(roomId, id => new Live(id, this)), text);
+
+    public bool IsBusy(string roomId) => _rooms.TryGetValue(roomId, out var live) && live.Busy;
 
     /// <summary>끝난 턴의 표정(끝남 · 실패 · 중지)을 보이는 시간. 그 뒤에는 쉼 · 실패 · 오래 쉼.</summary>
     public static readonly TimeSpan EndFaceFor = TimeSpan.FromSeconds(10);
@@ -571,8 +482,9 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         if (!_rooms.TryGetValue(roomId, out var live)) return null;
         lock (live.Gate)
         {
-            var left = EndFaceFor - (DateTimeOffset.Now - live.LastEndAt);
-            return !live.Busy && live.LastEnd is not null && left > TimeSpan.Zero ? left : null;
+            if (live.Busy || live.LastEnd is not { } end) return null;
+            var left = EndFaceFor - (DateTimeOffset.Now - end.At);
+            return left > TimeSpan.Zero ? left : null;
         }
     }
 
@@ -580,10 +492,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     private static Face? LiveFace(Live live, bool transient)
     {
         if (live.Busy)
-            return live.Approvals.Values.Any(p => !p.Answer.Task.IsCompleted) ? Face.Approval
-                : live.Questions.Values.Any(q => !q.Answer.Task.IsCompleted) ? Face.Question
-                : live.Phase;
-        if (transient && live.LastEnd is { } end && DateTimeOffset.Now - live.LastEndAt < EndFaceFor) return end;
+            return live.Cards.WaitingFace ?? live.Phase;
+        if (transient && live.LastEnd is { } end && DateTimeOffset.Now - end.At < EndFaceFor) return EndFace(end.Outcome);
         return null;
     }
 
@@ -702,7 +612,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         if (room.DeletedAt is not null) return "휴지통에 있는 방입니다 — 되살린 뒤 보내세요.";
         if (store.LoadError is not null) return "방 색인을 읽지 못해 보내지 않습니다.";
 
-        var live = _rooms.GetOrAdd(roomId, id => new Live(id));
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
         lock (_startGate) // 잠금 차례: _startGate → 방 Gate (TryHoldStarts와 같다)
         lock (live.Gate)
         {
@@ -758,8 +668,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         {
             live.Generation++;
             if (!keepQueue) live.Pending.Clear();
-            SetTrust(live, false);
-            EndApprovals(live, "중지됨");
+            live.Cards.SetTrust(false);
+            live.Cards.End("중지됨");
             live.Cts?.Cancel();
             // 쉬는 실행도 끝낸다 — 응답 중이면 위 취소가 이미 정리하고, 쉬는 중이면 남은 백그라운드 작업째 (중지 = 다 멈춤)
             live.Session?.Proc.Stop();
@@ -775,23 +685,23 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     {
         if (live.Cts is not { } running)
         {
-            EndApprovals(live, "끼어들기");
+            live.Cards.End("끼어들기");
             return;
         }
         live.Interrupted = true;
         if (TryInterruptRest(live))
         {
-            EndApprovals(live, "끼어들기", keepAgents: true);
+            live.Cards.End("끼어들기", keepAgents: true);
             return;
         }
-        EndApprovals(live, "끼어들기");
+        live.Cards.End("끼어들기");
         running.Cancel();
     }
 
     /// <summary>SSE 구독. 먼저 지금 상태(snapshot)를 넣어 준다. 끝나면 <see cref="Unsubscribe"/>.</summary>
     public Channel<LiveEvent> Subscribe(string roomId)
     {
-        var live = _rooms.GetOrAdd(roomId, id => new Live(id));
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
         var ch = Channel.CreateUnbounded<LiveEvent>(new UnboundedChannelOptions { SingleReader = true });
         var room = store.Get(roomId);
         // 처음 여는 방의 할 일 목록은 파일에서 (실행 중이면 들고 있는 것) — 잠금 밖에서 읽는다 (3차 b)
@@ -816,18 +726,18 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 BackgroundUntil = live.Busy || Resting(live) ? live.BackgroundUntil : null,
                 Tasks = Resting(live) && live.BackgroundUntil is not null ? live.BgTasks : null,
                 Subagents = SnapshotSubagents(live),
-                Trust = live.TrustCommands,
+                Trust = live.Cards.Trusted,
                 Terminals = _terminals?.List(roomId), // 곁칸 터미널 탭 — 출력은 탭을 열 때 버퍼로 받는다
                 Browser = _browser?.View(roomId), // 곁칸 브라우저 탭 — 마지막 화면은 탭을 열 때 받는다
-                Shell = ShellSnapshot(live),
+                Shell = Shell.Snapshot(roomId),
                 Visits = SnapshotVisits(live),
             });
             if (live.Busy && live.Tool is { } tool) ch.Writer.TryWrite(new LiveEvent("tool") { Text = tool.Name, Detail = tool.Detail });
             if (live.Notice is { } notice) ch.Writer.TryWrite(new LiveEvent("notice") { Text = notice });
-            foreach (var p in live.Approvals.Values.Where(p => !p.Answer.Task.IsCompleted))
-                ch.Writer.TryWrite(new LiveEvent("approval") { Approval = p.View });
-            foreach (var q in live.Questions.Values.Where(q => !q.Answer.Task.IsCompleted))
-                ch.Writer.TryWrite(new LiveEvent("question") { Question = q.View });
+            foreach (var card in live.Cards.OpenApprovals)
+                ch.Writer.TryWrite(new LiveEvent("approval") { Approval = card });
+            foreach (var card in live.Cards.OpenQuestions)
+                ch.Writer.TryWrite(new LiveEvent("question") { Question = card });
             live.Subscribers.Add(ch);
         }
         lock (_appGate)
@@ -855,7 +765,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             CancellationTokenSource cts;
             lock (live.Gate)
             {
-                SetTrust(live, false); // 턴마다 다시 — 다음 말로 넘어가지 않는다
+                live.Cards.SetTrust(false); // 턴마다 다시 — 다음 말로 넘어가지 않는다
                 if (auto is not null && (live.Generation != generation || _disposed)) auto = null;
                 // 앞 턴이 끝나는 사이 쉬는 실행이 스스로 시작한 턴 — 기다리는 말보다 먼저 화면 턴으로 (안 열면 그 답이 화면에 안 보인다)
                 if (auto is null && !_disposed && live.Generation == generation) auto = TakeAutoTurn(live, generation);
@@ -932,8 +842,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 // 쉬는 실행이 살아 있으면 카드를 닫지 않는다 — 쉬는 동안 백그라운드 서브에이전트가 낸 승인도 받는다. 끝나면 WatchRunAsync가 닫는다
                 if (!Resting(live))
                 {
-                    EndApprovals(live, "실행 끝남");
-                    settling = [.. live.Approvals.Values.Select(p => p.Settled.Task)];
+                    live.Cards.End("실행 끝남");
+                    settling = live.Cards.Settling;
                 }
             }
             if (settling.Length > 0)
@@ -949,18 +859,17 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                     live.BgTasks = [];
                     live.BackgroundUntil = null;
                     live.Subagents.Clear();
-                    EndApprovals(live, "실행 끝남");
+                    live.Cards.End("실행 끝남");
                 }
                 else KeepRunningSubagents(live);
                 EndVisits(live, keepBackground: Resting(live)); // end보다 먼저 — 놀이방이 턴 끝에 남은 손님을 보낸다
-                live.LastEnd = result.Ok ? Face.Done : result.Cancelled ? Face.Stopped : Face.Failed;
-                live.LastEndAt = DateTimeOffset.Now;
+                live.LastEnd = new(result.Ok ? TurnOutcome.Ok : result.Cancelled ? TurnOutcome.Stopped : TurnOutcome.Failed, DateTimeOffset.Now);
                 live.Phase = Face.Idle; // 다음 턴의 start가 생각 중으로 바꾼다
                 var endText = result.Cancelled && live.Interrupted ? "끼어들기로 멈춤" : result.Error;
                 live.Interrupted = false;
                 Broadcast(live, new LiveEvent("end")
                 {
-                    Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = live.LastEnd.ToString(),
+                    Ok = result.Ok, Text = endText, CostUsd = result.CostUsd, Face = EndFace(live.LastEnd.Outcome).ToString(),
                     ContextTokens = result.ContextTokens, ContextWindow = window,
                     Prompt = result.NotStarted ? text : null, // 보내지 못한 말 (4차 C2) — 화면이 남기고 입력칸에 돌려준다
                 });
@@ -1084,15 +993,16 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         {
             // 앞 실행이 끝을 남기지 못했으면(앱 종료) 그 실행이 쓴 것이다. 아니면 다른 곳(Claude 앱 · CLI)에서
             // 같은 세션을 이어 쓴 것으로 보인다 — 갈래가 생겼을 수 있다.
-            var notice = room.RunStartedAt is not null
+            Notice(live, room.RunStartedAt is not null
                 ? "앞 실행이 앱 종료로 끊겼습니다 — 그 턴의 답은 없거나 일부만 남았을 수 있습니다."
-                : $"세션 기록이 이 앱 밖에서 바뀌었습니다 ({known:N0} → {size:N0}바이트). 다른 곳에서 이 세션을 이어 쓰면 대화가 갈라질 수 있습니다.";
-            lock (live.Gate)
-            {
-                live.Notice = notice;
-                Broadcast(live, new LiveEvent("notice") { Text = notice });
-            }
+                : $"세션 기록이 이 앱 밖에서 바뀌었습니다 ({known:N0} → {size:N0}바이트). 다른 곳에서 이 세션을 이어 쓰면 대화가 갈라질 수 있습니다.");
         }
+
+        // 쉬는 실행: 첨부 폴더를 미리 만든다 — 쉬는 동안 첫 첨부로 폴더가 생기면 인자(--add-dir)가 달라져 작업을 끝내야 했다
+        if (Attachments.Folder(o.DataFolder, room.Id) is var attachFolder && !Directory.Exists(attachFolder))
+            try { Directory.CreateDirectory(attachFolder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        var settings = SettingsOf(room);
 
         string? mcpConfig = null, roomConfig = null, unityName = null;
         IReadOnlyList<string> extraServers = [];
@@ -1115,11 +1025,11 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         // agy를 켜고 카나리를 통과한 방: 기본 서버에 agy 설정 파일 · run_mode 폴더 · 카나리로 확인한 실행 파일 · 판을 env로 —
         // run_mode의 agy_cli_* 단계가 이 샌드박스로 agy -p를 띄우고, 실행마다 판을 대조한다 (방별 파일). 턴 시작에는 agy를 띄우지 않는다
         (string, IReadOnlyDictionary<string, string>)? agyEnv =
-            baseOn && AgyOn(room, terminalConfig is not null) && Agy is { } agyRelay && agyRelay.RunModeGate() is var (agyExe, agyVersion)
+            baseOn && settings.Agy && terminalConfig is not null && Agy is { } agyRelay && agyRelay.RunModeGate() is var (agyExe, agyVersion)
                 ? (o.McpServer, new Dictionary<string, string>
                 {
-                    [AgySettingsVariable] = agyRelay.RelaySettingsPath, [AgyWorkDirVariable] = agyRelay.RunModeFolder,
-                    [AgyExeVariable] = agyExe, [AgyVersionVariable] = agyVersion,
+                    [ChatContract.AgySettings] = agyRelay.RelaySettingsPath, [ChatContract.AgyWorkDir] = agyRelay.RunModeFolder,
+                    [ChatContract.AgyExe] = agyExe, [ChatContract.AgyVersion] = agyVersion,
                 })
                 : null;
         // 작업 모드(work_main): 명령 이상 · 기본 서버 켬 방이면 기본 서버에 방 작업 폴더 · 방 ID · 승인 폴더를 env로 (agy env와 한 serverEnv로)
@@ -1155,8 +1065,10 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             if (roomConfig is not null) McpConfigFile.DeleteRoom(roomConfig);
             return Record(room, Blocked(ex.Message));
         }
+        if (mcpConfig is not null && ChildEnvironment.UnfilledInFile(mcpConfig) is { Count: > 0 } keys)
+            Notice(live, "MCP 연결: " + CodexMcp.UnfilledKeys(keys));
         // 방 MCP 설정 파일은 실행 자원과 같이 정리한다 (RunOneAsync, 쉬는 실행이면 프로세스가 끝날 때)
-        return await RunWithConfigAsync(room, live, text, generation, ct, terminalConfig, workspace, resume, mcpConfig, extraServers, unityName, resources);
+        return await RunWithConfigAsync(room, settings, live, text, generation, ct, terminalConfig, workspace, resume, mcpConfig, extraServers, unityName, resources);
     }
 
     /// <summary>
@@ -1182,7 +1094,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     }
 
     /// <summary>hb-orchestration run_mode 도구 (MCP 서버 이름은 설정마다 다를 수 있어 끝 이름으로 본다).</summary>
-    internal static bool IsRunModeTool(string name) => name.StartsWith("mcp__", StringComparison.Ordinal) && name.EndsWith("__run_mode", StringComparison.Ordinal);
+    internal static bool IsRunModeTool(string name) => name.StartsWith("mcp__", StringComparison.Ordinal) && name.EndsWith("__" + ChatContract.RunMode, StringComparison.Ordinal);
 
     /// <summary>
     /// 외부 말풍선을 새로 받을 때인가: 기다리던 run_mode 호출의 결과가 왔을 때(받은 id는 지운다).
@@ -1250,27 +1162,22 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         }
     }
 
-    /// <summary>hb-orchestration agy-cli 공급자가 읽는 환경 변수 (HB_Orchestration AgyCliProvider와 같은 이름).</summary>
-    public const string AgySettingsVariable = "HB_AGY_SETTINGS", AgyWorkDirVariable = "HB_AGY_WORKDIR", AgyExeVariable = "HB_AGY_EXE", AgyVersionVariable = "HB_AGY_VERSION";
-
-    /// <summary>앱만 넣는 agy 변수의 앞 이름 — 작업 폴더 .mcp.json에 적힌 값은 지운다 (관문을 건너뛰지 않게).</summary>
-    public const string AgyVariablePrefix = "HB_AGY_";
-
-    /// <summary>이 실행에 agy(도구 · 안내 · run_mode env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방.</summary>
+    /// <summary>이 Codex 실행에 agy(도구 · 안내 · run_mode env)를 붙이는가: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방. claude 실행은 이어 쓰기 열쇠와 같은 값(<see cref="RunSettings.Agy"/>)을 쓴다.</summary>
     private bool AgyOn(Room room, bool terminal) =>
         Agy?.Enabled == true && terminal && ClaudeArgs.RunsCommands(room.Level);
 
-    /// <summary>방 칸 알림 한 줄 (잠금 안에서 보낸다).</summary>
+    /// <summary>방 칸 알림 한 줄 (잠금 안에서 보낸다). 이 턴에 앞서 낸 알림이 있으면 그 아래에 더한다.</summary>
     private void Notice(Live live, string text)
     {
         lock (live.Gate)
         {
-            live.Notice = text;
-            Broadcast(live, new LiveEvent("notice") { Text = text });
+            if (live.Notice is null) live.Notice = text;
+            else if (!live.Notice.Contains(text, StringComparison.Ordinal)) live.Notice += "\n" + text;
+            Broadcast(live, new LiveEvent("notice") { Text = live.Notice });
         }
     }
 
-    private async Task<RunResult> RunWithConfigAsync(Room room, Live live, string text, int generation, CancellationToken ct,
+    private async Task<RunResult> RunWithConfigAsync(Room room, RunSettings settings, Live live, string text, int generation, CancellationToken ct,
         string? terminalConfig, string workspace, bool resume, string? mcpConfig, IReadOnlyList<string> extraServers, string? unityName,
         RunResources resources)
     {
@@ -1278,17 +1185,8 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         // 그 방 첨부 폴더: 열어도 되는 폴더일 때만 (링크 · .claude가 있으면 열지 않고 알림 — /self-review 0c3b7e3514 C2 · C3)
         string? attachDir = null;
         var folder = Attachments.Folder(o.DataFolder, room.Id);
-        // 쉬는 실행: 첨부 폴더를 미리 만든다 — 쉬는 동안 첫 첨부로 폴더가 생기면 인자(--add-dir)가 달라져 작업을 끝내야 했다
-        if (!Directory.Exists(folder))
-            try { Directory.CreateDirectory(folder); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         if (Attachments.WhyNotOpen(folder) is not { } why) attachDir = folder;
-        else if (why != "없음")
-            lock (live.Gate)
-            {
-                live.Notice = why;
-                Broadcast(live, new LiveEvent("notice") { Text = why });
-            }
+        else if (why != "없음") Notice(live, why);
         // 갈래 방: 이어받은 방들의 첨부 폴더도 읽기로 (편집 금지는 ClaudeArgs가 같이 단다). 열 수 없는 · 없는 폴더는 조용히 뺀다 (원래 방이 지워졌을 수 있음)
         IReadOnlyList<string> inheritedDirs = [.. room.AttachFrom.Where(RoomStore.IsRoomId).Select(id => Attachments.Folder(o.DataFolder, id)).Where(f => Attachments.WhyNotOpen(f) is null)];
         // 명령 방: 편집 금지 규칙에 쓸 수 없는 글자가 든 경로면 그 첨부 폴더는 열지 않는다 — 금지가 안 걸린 채 열리는 것보다 닫는 쪽
@@ -1301,33 +1199,14 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             Notice(live, "데이터 폴더 경로에 괄호 · * ? [ ] { } 글자가 있어 이번 실행에서는 첨부를 열지 않습니다 (편집 금지 규칙에 쓸 수 없음) — 설정 Chat:DataDir을 바꾸세요.");
         }
 
-        // 실행 하나 동안 같은 값 — 규칙 글과 ask 규칙이 어긋나지 않게 한 번 읽는다
-        var askWrites = o.AskAppWrites;
         // 규칙 재료는 쉬는 실행이 이어 쓰는 턴에서도 같은 규칙을 만들게 남긴다 (RulesFor — 기본 서버 · 스티커 포함)
         // agy 중계: 켰을 때 · 앱 MCP를 붙인 명령 · 앱 방 — 규칙 글과 도구 허용이 같은 값
-        var agy = AgyOn(room, terminalConfig is not null);
+        var agy = settings.Agy && terminalConfig is not null;
         var setup = new RunSetup(Terminal: terminalConfig is not null, Unity: unityName, Extras: extraServers, McpOn: mcpConfig is not null,
-            AskWrites: room.Level == PermissionLevel.App && askWrites, Workspace: workspace, AppAskWrites: askWrites, Agy: agy,
-            // 인자(ClaudeArgs)와 같은 조건 — 앱 단계에서만 붙는다
-            Chrome: room.Chrome && room.Level == PermissionLevel.App, Peers: room.Peers && room.Level == PermissionLevel.App);
+            AskWrites: settings.AskWrites, Agy: agy, Chrome: settings.Chrome, Peers: settings.Peers);
         var rules = RulesFor(room, setup);
-        // 이어 쓰는 세션은 CLI가 압축 전까지 처음 시스템 프롬프트를 쓴다 (단계 실측: resume에 넣은 새 규칙은 안 보임).
-        // 지휘자가 마지막으로 받은 규칙과 다르면 이번 말 앞에 새 규칙을 붙인다 — 갈래 첫 실행 · 이 칸 전에 만든 방도 한 번 받는다.
-        // '/명령'은 앞에 글이 붙으면 CLI가 명령으로 알아보지 못한다 — 그 말에는 붙이지 않고 다음 말로 미룬다.
-        // 지문은 규칙을 실은 실행(새 세션 = 시스템 프롬프트, 또는 안내를 붙임)이 세션 기록을 늘렸을 때만 저장한다 — init 뒤 기록 전에 실패하면 다시 붙게
-        var rulesHash = RoomRules.Hash(rules);
-        var continued = resume || room.ForkOf is not null;
-        var noted = continued && room.RulesHash != rulesHash && !text.TrimStart().StartsWith('/');
-        var rulesDelivered = !continued || noted;
-        var prompt = noted ? RoomRules.ChangedNote(rules) + text : text;
-        // stdin 한 줄 상한: 한 번에 써도 약 300KB 줄에서는 CLI가 시작조차 하지 않았다(131KB 정상, 2026-10-29 실측) — 띄우기 전에 막고 말은 입력칸으로
-        // 쉬는 실행은 uuid가 붙은 줄을 쓴다 — 그 모양으로 잰다
-        if (System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D"))) is var lineBytes && lineBytes > ClaudeRunner.MaxStdinLineBytes)
-            return Record(room, new RunResult(false, false,
-                $"말이 너무 깁니다 ({lineBytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요.", null, null, null, 0, 0, null)
-            {
-                NotStarted = true,
-            });
+        var (prompt, rulesSent, tooLong) = PreparePrompt(room, text, rules, continued: resume || room.ForkOf is not null);
+        if (tooLong is not null) return NotSent(room, tooLong);
         var sizeBefore = transcripts.Size(room.SessionId) ?? -1;
         ModePick? runPick;
         lock (live.Gate) runPick = live.CurrentPick;
@@ -1341,15 +1220,15 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             Effort = room.Effort, // 곁칸에서 바꾸면 다음 실행부터 (Claude 앱 기능 B)
             AutoCompactWindow = o.AutoCompactWindow,
             Plan = room.PlanNext && ClaudeArgs.PlanMode(room.Level) is not null, // "계획 먼저" (C) — 명령 단계만
-            AskRunMode = room.AskRunMode || runPick is not null, // 외부 요청 전에 묻기 · + 요청 창 말
-            ProtectedWorkspaces = room.Level == PermissionLevel.App ? [.. o.AllWorkspaces.Select(w => w.Path)] : [],
-            ProtectedWorktreeFolders = room.Level == PermissionLevel.App ? ProtectedWorktreeFolders() : [],
-            AskWrites = room.Level == PermissionLevel.App && askWrites, // 앱 단계 폴더 밖 쓰기 묻기 (설정 · 규칙 글과 같은 값)
+            AskRunMode = settings.AskRunMode || runPick is not null, // 외부 요청 전에 묻기 · + 요청 창 말
+            ProtectedWorkspaces = settings.ProtectedWorkspaces,
+            ProtectedWorktreeFolders = settings.ProtectedWorktreeFolders,
+            AskWrites = settings.AskWrites, // 앱 단계 폴더 밖 쓰기 묻기 (설정 · 규칙 글과 같은 값)
             TerminalMcpConfigPath = terminalConfig, // 명령 방: 앱 MCP(터미널 도구)
             RoomMemory = terminalConfig is not null, // 방 기억 도구 — 규칙 글(RulesFor)과 같은 조건
             AgyRelay = agy,
-            Chrome = room.Chrome, // Chrome 쓰기 — 앱 단계에서만 붙는다 (ClaudeArgs)
-            Peers = room.Peers, // 다른 세션과 대화 — 앱 단계에서만, 끈 방은 받기도 끔
+            Chrome = settings.Chrome, // Chrome 쓰기 — 앱 단계에서만 붙는다 (ClaudeArgs)
+            Peers = settings.Peers, // 다른 세션과 대화 — 앱 단계에서만, 끈 방은 받기도 끔
         };
         ProcessSpec process;
         try
@@ -1358,7 +1237,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                       ?? new ProcessSpec(o.ResolveClaude(), ClaudeArgs.Build(spec, [.. o.ModelList]), workspace);
             // 셸 폴더 되돌리기 · 서브에이전트 강도 — 시험용 ProcessFactory에도 붙여 같은 길을 본다
             var merged = new Dictionary<string, string>(process.Environment);
-            foreach (var (k, v) in ClaudeArgs.RunEnvironment(spec.Level, o.SubagentEffort)) merged[k] = v;
+            foreach (var (k, v) in ClaudeArgs.RunEnvironment(spec.Level, settings.SubagentEffort)) merged[k] = v;
             process = process with { Environment = merged };
         }
         catch (ArgumentException ex)
@@ -1366,11 +1245,12 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             return Record(room, new RunResult(false, false, ex.Message, null, null, null, 0, 0, null));
         }
 
-        store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now });
+        MarkRunStarted(room.Id);
         using var stopOnMismatch = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // 화면 처리: 쉬는 실행이면 프로세스가 사는 동안(다음 턴 · 자동 턴) 같은 처리를 쓴다
         var state = new RunView(room, live, generation, unityName, stopOnMismatch);
         Action<StreamEvent> view = ev => ShowRunEvent(state, ev);
+        var gate = GateOf(new GateRun(room, generation, workspace, extraServers, unityName, spec.AskWrites, spec.AskRunMode), live);
         Func<ToolPermission, CancellationToken, Task<string>> decide = async (ask, aborted) =>
         {
             // 거절은 같은 오류 반복에 세지 않는다 — 처리 중 예외도 실행기가 거절로 답하므로 같이 뺀다
@@ -1380,7 +1260,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             }
             try
             {
-                var decision = await DecideToolAsync(room, live, generation, ask, aborted, extraServers, unityName, workspace, spec.AskWrites, spec.AskRunMode);
+                var decision = await gate.DecideAsync(ask, aborted);
                 Skip(PermissionDecision.DeniedToolUseId(decision, ask.RequestJson));
                 StartVisit(room, live, generation, ask, decision, workspace);
                 return decision;
@@ -1391,22 +1271,43 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 throw;
             }
         };
-        var result = await StartRunAsync(room.Id, live, generation, RunKey(room), spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
+        var result = await StartRunAsync(room.Id, live, generation, settings.Key, spec.Plan, spec.AskRunMode, setup, room, process, prompt, view, decide, resources, r => state.StartedRun = r,
             stopOnMismatch.Token);
 
-        // 턴 끝에 한 번 더 — 마지막 변경이 출력 뒤에 써졌거나 중지된 경우 (실제 확인). 중지는 세대를 올리므로 세대 · 간격 검사 없이.
+        if (state.Mismatch is not null) result = result with { Ok = false, Cancelled = false, Error = state.Mismatch };
+        return FinishTurn(room, live, generation, result, state.Mismatch is null ? rulesSent : null, sizeBefore, forked: spec.ForkFrom is not null && result.Ok);
+    }
+
+    /// <summary>
+    /// 말 준비 (새로 띄우는 실행 · 쉬는 실행 공통): CLI에 넣을 글, 이 말로 전해지는 규칙의 지문(전하지 않으면 null), 너무 길면 그 까닭.
+    /// 이어 쓰는 세션(continued)은 CLI가 압축 전까지 처음 시스템 프롬프트를 쓴다 (단계 실측: resume에 넣은 새 규칙은 안 보임) —
+    /// 지휘자가 마지막으로 받은 규칙과 다르면 이번 말 앞에 새 규칙을 붙인다. 갈래 첫 실행 · 이 칸 전에 만든 방도 한 번 받는다.
+    /// '/명령'은 앞에 글이 붙으면 CLI가 명령으로 알아보지 못한다 — 그 말에는 붙이지 않고 다음 말로 미룬다.
+    /// </summary>
+    private static (string Prompt, string? RulesSent, string? TooLong) PreparePrompt(Room room, string text, string rules, bool continued)
+    {
+        var hash = RoomRules.Hash(rules);
+        var noted = continued && room.RulesHash != hash && !text.TrimStart().StartsWith('/');
+        var prompt = noted ? RoomRules.ChangedNote(rules) + text : text;
+        // stdin 한 줄 상한: 한 번에 써도 약 300KB 줄에서는 CLI가 시작조차 하지 않았다(131KB 정상, 2026-10-29 실측) — 보내기 전에 막고 말은 입력칸으로.
+        // 실제로 쓰는 줄처럼 uuid를 붙여 잰다
+        var bytes = System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D")));
+        var tooLong = bytes > ClaudeRunner.MaxStdinLineBytes
+            ? $"말이 너무 깁니다 ({bytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요." : null;
+        return (prompt, !continued || noted ? hash : null, tooLong);
+    }
+
+    /// <summary>
+    /// 턴 마무리 (새로 띄운 실행 · 쉬는 실행 · 자동 턴 공통): 할 일 목록을 마지막으로 읽고 결과를 방에 남긴다.
+    /// rulesSent는 이 턴의 말이 전한 규칙 지문 — 세션 기록이 sizeBefore보다 늘었을 때만 적는다 (기록 전에 실패하면 다음 말에 다시 붙게).
+    /// </summary>
+    private RunResult FinishTurn(Room room, Live live, int generation, RunResult result, string? rulesSent = null, long sizeBefore = 0, bool forked = false)
+    {
+        // 마지막 변경이 출력 뒤에 써졌거나 중지된 경우 (실제 확인). 중지는 세대를 올리므로 세대 · 간격 검사 없이.
         if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
             lock (live.Gate) Broadcast(live, new LiveEvent("steps") { Steps = last });
         lock (live.Gate) live.StepsWatch = false;
-
-        if (state.Mismatch is not null) result = result with { Ok = false, Cancelled = false, Error = state.Mismatch };
-        // 규칙을 실은 말이 세션 기록에 들어갔으면 지휘자가 받은 규칙으로 적는다 (위 noted · rulesDelivered)
-        if (rulesDelivered && state.Mismatch is null && (transcripts.Size(room.SessionId) ?? -1) > sizeBefore)
-        {
-            try { store.Update(room.Id, r => r with { RulesHash = rulesHash }); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { } // 다음 말에 다시 붙을 뿐
-        }
-        return Record(room, result, forked: spec.ForkFrom is not null && result.Ok);
+        return Record(room, result, forked, rulesSent is not null && (transcripts.Size(room.SessionId) ?? -1) > sizeBefore ? rulesSent : null);
     }
 
     /// <summary>실행 하나의 화면 처리(<see cref="ShowRunEvent"/>)가 이벤트 사이에 들고 가는 것.</summary>
@@ -1483,6 +1384,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         // 잦은 stream_event(글 · 도구 입력 · 생각 조각)에서는 읽지 않고, 300ms 안에 다시 읽지 않는다 — 마지막 상태는 턴 끝 읽기가 맞춘다.
         var fragment = ev is DeltaEvent or TextBlockStartEvent || (ev is OtherEvent other && other.Type.StartsWith("stream_event", StringComparison.Ordinal));
         var steps = fragment ? null : RefreshSteps(room, live, generation);
+        IReadOnlyList<ToolUse> called = [];
         lock (live.Gate)
         {
             if (live.Generation != generation) return;
@@ -1500,15 +1402,17 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 live.TurnLogged = true;
             }
             if (ev is UsageEvent u)
+            {
+                called = u.Tools;
                 foreach (var tool in u.Tools)
                 {
                     Broadcast(live, SetTool(live, tool));
-                    LogAppCall(room, tool);
                     if (tool.Name is "TaskCreate" or "TaskUpdate") live.StepsWatch = true; // 목록을 바꾸는 도구만
                 }
+            }
             if (ev is SubagentToolsEvent subagent)
             {
-                foreach (var tool in subagent.Tools) LogAppCall(room, tool);
+                called = subagent.Tools;
                 SubagentSaidLines(live, subagent);
             }
             if (ev is TaskEvent task) TrackSubagent(live, task);
@@ -1526,6 +1430,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             };
             if (shown is not null) Broadcast(live, shown);
         }
+        foreach (var tool in called) LogAppCall(room, tool); // 파일 쓰기 — 잠금 밖에서
     }
 
     /// <summary>Claude 실행 이벤트를 같은 오류 세기에 넣는다 (잠금 안에서). 이 이벤트로 문턱에 닿은 범위들, 없으면 null.</summary>
@@ -1573,22 +1478,22 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     /// 정리 표시 글 (방 기록 줄). 정리하지 않았으면 null. 남은 작업이 0개면 작업이 다 끝나고 지휘자가 이어 답하던 중이다.
     /// "stop"은 중지 · 끼어들기 둘 다라 "멈춰"로.
     /// </summary>
-    public static string? BackgroundNote(RunResult r) => (r.BackgroundClosedBy, r.BackgroundLeft > 0) switch
+    public static string? BackgroundNote(string? closedBy, int left) => (closedBy, left > 0) switch
     {
-        ("wrapup", true) => $"백그라운드 작업 {r.BackgroundLeft}개를 '지금 끝내기'로 정리했습니다",
+        ("wrapup", true) => $"백그라운드 작업 {left}개를 '지금 끝내기'로 정리했습니다",
         ("wrapup", false) => "지휘자가 이어 답하던 중 '지금 끝내기'로 정리했습니다",
-        ("cap", true) => $"기다림 상한이 지나 백그라운드 작업 {r.BackgroundLeft}개를 정리했습니다",
+        ("cap", true) => $"기다림 상한이 지나 백그라운드 작업 {left}개를 정리했습니다",
         ("cap", false) => "지휘자가 이어 답하던 중 기다림 상한이 지나 정리했습니다",
-        ("stop", true) => $"기다리는 중 멈춰 백그라운드 작업 {r.BackgroundLeft}개를 정리했습니다",
+        ("stop", true) => $"기다리는 중 멈춰 백그라운드 작업 {left}개를 정리했습니다",
         ("stop", false) => "지휘자가 이어 답하던 중 멈췄습니다",
-        ("settings", true) => $"방 설정이 바뀌어 백그라운드 작업 {r.BackgroundLeft}개를 정리했습니다",
+        ("settings", true) => $"방 설정이 바뀌어 백그라운드 작업 {left}개를 정리했습니다",
         _ => null,
     };
 
     private int? ForkReadUpTo(string sessionId) => RoomList.ReadUpToBeforeLastUser(transcripts.Read(sessionId));
 
     /// <summary>실행 결과를 방에 남긴다. 세션 기록 크기는 이 앱이 쓴 뒤의 값으로 (다음 말 때 밖에서 바뀌었는지 볼 기준).</summary>
-    private RunResult Record(Room room, RunResult result, bool forked = false)
+    private RunResult Record(Room room, RunResult result, bool forked = false, string? rulesHash = null)
     {
         // 앱을 끄느라 끊긴 실행은 사용자 중지처럼 적지 않는다 — RunStartedAt · 세션 기록 크기를 그대로 둬 다음 말에 "앞 실행이 앱 종료로 끊겼습니다"가 뜨게
         // (강제 종료와 같은 길, 서버 재시작 실측 2026-10-30: 정상 종료면 중지로 적혀 아무 안내가 없었다)
@@ -1611,6 +1516,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
                 ContextWindow = result.ContextWindow ?? r.ContextWindow,
                 KnownSize = size ?? r.KnownSize,
                 RunStartedAt = null,
+                RulesHash = rulesHash ?? r.RulesHash,
                 // 지휘자 상태 한 줄은 이번 턴 것으로 — 없으면(실패 · 중지 등) 앞 것을 그대로 (3차 b)
                 Status = result.Status is { } s ? new RoomStatus(s.Category, s.Detail, s.NeedsAction) : r.Status,
             });
@@ -1618,6 +1524,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // 방 색인이 깨졌거나 저장하지 못했다 — 결과는 화면에 그대로 보낸다 (RoomStore는 저장 실패 때 메모리도 되돌린다).
+            if (_rooms.TryGetValue(room.Id, out var live)) Notice(live, $"이번 실행의 비용 · 상태를 방 목록에 저장하지 못했습니다 (답은 그대로 있습니다): {ex.Message}");
         }
         return result;
     }
@@ -1710,16 +1617,16 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
     public void Dispose()
     {
         _disposed = true;
+        Shell.Dispose();
         foreach (var live in _rooms.Values)
         {
             lock (live.Gate)
             {
                 live.Generation++;
                 live.Pending.Clear();
-                EndApprovals(live, "앱 종료");
+                live.Cards.End("앱 종료");
                 live.Cts?.Cancel();
                 live.Session?.Proc.Stop(); // 쉬는 실행 · 그 백그라운드 작업도 (앱을 끄면 같이 끝난다 — 계획 위험)
-                if (live.Shell is { } shell) { shell.Stopped = true; lock (shell.Sync) shell.Process?.Kill(); } // '!' 명령도
                 foreach (var ch in live.Subscribers) ch.Writer.TryComplete();
                 live.Subscribers.Clear();
             }

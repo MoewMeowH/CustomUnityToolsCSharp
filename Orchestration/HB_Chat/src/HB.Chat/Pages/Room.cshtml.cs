@@ -396,7 +396,7 @@ public sealed partial class RoomModel(
         var list = ModesFor(room);
         return new JsonResult(new
         {
-            modes = list.Modes.Select(m => new { name = m.Name, description = m.Description, flow = m.Flow, steps = m.Steps, ownReview = m.OwnReview }),
+            modes = list.Modes.Select(m => new { name = m.Name, description = m.Description, flow = m.Flow, steps = m.Steps, kinds = m.Kinds, ownReview = m.OwnReview }),
             agents = list.Agents,
             efforts = ModeCatalog.Efforts,
             error = list.Error,
@@ -410,7 +410,7 @@ public sealed partial class RoomModel(
     /// + 요청 창 보내기: 머리 줄을 붙인 말을 지휘자에게 보내고, 고른 값은 그 말에 붙인다 — 그 말의 실행만 run_mode를 카드로 묻고 미리 채운다
     ///. interrupt면 끼어들기로.
     /// </summary>
-    public IActionResult OnPostModeRequest(string id, string? mode, string? picks, string? text, bool interrupt)
+    public IActionResult OnPostModeRequest(string id, string? mode, string? picks, string? text, bool interrupt, string? kind, bool? second)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (CodexRefusal(room) is { } codexRefusal) return BadRequest(codexRefusal);
@@ -419,9 +419,10 @@ public sealed partial class RoomModel(
         var list = ModesFor(room);
         if (list.Find(mode) is not { } info) return BadRequest(list.Error ?? $"모드 '{mode}'가 목록에 없습니다.");
         if (ModeCard.ParsePicks(picks) is not { } rows) return BadRequest("고른 값을 읽지 못했습니다.");
-        if (ModeCard.CheckPick(info, list, rows) is { } bad) return BadRequest(bad);
+        var call = ModeCall.From(kind, second) ?? ModeCall.Default;
+        if (ModeCard.CheckPick(info, list, rows, call) is { } bad) return BadRequest(bad);
         if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지입니다.");
-        return hub.Send(id, ModeCard.Header(info, rows) + "\n" + text, new ModePick(info.Name, rows), interrupt) is { } error
+        return hub.Send(id, ModeCard.Header(info, rows, call) + "\n" + text, new ModePick(info.Name, rows) { Call = call }, interrupt) is { } error
             ? BadRequest(error)
             : new JsonResult(new { ok = true });
     }

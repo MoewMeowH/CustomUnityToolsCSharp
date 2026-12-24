@@ -560,6 +560,18 @@ switch ($mode) {
         if ($d -and $d.behavior -eq 'allow' -and ($d.updatedInput.file_path -ne $path -or $d.updatedInput.content -ne $content)) { $d = [pscustomobject]@{ behavior = 'deny'; message = 'updatedInput changed' } }
         Finish $d 'Write' 'written'
     }
+    'asks' {
+        # 'asks <file>': each line is <tool><TAB><input JSON> - asks them one by one and appends each answer (JSON line) to <file>.out
+        $path = ($body.Trim() -split '\s+')[1]
+        $n = 0
+        foreach ($line in [IO.File]::ReadAllLines($path)) {
+            $tool, $toolInput = $line -split "`t", 2
+            $n++
+            $d = Ask ('req_a' + $n) ('{"subtype":"can_use_tool","tool_name":"' + $tool + '","display_name":"' + $tool + '","input":' + $toolInput + ',"tool_use_id":"toolu_a' + $n + '"}')
+            [IO.File]::AppendAllText("$path.out", ($d | ConvertTo-Json -Compress -Depth 8) + "`n")
+        }
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"asked","total_cost_usd":0.001,"permission_denials":[]}'
+    }
     'write' {
         # 앱이 카드로 받지 않는 승인 요청 (작업 폴더 밖 쓰기) — 카드 없이 거절돼야 한다
         $d = Ask 'req_write' '{"subtype":"can_use_tool","tool_name":"Write","display_name":"Write","input":{"file_path":"C:\\outside\\x.txt","content":"x"},"tool_use_id":"toolu_fake3"}'

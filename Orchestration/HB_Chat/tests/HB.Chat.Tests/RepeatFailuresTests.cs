@@ -198,6 +198,11 @@ public sealed class RepeatFailuresTests
             """{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"Exit code 1"},{"type":"tool_result","tool_use_id":"b","content":[{"type":"text","text":"x"},{"type":"text","text":"y"}]}]}}"""));
         Assert.Equal([new ToolResult("a", true, "Exit code 1"), new ToolResult("b", false, null)], main.Results); // 성공 결과 글은 읽지 않는다
 
+        // 이모지 가운데서 잘린 글(짝 없는 서로게이트): 글만 버리고 결과 id는 남는다
+        var cut = Assert.IsType<ToolImagesEvent>(StreamParser.Parse(
+            """{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"x\ud83d"},{"type":"tool_result","tool_use_id":"b","is_error":true,"content":"x\ud83d"}]}}"""));
+        Assert.Equal([new ToolResult("a", false, null), new ToolResult("b", true, null)], cut.Results);
+
         var sub = Assert.IsType<SubagentResultsEvent>(StreamParser.Parse(
             """{"type":"user","parent_tool_use_id":"toolu_p","message":{"content":[{"type":"tool_result","tool_use_id":"s","is_error":true,"content":"no"}]}}"""));
         Assert.Equal(("toolu_p", new ToolResult("s", true, "no")), (sub.ParentId, Assert.Single(sub.Results)));

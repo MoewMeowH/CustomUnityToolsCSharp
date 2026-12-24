@@ -54,8 +54,8 @@ public sealed partial class RoomHub
             : null;
 
     /// <summary>
-    /// run_mode 입력의 모드 단계 에이전트에 agents 교체(from=to · *=to)를 적용한 계열 (gpt · gemini 순, 중복 없음).
-    /// 한도 소진 대체(Fallback)는 보지 않는다 — 원래 계열로. 자료 보충 재질문(followUp)은 그 단계 에이전트 하나만 — 서버가 교체를 받지 않는다
+    /// run_mode 입력의 모드 단계 에이전트에 agents 교체(from=to · *=to)를 적용한 계열 (gpt · gemini 순, 중복 없음). 둘째 검토자는 second=true일 때만.
+    /// 자료 보충 재질문(followUp)은 그 단계 에이전트 하나만 — 서버가 교체를 받지 않는다
     /// (앞 실행에서 교체했으면 실제와 다를 수 있음).
     /// </summary>
     internal static IReadOnlyList<string> VisitAgents(JsonObject input, ModeList list)
@@ -64,7 +64,7 @@ public sealed partial class RoomHub
         var swaps = ModeCard.Pairs(input["agents"]);
         IEnumerable<string> agents = input["followUp"] is JsonObject follow
             ? follow["step"] is JsonValue stepValue && stepValue.TryGetValue<int>(out var step) && step >= 1 && step <= mode.Steps.Count ? [mode.Steps[step - 1].Agent] : []
-            : mode.Steps.Select(s => ModeCard.Lookup(swaps, s.Agent) ?? ModeCard.Lookup(swaps, "*") ?? s.Agent);
+            : mode.Steps.Where(s => !s.Second || ModeCard.IsTrue(input["second"])).Select(s => ModeCard.Lookup(swaps, s.Agent) ?? ModeCard.Lookup(swaps, "*") ?? s.Agent);
         var kinds = agents
             .Select(a => list.Agent(a)?.Provider.ToLowerInvariant() switch
             {

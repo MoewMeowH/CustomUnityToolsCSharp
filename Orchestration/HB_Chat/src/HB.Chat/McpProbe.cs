@@ -112,6 +112,8 @@ public sealed partial class McpProbe
         if (entry["env"] is JsonObject e)
             foreach (var (name, value) in e)
                 env[name] = value is null ? null : Expand(value.ToString());
+        foreach (string name in Environment.GetEnvironmentVariables().Keys)
+            if (ChildEnvironment.Removed(name)) env.TryAdd(name, null); // null = 물려주지 않음
         return new StdioClientTransport(new StdioClientTransportOptions
         {
             Name = server,
@@ -122,10 +124,10 @@ public sealed partial class McpProbe
         });
     }
 
-    /// <summary>.mcp.json 자리표시 <c>${VAR}</c> · <c>${VAR:-기본}</c>를 이 앱 환경 변수로 푼다 (CLI와 같은 모양).</summary>
+    /// <summary>.mcp.json 자리표시 <c>${VAR}</c> · <c>${VAR:-기본}</c>를 방의 지휘자가 물려받는 환경 변수로 푼다 (API 키는 없음 — 확인만 되고 방에서는 안 되는 일이 없게).</summary>
     public static string Expand(string text) =>
         Placeholder().Replace(text, m =>
-            Environment.GetEnvironmentVariable(m.Groups[1].Value) is { Length: > 0 } v ? v
+            ChildEnvironment.Inherited(m.Groups[1].Value) is { Length: > 0 } v ? v
             : m.Groups[2].Success ? m.Groups[2].Value : "");
 
     /// <summary>예외(안쪽 예외 포함)에 401 · 403 http 응답이 있는지.</summary>

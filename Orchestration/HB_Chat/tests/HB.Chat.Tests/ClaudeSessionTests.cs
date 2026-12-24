@@ -15,6 +15,7 @@ public sealed class ClaudeSessionTests : IDisposable
     private readonly List<ToolPermission> _asked = [];
     private SessionState? _askedIn;
     private ClaudeSession? _session;
+    private Action<StreamEvent>? _slow;
 
     public ClaudeSessionTests()
     {
@@ -33,7 +34,7 @@ public sealed class ClaudeSessionTests : IDisposable
 
     private async Task<ClaudeSession> Start(string prompt)
     {
-        var (session, error) = await ClaudeSession.StartAsync(Fake(ClaudeSession.ReplayFlag), prompt, ev => _events.Enqueue(ev), (p, _) =>
+        var (session, error) = await ClaudeSession.StartAsync(Fake(ClaudeSession.ReplayFlag), prompt, ev => { _slow?.Invoke(ev); _events.Enqueue(ev); }, (p, _) =>
         {
             lock (_asked)
             {
@@ -263,8 +264,10 @@ public sealed class ClaudeSessionTests : IDisposable
     [Fact]
     public async Task PermissionWhileResting_IsAnswered()
     {
-        await Start("bgask 500 a1");
+        var gate = Path.Combine(_dir, "ask-now");
+        await Start($"bgask {gate} a1");
         await Next<SessionIdleEvent>();
+        File.WriteAllText(gate, "");
         var auto = await Next<TurnEndedEvent>(e => !e.User);
         Assert.Equal("auto a1", auto.Result.Text);
         lock (_asked)
@@ -293,5 +296,80 @@ public sealed class ClaudeSessionTests : IDisposable
         session.Stop();
         var exit = await Exit(10);
         Assert.Equal((true, "stop"), (exit.Cut, exit.ClosedBy));
+    }
+
+    /// <summary>claude가 끝났는데 남은 프로그램이 출력을 쥐고 있어도 턴 · 실행이 끝난다 (턴 도중 죽음).</summary>
+    [Fact]
+    public async Task OrphanHoldsOutput_AfterDeath_StillExits()
+    {
+        await Start("leavedie");
+        var exit = await Exit(15);
+        Assert.Equal((true, 3, null), (exit.Cut, exit.ExitCode, exit.ClosedBy));
+        Assert.Contains("fake died", exit.Stderr); // 남은 프로그램이 stderr를 쥐어도 받은 데까지는 보인다
+    }
+
+    /// <summary>남은 프로그램이 JSON 줄을 계속 써도(구조화 로그 등) 실행이 끝난다.</summary>
+    [Fact]
+    public async Task OrphanKeepsWritingJson_StillExits()
+    {
+        _timings = _timings with { DrainMax = TimeSpan.FromSeconds(4) };
+        await Start("leavejson");
+        var exit = await Exit(15);
+        Assert.Equal((true, 3, null), (exit.Cut, exit.ExitCode, exit.ClosedBy));
+    }
+
+    /// <summary>
+    /// [중지]는 claude가 띄운 프로그램도 끝낸다 — 출력을 물려받지 않은 프로그램이면 끝 처리가 곧바로 Process를 정리해, 자식을 찾던 Kill이
+    /// 조용히 그만두고 프로그램이 남았다 (가끔은 NullReferenceException).
+    /// </summary>
+    [Fact]
+    public async Task Stop_EndsProgramsThatDoNotHoldOurOutput()
+    {
+        var session = await Start("child");
+        using var child = System.Diagnostics.Process.GetProcessById(int.Parse((await Next<TurnEndedEvent>()).Result.Text!));
+        session.Stop();
+        Assert.Equal("stop", (await Exit(15)).ClosedBy);
+        Assert.True(child.WaitForExit(5000), "띄운 프로그램이 남았다");
+    }
+
+    /// <summary>끝난 뒤 줄 하나의 처리가 오래 걸려도 뒤에 남은 답을 잃지 않는다.</summary>
+    [Fact]
+    public async Task SlowHandling_AfterExit_KeepsTheAnswer()
+    {
+        _timings = _timings with { DrainQuiet = TimeSpan.FromMilliseconds(200) };
+        _slow = ev => { if (ev is TurnBeganEvent) Thread.Sleep(2500); };
+        await Start("sayquit fine");
+        Assert.False((await Exit(15)).Cut);
+        Assert.Equal("fine", (await Next<TurnEndedEvent>(seconds: 1)).Result.Text);
+    }
+
+    /// <summary>남은 프로그램이 출력을 쥐고 있어도 [중지]가 듣는다.</summary>
+    [Fact]
+    public async Task OrphanHoldsOutput_StopStillWorks()
+    {
+        var session = await Start("leavefg 30000");
+        await Next<TurnBeganEvent>();
+        await Task.Delay(1500);
+        session.Stop();
+        var exit = await Exit(15);
+        Assert.Equal((true, "stop"), (exit.Cut, exit.ClosedBy));
+    }
+
+    /// <summary>정상 답 뒤 남은 프로그램이 출력을 쥐고 있어도 실행이 끝난다 (답은 잃지 않는다).</summary>
+    [Fact]
+    public async Task OrphanHoldsOutput_AfterAnswer_StillExits()
+    {
+        await Start("leave done");
+        Assert.Equal("done", (await Next<TurnEndedEvent>()).Result.Text);
+        Assert.False((await Exit(15)).Cut);
+    }
+
+    /// <summary>모양이 다른 줄은 건너뛰고 그 턴이 이어진다.</summary>
+    [Fact]
+    public async Task UnexpectedLines_AreSkipped()
+    {
+        await Start("odd fine");
+        Assert.Equal("fine", (await Next<TurnEndedEvent>()).Result.Text);
+        Assert.Null((await Exit()).Error);
     }
 }
