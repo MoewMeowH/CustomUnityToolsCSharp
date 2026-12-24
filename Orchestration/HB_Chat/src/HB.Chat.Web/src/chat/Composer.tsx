@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { ChatJson, QueuedMessage, StepItem } from "../api-types";
 import { errorText, post } from "../shared/api";
+import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
 import { useAction } from "../shared/useAction";
 import { useRoomJson } from "../shared/useRoomJson";
@@ -122,7 +123,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
   const { quote, attached, request } = draft;
   return (
     <div className="composer">
-      {peers.length > 0 && <div className="warn-line" role="status">⚠ 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중 — 커밋 전에 곁칸 '변경' 탭에서 인덱스를 보세요.</div>}
+      {peers.length > 0 && <div className="warn-line" role="status"><Icon name="alert" size={14} /> 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중 — 커밋 전에 곁칸 '변경' 탭에서 인덱스를 보세요.</div>}
       {queue.length > 0 && <Queue room={room} items={queue} />}
       {picking && <ModePick room={room} current={request} onClose={() => { setPicking(false); box.current?.focus(); }} onPick={(r) => { change(() => ({ request: r })); setPicking(false); box.current?.focus(); }} />}
       {list.view}
@@ -135,7 +136,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
             {attached.map((a) => (
               <span key={a.path} className="chip attach-chip">
                 {a.image && <img src={a.url} alt="" />}<span className="cut">{a.name}</span>
-                <button type="button" className="chip-x" title="첨부 빼기 (올린 파일은 방 첨부 폴더에 남음)" aria-label={`${a.name} 첨부 빼기`} onClick={() => change((d) => ({ attached: d.attached.filter((b) => b.path !== a.path) }))}>✕</button>
+                <button type="button" className="chip-x" title="첨부 빼기 (올린 파일은 방 첨부 폴더에 남음)" aria-label={`${a.name} 첨부 빼기`} onClick={() => change((d) => ({ attached: d.attached.filter((b) => b.path !== a.path) }))}><Icon name="x" size={12} /></button>
               </span>
             ))}
             {uploading > 0 && <span className="muted">올리는 중 {uploading}개…</span>}
@@ -146,7 +147,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
         {(error ?? stop.error) && <div className="error-line" role="alert">{error ?? stop.error}</div>}
         <div className="island-bar">
           {(canAttach || chat?.canModeRequest) && (
-            <Menu label="+" title="첨부 · 외부 에이전트 요청" up>
+            <Menu label={<Icon name="plus" />} title="첨부 · 외부 에이전트 요청" up>
               {canAttach && <button type="button" title={`끌어 놓기 · 캡처 붙여 넣기도 됨, 하나 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB · 한 말에 ${chat.maxAttachments}개까지`} onClick={() => fileInput.current?.click()}>파일 첨부</button>}
               {chat?.canModeRequest && <button type="button" title="모드 · 에이전트 · 추론 강도를 골라 지휘자에게 외부 에이전트 요청을 보냅니다" onClick={() => setPicking(true)}>외부 에이전트 요청</button>}
             </Menu>
@@ -166,7 +167,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
 }
 
 const Tag = ({ label, onRemove, children }: { label: string; onRemove: () => void; children: ReactNode }) => (
-  <div className="tag"><span className="cut">{children}</span><button type="button" className="chip-x" title={label} aria-label={label} onClick={onRemove}>✕</button></div>
+  <div className="tag"><span className="cut">{children}</span><button type="button" className="chip-x" title={label} aria-label={label} onClick={onRemove}><Icon name="x" size={12} /></button></div>
 );
 
 /** 진행 단계 요약. 펴면 목록 — 곁칸 단계 탭과 같은 것. */
@@ -195,7 +196,7 @@ function Queue({ room, items }: { room: string; items: QueuedMessage[] }) {
           <span key={q.id} className="chip queued" title={text.slice(0, 500)}>
             <span className="cut">{line.length > 40 ? `${line.slice(0, 40)}…` : line}</span>
             <button type="button" className="link" disabled={busy} title="지금 턴을 멈추고 이 말을 바로 보냅니다" onClick={() => void run("SendNow", { queued: q.id })}>지금</button>
-            <button type="button" className="chip-x" disabled={busy} title="이 말 취소" aria-label="이 말 취소" onClick={() => void run("CancelQueued", { queued: q.id })}>✕</button>
+            <button type="button" className="chip-x" disabled={busy} title="이 말 취소" aria-label="이 말 취소" onClick={() => void run("CancelQueued", { queued: q.id })}><Icon name="x" size={12} /></button>
           </span>
         );
       })}

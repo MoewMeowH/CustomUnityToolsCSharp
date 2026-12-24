@@ -78,7 +78,7 @@ function Screen({ room, id, shell, running, shown, focus, subscribe }: ScreenPro
   useEffect(() => {
     // 그사이 다른 곳(입력칸)에서 치고 있으면 초점을 빼앗지 않는다
     const at = document.activeElement;
-    if (screen && shell && focus && (at === document.body || at?.closest(".dock-host"))) screen.focus();
+    if (screen && shell && focus && (at === document.body || at?.closest(".dock-wrap"))) screen.focus();
   }, [screen, shell, focus]);
   const retry = () => {
     setError(null);

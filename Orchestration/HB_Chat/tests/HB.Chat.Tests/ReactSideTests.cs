@@ -110,11 +110,16 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('[data-tab=browser]')", "명령 방의 브라우저 탭");
         await page.WaitForAsync($"{Calls}.filter(h => h === 'InfoJson').length >= 2", "붙은 뒤 한 번 더 받기"); // 이게 탭을 연 뒤에 오면 그 탭도 두 번 받는다
         await page.EvalAsync("performance.clearResourceTimings()");
-        await KeyAsync(page, "[data-tab=steps]", "ArrowLeft"); // 맨 앞에서 왼쪽은 맨 뒤
-        Assert.Equal("browser", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
-        await KeyAsync(page, "[data-tab=browser]", "ArrowRight");
-        await KeyAsync(page, "[data-tab=steps]", "ArrowRight");
-        await KeyAsync(page, "[data-tab=info]", "ArrowRight");
+        await KeyAsync(page, "[data-tab=steps]", "ArrowUp"); // 맨 위에서 위는 맨 아래
+        Assert.Equal("info", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
+        await KeyAsync(page, "[data-tab=info]", "ArrowDown");
+        await KeyAsync(page, "[data-tab=steps]", "End");
+        Assert.Equal("info", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
+        await KeyAsync(page, "[data-tab=info]", "Home");
+        Assert.Equal("steps", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
+        await KeyAsync(page, "[data-tab=steps]", "ArrowRight"); // 세로 줄이라 옆 화살표는 받지 않는다
+        Assert.Equal("steps", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
+        await ClickAsync(page, "[data-tab=runs]");
         await page.WaitForAsync("document.querySelector('#panel-runs')?.textContent.includes('실행(run_mode)이 없습니다')", "외부 실행");
         Assert.Equal("SideRunsJson", await page.EvalAsync<string>($"{Calls}.filter(h => ['SideRunsJson', 'AttachmentsJson', 'DocsJson', 'ChangesJson', 'ConnectionsJson'].includes(h)).join()"));
 
@@ -301,7 +306,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.EvalAsync($"(() => {{ const d = new DataTransfer(); d.setData('text/plain', {ReactScreenTests.Js(line)}); " +
             "document.querySelector('.xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); })()");
         await page.WaitForAsync($"/^1503\\s*$/m.test({text})", "길이", ChatPage.TurnWait);
-        await page.WaitForAsync("document.querySelector('[data-tab=term]').textContent === '터미널 1'", "도는 수");
+        await page.WaitForAsync("document.querySelector('[data-tab=term]').textContent === '1'", "도는 수");
 
         await KeyAsync(page, ".xterm-helper-textarea", "Escape"); // 터미널 속 Esc는 곁칸을 닫지 않는다
         Assert.False(await page.EvalAsync<bool>("document.querySelector('.dock-host').hidden"));
@@ -324,7 +329,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await using var page = await OpenAsync(room, "steps");
         var terminals = app.Services.GetRequiredService<Terminals>();
         Assert.Null(terminals.OpenShell(room.Id, "cmd", Path.Combine(app.Dir, "ws"), out var shell));
-        await page.WaitForAsync("document.querySelector('[data-tab=term]').textContent === '터미널 1'", "도는 수");
+        await page.WaitForAsync("document.querySelector('[data-tab=term]').textContent === '1'", "도는 수");
         await page.EvalAsync("(() => { const real = fetch; window.tries = 0; window.broken = true; window.fetch = (u, o) => " +
             "String(u).includes('handler=Terminal&') && window.broken ? (window.tries++, Promise.reject(new TypeError('x'))) : real(u, o); })()");
         await ReactScreenTests.TabAsync(page, "term");
@@ -470,6 +475,39 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>아이콘 줄: 넓은 창에서는 닫아도 남고, 누르면 그 탭으로 열리고, 열린 탭을 다시 누르면 접힌다. 좁은 창에서는 곁칸과 함께 뜨고 다시 눌러도 안 닫힌다.</summary>
+    [ReactFact]
+    public async Task Rail_OpensFoldsAndHidesWhenNarrow()
+    {
+        var lead = CommandRoom("총괄 방");
+        app.Store.Create("ws", PermissionLevel.Command, "opus", "하위 방", shape: r => r with { IsSub = true, Lead = lead.Id });
+        await using var page = await OpenAsync(lead, "docs");
+        await page.WaitForAsync("document.querySelectorAll('.dock-rail [role=tab]').length === 10", "탭 열 개");
+        const string selected = "[...document.querySelectorAll('.dock-rail [aria-selected=true]')].map(t => t.dataset.tab).join()";
+        const string hidden = "document.querySelector('.dock-host').hidden";
+        await page.EvalAsync("document.querySelector('[data-tab=docs]').focus()");
+        await ClickAsync(page, "[data-tab=docs]");
+        await page.WaitForAsync($"{hidden} && {selected} === ''", "다시 누르면 접힘");
+        Assert.Equal("docs", await page.EvalAsync<string>("document.activeElement.dataset.tab")); // 초점은 아이콘에 남는다
+        await ClickAsync(page, "[data-tab=files]");
+        await page.WaitForAsync($"!{hidden} && {selected} === 'files' && document.querySelector('.dock-title').textContent === '첨부 파일'", "그 탭으로 열림");
+        foreach (var width in new[] { 1280, 1121 })
+        {
+            await page.ResizeAsync(width, 600);
+            await page.WaitForAsync($"innerWidth === {width}", "너비");
+            Assert.Equal("", await page.EvalAsync<string>("[...document.querySelectorAll('.dock-rail [role=tab]')].filter(t => { const r = t.getBoundingClientRect(); return r.right > innerWidth || r.bottom > innerHeight; }).map(t => t.dataset.tab).join()"));
+        }
+        await page.ResizeAsync(1120, 600);
+        await page.WaitForAsync($"{hidden} && !document.querySelector('.dock-rail').offsetParent", "좁으면 아이콘 줄도 숨음");
+        await ClickAsync(page, ".dock-btn");
+        await ClickAsync(page, "[data-tab=files]");
+        await page.WaitForAsync($"!{hidden} && {selected} === 'files' && Math.round(document.querySelector('.dock-wrap').getBoundingClientRect().width) === 560", "안 닫힘");
+        await page.EvalAsync("document.querySelector('[data-tab=files]').focus()");
+        await KeyAsync(page, "[data-tab=files]", "Escape");
+        await page.WaitForAsync(hidden, "Esc로 닫힘");
+        page.AssertNoErrors();
+    }
+
     /// <summary>탭마다 · 너비마다 가로로 넘치지 않고, 곁칸 단추가 창 안에 있다. HB_SHOTS에 폴더를 주면 그림도 남긴다.</summary>
     [ReactFact]
     public async Task Layout_EveryTabFits()
@@ -496,7 +534,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
             {
                 await ReactScreenTests.TabAsync(page, tab);
                 await page.WaitForAsync($"document.querySelector('#panel-{tab}')?.offsetParent && !document.querySelector('#panel-{tab}').textContent.includes('받는 중')", $"{width} {tab}");
-                var wide = await page.EvalAsync<string>("[...document.querySelectorAll('.dock-host *')].filter(e => e.offsetParent && !e.closest('.sr-only, .mono, pre')).filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).join('|')");
+                var wide = await page.EvalAsync<string>("[...document.querySelectorAll('.dock-wrap *')].filter(e => e.offsetParent && !e.closest('.sr-only, .mono, pre')).filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).join('|')");
                 Assert.True(wide == "", $"{width} {tab}: 넘침 {wide}");
                 if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"side-{width}-{tab}.png"));
             }

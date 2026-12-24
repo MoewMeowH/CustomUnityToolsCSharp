@@ -2,6 +2,7 @@ import { Fragment, useState, type RefObject } from "react";
 import type { LimitsJson, RoomRow, SideJson } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { listTime } from "../shared/format";
+import { Icon } from "../shared/Icons";
 import { inApp, type Go } from "../shared/nav";
 import { useStoredSet } from "../shared/stored";
 import { LimitAlerts, Limits } from "./Limits";
@@ -41,8 +42,8 @@ export function RoomList(p: ListProps) {
     <nav className="sidebar" aria-label="방 목록">
       <div className="side-head">
         <a className="brand" href="/v2" onClick={link}>HB Chat</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
-        <a className="btn push new-room" href="/v2" onClick={link}>＋ 새 방</a>
-        <button type="button" className="btn hide-btn" title="방 목록 접기 (Ctrl+B)" aria-label="방 목록 접기" onClick={p.onHide}>«</button>
+        <a className="btn push new-room" href="/v2" onClick={link}><Icon name="plus" size={14} />새 방</a>
+        <button type="button" className="btn hide-btn" title="방 목록 접기 (Ctrl+B)" aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
       </div>
       {side?.cliBanner && <a className="side-banner warn" href="/v2/settings#cli" onClick={link}>{side.cliBanner}</a>}
       {p.limits && <LimitAlerts alerts={p.limits.alerts} />}
@@ -61,9 +62,9 @@ export function RoomList(p: ListProps) {
       )}
       <Limits limits={p.limits} />
       <div className="side-foot">
-        <a href="/v2/trash" title="휴지통 (30일 뒤 지움)" onClick={link}>휴지통{side ? ` ${side.trash}` : ""}</a>
-        <a href="/v2/settings" onClick={link}>설정</a>
-        <a href={p.oldUrl} title="같은 것을 옛 화면에서">옛 화면</a>
+        <a href="/v2/trash" title="휴지통 (30일 뒤 지움)" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>
+        <a href="/v2/settings" onClick={link}><Icon name="settings" size={14} />설정</a>
+        <a href={p.oldUrl} title="같은 것을 옛 화면에서"><Icon name="external" size={14} />옛 화면</a>
         <label className="push" title="지휘자 표정 · 스티커를 숨깁니다 (이 브라우저에만 저장)">회사 <input type="checkbox" role="switch" className="switch" aria-label="회사 모드" checked={p.company} onChange={(e) => p.onCompany(e.target.checked)} /></label>
       </div>
     </nav>
@@ -103,7 +104,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
         {(!shut || stays(top)) && <Room r={top} {...item} />}
         {!shut && subs.length > 0 && (
           <button type="button" className="sub-head" data-subs={top.id} aria-expanded={!closed} onClick={() => setFolded(flip(top.id))}>
-            <span aria-hidden="true">{closed ? "▸" : "▾"}</span>하위 방 {subs.length}{waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}{running > 0 && <span className="run-text">실행 중 {running}</span>}
+            <Icon name={closed ? "chevronRight" : "chevronDown"} size={13} />하위 방 {subs.length}{waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}{running > 0 && <span className="run-text">실행 중 {running}</span>}
           </button>
         )}
         {subs.filter((r) => !(shut || closed) || stays(r)).map((r) => <Room key={r.id} r={r} sub {...item} />)}
@@ -120,7 +121,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
     return (
       <section key={key} className="ws" data-ws={key}>
         <button type="button" className="ws-head" aria-expanded={!shut} onClick={() => setClosed(flip(key))}>
-          <span aria-hidden="true">{shut ? "▸" : "▾"}</span><span className="cut">{fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
+          <Icon name={shut ? "chevronRight" : "chevronDown"} size={13} /><span className="cut">{fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
           {waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
           {running > 0 && <span className="run-text">실행 중 {running}</span>}
           {unread > 0 && <span className="r-badge push" title="안 읽은 지휘자 말">{count(unread)}</span>}

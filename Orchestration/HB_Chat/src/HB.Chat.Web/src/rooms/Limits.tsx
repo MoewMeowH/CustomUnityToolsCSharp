@@ -1,5 +1,6 @@
 import type { LimitsJson, LimitWindowJson } from "../api-types";
 import { shortTime } from "../shared/format";
+import { Icon } from "../shared/Icons";
 import { useStoredSet } from "../shared/stored";
 
 const tone = (level?: string | null) => (level === "err" ? "err" : level === "warn" ? "warn-text" : undefined);
@@ -12,7 +13,7 @@ export function LimitAlerts({ alerts }: { alerts: LimitsJson["alerts"] }) {
   return alerts.filter((a) => !closed.has(a.id)).map((a) => (
     <div key={a.id} className={`side-banner ${a.level === "err" ? "err" : "warn"}`} role="status" data-alert={a.id}>
       <span><b>{a.title}</b> — {a.text}</span>
-      <button type="button" className="link" title="닫기 (이 브라우저에 기억)" aria-label={`${a.title} 알림 닫기`} onClick={() => close(a.id)}>✕</button>
+      <button type="button" className="link" title="닫기 (이 브라우저에 기억)" aria-label={`${a.title} 알림 닫기`} onClick={() => close(a.id)}><Icon name="x" size={12} /></button>
     </div>
   ));
 }

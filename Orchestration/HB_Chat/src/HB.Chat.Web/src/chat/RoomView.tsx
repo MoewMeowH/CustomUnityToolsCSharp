@@ -92,7 +92,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
     if (e.key !== "Escape" || e.isComposing || !dockOpen || document.querySelector("dialog[open]")) return;
     const at = e.target instanceof Element ? e.target : null;
     if (at?.closest(".term-host")) return; // 터미널 속 프로그램의 Esc
-    if (narrow || at?.closest(".dock-host")) closeDock();
+    if (narrow || at?.closest(".dock-wrap")) closeDock();
   });
   useEffect(() => {
     const key = (e: KeyboardEvent) => onEscape(e);
@@ -164,7 +164,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && (
         <InsertContext value={insert}>
-          <Dock room={room} open={dockOpen} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onClose={closeDock} />
+          <Dock room={room} open={dockOpen} narrow={narrow} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
         </InsertContext>
       )}
     </>

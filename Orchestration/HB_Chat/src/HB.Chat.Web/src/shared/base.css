@@ -8,6 +8,8 @@ a { color: var(--accent); }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 5px 11px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-primary); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: none; }
 .btn:hover:not(:disabled) { background: var(--bg-hover); }
+.btn:has(> .ico) { gap: 5px; min-height: 28px; }
+.ico { flex: none; vertical-align: -.2em; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }

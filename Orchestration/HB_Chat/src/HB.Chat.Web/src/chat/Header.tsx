@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatJson, RoomStatus } from "../api-types";
 import { errorText, post, roomUrl } from "../shared/api";
 import { tokens } from "../shared/format";
+import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
 import type { ChatState } from "./store";
 
@@ -57,10 +58,10 @@ export function Header(p: HeaderProps) {
             {chat.costUsd != null && <span className="muted note" title="claude가 알려 준 세션 누적 비용 (클라이언트 추정)">≈${chat.costUsd.toFixed(3)}</span>}
           </div>
         )}
-        {!p.gone && <button type="button" ref={p.dockButton} className={p.dockOpen ? "btn on dock-btn" : "btn dock-btn"} aria-expanded={p.dockOpen} onClick={p.onDock}>곁칸</button>}
-        {chat && <button type="button" className="btn" title="놀이방 — 작업을 집 안 캐릭터로 보는 따로 창" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")?.focus()}>놀이방</button>}
+        {!p.gone && <button type="button" ref={p.dockButton} className={p.dockOpen ? "btn on dock-btn" : "btn dock-btn"} title="곁칸 열기 · 닫기" aria-label="곁칸" aria-expanded={p.dockOpen} onClick={p.onDock}><Icon name="panel" /><span className="btn-text">곁칸</span></button>}
+        {chat && <button type="button" className="btn" title="놀이방 — 작업을 집 안 캐릭터로 보는 따로 창" aria-label="놀이방" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")?.focus()}><Icon name="house" /><span className="btn-text">놀이방</span></button>}
         {chat && (
-          <Menu label="⋯" title="방 메뉴">
+          <Menu label={<Icon name="more" />} title="방 메뉴">
             <button type="button" onClick={() => setRenaming(true)}>이름 바꾸기</button>
             {!chat.codex && <button type="button" title="이 방 대화를 이어받는 새 방 (새 방에 첫 말을 보낼 때 그때까지의 대화가 복사됨)" onClick={fork}>방 복제 (갈래)</button>}
             <a href={roomUrl(room, "Export")} download>Markdown 내보내기</a>

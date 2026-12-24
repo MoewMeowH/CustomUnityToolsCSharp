@@ -197,7 +197,8 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     internal static async Task TabAsync(ChatPage page, string tab)
     {
         await page.WaitForAsync($"document.querySelector('[data-tab=\"{tab}\"]')", tab + " 탭");
-        await ClickAsync(page, $"[data-tab=\"{tab}\"]");
+        if (!await page.EvalAsync<bool>($"document.querySelector('[data-tab=\"{tab}\"]').ariaSelected === 'true'")) // 열린 탭을 다시 누르면 접힌다
+            await ClickAsync(page, $"[data-tab=\"{tab}\"]");
     }
 
     private async Task<ChatPage> OpenChangesAsync(Room room)
@@ -543,11 +544,12 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
                     Assert.Equal(closed, await page.EvalAsync<int>(box + "('.main')"));
                 }
                 var main = await page.EvalAsync<int>(box + "('.main')");
-                var dock = await page.EvalAsync<int>(box + "('.dock-host')");
+                var dock = await page.EvalAsync<int>(box + "('.dock-wrap')");
+                var rail = await page.EvalAsync<int>(box + "('.dock-rail')");
                 var outside = await page.EvalAsync<string>("(() => { const m = document.querySelector('.main').getBoundingClientRect(); return [...document.querySelectorAll('.hdr > *, .acts .btn, .island-acts .btn')].filter(e => e.offsetParent)" +
                     ".filter(e => { const r = e.getBoundingClientRect(); return r.left < m.left || r.right > m.right + 1; }).map(e => e.textContent).join('|'); })()");
-                var over = await page.EvalAsync<bool>("document.documentElement.scrollWidth > innerWidth || document.querySelector('.dock-host').getBoundingClientRect().right > innerWidth + 1");
-                if (main < 480 || dock < 380 || outside != "" || over) bad.Add($"{(hidden ? "목록 접음 " : "")}{width}: 대화 {main} · 곁칸 {dock} · 밖 [{outside}] · 넘침 {over}");
+                var over = await page.EvalAsync<bool>("document.documentElement.scrollWidth > innerWidth || document.querySelector('.dock-rail').getBoundingClientRect().right > innerWidth + 1");
+                if (main < 480 || dock < 380 || rail != 42 || outside != "" || over) bad.Add($"{(hidden ? "목록 접음 " : "")}{width}: 대화 {main} · 곁칸 {dock} (아이콘 줄 {rail}) · 밖 [{outside}] · 넘침 {over}");
                 if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"wide-{width}{(hidden ? "-hidden" : "")}.png"));
             }
             await page.ResizeAsync(1440, 800);

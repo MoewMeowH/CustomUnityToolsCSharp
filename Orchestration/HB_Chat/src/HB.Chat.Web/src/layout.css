@@ -8,19 +8,18 @@
 /* 나란히 놓일 때: 대화 칸은 480px를 지키고, 모자라면 넓은 곁칸이 줄어든다 */
 @media (min-width: 1121px) {
   .main { min-width: 480px; }
-  .dock-host.wide { flex-shrink: 1; min-width: 0; }
+  .dock-wrap.wide, .dock-host.wide { flex-shrink: 1; min-width: 0; }
 }
 /* 셋이 나란한 가장 좁은 창: 대화 칸이 눌리지 않게 곁칸을 줄인다 */
 @media (min-width: 1121px) and (max-width: 1360px) {
   .dock-host:not(.wide) { width: 340px; }
-  .dock-head { padding-inline: 6px; gap: 4px; }
-  .dock-tabs button { padding: 3px; font-size: 11px; }
 }
 
 /* 좁은 창: 곁칸(1120px) · 방 목록(760px)이 겹쳐 열린다 */
 .shade { display: none; }
 @media (max-width: 1120px) {
-  .dock-host, .dock-host.wide { position: absolute; inset: 0 0 0 auto; width: min(560px, 100%); z-index: 3; box-shadow: -8px 0 24px rgba(0, 0, 0, .3); }
+  .dock-wrap { position: absolute; inset: 0 0 0 auto; width: min(560px, 100%); z-index: 3; box-shadow: -8px 0 24px rgba(0, 0, 0, .3); }
+  .dock-host, .dock-host.wide { flex: 1; width: auto; min-width: 0; }
   .shade.dock { display: block; }
   .shade { position: absolute; inset: 0; z-index: 2; border: 0; padding: 0; background: rgba(0, 0, 0, .45); }
 }
@@ -46,3 +45,4 @@
 .hdr { container-type: inline-size; position: relative; z-index: 2; }
 @container (max-width: 900px) { .hdr-facts > :not(.badge) { display: none; } }
 @container (max-width: 620px) { .hdr-facts { display: none; } }
+@container (max-width: 560px) { .hdr .btn-text { display: none; } }
