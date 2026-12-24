@@ -50,6 +50,9 @@ public sealed class AppearanceTests
             Color Css(string name) => ColorTranslator.FromHtml(System.Text.RegularExpressions.Regex.Match(css[block..], $"--{name}: (#[0-9a-f]{{6}})").Groups[1].Value);
             var c = Appearance.Colors(dark);
             Assert.Equal([Css("bg-sidebar"), Css("text-primary"), Css("text-secondary"), Css("accent"), Css("on-accent"), Css("bg-canvas")], new[] { c.Back, c.Text, c.Muted, c.Accent, c.OnAccent, c.Page });
+            var p = PetBubble.Palette(dark);
+            Assert.Equal([Css("bg-surface"), Css("border-strong"), Css("text-primary"), Css("text-secondary"), Css("accent"), Css("sage"), Css("rose")],
+                new[] { p.Panel, p.Line, p.Text, p.Muted, p.Accent, p.Ok, p.Err });
         }
         Assert.Equal(AppTheme.Discord, Appearance.Default); // 서버 기본값과 같게
     }
