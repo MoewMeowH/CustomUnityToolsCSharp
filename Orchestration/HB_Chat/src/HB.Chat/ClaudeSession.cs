@@ -57,7 +57,8 @@ public sealed class ClaudeSession
     /// 시간 값. Cap = 쉬는 실행 전체 상한(결정 "2시간"), IdleGrace = 작업이 없을 때 자동 턴을 기다렸다 닫는 시간(0 이하면 result에서 바로 닫음),
     /// WriteTimeout = stdin 한 줄 쓰기 제한(넘으면 CLI가 입력을 안 읽는 것으로 보고 트리 정리 — design_main dbeb07f870),
     /// CloseGrace = stdin을 닫은 뒤 스스로 끝나기를 기다리는 시간, ControlTimeout = 제어 요청 답 기다림,
-    /// DrainQuiet = 프로세스가 끝난 뒤 남은 출력이 이만큼 조용하면 더 기다리지 않음 (남은 자식이 출력을 쥐고 있을 수 있다).
+    /// DrainQuiet = 프로세스가 끝난 뒤 남은 출력이 이만큼 조용하면 더 기다리지 않음 (남은 자식이 출력을 쥐고 있을 수 있다),
+    /// DrainMax = 조용하지 않아도 여기까지만 (남은 자식이 JSON 줄을 계속 쓸 수 있다).
     /// </summary>
     public sealed record SessionTimings
     {
@@ -67,6 +68,7 @@ public sealed class ClaudeSession
         public TimeSpan CloseGrace { get; init; } = TimeSpan.FromSeconds(10);
         public TimeSpan ControlTimeout { get; init; } = TimeSpan.FromSeconds(15);
         public TimeSpan DrainQuiet { get; init; } = TimeSpan.FromSeconds(2);
+        public TimeSpan DrainMax { get; init; } = TimeSpan.FromSeconds(10);
     }
 
     /// <summary>작업이 다 끝난 뒤 자동 턴(init)을 기다리는 최소 시간.</summary>
@@ -105,7 +107,8 @@ public sealed class ClaudeSession
     /// <summary>줄 처리와 "더 받지 않기로 함"을 가른다 — 끝을 알린 뒤 늦은 줄이 상태 · 화면을 바꾸지 않게.</summary>
     private readonly Lock _lineGate = new();
     private bool _abandoned;    // _lineGate 안에서만
-    private int _linesRead;     // 읽은 CLI 줄 수 (JSON 줄만 — 남은 자식이 쓰는 글은 세지 않는다)
+    private int _linesRead;     // 읽은 JSON 줄 수 (남은 자식이 쓰는 보통 글은 세지 않는다)
+    private volatile bool _handling; // 줄 하나를 처리하는 중 — 오래 걸려도 조용한 것이 아니다
     private string? _readError;
 
     private ClaudeSession(Process proc, Action<StreamEvent> onEvent, Func<ToolPermission, CancellationToken, Task<string>>? onPermission, SessionTimings timings)
@@ -413,9 +416,14 @@ public sealed class ClaudeSession
                 {
                     if (_abandoned) continue; // 끝을 알린 뒤 — 남은 자식이 막히지 않게 읽기만 한다
                     if (ev is not OtherEvent { Type: "invalid" }) Interlocked.Increment(ref _linesRead);
-                    if (!Handle(ev)) continue;
-                    Emit(ev);
-                    if (ev is ResultEvent r) AfterResult(r);
+                    _handling = true;
+                    try
+                    {
+                        if (!Handle(ev)) continue;
+                        Emit(ev);
+                        if (ev is ResultEvent r) AfterResult(r);
+                    }
+                    finally { _handling = false; }
                 }
             }
         }
@@ -432,7 +440,8 @@ public sealed class ClaudeSession
     /// </summary>
     private async Task ReadLoopAsync()
     {
-        var stderrTask = ClaudeRunner.ReadTail(_proc.StandardError, ClaudeRunner.MaxStderrChars);
+        var errors = new ClaudeRunner.TailText(ClaudeRunner.MaxStderrChars);
+        var stderrTask = errors.ReadAsync(_proc.StandardError);
         var lines = ReadLinesAsync(_proc.StandardOutput);
         var exited = _proc.WaitForExitAsync(CancellationToken.None);
         await Task.WhenAny(lines, exited);
@@ -443,12 +452,14 @@ public sealed class ClaudeSession
             await exited;
         }
         var drained = Task.WhenAll(lines, stderrTask);
-        for (int seen = -1, now; !drained.IsCompleted && (now = Volatile.Read(ref _linesRead)) != seen; seen = now)
+        var draining = Stopwatch.StartNew();
+        for (int seen = -1, now; !drained.IsCompleted && draining.Elapsed < _t.DrainMax && ((now = Volatile.Read(ref _linesRead)) != seen || _handling); seen = now)
             await Task.WhenAny(drained, Task.Delay(_t.DrainQuiet));
         lock (_lineGate) _abandoned = true;
-        await _input.CloseAsync();
+        // 남은 자식이 stdin도 쥐고 있으면 쓰다 만 줄이 잠금을 놓지 않는다 — 닫기를 끝까지 기다리지 않는다
+        await Task.WhenAny(_input.CloseAsync(), Task.Delay(_t.DrainQuiet));
         var error = _readError;
-        var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : null;
+        var stderr = errors.Text;
         bool cut;
         string? by;
         int left;

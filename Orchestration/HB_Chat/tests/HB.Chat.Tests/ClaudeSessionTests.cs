@@ -15,6 +15,7 @@ public sealed class ClaudeSessionTests : IDisposable
     private readonly List<ToolPermission> _asked = [];
     private SessionState? _askedIn;
     private ClaudeSession? _session;
+    private Action<StreamEvent>? _slow;
 
     public ClaudeSessionTests()
     {
@@ -33,7 +34,7 @@ public sealed class ClaudeSessionTests : IDisposable
 
     private async Task<ClaudeSession> Start(string prompt)
     {
-        var (session, error) = await ClaudeSession.StartAsync(Fake(ClaudeSession.ReplayFlag), prompt, ev => _events.Enqueue(ev), (p, _) =>
+        var (session, error) = await ClaudeSession.StartAsync(Fake(ClaudeSession.ReplayFlag), prompt, ev => { _slow?.Invoke(ev); _events.Enqueue(ev); }, (p, _) =>
         {
             lock (_asked)
             {
@@ -304,6 +305,28 @@ public sealed class ClaudeSessionTests : IDisposable
         await Start("leavedie");
         var exit = await Exit(15);
         Assert.Equal((true, 3, null), (exit.Cut, exit.ExitCode, exit.ClosedBy));
+        Assert.Contains("fake died", exit.Stderr); // 남은 프로그램이 stderr를 쥐어도 받은 데까지는 보인다
+    }
+
+    /// <summary>남은 프로그램이 JSON 줄을 계속 써도(구조화 로그 등) 실행이 끝난다.</summary>
+    [Fact]
+    public async Task OrphanKeepsWritingJson_StillExits()
+    {
+        _timings = _timings with { DrainMax = TimeSpan.FromSeconds(4) };
+        await Start("leavejson");
+        var exit = await Exit(15);
+        Assert.Equal((true, 3, null), (exit.Cut, exit.ExitCode, exit.ClosedBy));
+    }
+
+    /// <summary>끝난 뒤 줄 하나의 처리가 오래 걸려도 뒤에 남은 답을 잃지 않는다.</summary>
+    [Fact]
+    public async Task SlowHandling_AfterExit_KeepsTheAnswer()
+    {
+        _timings = _timings with { DrainQuiet = TimeSpan.FromMilliseconds(200) };
+        _slow = ev => { if (ev is TurnBeganEvent) Thread.Sleep(2500); };
+        await Start("sayquit fine");
+        Assert.False((await Exit(15)).Cut);
+        Assert.Equal("fine", (await Next<TurnEndedEvent>(seconds: 1)).Result.Text);
     }
 
     /// <summary>남은 프로그램이 출력을 쥐고 있어도 [중지]가 듣는다.</summary>

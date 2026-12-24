@@ -259,16 +259,26 @@ public static class ClaudeRunner
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException or AggregateException or ObjectDisposedException) { }
     }
 
-    internal static async Task<string> ReadTail(StreamReader reader, int limit)
+    /// <summary>끝까지 읽으며 마지막 글만 남긴다. 읽는 중에도 받은 데까지 볼 수 있다 (남은 자식이 stderr를 쥐면 읽기가 끝나지 않는다).</summary>
+    internal sealed class TailText(int limit)
     {
-        var sb = new StringBuilder();
-        var buf = new char[4096];
-        int n;
-        while ((n = await reader.ReadAsync(buf)) > 0)
+        private readonly StringBuilder _text = new();
+
+        public string Text
         {
-            sb.Append(buf, 0, n);
-            if (sb.Length > limit * 2) sb.Remove(0, sb.Length - limit);
+            get { lock (_text) return _text.Length > limit ? _text.ToString(_text.Length - limit, limit) : _text.ToString(); }
         }
-        return sb.Length > limit ? sb.ToString(sb.Length - limit, limit) : sb.ToString();
+
+        public async Task ReadAsync(StreamReader reader)
+        {
+            var buf = new char[4096];
+            int n;
+            while ((n = await reader.ReadAsync(buf)) > 0)
+                lock (_text)
+                {
+                    _text.Append(buf, 0, n);
+                    if (_text.Length > limit * 2) _text.Remove(0, _text.Length - limit);
+                }
+        }
     }
 }

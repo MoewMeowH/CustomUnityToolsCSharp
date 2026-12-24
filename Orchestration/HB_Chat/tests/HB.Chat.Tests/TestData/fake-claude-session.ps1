@@ -17,8 +17,10 @@
 #   bgask <file> <id>     background task that asks for permission once <file> exists (the test makes it while idle), then ends
 #   die                   exit 3 in the middle of the turn
 #   leave <text>          answer <text>, leaving an orphan program that holds our stdout and stderr for about 20 seconds
-#   leavedie              leave the orphan, then exit 3 in the middle of the turn
+#   leavedie              leave the orphan, write to stderr, then exit 3 in the middle of the turn
+#   leavejson             leave an orphan that keeps writing JSON lines to our stdout, then exit 3 in the middle of the turn
 #   leavefg <ms>          leave the orphan, then a turn that takes <ms>
+#   sayquit <text>        answer <text> and exit at once
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
 # Controls: interrupt (ends the running turn with error_during_execution, tasks live on), stop_task, set_model, apply_flag_settings.
@@ -56,6 +58,7 @@ function Result([string]$text) {
 
 # cmd starts ping and exits at once: killing our process tree cannot reach ping any more
 function LeaveOrphan { Start-Process -NoNewWindow -Wait:$false cmd -ArgumentList '/c', 'start /b ping -n 20 127.0.0.1'; Start-Sleep -Milliseconds 700 }
+function LeaveJsonOrphan { Start-Process -NoNewWindow -Wait:$false cmd -ArgumentList '/c', 'start /b cmd /c "for /l %i in (1,1,25) do @(echo {}& ping -n 2 127.0.0.1 >nul)"'; Start-Sleep -Milliseconds 700 }
 
 function Init { Emit ('{"type":"system","subtype":"init","session_id":"' + $Sid + '","claude_code_version":"0.0.0-fake","model":"' + $script:model + '","mcp_servers":[]}') }
 
@@ -111,7 +114,9 @@ function StartUserTurn {
         }
         'nointerrupt' { $script:refuseInterrupt = $true; $script:turn.Text = 'refusing interrupts' }
         'leave' { LeaveOrphan; $script:turn.Text = ($body.Trim().Substring(5)).Trim() }
-        'leavedie' { LeaveOrphan; exit 3 }
+        'leavedie' { LeaveOrphan; [Console]::Error.WriteLine('fake died'); exit 3 }
+        'leavejson' { LeaveJsonOrphan; exit 3 }
+        'sayquit' { Result ($body.Trim().Substring(7)).Trim(); exit 0 }
         'leavefg' { LeaveOrphan; $script:turn.End = (Now) + [int]$words[1]; $script:turn.Text = 'fg done' }
         'odd' {
             Emit '{"type":"stream_event","event":{"type":"content_block_delta","delta":"x"}}'
