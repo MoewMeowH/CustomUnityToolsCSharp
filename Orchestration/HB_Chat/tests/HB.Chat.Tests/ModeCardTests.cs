@@ -74,7 +74,7 @@ public sealed class ModeCardTests : IDisposable
         Assert.Null(list.Agent("gpt_main_sol")!.Reasoning);
         var review = list.Find("REVIEW_MAIN")!;
         Assert.True(review.OwnReview);
-        Assert.Equal("gpt_main_sol", review.Steps.Single().Fallback);
+        Assert.Equal(new ModeStep("Reviewer", "codex_cli_sol"), review.Steps.Single()); // 옛 파일의 FallbackAgent 칸은 읽지 않고 넘어간다
         Assert.Equal("Debate", list.Find("design_high")!.Flow);
     }
 
@@ -141,7 +141,6 @@ public sealed class ModeCardTests : IDisposable
         var other = ModeCard.Build("""{"mode":"review_main","input":"x"}""", list, pick)!;
         Assert.False(other.Prefilled);
         Assert.Equal("codex_cli_sol", other.Rows.Single().Pick);
-        Assert.Equal("gpt_main_sol", other.Rows.Single().Fallback);
     }
 
     [Fact]
@@ -212,7 +211,7 @@ public sealed class ModeCardTests : IDisposable
     [Fact]
     public void Apply_KeepsConductorEntriesOutsideRows_DropsSwappedNames()
     {
-        // 카드 줄이 아닌 이름(대신 에이전트 등)의 값은 남기고, 교체로 빠진 원래 이름의 강도는 버린다 (서버가 쓰지 않는 이름을 거절)
+        // 카드 줄이 아닌 이름의 값은 남기고, 교체로 빠진 원래 이름의 강도는 버린다 (서버가 쓰지 않는 이름을 거절)
         var list = Read();
         const string input = """{"mode":"review_main","input":"x","reasoning":["codex_cli_sol=low","gpt_main_sol=high"]}""";
         var card = ModeCard.Build(input, list, null)!;
@@ -425,18 +424,18 @@ public sealed class ModeCardTests : IDisposable
     }
 
     [Fact]
-    public void VisitAgents_SwapThenProvider_IgnoresFallbackAndOtherFamilies()
+    public void VisitAgents_SwapThenProvider_IgnoresOtherFamilies()
     {
         var list = new ModeList(
             [
-                new ModeInfo("m", "", "Sequential", [new("A", "claude_x", "gpt_x"), new("B", "agy_x", null), new("C", "gpt_x", null)], false),
-                new ModeInfo("solo", "", "Sequential", [new("A", "claude_x", "gpt_x")], false),
+                new ModeInfo("m", "", "Sequential", [new("A", "claude_x"), new("B", "agy_x"), new("C", "gpt_x")], false),
+                new ModeInfo("solo", "", "Sequential", [new("A", "claude_x")], false),
             ],
             [new ModeAgent("gpt_x", "openai-web", "", null), new ModeAgent("agy_x", "agy", "", null), new ModeAgent("claude_x", "anthropic-cli", "", null), new ModeAgent("codex_x", "codex", "", null)],
             null);
         static JsonObject In(string json) => JsonNode.Parse(json)!.AsObject();
         Assert.Equal(["gpt", "gemini"], RoomHub.VisitAgents(In("""{"mode":"m"}"""), list));
-        Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"solo"}"""), list)); // Fallback(gpt_x)은 보지 않는다
+        Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"solo"}"""), list));
         Assert.Equal(["gpt"], RoomHub.VisitAgents(In("""{"mode":"solo","agents":["claude_x=codex_x"]}"""), list));
         Assert.Equal(["gemini"], RoomHub.VisitAgents(In("""{"mode":"M","agents":["*=agy_x"]}"""), list));
         Assert.Empty(RoomHub.VisitAgents(In("""{"mode":"nope"}"""), list));

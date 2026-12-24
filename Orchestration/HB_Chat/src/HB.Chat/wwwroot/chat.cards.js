@@ -65,7 +65,6 @@
             pick.addEventListener("change", showBase);
             showBase();
             line.append(label, pick, effort);
-            if (r.fallback) line.append(el("span", "muted mode-fallback", "실패 시 " + r.fallback));
             box.append(line);
             labels.push([label, label.textContent]);
             if (r.second) secondLines.push(line);

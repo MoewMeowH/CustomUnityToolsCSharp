@@ -8,7 +8,7 @@ namespace HB.Chat;
 /// Second면 둘째 검토자만 쓰는 줄 — 둘째 검토자를 켰을 때만 돈다.
 /// Pick · Effort는 카드가 처음 보일 값 — 지휘자가 넣은 agents · reasoning, 그 위에 + 요청 창에서 고른 값. Effort null이면 설정값 그대로.
 /// </summary>
-public sealed record ModeCardRow(string Agent, IReadOnlyList<string> Roles, string? Fallback, string Pick, string? Effort, bool Second = false);
+public sealed record ModeCardRow(string Agent, IReadOnlyList<string> Roles, string Pick, string? Effort, bool Second = false);
 
 /// <summary>사용자가 카드에서 고른 한 줄: 에이전트 이름과 추론 강도(null · 빈 글자면 설정값 그대로).</summary>
 public sealed record ModeRowPick(string Agent, string? Effort);
@@ -111,7 +111,7 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
                 (chosen, effort) = (picked.Agent, string.IsNullOrEmpty(picked.Effort) ? null : picked.Effort);
             if (list.Agent(chosen) is { } known) chosen = known.Name;
             if (effort is not null && !ModeCatalog.Efforts.Contains(effort)) effort = null;
-            rows.Add(new ModeCardRow(agent, [.. group.Select(s => s.Role).Distinct()], group.Select(s => s.Fallback).FirstOrDefault(f => f is not null), chosen, effort, group.All(s => s.Second)));
+            rows.Add(new ModeCardRow(agent, [.. group.Select(s => s.Role).Distinct()], chosen, effort, group.All(s => s.Second)));
         }
         var kind = Text(input["kind"])?.Trim();
         var call = usePick ? pick!.Call : new ModeCall(string.IsNullOrEmpty(kind) ? null : kind, IsTrue(input["second"]));
@@ -170,7 +170,7 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
     /// <summary>
     /// 허가 때 돌려줄 입력. 모두 처음 값 그대로면 원래 입력 그대로 — 요청 창 값으로 채운 카드는 지휘자 입력에 그 값이 빠졌을 수 있어 늘 다시 쓴다.
     /// 바꾼 것이 있으면 kind · second · agents · reasoning만 다시 쓴다 (돌지 않는 둘째 검토자 줄은 뺀다): 교체는 '원래=새것', 강도는 '새것=강도'(같은 이름은 한 번 — Check가 다른 강도를 막는다).
-    /// 지휘자가 넣은 값 중 카드 줄이 아닌 이름(대신 에이전트 등)은 남기고, '*'는 줄마다 풀어 쓴 값으로 바뀐다.
+    /// 지휘자가 넣은 값 중 카드 줄이 아닌 이름은 남기고, '*'는 줄마다 풀어 쓴 값으로 바뀐다.
     /// 줄이 없는 카드(목록 없음 · followUp)는 입력 그대로.
     /// </summary>
     public string Apply(string inputJson, IReadOnlyDictionary<string, ModeRowPick>? picks, ModeCall? call = null)

@@ -2101,7 +2101,7 @@
                     let r = rows.find(x => x.agent.toLowerCase() === s.agent.toLowerCase());
                     if (!r) {
                         const prev = modeReq?.mode === m.name ? modeReq.picks[s.agent] : null;
-                        rows.push(r = { agent: s.agent, roles: [], fallback: s.fallback, pick: prev?.agent || s.agent, effort: prev?.effort || null, second: s.second });
+                        rows.push(r = { agent: s.agent, roles: [], pick: prev?.agent || s.agent, effort: prev?.effort || null, second: s.second });
                     }
                     if (!r.roles.includes(s.role)) r.roles.push(s.role);
                 }
