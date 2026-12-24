@@ -87,7 +87,7 @@ public sealed class RoomSweepTests : IDisposable
     {
         var store = new RoomStore(Index);
         var room = New(store);
-        string[] unfinished = [Put("rooms.json.0123.tmp"), Put($"room-edits/{room.Id}.json.0123.tmp"), Put("diff-comments/a.tmp")];
+        string[] unfinished = [Put("rooms.json.0123.tmp"), Put($"room-edits/{room.Id}.json.0123.tmp"), Put("diff-comments/a.tmp"), Put("worktrees/state.json.0123.tmp")];
         var attached = Put($"attachments/{room.Id}/보낸 것.tmp"); // 사용자가 붙인 파일
         Assert.Equal(0, RoomFiles.Sweep(Data, store, DateTimeOffset.Now));
         Assert.Equal(unfinished.Length, RoomFiles.Sweep(Data, store, Later));
