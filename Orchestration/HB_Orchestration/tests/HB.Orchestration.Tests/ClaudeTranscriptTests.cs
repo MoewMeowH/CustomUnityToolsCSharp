@@ -421,6 +421,29 @@ public sealed class ClaudeTranscriptTests : IDisposable
     }
 
     [Fact]
+    public void Linker_finds_the_run_of_a_call_that_used_a_merged_mode_name()
+    {
+        // 합친 모드를 옛 이름으로 부르면 기록에는 새 이름이 남는다 (합치기 전 기록에는 옛 이름)
+        var s = ClaudeTranscriptReader.Read(Write(
+            RunModeUse(0, "u1", "sub_perf"), ToolResult(1, "u1", "### 머리말 없음"),
+            RunModeUse(20, "u2", "sub_perf"), ToolResult(21, "u2", "### 머리말 없음")));
+        var at = DateTimeOffset.Parse("2026-10-16T07:37:00Z");
+
+        var links = RunLinker.LinkAll([s], [
+            Rec("1212121212", "sub_main", at.AddSeconds(0.5)),
+            Rec("3434343434", "sub_perf", at.AddSeconds(20.5)),
+            Rec("5656565656", "review_main", at.AddSeconds(20.6)),
+        ])[s];
+
+        // 첫 호출의 시각 창(60초)에는 두 실행이 다 들어온다 — 어느 쪽인지 고르지 않는다
+        Assert.Equal((RunLinkKind.Ambiguous, 2), (links[0].Kind, links[0].Candidates));
+        Assert.Equal((RunLinkKind.Estimated, "3434343434"), (links[1].Kind, links[1].RunId));
+
+        var merged = RunLinker.LinkAll([s], [Rec("1212121212", "sub_main", at.AddSeconds(0.5))])[s];
+        Assert.Equal((RunLinkKind.Estimated, "1212121212"), (merged[0].Kind, merged[0].RunId));
+    }
+
+    [Fact]
     public void Linker_ExcludesRunsConfirmedByAnotherSession()
     {
         var at = DateTimeOffset.Parse("2026-10-16T07:37:00Z");

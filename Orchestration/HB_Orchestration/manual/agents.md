@@ -66,7 +66,7 @@ agy 에이전트는 HB_Chat에서 agy를 켜고 카나리를 통과한 방에서
 | `StructuredOutput` | `Prompt` | 구조화 출력 요청 방식. 아래 [구조화 출력](#구조화-출력-structuredoutput) |
 | `MonthlyCreditUsd` · `CreditResetDay` | 없음 · 1일 | 대시보드 첫 화면 플랫폼 표에 지난 갱신일(매달 1~28)부터의 사용량을 크레딧 대비로 보입니다. 호출 기록으로 센 값이고 서버 동작에는 쓰지 않습니다 |
 
-`Endpoint` · `ApiKeyEnv` · `ImageDetail`은 예전 설정을 대시보드가 읽을 때 쓰는 칸입니다. 서버는 `codex-cli` 제공사에 `ApiKeyEnv`가 있으면 그 에이전트를 막을 때만 봅니다.
+`Endpoint` · `ApiKeyEnv`는 예전 설정을 대시보드가 읽을 때 쓰는 칸입니다. 서버는 `codex-cli` 제공사에 `ApiKeyEnv`가 있으면 그 에이전트를 막을 때만 봅니다.
 
 ### 에이전트 (`Agents[].*`)
 
@@ -540,7 +540,7 @@ codex-cli 단계가 자료를 받는 길입니다.
 
 표 밖의 필드:
 
-- `append`: 모델별 덧붙임 파일 경로 · 해시 ([modes.md](modes.md) "모델별 덧붙임")
+- `appendShared` · `append`: 모델별 덧붙임 공용 · 역할별 파일의 경로 · 해시 ([modes.md](modes.md) "모델별 덧붙임")
 - `blobFolder`: 원문을 저장한 폴더
 
 원문 저장:

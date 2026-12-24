@@ -45,14 +45,14 @@ public sealed class ModesSnapshot
     /// <summary>제공사별 TimeoutSeconds. 에이전트 칸이 비었을 때 실제로 적용되는 값을 안내하는 데 쓴다.</summary>
     public Dictionary<string, int?> ProviderTimeouts { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>제공사별 Type (openai-compatible · codex-cli …). 추론 강도 max를 받는지 볼 때 쓴다.</summary>
+    /// <summary>제공사별 Type (codex-cli · agy-cli). 추론 강도 max를 받는지 볼 때 쓴다.</summary>
     public Dictionary<string, string> ProviderTypes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>제공사별 ImageDetail (run_mode images의 detail). 비어 있으면 제공사 기본값. 표시 전용.</summary>
-    public Dictionary<string, string?> ProviderImageDetails { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Orchestration:Images (run_mode images 상한). 표시 전용.</summary>
     public ImageOptions Images { get; init; } = new();
+
+    /// <summary>서버가 모델별 덧붙임을 읽는 폴더 (설정 PromptsPath → modes.json 옆). 설정 폴더가 없으면 까닭(Error)만 — 그때 서버는 실행을 거절한다.</summary>
+    public (string? Root, string? Error) AppendFolder { get; init; }
 
     /// <summary>modes.json이 참조하지만 appsettings에 없는 에이전트 이름.</summary>
     public IEnumerable<string> MissingAgents =>
@@ -244,7 +244,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
         var agents = new List<AgentInfo>();
         var providers = new List<string>();
         var providerTimeouts = new Dictionary<string, int?>(StringComparer.OrdinalIgnoreCase);
-        var imageDetails = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var providerTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var images = new ImageOptions();
         JsonObject? settingsRoot = null;
@@ -276,7 +275,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
                 foreach (var (name, p) in mcp.Providers)
                 {
                     providerTimeouts[name] = p.TimeoutSeconds;
-                    imageDetails[name] = p.ImageDetail;
                     providerTypes[name] = p.Type;
                 }
                 images = mcp.Images;
@@ -300,9 +298,9 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             Agents = agents,
             ProviderNames = providers,
             ProviderTimeouts = providerTimeouts,
-            ProviderImageDetails = imageDetails,
             ProviderTypes = providerTypes,
             Images = images,
+            AppendFolder = PromptAppendLoader.ResolveRoot(mcpOptions?.PromptsPath, McpConfigDir, modesPath),
         };
     }
 
@@ -436,7 +434,7 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             if (max is { } maxValue) obj[KeyOf(obj, "MaxOutputTokens")] = JsonValue.Create(maxValue);
             else obj.Remove(KeyOf(obj, "MaxOutputTokens"));
             if (timeout is { } timeoutValue) obj[KeyOf(obj, "TimeoutSeconds")] = JsonValue.Create(timeoutValue);
-            else obj.Remove(KeyOf(obj, "TimeoutSeconds"));    // 비우면 제공사 값 → SDK 기본값
+            else obj.Remove(KeyOf(obj, "TimeoutSeconds"));    // 비우면 제공사 값 → 기본값
             if (effortName is not null) obj[KeyOf(obj, "ReasoningEffort")] = JsonValue.Create(effortName);
             else obj.Remove(KeyOf(obj, "ReasoningEffort"));   // 비우면 보내지 않음 (제공사·모델 기본값)
             if (row.Enabled) obj.Remove(KeyOf(obj, "Enabled"));      // 기본값 true는 적지 않는다
@@ -556,12 +554,18 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
 
             if (mode.Flow == ModeFlow.Debate && mode.Steps.Count is not (2 or 3))
                 errors.Add($"[{name}] Debate는 Steps가 2개 또는 3개여야 합니다.");
+            else if (mode.Flow == ModeFlow.Debate && mode.Steps.Count(s => !s.Second) < 2)
+                errors.Add($"[{name}] Debate는 늘 도는 단계(Second 아님)가 2개 이상이어야 합니다.");
 
             if (mode.MaxRounds is { } r && (r < 1 || r > ModeDefinition.MaxRoundsHardCap))
                 errors.Add($"[{name}] MaxRounds는 1~{ModeDefinition.MaxRoundsHardCap} 사이여야 합니다.");
 
             if (ModeGraph.Resolve(mode).Error is { } graphError)
                 errors.Add($"[{name}] {graphError}");
+
+            foreach (var (kind, role) in mode.Kinds ?? [])
+                if (!roles.Contains(role ?? ""))
+                    errors.Add($"[{name}] 종류 '{kind}'의 역할 '{role}'이(가) 정의되지 않았습니다.");
 
             foreach (var step in mode.Steps)
             {

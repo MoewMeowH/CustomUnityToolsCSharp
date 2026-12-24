@@ -298,7 +298,7 @@ public static class ReviewWorkFolder
             || parts[..^1].Any(p => p.Equals(".codex", StringComparison.OrdinalIgnoreCase) || p.Equals(".agents", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static readonly HashSet<string> CopySkipNames = new(StringComparer.OrdinalIgnoreCase) { "CLAUDE.md", "CLAUDE.local.md", "MISTAKES.md", "PROJECT.md" };
+    private static readonly HashSet<string> CopySkipNames = new(StringComparer.OrdinalIgnoreCase) { "CLAUDE.md", "CLAUDE.local.md", "MISTAKES.md", "PROJECT.md", "PROJECT_DIRECTION.md", "RULES.src.md" };
     private static readonly HashSet<string> CopySkipFolders = new(StringComparer.OrdinalIgnoreCase) { ".claude", ".git", "review_tmp", "subagent_in" };
 
     /// <summary>

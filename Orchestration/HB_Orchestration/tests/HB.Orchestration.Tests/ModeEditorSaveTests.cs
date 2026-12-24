@@ -142,6 +142,9 @@ public sealed class ModeEditorSaveTests : IDisposable
     [InlineData("""{ "Steps": [ { "Role": "Nobody", "Agent": "a1" } ] }""", "역할 'Nobody'")]
     [InlineData("""{ "Flow": "Graph", "Steps": [ { "Role": "R", "Agent": "a1", "From": ["x"] } ] }""", "이 모드에 없는 Id")]
     [InlineData("""{ "Steps": [] }""", "Steps가 비어 있습니다")]
+    [InlineData("""{ "Kinds": { "perf": "Nobody" }, "Steps": [ { "Role": "R", "Agent": "a1" } ] }""", "종류 'perf'의 역할 'Nobody'")]
+    [InlineData("""{ "Kinds": { "perf": null }, "Steps": [ { "Role": "R", "Agent": "a1" } ] }""", "종류 'perf'의 역할 ''")]
+    [InlineData("""{ "Steps": [ { "Role": "R", "Agent": "a1", "Second": true }, { "Role": "R", "Agent": "a2" } ] }""", "Second 단계는 일반 단계 뒤에")]
     public void Wrong_mode_content_is_rejected_without_writing(string json, string expected)
     {
         var service = Service();
@@ -214,6 +217,18 @@ public sealed class ModeEditorSaveTests : IDisposable
         Assert.True(builtIn.Ok, string.Join(" / ", builtIn.Errors));
         Assert.Equal(["R"], ((JsonObject)Read(LivePath)["Roles"]!).Select(p => p.Key));
         Assert.Equal(["R"], ((JsonObject)Read(SourcePath)["Roles"]!).Select(p => p.Key));
+    }
+
+    [Fact]
+    public void Role_used_only_as_a_kind_is_not_deleted()
+    {
+        // 종류(kind)로만 고르는 역할은 단계에 적혀 있지 않다 — 지우면 그 종류의 호출이 거절된다
+        File.WriteAllText(LivePath, Live.Replace("\"Description\": \"첫째\",", "\"Description\": \"첫째\", \"Kinds\": { \"spare\": \"spare\" },"));
+        var service = Service();
+
+        var result = service.DeleteRole(Stamp(service), "Spare");
+
+        Assert.Contains("쓰는 모드가 있어 지울 수 없습니다: first", Assert.Single(result.Errors));
     }
 
     [Theory]

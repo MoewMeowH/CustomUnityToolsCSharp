@@ -28,7 +28,7 @@ public sealed class CodexCliProvider : IChatClientProvider
         var settings = new CodexCliSettings(
             Executable: ResolveExecutable(providerName, options.ExecutablePath),
             Model: agent.Model,
-            Timeout: agent.TimeoutSeconds is > 0 || options.TimeoutSeconds is > 0 ? AgentSettings.ResolveTimeout(agent, options) : CodexCliSettings.DefaultTimeout,
+            Timeout: AgentSettings.ResolveTimeout(agent, options),
             EvidenceTools: options.CodexEvidenceTools, EvidenceOriginalRoot: options.CodexEvidenceOriginalRoot, Work: agent.Work);
         return new CodexCliChatClient(settings, CodexCliProcess.RunAsync, CodexCliProcess.VersionAsync, CodexCliProcess.RunWorkAsync);
     }
@@ -71,10 +71,7 @@ public sealed class CodexCliProvider : IChatClientProvider
 
 /// <param name="Timeout">프로세스 전체 시간 상한 (에이전트 → 제공사 TimeoutSeconds).</param>
 /// <param name="Work">작업 에이전트 (AgentOptions.Work) — 실제 작업 폴더에 workspace-write 샌드박스로 쓴다. WorkSpecKey 없이는 돌지 않는다.</param>
-public sealed record CodexCliSettings(string Executable, string Model, TimeSpan Timeout, bool EvidenceTools = false, bool EvidenceOriginalRoot = false, bool Work = false)
-{
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(15);
-}
+public sealed record CodexCliSettings(string Executable, string Model, TimeSpan Timeout, bool EvidenceTools = false, bool EvidenceOriginalRoot = false, bool Work = false);
 
 /// <summary>작업 실행 (테스트에서 바꿔 끼운다): stdout을 모으지 않고 줄마다 수집기로 넘기고, 끝나면 Job 종료를 확인해 수집기에 적는다. 결과의 Stdout은 비어 있다.</summary>
 public delegate Task<CliProcessResult> CodexWorkRunner(CliInvocation invocation, CodexEventCollector events, TimeSpan timeout, CancellationToken ct);
