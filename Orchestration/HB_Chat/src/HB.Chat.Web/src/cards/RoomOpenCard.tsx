@@ -9,9 +9,10 @@ const levelName = (level: string) => levelNames[level] ?? level;
 /** 지휘자가 새 방을 열겠다는 요청. 값을 고쳐 허용할 수 있고, 이 방보다 넓은 권한이면 경고한다. */
 export function RoomOpenCardView({ room, id, expires, r, onClose }: { room: string; id: string; expires: string; r: RoomOpenCard; onClose: (id: string) => void }) {
   const { locked, error, allow, deny } = useAnswer(room, id, onClose);
-  const [v, setV] = useDraft(id, "room", () => ({ workspace: r.workspace, level: r.level, model: r.model, title: r.title ?? "", prompt: r.prompt }));
+  const [v, setV] = useDraft(id, "room", () => ({ workspace: r.workspace, level: r.level, model: r.model, title: r.title ?? "", prompt: r.prompt, sub: r.sub, worktree: r.worktree, effort: r.effort }));
   const change = (part: Partial<typeof v>) => setV({ ...v, ...part });
   const lines = v.prompt.split("\n").length;
+  const higher = r.levels.indexOf(v.level) > r.levels.indexOf(r.fromLevel);
   const long = lines > 30 || v.prompt.length > 3000;
   return (
     <Frame id={id} title="새 방 열기 요청" expires={expires}>
@@ -21,10 +22,19 @@ export function RoomOpenCardView({ room, id, expires, r, onClose }: { room: stri
         <Field label="작업 폴더"><Select values={r.workspaces} value={v.workspace} onChange={(workspace) => change({ workspace })} /></Field>
         {r.fromWorkspace && v.workspace !== r.fromWorkspace && <div className="warn-line">이 방({r.fromWorkspace})과 다른 작업 폴더입니다 — 새 방은 그 폴더에서 일합니다.</div>}
         <Field label="권한 단계"><Select values={r.levels} value={v.level} name={levelName} onChange={(level) => change({ level })} /></Field>
-        {r.levels.indexOf(v.level) > r.levels.indexOf(r.fromLevel) && (
-          <div className="warn-line">이 방({levelName(r.fromLevel)})보다 높은 단계입니다 — 새 방에서 지휘자가 더 많은 일을 묻지 않고 합니다.</div>
+        {higher && (
+          <div className="warn-line">이 방({levelName(r.fromLevel)})보다 높은 단계입니다 — {v.sub ? "하위 방은 이렇게 열 수 없습니다. 단계를 낮추거나 하위 방을 끄세요." : "새 방에서 지휘자가 더 많은 일을 묻지 않고 합니다."}</div>
         )}
         <Field label="모델"><Select values={r.models} value={v.model} onChange={(model) => change({ model })} /></Field>
+        <Field label="추론 강도"><Select values={["", ...r.efforts]} value={v.effort} name={(e) => e || "기본"} onChange={(effort) => change({ effort })} /></Field>
+        <Field label="하위 방"><input type="checkbox" checked={v.sub} onChange={(e) => change({ sub: e.target.checked })} /></Field>
+        {v.sub && <div className="desc">끝나거나 막히면 이 방에 보고가 오고, 그때 이 방 지휘자가 이어서 일합니다. 승인 카드는 그 방에서 직접 답합니다.</div>}
+        <Field label="워크트리"><input type="checkbox" checked={v.worktree} onChange={(e) => change({ worktree: e.target.checked })} /></Field>
+        {v.worktree && (
+          <div className="desc">
+            {r.fromBranch ? `이 방 브랜치(${r.fromBranch})가 아니라 원래 폴더의 지금 커밋에서` : "작업 폴더의 지금 커밋에서"} 새 브랜치로 갈라집니다. 커밋하지 않은 변경은 따라가지 않습니다.
+          </div>
+        )}
         <Field label="제목"><input className="field" type="text" maxLength={200} placeholder="비우면 첫 말로" value={v.title} onChange={(e) => change({ title: e.target.value })} /></Field>
         <Field label="첫 말"><textarea className="field" rows={5} value={v.prompt} onChange={(e) => change({ prompt: e.target.value })} /></Field>
       </fieldset>
@@ -33,7 +43,7 @@ export function RoomOpenCardView({ room, id, expires, r, onClose }: { room: stri
       </div>
       <ErrorLine text={error} />
       <div className="acts">
-        <button type="button" className="btn primary" disabled={locked} onClick={() => allow("allow", { room: JSON.stringify({ ...v, title: v.title.trim() || null }) })}>허용</button>
+        <button type="button" className="btn primary" disabled={locked || (v.sub && higher)} onClick={() => allow("allow", { room: JSON.stringify({ ...v, title: v.title.trim() || null }) })}>허용</button>
         <DenyBox id={id} locked={locked} onDeny={deny} />
       </div>
     </Frame>

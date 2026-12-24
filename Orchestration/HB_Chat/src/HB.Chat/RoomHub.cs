@@ -242,7 +242,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public bool InTurn => live.Cts is not null;
         public PermissionLevel? Level => hub.store.Get(live.Id)?.Level;
         public int RestMinutes => (int)(hub.SessionTimings ?? ClaudeSession.DefaultTimings).Cap.TotalMinutes;
-        public string? CheckRoomOpen(RoomOpenSpec pick) => RoomOpen.Check(pick, hub.options.Value);
+        public string? CheckRoomOpen(RoomOpenSpec pick) => RoomOpen.Check(pick, hub.options.Value) ?? RoomOpen.WhyNot(pick, hub.store.Get(live.Id));
         public TimeSpan Timeout => TimeSpan.FromSeconds(Math.Max(1, hub.options.Value.ApprovalTimeoutSeconds));
         public ApprovalLog? Log => hub.Log;
     }
@@ -1227,6 +1227,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             TerminalMcpConfigPath = terminalConfig, // 명령 방: 앱 MCP(터미널 도구)
             RoomMemory = terminalConfig is not null, // 방 기억 도구 — 규칙 글(RulesFor)과 같은 조건
             AgyRelay = agy,
+            Role = room.Role,
             Chrome = settings.Chrome, // Chrome 쓰기 — 앱 단계에서만 붙는다 (ClaudeArgs)
             Peers = settings.Peers, // 다른 세션과 대화 — 앱 단계에서만, 끈 방은 받기도 끔
         };

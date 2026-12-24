@@ -66,6 +66,21 @@ public sealed class AppToolsTests
         Assert.Equal(hidden.Order(), ((JsonArray)set.Servers["hb-chat"]!["disabled_tools"]!).Select(t => (string)t!).Order());
     }
 
+    /// <summary>방 열기는 보통 방에만 보인다 — 하위 방과 총괄이 사라진 하위 방은 어느 단계에서도 못 본다.</summary>
+    [Theory]
+    [InlineData(PermissionLevel.Read)]
+    [InlineData(PermissionLevel.Command)]
+    [InlineData(PermissionLevel.App)]
+    public void SubRoom_CannotOpenRooms(PermissionLevel level)
+    {
+        foreach (var role in new[] { RoomRole.Sub, RoomRole.DetachedSub })
+        {
+            Assert.Contains("room_open", Section(ClaudeArgs.Build(Spec(level, false) with { Role = role }, ["opus"]), "--disallowedTools"));
+            Assert.DoesNotContain("room_open", RoomRules.For(level, terminal: true, memory: true, role: role));
+        }
+        Assert.Contains("room_open", RoomRules.For(level, terminal: true, memory: true));
+    }
+
     [Fact]
     public void Table_MatchesToolsInCode_AndRegistered()
     {

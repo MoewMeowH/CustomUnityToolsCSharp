@@ -15,9 +15,10 @@ public static class RoomRules
     /// <param name="chromeBrowser">설정의 기본 Chrome 브라우저 deviceId (uuid 모양만 저장된다) — null이면 여럿일 때 질문 카드로.</param>
     /// <param name="peers">이 실행에 ListAgents · SendMessage를 붙였는지 (다른 세션과 대화를 켠 앱 단계 방).</param>
     /// <param name="measureUnity">설정의 실측 전용 Unity 프로젝트 (<see cref="ChatOptions.MeasureUnityProjects"/>) — 앱 단계에서만 연결 없이 목록으로 안내한다.</param>
+    /// <param name="role">총괄 · 하위 관계의 자리 — 하위 방에는 방 열기 안내를 넣지 않는다.</param>
     public static string For(PermissionLevel level, bool terminal = false, string? unity = null, IReadOnlyList<string>? extras = null, bool modeCard = false,
         bool askWrites = true, bool unityMeasure = false, bool memory = false, bool agy = false,
-        bool chrome = false, string? chromeBrowser = null, bool peers = false, IReadOnlyList<MeasureUnity>? measureUnity = null) =>
+        bool chrome = false, string? chromeBrowser = null, bool peers = false, IReadOnlyList<MeasureUnity>? measureUnity = null, RoomRole role = RoomRole.Normal) =>
         "이 대화는 HB_Chat 채팅 앱의 방이다. 사용자는 브라우저 채팅 화면으로 읽고 말한다. " +
         $"이 방의 권한: {Describe(level, askWrites)}. " +
         (extras is { Count: > 0 }
@@ -69,7 +70,7 @@ public static class RoomRules
               // 읽기 방도 백그라운드 서브에이전트로 쉬는 실행이 생긴다 (지휘자 K8)
               $" 백그라운드 서브에이전트는 답을 끝내도 계속 돌고, 끝나면 그 결과가 전해지니 이어서 답한다 — 기다리느라 답을 붙잡지 않는다 (최대 {ClaudeSession.RestCapMinutes}분).") +
         // 새 방 열기 (room_open) — 앱 MCP를 붙인 보통 방
-        (terminal
+        (terminal && role == RoomRole.Normal
             ? " 다른 일 · 긴 작업을 새 세션으로 넘길 때는 room_open 도구로 새 방을 연다 — 새 방은 이 대화를 모르므로 첫 말(prompt)에 인계할 내용(목적 · 결정 · 파일 · 다음 할 일)을 모두 쓴다. " +
               "사용자가 카드에서 값을 고쳐 허용하거나 거절한다 — 거절되면 다시 부르지 않는다."
             : "") +

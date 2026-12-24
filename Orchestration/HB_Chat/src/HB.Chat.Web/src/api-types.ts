@@ -664,6 +664,11 @@ export interface RoomOpenCard {
   fromLevel: string;
   note?: string | null;
   fromWorkspace?: string | null;
+  sub: boolean;
+  worktree: boolean;
+  effort: string;
+  efforts: string[];
+  fromBranch?: string | null;
 }
 
 export interface RoomRow {

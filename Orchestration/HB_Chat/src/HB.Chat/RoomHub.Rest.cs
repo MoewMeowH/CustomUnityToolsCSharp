@@ -597,6 +597,7 @@ public sealed partial class RoomHub
                 // 기본 Chrome 브라우저는 스티커처럼 지금 값 — 설정을 바꾸면 지문이 바뀌어 다음 말에 다시 붙는다
                 chrome: s.Chrome, chromeBrowser: s.Chrome ? ChromeBrowser?.Invoke() : null, peers: s.Peers,
                 // 실측 전용 Unity 목록 (판 포함)도 지금 값 — 표시 · 판이 바뀌면 지문이 바뀌어 다음 말에 다시 붙는다
-                measureUnity: room.Level == PermissionLevel.App ? options.Value.MeasureUnityProjects() : null)
+                measureUnity: room.Level == PermissionLevel.App ? options.Value.MeasureUnityProjects() : null,
+                role: room.Role)
         + StickerRules.For(Stickers?.Options); // 설정 태그 · Hints가 바뀌면 지문이 바뀌어 다음 말에 다시 붙는다
 }

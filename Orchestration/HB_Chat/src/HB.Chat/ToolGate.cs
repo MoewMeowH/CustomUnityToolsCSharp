@@ -507,6 +507,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
     private async Task<string> DecideRoomOpenAsync(ToolPermission ask, CancellationToken aborted)
     {
         if (host.Store.Get(room.Id) is not { } current) return PermissionDecision.Deny("이 방이 없어졌습니다 — 새 방을 열지 않습니다.");
+        if (current.IsSub) return PermissionDecision.Deny(RoomOpen.SubRefused);
         if (RoomOpen.Build(ask.InputJson, current, host.Options) is not { } card)
             return PermissionDecision.Deny("room_open 입력을 읽지 못해 거절했습니다.");
         var head = card.Prompt.Length > 120 ? card.Prompt[..120] + "…" : card.Prompt;
@@ -514,7 +515,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var answer = await AskAsync(request, aborted);
         if (answer is not { Allow: true, RoomPick: { } pick })
             return Reply(answer, ask);
-        if (RoomOpen.Check(pick, host.Options) is { } bad) return PermissionDecision.Deny("카드 값이 맞지 않습니다: " + bad);
+        if ((RoomOpen.Check(pick, host.Options) ?? RoomOpen.WhyNot(pick, host.Store.Get(room.Id))) is { } bad) return PermissionDecision.Deny("카드 값이 맞지 않습니다: " + bad);
         host.ApproveRoomOpen(pick);
         return PermissionDecision.Allow(RoomOpen.Input(pick));
     }

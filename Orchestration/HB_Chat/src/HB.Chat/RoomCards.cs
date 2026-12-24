@@ -369,6 +369,9 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
         if (pick.Model != card.Model) changes.Add("모델 " + pick.Model);
         if (pick.Title != card.Title) changes.Add("제목");
         if (pick.Prompt != card.Prompt) changes.Add("첫 말");
+        if (pick.Sub != card.Sub) changes.Add(pick.Sub ? "하위 방으로" : "하위 방 아님");
+        if (pick.Worktree != card.Worktree) changes.Add(pick.Worktree ? "워크트리에서" : "워크트리 없이");
+        if ((pick.Effort ?? "") != card.Effort) changes.Add("강도 " + (pick.Effort ?? "기본"));
         return changes.Count == 0 ? "허용" : $"허용 (고침: {string.Join(", ", changes)})";
     }
 

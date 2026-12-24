@@ -79,6 +79,9 @@ public sealed record RunSpec(
     /// 그 밖의 실행은 다른 세션 말을 받지 않는다 (<see cref="ClaudeArgs.InboundRefuse"/>).
     /// </summary>
     public bool Peers { get; init; }
+
+    /// <summary>총괄 · 하위 관계의 자리 — 하위 방에서는 방 열기 도구를 뺀다 (<see cref="AppTools.Hidden"/>).</summary>
+    public RoomRole Role { get; init; }
 }
 
 /// <summary>
@@ -241,12 +244,9 @@ public static partial class ClaudeArgs
         {
             case PermissionLevel.Read:
                 args.AddRange(["--tools", "Read,Grep,Glob," + HostTools + "," + WebTools + "," + AgentTool]);
-                // 앱 MCP를 붙였으면 새 방 열기만 쓴다 — 터미널 · 지휘자 브라우저 도구는 목록에서 뺀다 (호출돼도 호스트가 거절하지만 보이지 않게)
-                if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath))
-                {
-                    args.Add("--disallowedTools");
-                    args.AddRange(AppTools.Hidden(spec.Level, spec.AgyRelay).Select(t => t.Full));
-                }
+                // 터미널 · 지휘자 브라우저 도구는 목록에서 뺀다 (호출돼도 호스트가 거절하지만 보이지 않게)
+                if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath)) args.Add("--disallowedTools");
+                AddHidden(args, spec);
                 AddMcp(args, spec);
                 break;
             case PermissionLevel.Command:
@@ -259,7 +259,7 @@ public static partial class ClaudeArgs
                 args.Add("--disallowedTools");
                 args.AddRange(EditDenied.Select(p => $"Edit({p})"));
                 args.AddRange(attachDeny);
-                AddAgyDenied(args, spec);
+                AddHidden(args, spec);
                 AddMcp(args, spec);
                 // --allowedTools 가변 인자(AddMcp의 MCP 규칙 뒤)에 작업 폴더 안 편집을 이어 붙인다.
                 args.Add(CommandEditAllow);
@@ -280,7 +280,7 @@ public static partial class ClaudeArgs
                     args.AddRange([$"Edit({dir}/**/.git)", $"Edit({dir}/**/.claude/**)", $"Edit({dir}/**/.mcp*.json)"]);
                 }
                 args.AddRange(attachDeny);
-                AddAgyDenied(args, spec);
+                AddHidden(args, spec);
                 AddMcp(args, spec);
                 break;
             default:
@@ -409,10 +409,10 @@ public static partial class ClaudeArgs
     /// <summary>작업 모드 되돌리기 도구 (기본 서버의 work_revert) — 늘 카드.</summary>
     public const string WorkRevertTool = ChatContract.WorkRevert;
 
-    /// <summary>agy 중계를 켜지 않은 실행은 agy 도구를 목록에서 뺀다 (--disallowedTools 가변 인자 안에서 부른다).</summary>
-    private static void AddAgyDenied(List<string> args, RunSpec spec)
+    /// <summary>이 방에 보이지 않을 앱 도구를 목록에서 뺀다 (--disallowedTools 가변 인자 안에서 부른다).</summary>
+    private static void AddHidden(List<string> args, RunSpec spec)
     {
-        if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath) && !spec.AgyRelay) args.Add(AgyTools.RunTool);
+        if (!string.IsNullOrWhiteSpace(spec.TerminalMcpConfigPath)) args.AddRange(AppTools.Hidden(spec.Level, spec.AgyRelay, role: spec.Role).Select(t => t.Full));
     }
 
     private static void AddMcp(List<string> args, RunSpec spec)
