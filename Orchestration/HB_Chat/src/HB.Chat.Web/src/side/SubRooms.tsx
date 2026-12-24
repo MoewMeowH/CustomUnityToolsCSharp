@@ -13,7 +13,7 @@ interface Props extends TabProps { rows: RoomRow[]; subscribe: Subscribe; onPick
 /** 총괄 방의 하위 방 현황판. 실행 상태는 방 목록 것을 그대로 쓰고, 브랜치 · 보고는 보일 때만 받는다. */
 export function SubRooms({ room, shown, refresh, rows, subscribe, onPick }: Props) {
   const { data, error, reload } = useRoomJson<SubRoomsJson>(room, "SubRoomsJson", shown, refresh);
-  const ids = rows.map((r) => r.id).join();
+  const ids = rows.map((r) => r.id).sort().join(); // 목록 차례만 바뀌면 다시 구독하지 않는다
   useEffect(() => {
     if (!shown) return;
     const mine = new Set([room, ...ids.split(",")]);
