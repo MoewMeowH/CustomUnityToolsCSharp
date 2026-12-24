@@ -121,6 +121,19 @@ public sealed class StoreAndGuardTests : IDisposable
         Assert.Null(clean.Untrusted);
     }
 
+    [Fact]
+    public void RoomStore_MissingFile_RestoresPrevious_AndStaysUntrusted()
+    {
+        var (path, first) = TwoRooms();
+        File.Delete(path);
+
+        var store = new RoomStore(path);
+        Assert.Null(store.LoadError);
+        Assert.Equal([first.Id], store.All().Select(r => r.Id));
+        Assert.NotNull(store.Untrusted); // 빠진 방이 있을 수 있다
+        Assert.NotNull(new RoomStore(path).Untrusted);
+    }
+
     [Theory]
     [InlineData("{ broken")]
     [InlineData("""{"version":2,"rooms":[]}""")]

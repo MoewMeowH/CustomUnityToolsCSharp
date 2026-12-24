@@ -162,7 +162,7 @@ public sealed record RoomStatus(string? Category, string? Detail, string? NeedsA
 
 /// <summary>
 /// 방 색인 rooms.json. 쓸 때마다 임시 파일 → 바꾸기로 원자적으로 쓰고, 바로 앞 내용을 rooms.json.prev에 남긴다.
-/// 켤 때 파일이 깨졌으면 .prev로 돌아가고 깨진 파일은 rooms.json.broken-시각으로 남긴다. 잠김 · 더 새 판이거나 .prev도 못 쓰면
+/// 켤 때 파일이 깨졌거나 없어졌으면 .prev로 돌아가고 깨진 파일은 rooms.json.broken-시각으로 남긴다. 잠김 · 더 새 판이거나 .prev도 못 쓰면
 /// 덮어쓰지 않는다: LoadError를 두고 모든 쓰기를 거절한다 (사람이 고치거나 옮긴 뒤 다시 켠다).
 /// </summary>
 public sealed class RoomStore
@@ -199,7 +199,7 @@ public sealed class RoomStore
         _file = new(path, Json, version: 1);
         var read = _file.Read(patient: true);
         LoadError = read.Error;
-        if (read.State == JsonState.Broken && Restore() is { } previous) (read, LoadError) = (previous, null);
+        if (read.State is JsonState.Broken or JsonState.Missing && Restore() is { } previous) (read, LoadError) = (previous, null);
         _rooms = [.. (read.Value?.Rooms ?? []).Where(r => r is not null).Select(Clean)];
         if (read.Value is not null) _saved = Serialize();
         BrokenCopy = LatestBrokenCopy();
@@ -208,7 +208,7 @@ public sealed class RoomStore
     private string PreviousPath => _path + ".prev";
 
     /// <summary>
-    /// 깨진 rooms.json 대신 .prev를 쓴다. 깨진 내용을 먼저 복사해 두고 나서 바꾼다 — 중간에 꺼져도 다음 켤 때 처음부터 다시 할 수 있게.
+    /// 깨졌거나 없어진 rooms.json 대신 .prev를 쓴다 (없어졌으면 깨진 파일 자리에는 .prev 사본을 남긴다 — 되살렸다는 표시). 깨진 내용을 먼저 복사해 두고 나서 바꾼다 — 중간에 꺼져도 다음 켤 때 처음부터 다시 할 수 있게.
     /// .prev를 못 읽거나 디스크에 쓰지 못하면 null (저장을 거절하는 쪽으로).
     /// </summary>
     private JsonRead<RoomFile>? Restore()
@@ -217,7 +217,7 @@ public sealed class RoomStore
         if (previous.Value is null) return null;
         try
         {
-            File.Copy(_path, $"{_path}.broken-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
+            File.Copy(File.Exists(_path) ? _path : PreviousPath, $"{_path}.broken-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
             _file.Write(previous.Value);
             return previous;
         }

@@ -250,12 +250,33 @@ void CleanAttachments()
         app.Logger.LogWarning("보내지 않은 첨부를 정리하지 못했습니다: {Error}", ex.Message);
     }
 }
+
+// 방 목록에 없는 방의 파일 · 쓰다 만 임시 파일 (휴지통 지우기가 실패했거나 앱이 죽어 남은 것)
+void SweepOrphans()
+{
+    try
+    {
+        var swept = RoomFiles.Sweep(app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, app.Services.GetRequiredService<RoomStore>(), DateTimeOffset.Now);
+        if (swept > 0) app.Logger.LogInformation("주인 없는 파일 · 폴더 {Count}개를 지웠습니다 (방 목록에 없고 하루 넘은 것)", swept);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning("주인 없는 파일을 정리하지 못했습니다: {Error}", ex.Message);
+    }
+}
 PurgeTrash();
-_ = Task.Run(CleanAttachments);
+if (RoomFiles.SweepServerConfigs(app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, DateTimeOffset.Now) is > 0 and var configs)
+    app.Logger.LogInformation("30일 넘은 MCP 설정 파일 {Count}개를 지웠습니다 (필요하면 다음 실행이 다시 만듭니다)", configs);
+_ = Task.Run(() =>
+{
+    CleanAttachments();
+    SweepOrphans();
+});
 using var purgeTimer = new Timer(_ =>
 {
     PurgeTrash();
     CleanAttachments();
+    SweepOrphans();
 }, null, TimeSpan.FromDays(1), TimeSpan.FromDays(1));
 
 app.UseSameOriginGuard();
