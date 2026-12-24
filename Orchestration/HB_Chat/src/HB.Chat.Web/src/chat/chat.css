@@ -116,3 +116,5 @@
 .cmd-item { display: grid; grid-template-columns: minmax(110px, max-content) auto minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
 .cmd-item:hover, .cmd-item[aria-selected=true] { background: var(--bg-hover); }
 .mode-pick { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; max-height: 60vh; overflow-y: auto; }
+.reach-fail { position: sticky; top: 8px; z-index: 2; }
+.info-fail { margin: 0 16px 8px; }

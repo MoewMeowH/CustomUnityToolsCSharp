@@ -40,11 +40,12 @@ public sealed class ReactSideApiTests(ChatApp app) : IClassFixture<ChatApp>
         using var client = new HttpClient { BaseAddress = app.BaseAddress };
         var room = app.Store.Create("ws", PermissionLevel.Command, "gone-model", "정보");
         var info = await GetAsync(client, room, "InfoJson");
-        var old = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{room.Id}?handler=Side"));
+        var html = await client.GetStringAsync($"/Room/{room.Id}?handler=Side");
+        var old = WebUtility.HtmlDecode(html);
         foreach (var (name, list) in new[] { ("model", "models"), ("effort", "efforts"), ("level", "levels") })
         {
-            var select = Regex.Match(old, $"<select name=\"{name}\">(.*?)</select>", RegexOptions.Singleline).Groups[1].Value;
-            var expected = Regex.Matches(select, "<option value=\"([^\"]*)\"[^>]*>([^<]*)</option>").Select(m => (m.Groups[1].Value, m.Groups[2].Value.Trim())).ToList();
+            var select = Regex.Match(html, $"<select name=\"{name}\">(.*?)</select>", RegexOptions.Singleline).Groups[1].Value;
+            var expected = Regex.Matches(select, "<option value=\"([^\"]*)\"[^>]*>([^<]*)</option>").Select(m => (WebUtility.HtmlDecode(m.Groups[1].Value), WebUtility.HtmlDecode(m.Groups[2].Value).Trim())).ToList(); // 풀기 전에 자른다 — 설명 글에 '>'가 있다
             Assert.NotEmpty(expected);
             Assert.Equal(expected, info[list]!.AsArray().Select(o => ((string)o!["value"]!, (string)o["label"]!)));
         }

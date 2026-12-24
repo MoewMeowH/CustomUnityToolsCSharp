@@ -5,47 +5,32 @@ import { Menu } from "../shared/Menu";
 import { useAction } from "../shared/useAction";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "../side/live";
-import { quoteBlock, readDraft, writeDraft, type Attached, type Draft, type Quote } from "./draft";
-import { displayText, splitAttached } from "./live";
+import { boxOf, changeDraft, countUpload, quoteBlock, rememberSent, useBox, type Attached, type Draft, type Quote } from "./draft";
+import { displayText } from "./live";
 import { ModePick } from "./ModePick";
 
 export interface ComposerHandle {
   quote: (q: Quote) => void;
   /** 글을 입력칸 끝에 넣는다 (보내지 않는다). */
   insert: (text: string) => void;
-  /** 실행 전에 막혀 돌아온 말 — 이 탭이 보낸 것이고 입력칸이 비었을 때만 돌려준다. */
-  giveBack: (prompt: string) => void;
   upload: (files: File[]) => void;
 }
 
 interface Props {
   ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
-  askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onPick: (id: string) => void; onSent: () => void;
+  askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onSwitched: () => void; onPick: (id: string) => void; onSent: () => void;
 }
 
-const MaxSent = 20;
-
-export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, askRest, onPatch, onSettings, onPick, onSent }: Props) {
-  const [draft, setDraft] = useState(() => readDraft(room));
-  const [uploading, setUploading] = useState(0);
+export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent }: Props) {
+  const { draft, uploading } = useBox(room);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const latest = useRef(draft);
-  const uploads = useRef(0);
-  const sent = useRef<string[]>([]);
   const alive = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  /** 초안을 바꾼다. 요청을 기다리는 사이 방을 옮겼으면 남겨 둔 초안에 바로 쓴다. */
-  const change = (f: (d: Draft) => Partial<Draft>) => {
-    const now = alive.current ? latest.current : readDraft(room);
-    const next = { ...now, ...f(now) };
-    latest.current = next;
-    writeDraft(room, next);
-    setDraft(next);
-  };
+  const change = (f: (d: Draft) => Partial<Draft>) => changeDraft(room, f);
   const focusEnd = () => requestAnimationFrame(() => { // 글이 그려진 뒤
     const at = box.current;
     at?.focus();
@@ -55,12 +40,13 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
   const canAttach = !!chat && chat.trashDays == null;
   const upload = async (files: File[]) => {
     setError(null);
-    if (!chat) return;
+    if (!chat) { if (files.length) setError("방 정보를 아직 받지 못해 첨부할 수 없습니다 — 잠시 뒤 다시 넣으세요."); return; }
     if (!canAttach) { if (files.length) setError("휴지통에 있는 방입니다 — 되살린 뒤 첨부하세요."); return; }
     for (const f of files) {
-      if (latest.current.attached.length + uploads.current >= chat.maxAttachments) { setError(`첨부는 한 말에 ${chat.maxAttachments}개까지입니다.`); return; }
+      const now = boxOf(room);
+      if (now.draft.attached.length + now.uploading >= chat.maxAttachments) { setError(`첨부는 한 말에 ${chat.maxAttachments}개까지입니다.`); return; }
       if (f.size > chat.maxAttachmentBytes) { setError(`${f.name}: 파일 하나는 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB까지입니다.`); continue; }
-      setUploading(++uploads.current);
+      countUpload(room, 1);
       try {
         const res = await post(room, "Attach", { file: f.name ? f : new File([f], "capture.png", { type: f.type }) });
         const { name, path, url, image } = (await res.json()) as Attached;
@@ -68,7 +54,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
       } catch (e) {
         setError(`${f.name}: ${errorText(e)}`);
       } finally {
-        setUploading(--uploads.current);
+        countUpload(room, -1);
       }
     }
   };
@@ -76,21 +62,14 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
   useImperativeHandle(ref, () => ({
     quote: (q) => { change(() => ({ quote: q })); box.current?.focus(); },
     insert: (text) => { change((d) => ({ text: [d.text.trimEnd(), text].filter(Boolean).join("\n\n") })); focusEnd(); },
-    giveBack: (prompt) => {
-      const body = splitAttached(prompt).body;
-      const mine = sent.current.indexOf(body);
-      if (mine < 0) return; // 같은 방을 연 다른 탭까지 채우면 두 번 보낼 수 있다
-      sent.current.splice(mine, 1);
-      change((d) => (d.text ? {} : { text: body }));
-    },
     upload: (files) => void upload(files),
   }));
 
   const send = async (interrupt: boolean) => {
-    const d = latest.current;
+    const { draft: d, uploading: left } = boxOf(room);
     const text = d.text.trim();
     if (!text && d.attached.length === 0) { box.current?.focus(); return; }
-    if (uploads.current > 0) { setError("첨부를 올리는 중입니다 — 다 올라간 뒤 보내세요."); return; } // 지금 보내면 그 파일이 다음 말로 넘어간다
+    if (left > 0) { setError("첨부를 올리는 중입니다 — 다 올라간 뒤 보내세요."); return; } // 지금 보내면 그 파일이 다음 말로 넘어간다
     setError(null);
     const bare = !d.quote && d.attached.length === 0;
     const bang = bare && !d.request ? /^!\s*(\S[\s\S]*)$/.exec(text)?.[1] : undefined;
@@ -115,7 +94,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
         const said = d.quote ? `${quoteBlock(d.quote)}\n\n${d.text}` : d.text;
         const files = d.attached.map((a) => `[첨부] ${a.path}`).join("\n");
         const full = files ? (said.trim() ? `${said.trimEnd()}\n\n${files}` : files) : said;
-        sent.current = [...sent.current, splitAttached(full).body].slice(-MaxSent);
+        rememberSent(room, full, d);
         if (d.request) await post(room, "ModeRequest", { text: full, ...d.request.fields, ...(interrupt ? { interrupt: "true" } : {}) });
         else await post(room, interrupt ? "Interrupt" : "Send", { text: full });
       }
@@ -173,7 +152,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
             </Menu>
           )}
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void upload([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          {chat && <Switches room={room} chat={chat} askRest={askRest} onPatch={onPatch} onError={setError} />}
+          {chat && <Switches room={room} chat={chat} askRest={askRest} onPatch={onPatch} onSwitched={onSwitched} onError={setError} />}
           <span className="push island-acts">
             {busy && <button type="button" className="btn danger" disabled={stop.busy} onClick={() => void stop.run("Stop")}>중지</button>}
             {busy && <button type="button" className="btn" title="지금 턴을 멈추고 이 말을 바로 보냅니다 (기다리는 말은 남음)" onClick={() => void send(true)}>끼어들기</button>}
@@ -232,7 +211,7 @@ const switches = [
   { key: "peers", handler: "Peers", name: "다른 세션과 대화", title: "켜면 지휘자가 이 PC의 다른 Claude 세션(터미널 CLI · 데스크톱 앱 Code 세션)을 보고 말을 보낼 수 있습니다 — 보낼 때마다 카드로 묻습니다. 켠 방만 다른 세션의 말을 받고(도는 동안), 끈 방은 받지 않습니다. 다음 실행부터 적용됩니다." },
 ] as const;
 
-function Switches({ room, chat, askRest, onPatch, onError }: { room: string; chat: ChatJson; askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onError: (text: string | null) => void }) {
+function Switches({ room, chat, askRest, onPatch, onSwitched, onError }: { room: string; chat: ChatJson; askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSwitched: () => void; onError: (text: string | null) => void }) {
   const [saving, setSaving] = useState<string | null>(null);
   const toggle = async (s: (typeof switches)[number], on: boolean) => {
     const endRest = s.key === "planNext" && !on ? async () => {} : askRest(); // 계획 먼저를 끄는 것은 돌던 실행을 이어 쓴다
@@ -242,12 +221,13 @@ function Switches({ room, chat, askRest, onPatch, onError }: { room: string; cha
     onPatch({ [s.key]: { on } });
     try {
       await post(room, s.handler, { on: String(on) });
-      await endRest();
+      await endRest().catch((e: unknown) => onError(`설정은 바꿨지만 백그라운드 작업을 끝내지 못했습니다 — ${errorText(e)}`));
     } catch (e) {
       onPatch({ [s.key]: { on: !on } });
       onError(errorText(e));
     } finally {
       setSaving(null);
+      onSwitched(); // 저장된 값으로 맞춘다 — 누르기 전에 떠난 늦은 답도 버려진다
     }
   };
   return switches.map((s) => {

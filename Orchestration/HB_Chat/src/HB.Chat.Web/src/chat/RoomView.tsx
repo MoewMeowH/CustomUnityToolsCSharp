@@ -11,6 +11,7 @@ import { noSideLive, sideLiveReducer, type AskRest, type Subscribe } from "../si
 import { useRepoPeers } from "../side/useRepoPeers";
 import { Banners } from "./Banners";
 import { Composer, type ComposerHandle } from "./Composer";
+import { giveBack } from "./draft";
 import { Header } from "./Header";
 import { InsertContext } from "./insert";
 import { ChatStore } from "./store";
@@ -29,10 +30,11 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
   const [cards, dispatch] = useReducer(cardReducer, []);
   const [side, sideDispatch] = useReducer(sideLiveReducer, noSideLive);
   const [refresh, setRefresh] = useState(0); // 바뀌면 방 정보 · 명령 목록과 곁칸의 보이는 탭이 다시 받는다
-  const { data: chat, setData: setChat } = useRoomJson<ChatJson>(room, "ChatJson", true, refresh);
+  const { data: chat, error: chatError, setData: setChat, reload: reloadInfo } = useRoomJson<ChatJson>(room, "ChatJson", true, refresh);
   const gone = missing && !chat; // 목록에 없어도 휴지통에 있는 방은 열린다
   const [trust, setTrust] = useState(false); // '이 턴 동안 묻지 않기'가 켜져 있다
   const staleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const infoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const composer = useRef<ComposerHandle>(null);
   const [listeners] = useState(() => new Set<(ev: LiveEvent) => void>());
   const subscribe = useCallback<Subscribe>((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, [listeners]);
@@ -41,10 +43,10 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
 
   useEffect(() => {
     store.open();
-    store.onReturned = (prompt) => composer.current?.giveBack(prompt);
+    store.onReturned = (prompt) => giveBack(room, prompt);
     void store.load().then(() => setReady(true));
     return () => store.close();
-  }, [store]);
+  }, [store, room]);
   // 없는 방의 SSE는 404라 다시 붙어도 소용없다 — 방 목록 알림만 받는다. 기록을 먼저 받고 붙어야 그 사이의 말이 빠지지 않는다
   const connection = useLive(gone ? "/events" : ready ? `/events/${room}` : null, (ev: LiveEvent) => {
     if (gone) { onRooms(); return; }
@@ -60,13 +62,17 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
       onTheme();
     }
     if (ev.kind === "snapshot" || ev.kind === "rooms") onRooms();
+    if (ev.kind === "rooms" && ev.text === room) { // 다른 창에서 스위치 · 이름을 바꿨을 수 있다. 턴 중에는 자주 와서 모아 받는다
+      clearTimeout(infoTimer.current);
+      infoTimer.current = setTimeout(reloadInfo, 300);
+    }
     if (["snapshot", "end", "mcp", "profiles"].includes(ev.kind)) reloadChat();
     if (ev.kind === "profiles") {
       onTheme();
       store.refresh();
     }
   });
-  useEffect(() => () => clearTimeout(staleTimer.current), []);
+  useEffect(() => () => { clearTimeout(staleTimer.current); clearTimeout(infoTimer.current); }, []);
 
   const narrow = useMedia("(max-width: 1120px)");
   const startOpen = () => !narrow && localStorage.getItem(dockKey) !== "0";
@@ -146,7 +152,8 @@ export function RoomView({ room, row, missing, others, reveal, onPick, onList, o
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}
             </Talk>
             <WaitBar waiting={waiting} offscreen={offscreen} onShow={showCard} />
-            <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onPick={onPick}
+            {chatError && !chat && !missing && <div className="banner err info-fail" role="alert">방 정보를 받지 못해 스위치 · 첨부를 쓸 수 없습니다: {chatError} <button type="button" className="btn" onClick={reloadInfo}>다시 받기</button></div>}
+            <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onSwitched={reloadInfo} onPick={onPick}
               onSent={() => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }} />
           </>
         )}

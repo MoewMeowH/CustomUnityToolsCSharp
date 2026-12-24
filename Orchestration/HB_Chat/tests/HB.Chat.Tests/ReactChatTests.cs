@@ -90,6 +90,22 @@ public sealed partial class ReactChatApiTests(ChatApp app) : IClassFixture<ChatA
         Assert.Equal(["note"], Kinds(page["trailing"]!));
     }
 
+    /// <summary>Head는 이모지 가운데를 자르지 않고, Codex 방의 중지 표시는 흐르던 글에 없으니 뺀다 (보이는 글에는 남는다).</summary>
+    [Fact]
+    public async Task Messages_Head_WholeEmoji_WithoutCodexStoppedMark()
+    {
+        var emoji = await MessagesAsync(app.Room("이모지", ChatApp.User(new string('a', 79) + "😀끝", 0)));
+        Assert.Equal(new string('a', 79), (string)emoji["items"]![0]!["head"]!);
+
+        var room = app.Store.Create("ws", PermissionLevel.Read, "", "코덱스", shape: r => r with { Engine = RoomEngines.Codex });
+        var log = new CodexChatLog(() => app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder);
+        Assert.Null(log.Append(room.SessionId, CodexChatLog.User, "q"));
+        Assert.Null(log.Append(room.SessionId, CodexChatLog.Partial, "쓰던 글"));
+        var said = (await MessagesAsync(room))["items"]!.AsArray()[^1]!;
+        Assert.Equal(("쓰던 글", 4), ((string)said["head"]!, (int)said["chars"]!));
+        Assert.Contains("(중지됨)", (string)said["html"]!);
+    }
+
     [Fact]
     public async Task Messages_BeforeAfterReset_NotFound()
     {

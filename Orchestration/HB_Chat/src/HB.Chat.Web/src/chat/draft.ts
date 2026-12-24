@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from "react";
 import type { ModeValue } from "../cards/ModeRows";
+import { splitAttached } from "./live";
 
 export interface Quote { who: string; when: string; text: string }
 export interface Attached { name: string; path: string; url: string; image: boolean }
@@ -11,15 +13,55 @@ export interface Draft { text: string; quote: Quote | null; attached: Attached[]
 const none: Draft = { text: "", quote: null, attached: [], request: null };
 const key = (room: string) => `hbchat.draft.${room}`;
 
-export function readDraft(room: string): Draft {
+function readDraft(room: string): Draft {
   try { return { ...none, ...(JSON.parse(sessionStorage.getItem(key(room)) ?? "{}") as Partial<Draft>) }; } catch { return none; }
 }
 
-export function writeDraft(room: string, d: Draft) {
+function writeDraft(room: string, d: Draft) {
   try {
     if (d.text || d.quote || d.attached.length || d.request) sessionStorage.setItem(key(room), JSON.stringify(d));
     else sessionStorage.removeItem(key(room));
   } catch { /* 저장 공간이 찼어도 입력은 그대로 */ }
+}
+
+/** 방 하나의 입력칸. 화면을 옮겨도 남아 있어, 올리던 첨부가 다른 방을 보는 사이 끝나도 제 방에 붙는다. */
+interface Box { draft: Draft; uploading: number; sent: { key: string; draft: Draft }[] }
+
+const MaxSent = 20;
+const boxes = new Map<string, Box>();
+const watchers = new Set<() => void>();
+const subscribe = (f: () => void) => { watchers.add(f); return () => { watchers.delete(f); }; };
+
+export function boxOf(room: string): Box {
+  let box = boxes.get(room);
+  if (!box) boxes.set(room, box = { draft: readDraft(room), uploading: 0, sent: [] });
+  return box;
+}
+function put(room: string, part: Partial<Box>) {
+  boxes.set(room, { ...boxOf(room), ...part });
+  watchers.forEach((f) => f());
+}
+export const useBox = (room: string) => useSyncExternalStore(subscribe, () => boxOf(room));
+
+export function changeDraft(room: string, f: (d: Draft) => Partial<Draft>) {
+  const { draft } = boxOf(room);
+  const next = { ...draft, ...f(draft) };
+  writeDraft(room, next);
+  put(room, { draft: next });
+}
+export const countUpload = (room: string, by: 1 | -1) => put(room, { uploading: boxOf(room).uploading + by });
+
+const sentKey = (text: string) => { const { body, files } = splitAttached(text); return [body.trim(), ...files].join("\n"); };
+export const rememberSent = (room: string, text: string, draft: Draft) => put(room, { sent: [...boxOf(room).sent, { key: sentKey(text), draft }].slice(-MaxSent) });
+
+/** 실행 전에 막혀 돌아온 말을 첨부 · 인용 · 외부 요청까지 되살린다. 이 탭이 보낸 것이고 (다른 탭까지 채우면 두 번 보낼 수 있다) 입력칸이 비었을 때만. */
+export function giveBack(room: string, prompt: string) {
+  const { sent, draft } = boxOf(room);
+  const key = sentKey(prompt);
+  const mine = sent.find((s) => s.key === key || (s.draft.request && key.startsWith("[외부 요청]") && key.endsWith(s.key))); // 서버가 요청 줄을 앞에 붙인다
+  if (!mine) return;
+  put(room, { sent: sent.filter((s) => s !== mine) });
+  if (!draft.text && !draft.quote && draft.attached.length === 0 && !draft.request) changeDraft(room, () => mine.draft);
 }
 
 export const quoteBlock = (q: Quote) => `> ${q.who}${q.when ? ` (${q.when})` : ""}:\n${q.text.split("\n").map((l) => `> ${l}`).join("\n")}`;

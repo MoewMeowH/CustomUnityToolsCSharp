@@ -56,6 +56,9 @@ public sealed class CodexChatLog(Func<string> dataFolder)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
     }
 
+    /// <summary>중지된 답의 끝에 붙여 보이는 표시.</summary>
+    public const string StoppedMark = "(중지됨)";
+
     /// <summary>이어 읽기 위치와 읽던 상태 (붙지 않은 도구 칩 포함).</summary>
     public sealed class Resume
     {
@@ -127,7 +130,7 @@ public sealed class CodexChatLog(Func<string> dataFolder)
                 break;
             case Assistant:
             case Partial:
-                if ((string?)o["kind"] == Partial) text = (text.Length > 0 ? text + "\n\n" : "") + "(중지됨)";
+                if ((string?)o["kind"] == Partial) text = (text.Length > 0 ? text + "\n\n" : "") + StoppedMark;
                 s.Entries.Add(new ChatEntry(lineNo, ts, ChatSpeaker.Conductor, text, s.PendingTools.Count)
                 {
                     Tools = [.. s.PendingTools],

@@ -128,7 +128,8 @@ public sealed partial class RoomModel
         var m = new MessageJson($"{kind}:{e.Line}", kind, e.Line, e.Timestamp);
         if (kind == "stopped") return m;
         var text = e.Speaker == ChatSpeaker.User ? Attachments.Split(e.Text).Body : e.Text.Trim();
-        m = m with { Html = Render(e).Value, Chars = text.Length, Head = text.Length > HeadChars ? text[..HeadChars] : text };
+        var said = Room.IsCodexConductor && text.EndsWith(CodexChatLog.StoppedMark, StringComparison.Ordinal) ? text[..^CodexChatLog.StoppedMark.Length].TrimEnd() : text; // 흐르던 글에는 없는 꼬리
+        m = m with { Html = Render(e).Value, Chars = said.Length, Head = RoomList.Cut(said, HeadChars) };
         return e.Speaker switch
         {
             ChatSpeaker.User => m with { Who = Person(profiles, ProfileStore.User, profiles.UserName) },
