@@ -23,7 +23,7 @@ public sealed record ProbeResult(bool Ok, IReadOnlyList<(string Name, string? De
 /// (0단계 실측: unity mcp 연결 149ms · 도구 186개 62ms, 설명 포함 — init에는 이름만). 띄우는 명령은 그 방 실행이 승인 없이 띄우는 것과 같다.
 /// 결과는 방 · 서버 이름마다 기억한다 (앱을 다시 켜면 비어 있음). 한 방 · 서버에 한 번에 하나만.
 /// </summary>
-public sealed partial class McpProbe
+public sealed class McpProbe
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
@@ -83,7 +83,7 @@ public sealed partial class McpProbe
     /// <summary>앱 MCP(hb-chat) 도구: 이 앱 안의 도구 형식에서 이름 · 설명을 읽는다 (띄울 것이 없다).</summary>
     public static IReadOnlyList<(string Name, string? Description)> AppTools() =>
     [
-        .. new[] { typeof(TerminalTools), typeof(BrowserTools), typeof(MemoryTools) }
+        .. HB.Chat.AppTools.Types
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
             .Select(m => (Attr: m.GetCustomAttribute<McpServerToolAttribute>(), Desc: m.GetCustomAttribute<DescriptionAttribute>()?.Description))
             .Where(x => x.Attr?.Name is not null)
@@ -125,10 +125,7 @@ public sealed partial class McpProbe
     }
 
     /// <summary>.mcp.json 자리표시 <c>${VAR}</c> · <c>${VAR:-기본}</c>를 방의 지휘자가 물려받는 환경 변수로 푼다 (API 키는 없음 — 확인만 되고 방에서는 안 되는 일이 없게).</summary>
-    public static string Expand(string text) =>
-        Placeholder().Replace(text, m =>
-            ChildEnvironment.Inherited(m.Groups[1].Value) is { Length: > 0 } v ? v
-            : m.Groups[2].Success ? m.Groups[2].Value : "");
+    public static string Expand(string text) => CodexMcp.Expand(text, ChildEnvironment.Inherited);
 
     /// <summary>예외(안쪽 예외 포함)에 401 · 403 http 응답이 있는지.</summary>
     private static bool IsUnauthorized(Exception ex)
@@ -150,7 +147,4 @@ public sealed partial class McpProbe
     private static string Key(string roomId, string server) => roomId + "|" + server;
 
     private static string Cut(string text, int max) => text.Length > max ? text[..max] + "…" : text;
-
-    [GeneratedRegex(@"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")]
-    private static partial Regex Placeholder();
 }

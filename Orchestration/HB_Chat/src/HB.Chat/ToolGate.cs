@@ -244,7 +244,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
             "이후 지휘자가 고친 파일(명령 방은 작업 폴더 편집을 묻지 않음)이 카드 없이 다시 실행됩니다.");
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
-        terminals.Approve(room.Id, name, command);
+        terminals.Tokens.Approve(room.Id, name, command);
         return PermissionDecision.Allow(TerminalMcp.StartInput(name, command));
     }
 

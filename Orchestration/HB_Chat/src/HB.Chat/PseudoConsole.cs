@@ -212,14 +212,14 @@ public sealed class PseudoConsole : ITerminalProcess
         return job;
     }
 
-    private static Win32Exception Win32(string call) => new(Marshal.GetLastWin32Error(), call + " 실패");
+    internal static Win32Exception Win32(string call) => new(Marshal.GetLastWin32Error(), call + " 실패");
 
     private const int JobObjectExtendedLimitInformation = 9;
     private const uint JobObjectLimitKillOnJobClose = 0x2000;
-    private const uint ExtendedStartupInfoPresent = 0x00080000;
-    private const uint CreateSuspended = 0x00000004;
-    private const uint CreateUnicodeEnvironment = 0x00000400;
-    private const int StartfUseStdHandles = 0x00000100;
+    internal const uint ExtendedStartupInfoPresent = 0x00080000;
+    internal const uint CreateSuspended = 0x00000004;
+    internal const uint CreateUnicodeEnvironment = 0x00000400;
+    internal const int StartfUseStdHandles = 0x00000100;
     private static readonly IntPtr ProcThreadAttributePseudoConsole = 0x00020016;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -230,7 +230,7 @@ public sealed class PseudoConsole : ITerminalProcess
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct StartupInfo
+    internal struct StartupInfo
     {
         public int cb;
         public IntPtr Reserved, Desktop, Title;
@@ -240,14 +240,14 @@ public sealed class PseudoConsole : ITerminalProcess
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct StartupInfoEx
+    internal struct StartupInfoEx
     {
         public StartupInfo StartupInfo;
         public IntPtr AttributeList;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct ProcessInformation
+    internal struct ProcessInformation
     {
         public IntPtr Process, Thread;
         public int ProcessId, ThreadId;
@@ -294,26 +294,26 @@ public sealed class PseudoConsole : ITerminalProcess
     private static extern void ClosePseudoConsole(IntPtr console);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CreatePipe(out IntPtr read, out IntPtr write, IntPtr attributes, int size);
+    internal static extern bool CreatePipe(out IntPtr read, out IntPtr write, IntPtr attributes, int size);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+    internal static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr returnSize);
+    internal static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr returnSize);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern void DeleteProcThreadAttributeList(IntPtr list);
+    internal static extern void DeleteProcThreadAttributeList(IntPtr list);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern bool CreateProcess(string? application, string commandLine, IntPtr processAttributes, IntPtr threadAttributes,
+    internal static extern bool CreateProcess(string? application, string commandLine, IntPtr processAttributes, IntPtr threadAttributes,
         bool inheritHandles, uint flags, IntPtr environment, string? directory, ref StartupInfoEx startup, out ProcessInformation info);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint ResumeThread(IntPtr thread);
+    internal static extern uint ResumeThread(IntPtr thread);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool TerminateProcess(IntPtr process, uint code);
+    internal static extern bool TerminateProcess(IntPtr process, uint code);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
@@ -331,7 +331,7 @@ public sealed class PseudoConsole : ITerminalProcess
     private static extern bool TerminateJobObject(IntPtr job, uint code);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CloseHandle(IntPtr handle);
+    internal static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);

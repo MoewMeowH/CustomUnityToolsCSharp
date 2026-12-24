@@ -90,6 +90,37 @@ public sealed class WorktreeTests : IDisposable
         Assert.Empty(_state.Creates());
     }
 
+    /// <summary>Codex 워크트리 방을 준비(지시 사본 맞추기) 중에 멈추면 Claude 방처럼 "중지됨"으로 끝난다.</summary>
+    [Fact]
+    public async Task Codex_StopWhilePreparing_EndsAsStopped()
+    {
+        new CodexSettings(() => _data, _options.WorkspacePath).Save(["sub"]);
+        var (room, error) = await _service.CreateRoomAsync("sub", PermissionLevel.Command, "gpt-test", "wt", null, codex: true);
+        Assert.True(room is not null, error);
+        using var hub = new RoomHub(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects"), () => _data), Options.Create(_options))
+        {
+            Worktrees = _service,
+            CodexAppServerFactory = (args, _, env) => new FakeAppServer(args, env) { Silent = true },
+        };
+        var cut = DateTimeOffset.Now.AddHours(-1);
+        _store.Update(room!.Id, r => r with { LastError = "앞 실패", RunStartedAt = cut });
+        var ch = hub.Subscribe(room.Id);
+        Assert.Null(hub.Send(room.Id, "안녕"));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        LiveEvent? end = null;
+        await foreach (var ev in ch.Reader.ReadAllAsync(limit.Token))
+        {
+            if (ev.Kind == "start") hub.Stop(room.Id); // git 확인이 끝나기 전에
+            if (ev.Kind == "end") end = ev;
+            if (ev.Kind == "idle") break;
+        }
+        Assert.Equal("중지됨", end!.Text);
+        var saved = _store.Get(room.Id)!;
+        Assert.Null(saved.LastError); // 앞 실행의 실패 표시도 걷힌다
+        Assert.NotNull(saved.LastRunAt);
+        Assert.Equal(cut, saved.RunStartedAt); // 앞 실행이 끊긴 것은 아직 알리지 않았다
+    }
+
     [Fact]
     public async Task Create_NotARepo_Refused_NothingLeft()
     {

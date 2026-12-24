@@ -17,8 +17,8 @@ public sealed class AgentBrowserTests : IDisposable
 {
     private const string Room = "abcdef123456";
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "hbchat-browser-" + Guid.NewGuid().ToString("N"));
-    private readonly TcpListener _server = new(IPAddress.Loopback, 0);
-    private readonly TcpListener _forbidden = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _server = Listen();
+    private readonly TcpListener _forbidden = Listen();
     private readonly CancellationTokenSource _stop = new();
     private readonly List<AgentBrowser> _browsers = [];
 
@@ -34,10 +34,31 @@ public sealed class AgentBrowserTests : IDisposable
     public AgentBrowserTests()
     {
         Directory.CreateDirectory(_dir);
-        _server.Start();
-        _forbidden.Start();
         _ = Serve(_server);
         _ = Serve(_forbidden);
+    }
+
+    /// <summary>Chrome이 열기를 거절하는 포트(ERR_UNSAFE_PORT) 가운데 빈 포트로 잡힐 수 있는 것 (1024 위).</summary>
+    private static readonly HashSet<int> UnsafePorts =
+        [1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080];
+
+    private static TcpListener Listen()
+    {
+        while (true)
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            if (!UnsafePorts.Contains(((IPEndPoint)listener.LocalEndpoint).Port)) return listener;
+            listener.Stop();
+        }
+    }
+
+    /// <summary>막힌 주소가 기대한 값이 될 때까지 (정한 시간만 기다리면 PC가 바쁠 때 떨어진다).</summary>
+    private static async Task<string?> Blocked(AgentBrowser b, Func<string?, bool> match)
+    {
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (!match(b.View(Room).Blocked) && DateTime.UtcNow < until) await Task.Delay(50);
+        return b.View(Room).Blocked;
     }
 
     private int Port => ((IPEndPoint)_server.LocalEndpoint).Port;
@@ -181,20 +202,17 @@ public sealed class AgentBrowserTests : IDisposable
         var tab = Regex.Match(page, "a \"newtab\" \\((\\d+),(\\d+)\\)");
         Assert.True(tab.Success, page);
         await b.ClickAsync(Room, int.Parse(tab.Groups[1].Value), int.Parse(tab.Groups[2].Value), default);
-        await Task.Delay(800);
-        Assert.StartsWith("새 탭", b.View(Room).Blocked);
+        Assert.StartsWith("새 탭", await Blocked(b, x => x?.StartsWith("새 탭", StringComparison.Ordinal) == true));
 
         // 페이지 안 링크로 밖 사이트에 가는 이동도 막힌다 (실측 ④)
         var link = Regex.Match(page, "a \"outside\" \\((\\d+),(\\d+)\\)");
         await b.ClickAsync(Room, int.Parse(link.Groups[1].Value), int.Parse(link.Groups[2].Value), default);
-        await Task.Delay(800);
-        Assert.Equal("https://example.com/", b.View(Room).Blocked);
+        Assert.Equal("https://example.com/", await Blocked(b, x => x == "https://example.com/"));
         Assert.NotNull(b.LastFrame(Room)); // 곁칸 실시간 화면
 
         // 다른 사이트 iframe 문서도 막힌다 — 사이트 격리를 꺼 같은 가로채기 (822a55c0cf C2)
         Assert.StartsWith("열림", await b.OpenAsync(Room, $"http://127.0.0.1:{Port}/frame", default));
-        await Task.Delay(500);
-        Assert.Equal("https://example.com/", b.View(Room).Blocked);
+        Assert.Equal("https://example.com/", await Blocked(b, x => x == "https://example.com/"));
 
         // 안 쓰면 닫힌다 (시험에서는 3초)
         await Task.Delay(4500);
@@ -215,7 +233,10 @@ public sealed class AgentBrowserTests : IDisposable
         Assert.Equal(1, MainBrowserProcesses(profile));
         b.Close(Room, "시험");
         Assert.False(b.View(Room).Open);
-        Assert.Equal(0, MainBrowserProcesses(profile)); // 트리째 끝남
+        // 트리째 끝남 — 닫기는 2초까지만 기다리므로 PC가 바쁘면 프로세스가 조금 늦게 사라진다
+        var left = MainBrowserProcesses(profile);
+        for (var until = DateTime.UtcNow.AddSeconds(20); left > 0 && DateTime.UtcNow < until; left = MainBrowserProcesses(profile)) await Task.Delay(200);
+        Assert.Equal(0, left);
     }
 
     /// <summary>그 프로필을 쓰는 브라우저 본 프로세스 수 (명령 줄은 CIM으로).</summary>

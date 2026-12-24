@@ -34,9 +34,6 @@ public static partial class CodexMcp
         "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_OPTIONS",
     };
 
-    /// <summary>hb-chat 도구 중 Codex 방에서 늘 숨기는 것 — 새 방 열기는 카드에서 값을 고치는 도구인데 승인 답은 입력을 바꿀 수 없다 (확정 10).</summary>
-    public const string RoomOpenTool = "room_open";
-
     /// <summary>
     /// 서버 모음 만들기.
     /// </summary>
@@ -57,15 +54,11 @@ public static partial class CodexMcp
         var warnings = new List<string>();
         if (hbChat is var (url, token))
         {
-            var hidden = new List<string> { RoomOpenTool };
-            if (!ClaudeArgs.RunsCommands(level))
-                hidden.AddRange([.. new[] { TerminalMcp.StartTool, TerminalMcp.BrowserOpenTool, AgyTools.RunTool }.Concat(TerminalMcp.QuietTools).Select(BareTool)]);
-            else if (!agy) hidden.Add(BareTool(AgyTools.RunTool));
             servers[TerminalMcp.Server] = Common(new JsonObject
             {
                 ["url"] = url.TrimEnd('/') + TerminalMcp.Path,
                 ["http_headers"] = new JsonObject { [TerminalMcp.TokenHeader] = token },
-            }, hidden);
+            }, [.. AppTools.Hidden(level, agy, codex: true).Select(t => t.Name)]);
         }
         string? orchestrationName = null;
         var all = new List<(string Name, JsonObject Entry, IReadOnlyList<string> Hidden)>();
@@ -102,9 +95,6 @@ public static partial class CodexMcp
     /// <summary>API 키를 부르지만 받지 못하는 서버의 알림 문구 (Claude 방도 같이 쓴다).</summary>
     internal static string UnfilledKeys(IReadOnlyList<string> names) =>
         $"API 키는 지휘자에 넘기지 않아 {string.Join(", ", names)} 값을 받지 못합니다 — 그 서버의 인증이 안 될 수 있습니다.";
-
-    /// <summary>mcp__서버__도구 → 도구.</summary>
-    private static string BareTool(string tool) => tool[(tool.IndexOf("__", 5, StringComparison.Ordinal) + 2)..];
 
     /// <summary>모든 서버 공통: 시작 실패가 턴을 막지 않게, 모든 도구 호출을 호스트에 묻게, 숨길 도구.</summary>
     private static JsonObject Common(JsonObject def, IReadOnlyList<string> hidden)
@@ -160,7 +150,7 @@ public static partial class CodexMcp
         return (stdio, env, null);
     }
 
-    /// <summary><c>${이름}</c> · <c>${이름:-기본}</c>을 물려받은 환경 값으로.</summary>
+    /// <summary><c>${이름}</c> · <c>${이름:-기본}</c>을 물려받은 환경 값으로 (연결 탭 확인 <see cref="McpProbe"/>도 같이 쓴다).</summary>
     internal static string Expand(string value, Func<string, string?> inherited) =>
         Placeholder().Replace(value, m => inherited(m.Groups[1].Value) is { Length: > 0 } v ? v : m.Groups[2].Success ? m.Groups[2].Value : "");
 

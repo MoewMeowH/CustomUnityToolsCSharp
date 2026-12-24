@@ -42,6 +42,16 @@ public sealed partial class RoomHub
                 if (await worktrees.SyncBeforeRunAsync(room, configDir, ct) is { Notices.Count: > 0 } synced)
                     Notice(live, "워크트리 지시 · 설정 사본: " + string.Join(" / ", synced.Notices.Take(5)) + (synced.Notices.Count > 5 ? $" 외 {synced.Notices.Count - 5}개" : ""));
             }
+            catch (OperationCanceledException)
+            {
+                // 앱을 끄느라 끊긴 것이면 아무것도 적지 않는다 (Record와 같음). RunStartedAt은 앞 실행의 것 — 아직 알리지 않았으니 둔다
+                if (!_disposed)
+                {
+                    try { store.Update(room.Id, r => r with { LastRunAt = DateTimeOffset.Now, LastError = null }); }
+                    catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
+                }
+                return new RunResult(false, true, "중지됨", null, null, null, 0, 0, null);
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return Refused(Blocked("워크트리 지시 · 설정 사본을 맞추지 못했습니다: " + ex.Message));
@@ -55,7 +65,7 @@ public sealed partial class RoomHub
             (string Url, string Token)? hbChat = null;
             if (_terminals is not null && !room.McpOff.Contains(TerminalMcp.Server) && SelfUrl?.Invoke() is { } self)
             {
-                resources.TerminalToken = _terminals.Issue(room.Id);
+                resources.TerminalToken = _terminals.Tokens.Issue(room.Id);
                 hbChat = (self, resources.TerminalToken);
             }
             var agy = AgyOn(room, hbChat is not null);
@@ -92,13 +102,24 @@ public sealed partial class RoomHub
             var chat = new CodexChatLog(() => o.DataFolder);
             if (chat.Append(room.SessionId, CodexChatLog.User, text) is { } logError)
                 return Refused(Blocked($"대화 기록을 쓰지 못했습니다: {logError}"));
+            if (room.RunStartedAt is not null) Notice(live, "앞 실행이 앱 종료로 끊겼습니다 — 그 턴의 답은 없거나 일부만 남았을 수 있습니다.");
             try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now }); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
 
             var (policy, sandbox) = CodexPolicy.ThreadSettings(room.Level);
             var spec = new CodexTurnSpec(workspace, string.IsNullOrWhiteSpace(room.Model) ? null : room.Model, room.Effort, policy, sandbox,
                 thread, rules, input, CodexPolicy.Overrides, set.Env);
-            var host = new CodexHost(this, room, live, generation, workspace, set, profile, chat);
+            // 새 스레드(developerInstructions)나 안내를 붙인 말이면 이번 턴이 규칙을 넘긴다
+            var sendsRules = thread is null || noted;
+            var host = new CodexHost(this, room, live, generation, workspace, set, profile, chat)
+            {
+                // 스레드와 넘긴 규칙은 턴이 시작되면 바로 남긴다 — 앱을 끄면 도는 턴의 끝을 기다리지 않아, 끝에 적으면 대화를 잃을 수 있다
+                TurnStarted = id =>
+                {
+                    try { store.Update(room.Id, r => r with { CodexThread = id, RulesHash = sendsRules ? hash : r.RulesHash }); }
+                    catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
+                },
+            };
             var starter = CodexAppServerFactory ?? ((args, cwd, env) => CodexAppServerProcess.Start(exe!, args, cwd, env));
             var outcome = await CodexConductor.RunAsync(spec, host, starter, ct);
 
@@ -108,16 +129,18 @@ public sealed partial class RoomHub
                 with { NotStarted = false };
             await host.FinishAsync(result, !result.Ok && !result.Cancelled ? $"실행 오류: {result.Error}" : null);
             var (inputTokens, outputTokens) = host.Tokens;
+            // 앱을 끄느라 끊긴 턴은 "실행 중" 표시를 남겨 다음 말에 알린다 (Claude 방의 Record와 같음). 스레드 · 토큰은 그때도 저장한다
+            var closedByApp = _disposed && result.Cancelled;
             try
             {
                 store.Update(room.Id, r => r with
                 {
                     LastRunAt = DateTimeOffset.Now,
                     LastError = result.Ok || result.Cancelled ? host.WriteError : result.Error,
-                    RunStartedAt = null,
+                    RunStartedAt = closedByApp ? r.RunStartedAt : null,
                     CodexThread = lost ? null : outcome.Delivered ? outcome.ThreadId ?? r.CodexThread : r.CodexThread,
-                    // 규칙을 받은 때: 새 스레드(developerInstructions)나 안내를 붙인 말이 turn/start까지 갔다
-                    RulesHash = lost ? null : outcome.Delivered && (thread is null || noted) ? hash : r.RulesHash,
+                    // 응답 없이 멈춘 턴: 새 스레드는 규칙을 이미 받았고(thread/start), 이어 가던 스레드는 안내를 받았는지 몰라 다음 말에 다시 붙인다
+                    RulesHash = lost ? null : outcome.Delivered && thread is null ? hash : r.RulesHash,
                     CodexInputTokens = r.CodexInputTokens + inputTokens,
                     CodexOutputTokens = r.CodexOutputTokens + outputTokens,
                 });
@@ -276,12 +299,27 @@ public sealed partial class RoomHub
         {
             if (tool != ClaudeArgs.RunModeTool) return true;
             var modes = ModeCatalog.Read(host.Workspace, options.Value.McpServer);
-            if (modes.Find(ToolGate.ModeNameOf(input)) is not { Work: false })
+            if (modes.Find(ToolGate.ModeNameOf(input)) is not { Work: false } info)
                 return Deny("작업 모드 · 모르는 모드", "Codex 방은 작업 모드를 쓰지 않습니다 (모드를 못 찾았거나 작업 모드) — 거절");
             if (room.Level != PermissionLevel.App) return true;
             // 앱 단계: 외부로 보내기 전 허용/거절 카드 (사용자 결정) — 승인 답은 입력을 바꿀 수 없어 모델 선택 카드 대신 그대로 보이기만 한다
             if (ModeCard.Build(input, modes, null) is not { } mode) return Deny("입력을 읽지 못함", "run_mode 입력을 읽지 못해 거절");
-            var summary = mode.Mode + (mode.Files.Count > 0 ? "\n보낼 파일:\n" + string.Join("\n", mode.Files) : "") + "\n\n" + mode.InputHead;
+            var call = mode.Call;
+            // 카드에 한 줄로 보일 값이라 모드에 없는 종류 · 줄바꿈이 든 에이전트 이름은 묻지 않고 거절한다 (카드 줄을 꾸밀 수 있다)
+            if (call.Kind is not null && !mode.Kinds.Any(k => k.Name == call.Kind)) return Deny("모드에 없는 종류", $"{mode.Mode} 모드에 없는 종류(kind)라 거절");
+            if (mode.Rows.Any(r => r.Pick.Any(char.IsControl))) return Deny("에이전트 이름이 이상함", "바꿀 에이전트 이름에 제어 문자가 있어 거절");
+            string PickOf(string agent) => mode.Rows.FirstOrDefault(r => string.Equals(r.Agent, agent, StringComparison.OrdinalIgnoreCase))?.Pick ?? agent;
+            var seconds = string.Join(", ", info.Steps.Where(s => s.Second).Select(s => PickOf(s.Agent)).Distinct(StringComparer.OrdinalIgnoreCase));
+            var changed = mode.Running(null).Where(r => r.Effort is not null || !string.Equals(r.Pick, r.Agent, StringComparison.OrdinalIgnoreCase))
+                .Select(r => $"{string.Join(" · ", r.Roles)}: " + (string.Equals(r.Pick, r.Agent, StringComparison.OrdinalIgnoreCase) ? r.Agent : $"{r.Agent} → {r.Pick}") +
+                             (r.Effort is null ? "" : $" · 강도 {r.Effort}")).ToList();
+            var summary = mode.Mode +
+                (mode.Kinds.Count > 0 ? $"\n종류: {call.Kind ?? "기본"}" : "") +
+                (mode.HasSecond || call.Second
+                    ? "\n둘째 검토자: " + (call.Second ? "함께 부름" + (seconds.Length > 0 ? $" ({seconds})" : "") : "안 부름")
+                    : "") +
+                (changed.Count > 0 ? "\n바꾼 에이전트 · 강도:\n" + string.Join("\n", changed) : "") +
+                (mode.Files.Count > 0 ? "\n보낼 파일:\n" + string.Join("\n", mode.Files) : "") + "\n\n" + mode.InputHead;
             var card = new ApprovalRequest(label, summary,
                 $"Codex가 외부 에이전트 모드 {mode.Mode}를 부르려고 합니다 (파일 {mode.Files.Count}개 · 그림 {mode.Images}장" +
                 (mode.InputCut ? $" · 입력은 앞 {ModeCard.InputHeadChars:N0}자만 보임" : "") + ")." +
@@ -302,7 +340,7 @@ public sealed partial class RoomHub
                 var same = allowed is not null && SameToolInput(name, input, allowed.ToJsonString());
                 if (!same || CodexLowered(room, out _))
                 {
-                    if (name == TerminalMcp.StartTool && TerminalMcp.ParseStart(input) is var (tName, tCommand)) _terminals?.TakeApproval(room.Id, tName, tCommand);
+                    if (name == TerminalMcp.StartTool && TerminalMcp.ParseStart(input) is var (tName, tCommand)) _terminals?.Tokens.TakeApproval(room.Id, tName, tCommand);
                     return allowed is null ? false : Deny(same ? "허용 뒤 권한을 내림" : "입력을 바꿔야 함", same ? "허용한 사이 이 방 권한을 내려 거절" : "허용하려면 입력을 바꿔야 해 거절");
                 }
                 return true;
@@ -356,6 +394,11 @@ public sealed partial class RoomHub
         private Task? _writer;
         private long _input, _output;
         private bool _toolsSinceMessage;
+
+        /// <summary>턴이 시작된 것이 확인되면 스레드 번호로 부른다.</summary>
+        public required Action<string> TurnStarted { get; init; }
+
+        public void OnTurnStarted(string threadId) => TurnStarted(threadId);
 
         /// <summary>기록을 쓰지 못한 까닭 (방 오류로 남긴다). 없으면 null.</summary>
         public string? WriteError { get; private set; }

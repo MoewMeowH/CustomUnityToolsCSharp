@@ -247,6 +247,22 @@ public sealed class CodexPartsTests : IDisposable
     public void LastLine_MasksLinesThatMayHoldValues(string tail, string expected) =>
         Assert.Equal(expected, CodexConductor.LastLine(tail));
 
+    /// <summary>앞 줄이 쓰다 끊겼으면 새 줄에서 시작한다 — 이어 붙이면 다음 말까지 못 읽는다.</summary>
+    [Fact]
+    public void ChatLog_AppendAfterCutLine_StartsNewLine()
+    {
+        var log = new CodexChatLog(() => Path.Combine(_dir, "data"));
+        var session = Guid.NewGuid().ToString("D");
+        Assert.Null(log.Append(session, CodexChatLog.User, "하나"));
+        File.AppendAllText(log.PathOf(session), "{\"v\":1,\"kind\":\"assistant\",\"text\":\"쓰다");
+        Assert.Null(log.Append(session, CodexChatLog.User, "둘"));
+        Assert.Null(log.Append(session, CodexChatLog.Assistant, "셋"));
+        var (chat, _) = CodexChatLog.ReadMore(log.PathOf(session), null);
+        Assert.Equal(["하나", "둘", "셋"], chat.Entries.Select(e => e.Text));
+        Assert.Equal(1, chat.UnknownLines);
+        Assert.Equal(4, File.ReadAllLines(log.PathOf(session)).Length); // 빈 줄을 끼우지 않는다
+    }
+
     [Fact]
     public void ChatLog_ReadsIncrementally_AttachesTools_KeepsUnfinishedLine()
     {

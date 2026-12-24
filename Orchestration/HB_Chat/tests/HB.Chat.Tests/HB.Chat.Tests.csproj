@@ -21,6 +21,8 @@
     <Using Include="Xunit" />
     <!-- 가짜 claude (stream-json을 흉내 내는 PowerShell 스크립트) -->
     <None Update="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 동시 시험 수 3 — 시험마다 powershell · Chrome을 띄워 코어 수만큼 돌리면 시간 초과가 난다 -->
+    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

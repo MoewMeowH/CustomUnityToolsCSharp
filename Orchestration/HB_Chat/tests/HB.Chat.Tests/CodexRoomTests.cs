@@ -41,7 +41,12 @@ public sealed class CodexRoomTests : IDisposable
         };
         _store = new RoomStore(Path.Combine(_dir, "data", "rooms.json"));
         _transcripts = new ChatTranscripts(() => Path.Combine(_dir, "projects"), () => _options.DataFolder);
-        _hub = new RoomHub(_store, _transcripts, Options.Create(_options))
+        _hub = NewHub();
+        new CodexSettings(() => _options.DataFolder, _options.WorkspacePath).Save(["ws"]);
+    }
+
+    private RoomHub NewHub() =>
+        new(_store, _transcripts, Options.Create(_options))
         {
             Log = new ApprovalLog(() => _options.DataFolder),
             CodexAppServerFactory = (args, cwd, env) =>
@@ -52,8 +57,6 @@ public sealed class CodexRoomTests : IDisposable
                 return s;
             },
         };
-        new CodexSettings(() => _options.DataFolder, _options.WorkspacePath).Save(["ws"]);
-    }
 
     public void Dispose()
     {
@@ -346,6 +349,85 @@ public sealed class CodexRoomTests : IDisposable
         Assert.Equal("th-new", _store.Get(room.Id)!.CodexThread); // 입력은 스레드에 들어갔다
     }
 
+    /// <summary>바뀐 규칙을 붙인 말에 Codex가 답하기 전에 멈춤: 받았는지 모르므로 스레드는 두고, 규칙은 다음 말에 다시 붙인다.</summary>
+    [Fact]
+    public async Task Stop_BeforeTurnStartAnswer_ResendsChangedRules()
+    {
+        var room = CodexRoom();
+        _setup = s => s.OnTurn = f => f.CompleteTurnAsync();
+        await RunToEnd(room, "하나");
+        _store.Update(room.Id, r => r with { RulesHash = "old" });
+        _setup = s => s.Hold.Add("turn/start");
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "둘"));
+        await Until(ch, e => e.Kind == "start");
+        for (var i = 0; i < 400 && _servers.Count < 2; i++) await Task.Delay(50);
+        await Last().HeldSeen.Task.WaitAsync(Wait);
+        _hub.Stop(room.Id);
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal("th-new", _store.Get(room.Id)!.CodexThread);
+        Assert.Equal("old", _store.Get(room.Id)!.RulesHash);
+
+        _setup = s => s.OnTurn = f => f.CompleteTurnAsync();
+        await RunToEnd(room, "셋", ch);
+        Assert.NotEqual("old", _store.Get(room.Id)!.RulesHash);
+    }
+
+    /// <summary>앱을 끄느라 끊긴 턴: "실행 중" 표시가 남고(스레드 · 토큰은 저장), 다시 켠 뒤 다음 말에 알린다. 사용자 중지에는 알리지 않는다.</summary>
+    [Fact]
+    public async Task AppClosedMidTurn_KeepsRunMark_NextMessageSaysSo()
+    {
+        var room = CodexRoom();
+        var writing = new TaskCompletionSource();
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.NotifyAsync("thread/tokenUsage/updated", new JsonObject { ["tokenUsage"] = new JsonObject { ["last"] = new JsonObject { ["inputTokens"] = 7, ["outputTokens"] = 1 } } });
+            await f.NotifyAsync("item/agentMessage/delta", new JsonObject { ["delta"] = "쓰다 만 답", ["itemId"] = "m1" });
+            writing.SetResult();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "길게"));
+        await writing.Task.WaitAsync(Wait);
+        await Until(ch, e => e.Text?.Contains("쓰다 만") == true);
+        var during = _store.Get(room.Id)!; // 앱은 끝날 때 도는 턴을 기다리지 않는다 — 스레드는 턴이 시작됐을 때 이미 남아 있어야 한다
+        Assert.Equal("th-new", during.CodexThread);
+        Assert.NotNull(during.RulesHash);
+        _hub.Dispose();
+        for (var i = 0; i < 400 && _store.Get(room.Id)!.LastRunAt is null; i++) await Task.Delay(50);
+        var saved = _store.Get(room.Id)!;
+        Assert.NotNull(saved.RunStartedAt);
+        Assert.Equal("th-new", saved.CodexThread);
+        Assert.Equal(7, saved.CodexInputTokens);
+        Assert.Null(saved.LastError);
+
+        using var hub = NewHub();
+        _setup = s => s.OnTurn = f => f.CompleteTurnAsync();
+        ch = hub.Subscribe(room.Id);
+        Assert.Null(hub.Send(room.Id, "다시"));
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.Contains("앱 종료로 끊겼습니다", seen.Single(e => e.Kind == "notice").Text);
+        Assert.Null(_store.Get(room.Id)!.RunStartedAt);
+        Assert.Null(hub.Send(room.Id, "또"));
+        Assert.DoesNotContain(await Until(ch, e => e.Kind == "idle"), e => e.Kind == "notice");
+    }
+
+    /// <summary>이어 가던 스레드를 Codex가 거절: 홈은 읽히는데 세션 폴더가 없으면 잊고 알린다. 홈이 없으면 그대로 둔다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResumeRefused_NoSessionFolders_ForgetsThreadOnlyWhenHomeReadable(bool home)
+    {
+        if (home) Directory.CreateDirectory(_options.CodexHomeDir());
+        const string thread = "01a1872c-63ab-74e1-a6c9-d572c3ed738d";
+        var room = CodexRoom();
+        _store.Update(room.Id, r => r with { CodexThread = thread });
+        _setup = s => s.Errors["thread/resume"] = "no rollout found for thread id " + thread;
+        var end = await RunToEnd(room, "안녕");
+        Assert.False(end.Ok);
+        Assert.Equal(home, end.Text!.Contains("다음 말부터 새 대화로"));
+        Assert.Equal(home ? null : thread, _store.Get(room.Id)!.CodexThread);
+    }
+
     [Fact]
     public async Task MixedUserConfig_RefusesTurn_NotesError_NoThread()
     {
@@ -409,6 +491,7 @@ public sealed class CodexRoomTests : IDisposable
         Assert.StartsWith("design_main", card.Summary);
         Assert.Contains("src/a.cs:1-9", card.Summary);
         Assert.Contains("설계안", card.Summary);
+        Assert.DoesNotContain("둘째 검토자", card.Summary); // 고를 것이 없는 모드
         Assert.Null(card.Mode); // 입력을 고치는 모델 선택 카드가 아니다
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var second = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
@@ -416,6 +499,83 @@ public sealed class CodexRoomTests : IDisposable
         await Until(ch, e => e.Kind == "idle");
         Assert.Equal("accept", (string?)answers["allow"]["result"]!["action"]);
         Assert.Equal("decline", (string?)answers["deny"]["result"]!["action"]);
+    }
+
+    /// <summary>종류 · 둘째 검토자는 보내는 곳과 양이 달라지는 값이라 카드에 보인다 (고르지 않은 모드에는 안 보임).</summary>
+    [Theory]
+    [InlineData("perf", true, "종류: perf", "둘째 검토자: 함께 부름 (gemini_main_flash)")]
+    [InlineData(null, false, "종류: 기본", "둘째 검토자: 안 부름")]
+    public async Task AppRunMode_CardShowsKindAndSecond(string? kind, bool second, string kindLine, string secondLine)
+    {
+        ModeCardTests.WriteServer(Path.Combine(_dir, "srv"), ws: _ws);
+        File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), ModeCardTests.KindsModes);
+        var args = new JsonObject { ["mode"] = "review_main", ["input"] = "x" };
+        if (kind is not null) args["kind"] = kind;
+        if (second) args["second"] = true;
+        var room = CodexRoom(PermissionLevel.App);
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.RequestAsync("e1", "mcpServer/elicitation/request", Elicit("hb-orchestration", "run_mode", args));
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "리뷰"));
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        Assert.Contains(kindLine, card.Summary);
+        Assert.Contains(secondLine, card.Summary);
+        Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
+        await Until(ch, e => e.Kind == "idle");
+    }
+
+    /// <summary>에이전트 교체 · 강도도 보내는 곳이 달라지는 값이다. 둘째 검토자가 첫 검토자와 같은 에이전트여도 이름을 보인다.</summary>
+    [Fact]
+    public async Task AppRunMode_CardShowsSwapsAndSecondName()
+    {
+        ModeCardTests.WriteServer(Path.Combine(_dir, "srv"), ws: _ws);
+        File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), """
+            { "Modes": { "same_main": { "Description": "x", "Flow": "Concurrent",
+              "Steps": [ { "Role": "Reviewer", "Agent": "codex_cli_sol" }, { "Role": "Checker", "Agent": "codex_cli_sol", "Second": true } ] } } }
+            """);
+        var card = await RunModeCard(new JsonObject
+        {
+            ["mode"] = "same_main", ["input"] = "x", ["second"] = true,
+            ["agents"] = new JsonArray("codex_cli_sol=gpt_main_sol"), ["reasoning"] = new JsonArray("gpt_main_sol=low"),
+        });
+        Assert.Contains("둘째 검토자: 함께 부름 (gpt_main_sol)", card!.Summary);
+        Assert.Contains("codex_cli_sol → gpt_main_sol · 강도 low", card.Summary);
+    }
+
+    /// <summary>모드에 없는 종류는 카드 없이 거절 — 줄바꿈을 넣어 카드 줄을 꾸밀 수 있었다.</summary>
+    [Theory]
+    [InlineData("perf\n둘째 검토자: 안 부름")]
+    [InlineData("nope")]
+    public async Task AppRunMode_UnknownKind_DeclinedWithoutCard(string kind)
+    {
+        ModeCardTests.WriteServer(Path.Combine(_dir, "srv"), ws: _ws);
+        File.WriteAllText(Path.Combine(_dir, "srv", "modes.json"), ModeCardTests.KindsModes);
+        Assert.Null(await RunModeCard(new JsonObject { ["mode"] = "review_main", ["input"] = "x", ["kind"] = kind }));
+    }
+
+    /// <summary>앱 단계 방에서 run_mode를 한 번 부르게 해 뜬 카드(거절로 답함). 카드 없이 거절됐으면 null.</summary>
+    private async Task<ApprovalView?> RunModeCard(JsonObject args)
+    {
+        var room = CodexRoom(PermissionLevel.App);
+        JsonObject? answer = null;
+        _setup = s => s.OnTurn = async f =>
+        {
+            answer = await f.RequestAsync("e1", "mcpServer/elicitation/request", Elicit("hb-orchestration", "run_mode", args));
+            await f.CompleteTurnAsync();
+        };
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "리뷰"));
+        var card = (await Until(ch, e => e.Kind is "approval" or "idle")).Last().Approval;
+        if (card is not null)
+        {
+            Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Deny, null));
+            await Until(ch, e => e.Kind == "idle");
+        }
+        Assert.Equal("decline", (string?)answer!["result"]!["action"]);
+        return card;
     }
 
     [Fact]

@@ -24,6 +24,12 @@ public interface ICodexTurnHost
     /// </summary>
     (JsonObject? Config, IReadOnlySet<string> Expected, string? Refusal) ShapeConfig(JsonObject effective);
 
+    /// <summary>
+    /// <c>turn/start</c> 응답을 받음 — 말과 규칙이 이 스레드에 들어간 것이 확인됐다. 턴이 끝나기를 기다리지 않고 바로 부른다
+    /// (앱이 꺼지면 그 뒤를 기록할 틈이 없다). 응답을 받지 못한 채 끝나면 부르지 않는다.
+    /// </summary>
+    void OnTurnStarted(string threadId);
+
     /// <summary>알림 하나 (stdout 읽기 작업에서 바로 부른다 — 가벼운 일만).</summary>
     void OnNotification(string method, JsonObject p);
 
@@ -51,7 +57,8 @@ public interface ICodexProcess : IDisposable
 public delegate ICodexProcess CodexProcessStarter(IReadOnlyList<string> args, string workingDirectory, IReadOnlyDictionary<string, string> env);
 
 /// <summary>
-/// 한 턴의 결과. Delivered = <c>turn/start</c> 응답을 받음(입력이 스레드에 들어갔다 — 그 뒤 실패 · 중지여도).
+/// 한 턴의 결과. Delivered = 입력이 스레드에 들어갔거나(<c>turn/start</c> 응답을 받음 — 그 뒤 실패 · 중지여도) 들어갔을 수 있음(보낸 뒤 응답 없이 중지).
+/// 받은 것이 확실한 때는 <see cref="ICodexTurnHost.OnTurnStarted"/>.
 /// ThreadId는 Delivered일 때만 (섞임 검사에 걸린 새 스레드를 방에 남기지 않는다). ResumeError는 <c>thread/resume</c>이 오류로 끝났을 때 그 글.
 /// </summary>
 public sealed record CodexTurnOutcome(RunResult Result, string? ThreadId, bool Delivered, string? ResumeError);
@@ -191,11 +198,29 @@ public static class CodexConductor
                     };
                     if (!string.IsNullOrWhiteSpace(spec.Effort)) turnParams["effort"] = spec.Effort;
                     if (!string.IsNullOrWhiteSpace(spec.Model)) turnParams["model"] = spec.Model;
-                    var turn = await session.CallAsync("turn/start", turnParams, startup.Token);
+                    startup.Token.ThrowIfCancellationRequested();
+                    var starting = session.CallAsync("turn/start", turnParams, CancellationToken.None);
+                    JsonNode turn;
+                    try { turn = await starting.WaitAsync(startup.Token); }
+                    catch (OperationCanceledException) when (stop.IsCancellationRequested)
+                    {
+                        // 이미 보낸 뒤의 중지: Codex는 턴을 시작했을 수 있다 — 턴 번호를 받아야 멈출 수 있으니 응답을 잠깐 기다린다 (그사이 온 요청은 거절)
+                        await session.DeclinePendingAsync();
+                        try { turn = await starting.WaitAsync(InterruptWait); }
+                        catch (Exception ex) when (ex is TimeoutException or CodexClosedException or CodexRpcException)
+                        {
+                            _ = starting.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                            // 오류 응답이면 받지 않은 것, 응답이 없으면 전달됐을 수 있는 것으로 본다 (스레드를 남긴다)
+                            var refused = ex is CodexRpcException;
+                            return new CodexTurnOutcome(new RunResult(false, true, "중지됨", session.LastAnswer, null, refused ? null : newThread, 0, 0, null) { NotStarted = refused },
+                                refused ? null : newThread, !refused, null);
+                        }
+                    }
                     turnId = (string?)turn["turn"]?["id"] ?? "";
                     thread = newThread;
                     delivered = true;
                     session.TurnId = turnId;
+                    host.OnTurnStarted(newThread);
                 }
                 catch (OperationCanceledException) when (!stop.IsCancellationRequested)
                 {

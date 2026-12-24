@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -111,37 +110,23 @@ public sealed class TerminalSession
 
     // ---- 지휘자 프로세스 출력을 줄 글로 (파이프 바이트 → UTF-8 글, 줄 끝 \r\n) ----
     // 디코더는 스트림마다 (0 = stdout, 1 = stderr) — 하나면 stdout 글자가 조각 경계에서 잘린 자리에 stderr 조각이 끼어 디코딩이 깨졌다
-    private readonly Decoder[] _decoders = [NewUtf8(), NewUtf8()];
-    private readonly bool[] _ansi = new bool[2];
-    // 앞 조각 끝에서 UTF-8 디코더가 들고 있던 바이트 — ANSI로 바꿀 때 버리지 않고 함께 다시 읽는다 ('!' 명령 ShellStream과 같음)
-    private readonly byte[][] _held = [[], []];
+    private readonly ConsoleDecoder[] _decoders = [new(Terminals.AnsiEncoding), new(Terminals.AnsiEncoding)];
     private bool _lastCr;
 
-    private static Decoder NewUtf8() => new UTF8Encoding(false, throwOnInvalidBytes: true).GetDecoder();
-
     /// <summary>
-    /// 파이프 출력 조각(stream 0 = stdout, 1 = stderr)을 화면용 UTF-8 글로: 그 스트림이 UTF-8이 아니면(한국어 Windows의 ANSI 코드 페이지 출력)
-    /// 그 뒤로는 그 스트림을 시스템 ANSI로 읽는다. 홀로 선 \n은 \r\n으로 (xterm은 \n만으로 줄 처음으로 가지 않는다).
+    /// 파이프 출력 조각(stream 0 = stdout, 1 = stderr)을 화면용 UTF-8 글로 (<see cref="ConsoleDecoder"/>).
+    /// 홀로 선 \n은 \r\n으로 (xterm은 \n만으로 줄 처음으로 가지 않는다).
     /// </summary>
     internal byte[] Normalize(int stream, byte[] chunk)
     {
-        string text;
-        try
-        {
-            var decoder = _decoders[stream];
-            var chars = new char[decoder.GetCharCount(chunk, 0, chunk.Length, flush: false)];
-            text = new string(chars, 0, decoder.GetChars(chunk, 0, chunk.Length, chars, 0, flush: false));
-            if (!_ansi[stream]) _held[stream] = chunk[^ShellCommands.ShellStream.IncompleteUtf8Tail(chunk)..];
-        }
-        catch (DecoderFallbackException) when (!_ansi[stream])
-        {
-            _ansi[stream] = true;
-            var decoder = _decoders[stream] = Terminals.AnsiEncoding.GetDecoder();
-            byte[] all = [.. _held[stream], .. chunk];
-            _held[stream] = [];
-            var chars = new char[decoder.GetCharCount(all, 0, all.Length, flush: false)];
-            text = new string(chars, 0, decoder.GetChars(all, 0, all.Length, chars, 0, flush: false));
-        }
+        return Screen(_decoders[stream].Feed(chunk));
+    }
+
+    /// <summary>그 스트림이 끝난 뒤 디코더가 들고 있던 글자 (없으면 빈 배열).</summary>
+    internal byte[] NormalizeEnd(int stream) => Screen(_decoders[stream].Finish());
+
+    private byte[] Screen(string text)
+    {
         var sb = new StringBuilder(text.Length + 16);
         foreach (var ch in text)
         {
@@ -156,10 +141,18 @@ public sealed class TerminalSession
 /// <summary>
 /// 방마다 터미널: 앱이 띄우고 붙잡는다 — 턴이 끝나도 살아 있고 앱이 끝나면 앱 Job으로 함께 끝난다.
 /// 지휘자 프로세스는 앱 MCP 도구(terminal_start)가 승인 카드를 거친 뒤 띄우고, 내 셸은 사용자가 곁칸 "+"로 연다.
-/// 실행마다 토큰을 내준다 — 앱 MCP는 이 토큰으로 어느 방 실행의 호출인지 가린다(없거나 지난 토큰은 거절).
+/// 실행 토큰 · 시작 승인 표는 <see cref="RunTokens"/>.
 /// </summary>
-public sealed partial class Terminals : IDisposable
+public sealed partial class Terminals(RunTokens tokens) : IDisposable
 {
+    public Terminals() : this(new RunTokens()) { }
+
+    /// <summary>실행 토큰 · 터미널 시작 승인 표.</summary>
+    public RunTokens Tokens { get; } = tokens;
+
+    /// <inheritdoc cref="RunTokens.RoomFor"/>
+    public string? RoomFor(string? token) => Tokens.RoomFor(token);
+
     public const int MaxPerRoom = 4;
     public const int BufferBytes = 1 << 20;
     public const int MaxCommandChars = 2000;
@@ -178,7 +171,6 @@ public sealed partial class Terminals : IDisposable
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, List<TerminalSession>> _byRoom = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _tokens = new(StringComparer.Ordinal);
     private bool _disposed;
 
     /// <summary>출력 조각 (세션, 조각, 시작 오프셋). 읽기 스레드에서 부른다.</summary>
@@ -186,9 +178,6 @@ public sealed partial class Terminals : IDisposable
 
     /// <summary>시작 · 끝 등 목록이 바뀜 (방 ID).</summary>
     public event Action<string>? Changed;
-
-    /// <summary>실행 토큰을 거둠 (방 id, 잠금 밖) — 그 방에 쓰지 않은 다른 승인 표(새 방 열기)도 버리게.</summary>
-    public event Action<string>? Revoked;
 
     /// <summary>시작됨 · 끝남 (방 기록 줄용).</summary>
     public event Action<TerminalSession>? Started;
@@ -210,64 +199,6 @@ public sealed partial class Terminals : IDisposable
             if (char.IsControl(ch) || CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.Format)
                 return $"명령에 보이지 않는 제어 · 서식 문자(U+{(int)ch:X4})가 있습니다 — 카드에 보이는 글과 실행되는 글이 달라질 수 있어 받지 않습니다.";
         return null;
-    }
-
-    // ---- 실행 토큰 ----
-
-    /// <summary>그 방 실행 하나의 토큰을 낸다 — 실행이 끝나면 <see cref="Revoke"/>.</summary>
-    public string Issue(string roomId)
-    {
-        var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-        lock (_gate) _tokens[token] = roomId;
-        return token;
-    }
-
-    /// <summary>토큰을 거두고, 그 방에 쓰지 않은 승인 표도 버린다 — 카드를 허용한 뒤 실행이 끝나면 다음 실행이 카드 없이 띄우지 못하게.</summary>
-    public void Revoke(string token)
-    {
-        string? revoked;
-        lock (_gate)
-        {
-            if (!_tokens.Remove(token, out var room)) return;
-            _approved.RemoveAll(a => a.Room == room);
-            revoked = room;
-        }
-        Revoked?.Invoke(revoked);
-    }
-
-    /// <summary>토큰의 방 (없거나 지난 토큰이면 null). 길이가 다른 값은 바로 거절.</summary>
-    public string? RoomFor(string? token)
-    {
-        if (string.IsNullOrEmpty(token) || token.Length != 48) return null;
-        lock (_gate) return _tokens.TryGetValue(token, out var room) ? room : null;
-    }
-
-    // ---- 승인 표 ----
-
-    private readonly List<(string Room, string Name, string Command, DateTimeOffset At)> _approved = [];
-
-    /// <summary>
-    /// 승인 카드에서 허용한 시작 하나를 적어 둔다 — terminal_start는 같은 방 · 이름 · 명령의 표를 하나 써야 띄운다.
-    /// 토큰이 새어도 카드 없이는 띄울 수 없게 (카드는 CLI 승인 요청 → 앱 호스트에서만 뜬다). 5분 · 그 실행이 끝나면 버린다.
-    /// </summary>
-    public void Approve(string roomId, string name, string command)
-    {
-        lock (_gate)
-        {
-            _approved.RemoveAll(a => DateTimeOffset.Now - a.At > TimeSpan.FromMinutes(5));
-            _approved.Add((roomId, name, command, DateTimeOffset.Now));
-        }
-    }
-
-    internal bool TakeApproval(string roomId, string name, string command)
-    {
-        lock (_gate)
-        {
-            var i = _approved.FindIndex(a => a.Room == roomId && a.Name == name && a.Command == command && DateTimeOffset.Now - a.At <= TimeSpan.FromMinutes(5));
-            if (i < 0) return false;
-            _approved.RemoveAt(i);
-            return true;
-        }
     }
 
     // ---- 터미널 ----
@@ -305,7 +236,7 @@ public sealed partial class Terminals : IDisposable
         session = null;
         if (!IsValidName(name)) return "이름은 글자 · 숫자 · . _ - 만 32자까지입니다.";
         if (WhyBadCommand(command) is { } bad) return bad;
-        return Launch(roomId, TerminalKind.Agent, name, command, workingDirectory, () => PipedProcess.Start(command, workingDirectory), out session);
+        return Launch(roomId, TerminalKind.Agent, _ => name, command, workingDirectory, () => PipedProcess.Start(command, workingDirectory), out session);
     }
 
     /// <summary>내 셸을 연다 (ConPTY, 곁칸 "+"). shell = <see cref="Shells"/>의 키.</summary>
@@ -314,9 +245,11 @@ public sealed partial class Terminals : IDisposable
         session = null;
         if (!Shells.TryGetValue(shell, out var label)) return "모르는 셸입니다.";
         var commandLine = ShellCommandLine(shell, Environment.GetFolderPath(Environment.SpecialFolder.System));
-        int count;
-        lock (_gate) count = _byRoom.TryGetValue(roomId, out var l) ? l.Count(s => s.Kind == TerminalKind.Shell && s.Name.StartsWith(label + " ", StringComparison.Ordinal)) : 0;
-        return Launch(roomId, TerminalKind.Shell, $"{label} {count + 1}", shell, workingDirectory,
+        // 목록의 셸이 쓰지 않는 가장 작은 번호 — 개수로 세면 앞의 것을 닫은 뒤 이름이 겹쳐 열리지 않았다.
+        // 끝났지만 닫지 않은 셸의 이름도 피한다 (Launch가 같은 이름의 끝난 것을 새것으로 바꿔 그 탭의 출력이 사라진다)
+        string FreeName(List<TerminalSession> list) => Enumerable.Range(1, list.Count + 1).Select(n => $"{label} {n}")
+            .First(name => !list.Any(s => s.Kind == TerminalKind.Shell && s.Name == name));
+        return Launch(roomId, TerminalKind.Shell, FreeName, shell, workingDirectory,
             () => PseudoConsole.Start(commandLine, workingDirectory, DefaultCols, DefaultRows), out session);
     }
 
@@ -326,16 +259,18 @@ public sealed partial class Terminals : IDisposable
             ? $"\"{Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe")}\" -NoLogo"
             : $"\"{Path.Combine(system, "cmd.exe")}\"";
 
-    private string? Launch(string roomId, TerminalKind kind, string name, string command, string workingDirectory, Func<ITerminalProcess> start,
-        out TerminalSession? session)
+    /// <param name="pickName">이름 — 그 방 목록을 보고 잠금 안에서 정한다 (동시에 열어도 겹치지 않게).</param>
+    private string? Launch(string roomId, TerminalKind kind, Func<List<TerminalSession>, string> pickName, string command, string workingDirectory,
+        Func<ITerminalProcess> start, out TerminalSession? session)
     {
         session = null;
         if (!Directory.Exists(workingDirectory)) return "작업 폴더가 없습니다.";
-        var created = new TerminalSession(roomId, kind, name, command);
+        TerminalSession created;
         lock (_gate)
         {
             if (_disposed) return "앱이 끝나는 중입니다.";
             var list = _byRoom.TryGetValue(roomId, out var l) ? l : _byRoom[roomId] = [];
+            var name = pickName(list);
             if (list.Any(s => s.Running && s.Kind == kind && s.Name == name)) return $"'{name}' 터미널이 이미 돌고 있습니다 — 다른 이름을 쓰거나 먼저 중지하세요.";
             if (list.Count(s => s.Running && s.Kind == kind) >= MaxPerRoom)
                 return kind == TerminalKind.Agent
@@ -344,7 +279,7 @@ public sealed partial class Terminals : IDisposable
             list.RemoveAll(s => !s.Running && s.Kind == kind && s.Name == name); // 같은 이름의 끝난 것은 새것으로 바꾼다
             // 끝난 것은 출력(최대 1MB씩)을 들고 남는다 — 오래된 것부터 버려 방마다 상한 안으로
             while (list.Count >= MaxPerRoom * 4 && list.FirstOrDefault(s => !s.Running) is { } old) list.Remove(old);
-            list.Add(created);
+            list.Add(created = new TerminalSession(roomId, kind, name, command));
         }
         try
         {
@@ -391,6 +326,9 @@ public sealed partial class Terminals : IDisposable
             await Task.WhenAny(reading, Task.Delay(300));
             process.Finish();
             await Task.WhenAny(reading, Task.Delay(2000));
+            // 읽기가 끝났을 때만 — 아직 도는 읽기와 디코더를 함께 만지지 않는다
+            if (process is PipedProcess && reading.IsCompleted)
+                foreach (var stream in new[] { 0, 1 }) Emit(s.NormalizeEnd(stream));
         }
         finally
         {

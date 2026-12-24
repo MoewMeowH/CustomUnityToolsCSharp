@@ -41,14 +41,14 @@ builder.Services.AddSingleton(sp => new RoomStore(Path.Combine(sp.GetRequiredSer
 builder.Services.AddSingleton(sp => new ChatTranscripts(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.ProjectsRoot,
     () => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 // 터미널 곁칸: 지휘자가 띄운 서버를 앱이 ConPTY로 붙잡는다 + 앱 MCP(명령 방 실행만, 실행 토큰)
-builder.Services.AddSingleton<Terminals>();
+builder.Services.AddSingleton<RunTokens>(); // 앱 MCP 실행 토큰
+builder.Services.AddSingleton(sp => new Terminals(sp.GetRequiredService<RunTokens>()));
 builder.Services.AddSingleton<McpProbe>(); // 곁칸 연결 탭 "확인"
 builder.Services.AddHttpContextAccessor();
 // 지휘자 브라우저: 방마다 화면 없는 Chrome(없으면 Edge) · 별도 프로필 — 같은 앱 MCP
 builder.Services.AddSingleton(sp => new AgentBrowser(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder,
     blockedPorts: () => TerminalMcp.BlockedPorts(sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>(), sp.GetRequiredService<IOptions<ChatOptions>>().Value)));
-builder.Services.AddMcpServer().WithHttpTransport(o => o.Stateless = true).WithTools<TerminalTools>().WithTools<BrowserTools>().WithTools<RoomTools>().WithTools<MemoryTools>()
-    .WithTools<AgyTools>();
+builder.Services.AddMcpServer().WithHttpTransport(o => o.Stateless = true).WithTools(AppTools.Types);
 // agy 헤드리스 실행(agy_run · 카나리): 데이터 폴더 agy.json · 중계 폴더
 builder.Services.AddSingleton(sp =>
 {

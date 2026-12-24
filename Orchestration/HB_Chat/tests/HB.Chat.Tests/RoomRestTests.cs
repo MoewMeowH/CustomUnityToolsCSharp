@@ -153,8 +153,8 @@ public sealed class RoomRestTests : IDisposable
         Assert.Equal("", s.Feed(han[..4]));             // "2m" + '초'의 앞 두 바이트
         Assert.Equal("초록\n", s.Feed(han[4..]));
         Assert.Equal("끝", s.Feed(utf8.GetBytes("끝")) + s.Finish());
-        Assert.Equal(2, ShellCommands.ShellStream.IncompleteUtf8Tail(han[..4]));
-        Assert.Equal(0, ShellCommands.ShellStream.IncompleteUtf8Tail(han));
+        Assert.Equal(2, ConsoleDecoder.IncompleteUtf8Tail(han[..4]));
+        Assert.Equal(0, ConsoleDecoder.IncompleteUtf8Tail(han));
     }
 
     [Fact]
@@ -198,7 +198,8 @@ public sealed class RoomRestTests : IDisposable
     {
         var room = CommandRoom();
         var ch = _hub.Subscribe(room.Id);
-        _hub.Send(room.Id, "bg 6000 b1"); // 부하에서도 "say hi"가 작업 끝보다 먼저 가게 넉넉히
+        var gate = Path.Combine(_dir, "b1-end"); // "say hi"의 답을 본 뒤에 만든다 — 작업이 먼저 끝나지 않게
+        _hub.Send(room.Id, $"bgfile {gate} b1");
         Assert.True((await UntilAll(ch, Idle, Tasks(1))).Single(e => e.Kind == "end").Ok);
         Assert.False(_hub.IsBusy(room.Id)); // 쉬는 중에는 말을 막지 않는다
 
@@ -208,6 +209,7 @@ public sealed class RoomRestTests : IDisposable
         Assert.True(reply.Single(e => e.Kind == "end").Ok);
         Assert.Equal(1, _launched);
 
+        File.WriteAllText(gate, "");
         var auto = await UntilAll(ch, Idle, Tasks(0));
         Assert.Null(auto.Single(e => e.Kind == "start").Prompt);
         Assert.True(auto.Single(e => e.Kind == "end").Ok);
@@ -336,9 +338,11 @@ public sealed class RoomRestTests : IDisposable
     {
         var room = CommandRoom();
         var ch = _hub.Subscribe(room.Id);
-        _hub.Send(room.Id, "bg 2000 b2");
+        var gate = Path.Combine(_dir, "b2-end"); // 설정을 바꾼 뒤에 작업이 끝나게
+        _hub.Send(room.Id, $"bgfile {gate} b2");
         await UntilAll(ch, Idle, Tasks(1));
         _store.Update(room.Id, r => r with { AskRunMode = !r.AskRunMode });
+        File.WriteAllText(gate, "");
         var after = await UntilAll(ch, Tasks(0));
         for (var i = 0; i < 40 && _hub.IsResting(room.Id); i++) await Task.Delay(50);
         Assert.False(_hub.IsResting(room.Id));

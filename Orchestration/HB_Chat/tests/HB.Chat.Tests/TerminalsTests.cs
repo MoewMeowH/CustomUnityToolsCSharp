@@ -99,16 +99,203 @@ public sealed class TerminalsTests : IDisposable
         Assert.Equal("한\r\n", text);
     }
 
+    /// <summary>터미널 탭과 '!' 명령이 같은 바이트를 같은 글로 — 두 곳을 한 자료로 본다. 조각마다 (스트림, 바이트).</summary>
+    private static void SameText(string expected, params (int Stream, byte[] Chunk)[] chunks)
+    {
+        var term = new TerminalSession("r1", TerminalKind.Agent, "mix", "x");
+        var shown = string.Concat(chunks.Select(c => Encoding.UTF8.GetString(term.Normalize(c.Stream, c.Chunk))));
+        Assert.Equal(expected, shown.Replace("\r\n", "\n"));
+        var streams = new[] { new ShellCommands.ShellStream(), new ShellCommands.ShellStream() };
+        var bang = string.Concat(chunks.Select(c => streams[c.Stream].Feed(c.Chunk))) + streams[0].Finish() + streams[1].Finish();
+        Assert.Equal(expected, bang);
+    }
+
+    private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
+    private static byte[] Cp949(string s) => Terminals.AnsiEncoding.GetBytes(s);
+
+    [Fact]
+    public void Decoder_MixedEncodings_EachLineOnItsOwn()
+    {
+        // cmd 자체의 글은 cp949, 그 안에서 띄운 git · dotnet · node는 UTF-8 — 앞 줄이 cp949였다고 뒤 줄까지 깨지지 않는다
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        SameText("한글 출력\n커밋 메시지\n다시 한글\n", (0, Cp949("한글 출력\r\n")), (0, Utf8("커밋 메시지\n")), (0, Cp949("다시 한글\r\n")));
+        SameText("한글 출력\n커밋 메시지\n다시 한글\n", (0, [.. Cp949("한글 출력\r\n"), .. Utf8("커밋 메시지\n"), .. Cp949("다시 한글\r\n")])); // 한 조각에
+        SameText("오류입니다\n커밋 메시지\n", (1, Cp949("오류입니다\n")), (0, Utf8("커밋 메시지\n"))); // 스트림은 따로
+    }
+
+    [Fact]
+    public void Decoder_MixedEncodings_AnyChunkBoundary()
+    {
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        byte[] all = [.. Cp949("한글 출력\r\n"), .. Utf8("커밋 😀 글\n"), .. Cp949("똠방 끝\r\n"), .. Utf8("완료\n")];
+        const string text = "한글 출력\n커밋 😀 글\n똠방 끝\n완료\n";
+        SameText(text, [.. all.Select(b => (0, new[] { b }))]); // 한 바이트씩
+        for (var cut = 1; cut < all.Length; cut++) SameText(text, (0, all[..cut]), (0, all[cut..]));
+    }
+
+    [Fact]
+    public void Decoder_ProgressBarWithoutNewline_ShownAtOnce_ThenUtf8()
+    {
+        // 줄바꿈 없이 \r로 고쳐 쓰는 진행 막대: 조각을 받은 대로 바로 보이고, \r 뒤는 새로 가린다
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        var s = new TerminalSession("r1", TerminalKind.Agent, "bar", "x");
+        Assert.Equal("받는 중 10%", Encoding.UTF8.GetString(s.Normalize(0, Cp949("받는 중 10%"))));
+        Assert.Equal("\r받는 중 20%", Encoding.UTF8.GetString(s.Normalize(0, Cp949("\r받는 중 20%"))));
+        Assert.Equal("\r완료", Encoding.UTF8.GetString(s.Normalize(0, Utf8("\r완료"))));
+    }
+
+    [Fact]
+    public void Decoder_LastCharHeldAsUtf8_NotLost()
+    {
+        // 3바이트 UTF-8 글자의 앞부분처럼 보이는 cp949 글자(E8 B0)로 줄바꿈 없이 끝나도 버리지 않는다
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        var last = Terminals.AnsiEncoding.GetString([0xE8, 0xB0]);
+        var s = new ShellCommands.ShellStream();
+        Assert.Equal("ok " + last, s.Feed([.. Utf8("ok "), 0xE8, 0xB0]) + s.Finish());
+    }
+
+    [Fact]
+    public async Task Agent_EndsWithHeldBytes_NotLost()
+    {
+        // 위와 같은 바이트로 줄바꿈 없이 끝난 지휘자 터미널
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        File.WriteAllBytes(Path.Combine(_dir, "tail.txt"), [.. Utf8("ok "), 0xE8, 0xB0]);
+        var s = await Ended(Agent("r1", "tail", "type tail.txt"));
+        Assert.Equal("ok " + Terminals.AnsiEncoding.GetString([0xE8, 0xB0]), Terminals.ReadText(s, 5));
+    }
+
+    [Fact]
+    public void Decoder_HalfAnsiCharBeforeNewline_KeepsNewline()
+    {
+        // 반쪽 cp949 글자(B0) 바로 뒤의 줄바꿈이 그 글자의 둘째 바이트로 먹히면 안 된다
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        byte[] bytes = [0xB0, 0xA1, 0xB0, 0x0A, 0x41];
+        var whole = new ShellCommands.ShellStream();
+        var lines = (whole.Feed(bytes) + whole.Finish()).Split('\n');
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith("가", lines[0]);
+        Assert.Equal("A", lines[1]);
+        var split = new ShellCommands.ShellStream();
+        Assert.Equal(lines, (string.Concat(bytes.Select(b => split.Feed([b]))) + split.Finish()).Split('\n'));
+    }
+
+    [Fact]
+    public void Decoder_ShortAnsiLineThatIsAlsoUtf8_OnlyThatLine()
+    {
+        // cp949 바이트가 우연히 바른 UTF-8이면 가릴 길이 없다 — 그 줄만 다르게 보이고 다음 줄은 제대로
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 949) return;
+        byte[] both = [0xC3, 0xAB];
+        SameText("\u00EB\n한글\n", (0, [.. both, 0x0A]), (0, Cp949("한글\n")));
+    }
+
+    [Fact]
+    public async Task Shell_Names_ReuseSmallestFreeNumber()
+    {
+        // 1 · 2를 열고 1을 닫은 뒤 새로 열면 — 예전에는 개수로 세어 "2"가 겹쳐 열리지 않았다
+        var one = Shell("r1");
+        var two = Shell("r1");
+        Assert.Equal(["명령 프롬프트 1", "명령 프롬프트 2"], new[] { one.Name, two.Name });
+        Assert.Null(_terminals.Stop("r1", one.Id, "사용자"));
+        await Ended(one);
+        _terminals.Remove("r1", one.Id);
+        Assert.Equal("명령 프롬프트 1", Shell("r1").Name);
+        Assert.Equal("명령 프롬프트 3", Shell("r1").Name);
+    }
+
+    [Fact]
+    public async Task Shell_EndedButNotClosed_KeepsItsTabAndName()
+    {
+        // 끝난 셸의 탭은 닫을 때까지 출력을 볼 수 있어야 한다 — 새 셸이 그 이름을 쓰면 목록에서 밀려났다
+        var one = Shell("r1");
+        Assert.Null(_terminals.Stop("r1", one.Id, "사용자"));
+        await Ended(one);
+        Assert.Equal("명령 프롬프트 2", Shell("r1").Name);
+        Assert.NotNull(_terminals.Get("r1", one.Id));
+    }
+
+    [Fact]
+    public async Task Shell_OpenedTogether_GetDifferentNames()
+    {
+        var opened = await Task.WhenAll(Enumerable.Range(0, Terminals.MaxPerRoom).Select(_ => Task.Run(() =>
+            (Error: _terminals.OpenShell("r1", "cmd", _dir, out var s), Session: s))));
+        Assert.All(opened, o => Assert.Null(o.Error));
+        Assert.Equal(Terminals.MaxPerRoom, opened.Select(o => o.Session!.Name).Distinct().Count());
+    }
+
     [Fact]
     public async Task Agent_OrphanedGrandchild_EndsWithTerminal()
     {
-        // 중간 부모가 먼저 끝난 손자는 Kill(entireProcessTree)가 찾지 못한다 (셸 → 중간 cmd(바로 끝남) → 손자) — 남으면 3초 뒤 late.txt를 쓴다
+        // 중간 부모가 먼저 끝난 손자는 Kill(entireProcessTree)가 찾지 못한다 (셸 → 중간 cmd(바로 끝남) → 손자) — 남으면 3초쯤 뒤 late.txt를 쓴다.
+        // && 로 잇는다: 끝내는 순간 ping이 먼저 죽으면 부모 cmd가 다음 명령으로 넘어가는데, &면 그때도 파일을 써서 살아남은 것처럼 보였다
         var late = Path.Combine(_dir, "late.txt");
-        var s = await Ended(Agent("r1", "orphan", $"start \"\" /b cmd /d /c start \"\" /b cmd /d /c \"waitfor /t 3 hbchatnever >nul 2>&1 & echo late>{late}\""));
+        var s = await Ended(Agent("r1", "orphan", $"start \"\" /b cmd /d /c start \"\" /b cmd /d /c \"ping -n 4 127.0.0.1 >nul && echo late>{late}\""));
         await Task.Delay(TimeSpan.FromSeconds(5));
         Assert.False(File.Exists(late), "손자 프로세스가 터미널이 끝난 뒤에도 살아 있었다");
         Assert.NotNull(s.EndedAt);
     }
+
+    /// <summary>끝까지 돌려 (stdout, stderr, 종료 코드)를 준다.</summary>
+    private async Task<(string Out, string Err, int Code)> Run(string command, IReadOnlyDictionary<string, string>? env = null)
+    {
+        using var p = PipedProcess.Start(command, _dir, env);
+        var bytes = new[] { new MemoryStream(), new MemoryStream() };
+        var pump = p.PumpAsync((stream, chunk) => bytes[stream].Write(chunk));
+        var code = await p.WaitForExitAsync().WaitAsync(Wait);
+        await pump.WaitAsync(Wait); // 자식이 끝나면 파이프도 끝난다 (쓰는 쪽을 앱이 들고 있지 않다)
+        return (Terminals.AnsiEncoding.GetString(bytes[0].ToArray()), Terminals.AnsiEncoding.GetString(bytes[1].ToArray()), code);
+    }
+
+    [Fact]
+    public async Task Piped_OutputErrorExitCode_WorkingDirectory()
+    {
+        var r = await Run("echo out& echo err>&2& cd& exit /b 7");
+        Assert.Equal("out\r\n" + _dir + "\r\n", r.Out);
+        Assert.Equal("err\r\n", r.Err);
+        Assert.Equal(7, r.Code);
+        Assert.Equal(-1073741510, (await Run("exit /b -1073741510")).Code); // 음수 (0xC000013A)
+        if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage == 949) Assert.Equal("한글 \"따옴표 글\" ^&\r\n", (await Run("echo 한글 \"따옴표 글\" ^^^&")).Out);
+    }
+
+    [Fact]
+    public async Task Piped_LongOutput_AllArrives()
+    {
+        // 파이프 버퍼(4KB) · 읽기 조각(16KB)보다 훨씬 큰 출력
+        var line = new string('x', 990);
+        File.WriteAllLines(Path.Combine(_dir, "long.txt"), Enumerable.Range(0, 3000).Select(i => $"{i:0000} {line}"));
+        var r = await Run("type long.txt");
+        Assert.Equal(3000 * 997, r.Out.Length);
+        Assert.StartsWith("0000 ", r.Out);
+        Assert.EndsWith("2999 " + line + "\r\n", r.Out);
+    }
+
+    [Fact]
+    public async Task Piped_InputIsClosed_NotWaiting()
+    {
+        // 입력을 읽는 명령은 바로 EOF를 받는다 — 기다리지 않는다
+        var r = await Run("sort& echo done");
+        Assert.Equal("done\r\n", r.Out);
+    }
+
+    [Fact]
+    public async Task Piped_Environment_ExtraAndPython()
+    {
+        var r = await Run("echo %HBCHAT_X%/%PYTHONUNBUFFERED%/%PYTHONIOENCODING%/%SystemRoot%",
+            new Dictionary<string, string> { ["HBCHAT_X"] = "값=1", ["PYTHONIOENCODING"] = "cp949" });
+        Assert.Equal($"값=1/1/cp949/{Environment.GetEnvironmentVariable("SystemRoot")}\r\n", r.Out);
+    }
+
+    [Fact]
+    public async Task Piped_ManyTogether_OutputsStaySeparate()
+    {
+        // 동시에 띄워도 서로의 파이프를 잡고 있지 않다 — 먼저 끝난 것의 읽기가 뒤의 것을 기다리지 않는다
+        using var slow = PipedProcess.Start("ping -n 60 127.0.0.1 >nul", _dir);
+        var runs = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Task.Run(() => Run($"echo {i}"))));
+        Assert.Equal(Enumerable.Range(0, 12).Select(i => $"{i}\r\n"), runs.Select(r => r.Out));
+    }
+
+    [Fact]
+    public void Piped_BadFolder_Win32Exception() =>
+        Assert.Throws<System.ComponentModel.Win32Exception>(() => PipedProcess.Start("echo x", Path.Combine(_dir, "none")));
 
     [Fact]
     public async Task Piped_KillAndDisposeTogether_NoThrow_DisposeTwice()
@@ -182,23 +369,33 @@ public sealed class TerminalsTests : IDisposable
     [Fact]
     public void Tokens_AndApprovalTickets()
     {
-        var token = _terminals.Issue("r1");
-        Assert.Equal("r1", _terminals.RoomFor(token));
-        Assert.Null(_terminals.RoomFor(token[..^1] + (token[^1] == '0' ? '1' : '0')));
-        Assert.Null(_terminals.RoomFor(null));
-        Assert.Null(_terminals.RoomFor("short"));
+        var token = _terminals.Tokens.Issue("r1");
+        Assert.Equal("r1", _terminals.Tokens.RoomFor(token));
+        Assert.Null(_terminals.Tokens.RoomFor(token[..^1] + (token[^1] == '0' ? '1' : '0')));
+        Assert.Null(_terminals.Tokens.RoomFor(null));
+        Assert.Null(_terminals.Tokens.RoomFor("short"));
 
-        _terminals.Approve("r1", "web", "npm run dev");
-        Assert.False(_terminals.TakeApproval("r2", "web", "npm run dev"));
-        Assert.False(_terminals.TakeApproval("r1", "web", "npm run dev --x"));
-        Assert.True(_terminals.TakeApproval("r1", "web", "npm run dev"));
-        Assert.False(_terminals.TakeApproval("r1", "web", "npm run dev"));
+        _terminals.Tokens.Approve("r1", "web", "npm run dev");
+        Assert.False(_terminals.Tokens.TakeApproval("r2", "web", "npm run dev"));
+        Assert.False(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev --x"));
+        Assert.True(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev"));
+        Assert.False(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev"));
 
         // 실행이 끝나 토큰을 거두면 쓰지 않은 표도 버린다 (/self-review 57b59ef134 C10)
-        _terminals.Approve("r1", "web", "npm run dev");
-        _terminals.Revoke(token);
-        Assert.Null(_terminals.RoomFor(token));
-        Assert.False(_terminals.TakeApproval("r1", "web", "npm run dev"));
+        _terminals.Tokens.Approve("r1", "web", "npm run dev");
+        _terminals.Tokens.Revoke(token);
+        Assert.Null(_terminals.Tokens.RoomFor(token));
+        Assert.False(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev"));
+
+        // 허용하고 5분이 지나도 버린다
+        var now = DateTimeOffset.Now;
+        _terminals.Tokens.Clock = () => now;
+        _terminals.Tokens.Approve("r1", "web", "npm run dev");
+        _terminals.Tokens.Approve("r1", "web2", "npm run dev");
+        now += TimeSpan.FromMinutes(5);
+        Assert.True(_terminals.Tokens.TakeApproval("r1", "web", "npm run dev"));
+        now += TimeSpan.FromSeconds(1);
+        Assert.False(_terminals.Tokens.TakeApproval("r1", "web2", "npm run dev"));
     }
 
     [Fact]
@@ -238,13 +435,13 @@ public sealed class TerminalsTests : IDisposable
         var tools = new TerminalTools(_terminals, store, options, new HttpContextAccessor { HttpContext = ctx });
 
         Assert.StartsWith("[거절]", tools.List()); // 토큰 없음
-        Assert.False(TerminalMcp.TokenOk(_terminals, ctx.Request));
-        var token = _terminals.Issue(room.Id);
+        Assert.False(TerminalMcp.TokenOk(_terminals.Tokens, ctx.Request));
+        var token = _terminals.Tokens.Issue(room.Id);
         ctx.Request.Headers[TerminalMcp.TokenHeader] = token;
-        Assert.True(TerminalMcp.TokenOk(_terminals, ctx.Request));
+        Assert.True(TerminalMcp.TokenOk(_terminals.Tokens, ctx.Request));
 
         Assert.StartsWith("[거절]", tools.Start("web", "ping -n 60 127.0.0.1")); // 카드 표 없음
-        _terminals.Approve(room.Id, "web", "ping -n 60 127.0.0.1");
+        _terminals.Tokens.Approve(room.Id, "web", "ping -n 60 127.0.0.1");
         Assert.StartsWith("시작함", tools.Start("web", "ping -n 60 127.0.0.1"));
         Assert.StartsWith("[거절]", tools.Start("web", "ping -n 60 127.0.0.1")); // 표는 한 번
         Shell(room.Id);

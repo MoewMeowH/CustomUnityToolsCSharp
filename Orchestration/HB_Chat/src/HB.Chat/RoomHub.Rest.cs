@@ -28,7 +28,7 @@ public sealed partial class RoomHub
         public void Release()
         {
             if (Interlocked.Exchange(ref _released, 1) == 1) return;
-            if (TerminalToken is not null) terminals?.Revoke(TerminalToken);
+            if (TerminalToken is not null) terminals?.Tokens.Revoke(TerminalToken);
             if (TerminalConfig is not null) TerminalMcp.Delete(TerminalConfig);
             if (RoomConfig is not null) McpConfigFile.DeleteRoom(RoomConfig);
         }

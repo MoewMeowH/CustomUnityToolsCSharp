@@ -9,7 +9,7 @@ namespace HB.Chat;
 /// agy_run이 요청 글 · 파일 사본을 두고 앱이 agy -p를 띄워 답을 돌려준다 (Antigravity 약관 6절 2026-12-01 개정 — headless · 다른 하네스의 도구로 허용). 실패는 '['로 시작하는 한 줄.
 /// </summary>
 [McpServerToolType]
-public sealed class AgyTools(AgyRelay agy, Terminals terminals, RoomStore store, RoomHub hub, IOptions<ChatOptions> options, IHttpContextAccessor http)
+public sealed class AgyTools(AgyRelay agy, RunTokens tokens, RoomStore store, RoomHub hub, IOptions<ChatOptions> options, IHttpContextAccessor http)
 {
     /// <summary>agy_run 도구 이름 — 켰을 때는 승인 카드로 묻고(사용자 결정 "카드로 묻기"), 끄면 목록에서 뺀다.</summary>
     public const string RunTool = "mcp__" + TerminalMcp.Server + "__agy_run";
@@ -39,7 +39,7 @@ public sealed class AgyTools(AgyRelay agy, Terminals terminals, RoomStore store,
     private const string NotHere = "[거절] 명령 · 앱 방 실행에서만 쓸 수 있습니다.";
 
     private Room? CurrentRoom =>
-        terminals.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is { } id
+        tokens.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is { } id
         && store.Get(id) is { Level: PermissionLevel.Command or PermissionLevel.App } room
             ? room : null;
 

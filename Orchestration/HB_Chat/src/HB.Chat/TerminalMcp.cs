@@ -23,12 +23,7 @@ public static class TerminalMcp
     /// <summary>지휘자 브라우저 열기 — 호스트가 사이트를 보고 정한다(로컬 · 허용한 사이트는 바로, 그 밖은 카드).</summary>
     public const string BrowserOpenTool = "mcp__" + Server + "__browser_open";
     /// <summary>묻지 않는 도구 (--allowedTools). 터미널 시작 · 브라우저 열기만 호스트가 본다.</summary>
-    public static readonly IReadOnlyList<string> QuietTools =
-    [
-        "mcp__" + Server + "__terminal_list", "mcp__" + Server + "__terminal_read", "mcp__" + Server + "__terminal_stop",
-        "mcp__" + Server + "__browser_click", "mcp__" + Server + "__browser_type", "mcp__" + Server + "__browser_key",
-        "mcp__" + Server + "__browser_scroll", "mcp__" + Server + "__browser_screenshot", "mcp__" + Server + "__browser_read",
-    ];
+    public static readonly IReadOnlyList<string> QuietTools = AppTools.Quiet(commands: true);
 
     /// <summary>terminal_start 입력 (name · command 문자열). 모양이 아니면 null.</summary>
     public static (string Name, string Command)? ParseStart(string inputJson)
@@ -121,7 +116,7 @@ public static class TerminalMcp
     }
 
     /// <summary>MCP 요청의 토큰이 지금 실행 중인 방 토큰인지.</summary>
-    public static bool TokenOk(Terminals terminals, HttpRequest request) => terminals.RoomFor(request.Headers[TokenHeader]) is not null;
+    public static bool TokenOk(RunTokens tokens, HttpRequest request) => tokens.RoomFor(request.Headers[TokenHeader]) is not null;
 
     /// <summary>
     /// MCP 경로는 토큰이 맞을 때만 — 실행 중인 그 방 토큰이 아니면 401. 같은 출처 검사(<see cref="SameOriginGuard"/>)는 이 경로에서
@@ -130,7 +125,7 @@ public static class TerminalMcp
     public static IApplicationBuilder UseTerminalMcpToken(this IApplicationBuilder app) =>
         app.Use(async (ctx, next) =>
         {
-            if (ctx.Request.Path.StartsWithSegments(Path) && !TokenOk(ctx.RequestServices.GetRequiredService<Terminals>(), ctx.Request))
+            if (ctx.Request.Path.StartsWithSegments(Path) && !TokenOk(ctx.RequestServices.GetRequiredService<RunTokens>(), ctx.Request))
             {
                 ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -147,7 +142,7 @@ public static class TerminalMcp
 public sealed class TerminalTools(Terminals terminals, RoomStore store, IOptions<ChatOptions> options, IHttpContextAccessor http)
 {
     private Room? CurrentRoom =>
-        terminals.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is { } id && store.Get(id) is { Level: PermissionLevel.Command or PermissionLevel.App } room
+        terminals.Tokens.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is { } id && store.Get(id) is { Level: PermissionLevel.Command or PermissionLevel.App } room
             ? room : null;
 
     [McpServerTool(Name = "terminal_start")]
@@ -158,7 +153,7 @@ public sealed class TerminalTools(Terminals terminals, RoomStore store, IOptions
         [Description("한 줄 명령 (cmd 문법, 여러 명령은 &&). 예: npm run dev")] string command)
     {
         if (CurrentRoom is not { } room) return "[거절] 명령 방 실행에서만 쓸 수 있습니다.";
-        if (!terminals.TakeApproval(room.Id, name, command)) return "[거절] 승인 카드에서 허용되지 않은 시작입니다.";
+        if (!terminals.Tokens.TakeApproval(room.Id, name, command)) return "[거절] 승인 카드에서 허용되지 않은 시작입니다.";
         if (RoomPaths.WhyNotRunnable(options.Value, room, out var workspace) is { } blocked) return "[거절] " + blocked;
         return terminals.Start(room.Id, name, command, workspace, out var s) is { } why
             ? "[실패] " + why
