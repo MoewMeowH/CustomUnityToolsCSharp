@@ -41,6 +41,7 @@ public static class CodexLimits
         };
         foreach (var a in Args) psi.ArgumentList.Add(a);
         psi.Environment["CODEX_MANAGED_BY_NPM"] = "1"; // CodexConductor와 같게 — 업데이트 안내 판단용
+        ChildEnvironment.Clean(psi.Environment);
         if (!string.IsNullOrWhiteSpace(codexHome)) psi.Environment["CODEX_HOME"] = codexHome;
 
         using var proc = new Process { StartInfo = psi };

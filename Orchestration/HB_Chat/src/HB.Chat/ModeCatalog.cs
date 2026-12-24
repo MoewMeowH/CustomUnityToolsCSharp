@@ -6,11 +6,18 @@ namespace HB.Chat;
 /// <summary>외부 에이전트 하나 (MCP appsettings.json Orchestration:Agents, 켜진 것만). Reasoning은 설정의 추론 강도 — 없으면 null(공급자 기본).</summary>
 public sealed record ModeAgent(string Name, string Provider, string Model, string? Reasoning);
 
-/// <summary>모드의 단계 하나 (역할 @ 에이전트, 실패 때 대신 부를 에이전트).</summary>
-public sealed record ModeStep(string Role, string Agent, string? Fallback);
+/// <summary>모드의 단계 하나 (역할 @ 에이전트). Second면 둘째 검토자 — run_mode second=true일 때만 돈다.</summary>
+public sealed record ModeStep(string Role, string Agent, bool Second = false);
+
+/// <summary>run_mode kind로 고를 수 있는 종류. 고르면 모든 단계가 Role로 돈다.</summary>
+public sealed record ModeKind(string Name, string Role);
 
 /// <summary>modes.json의 모드 하나. Flow는 Sequential · Concurrent · Debate 글자 그대로. Work면 작업 모드(work_main) — 늘 작업 카드.</summary>
-public sealed record ModeInfo(string Name, string Description, string Flow, IReadOnlyList<ModeStep> Steps, bool OwnReview, bool Work = false);
+public sealed record ModeInfo(string Name, string Description, string Flow, IReadOnlyList<ModeStep> Steps, bool OwnReview, bool Work = false)
+{
+    /// <summary>고를 수 있는 종류. 비었으면 kind를 받지 않는 모드.</summary>
+    public IReadOnlyList<ModeKind> Kinds { get; init; } = [];
+}
 
 /// <summary>모드 · 에이전트 목록 한 시점. 읽지 못했으면 목록이 비고 Error에 이유.</summary>
 public sealed record ModeList(IReadOnlyList<ModeInfo> Modes, IReadOnlyList<ModeAgent> Agents, string? Error)
@@ -132,10 +139,15 @@ public static class ModeCatalog
             if (m.Value.TryGetProperty("Steps", out var ss) && ss.ValueKind == JsonValueKind.Array)
                 foreach (var s in ss.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object))
                     if (Str(s, "Agent") is { Length: > 0 } agent)
-                        steps.Add(new ModeStep(Str(s, "Role") ?? "", agent, Str(s, "FallbackAgent") is { Length: > 0 } f ? f : null));
+                        steps.Add(new ModeStep(Str(s, "Role") ?? "", agent, s.TryGetProperty("Second", out var second) && second.ValueKind == JsonValueKind.True));
             var own = m.Value.TryGetProperty("RequireOwnReview", out var r) && r.ValueKind == JsonValueKind.True;
             var work = m.Value.TryGetProperty("Work", out var w) && w.ValueKind == JsonValueKind.True;
-            list.Add(new ModeInfo(m.Name, Str(m.Value, "Description") ?? "", Str(m.Value, "Flow") ?? "Sequential", steps, own, work));
+            list.Add(new ModeInfo(m.Name, Str(m.Value, "Description") ?? "", Str(m.Value, "Flow") ?? "Sequential", steps, own, work)
+            {
+                Kinds = m.Value.TryGetProperty("Kinds", out var kinds) && kinds.ValueKind == JsonValueKind.Object
+                    ? [.. kinds.EnumerateObject().Where(k => k.Value.ValueKind == JsonValueKind.String).Select(k => new ModeKind(k.Name, k.Value.GetString()!))]
+                    : [],
+            });
         }
         return list;
     }

@@ -55,6 +55,9 @@ public sealed class RoomHubTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>가짜 CLI는 interrupt에 답하지 않는다 — 기본 15초를 다 기다리면 바쁜 컴퓨터에서 시험 한도를 넘는다.</summary>
+    private static ClaudeSession.SessionTimings QuickControl => ClaudeSession.DefaultTimings with { ControlTimeout = TimeSpan.FromSeconds(2) };
+
     private Room NewRoom() => _store.Create("ws", PermissionLevel.Read, "opus", null);
 
     private static async Task<List<string>> Collect(Channel<string> ch, int count)
@@ -67,6 +70,34 @@ public sealed class RoomHubTests : IDisposable
             if (seen.Count >= count) break;
         }
         return seen;
+    }
+
+    /// <summary>방 상태 한 자리: 지금 하는 일과 마지막 턴의 끝(중지 · 실패 · 성공). 다음 턴이 도는 동안에는 앞 턴의 끝이 남아 있다.</summary>
+    [Fact]
+    public async Task StateOf_FollowsTurn_AndKeepsLastEnd()
+    {
+        var room = NewRoom();
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Equal(new RoomState(RoomNow.Idle, null), _hub.StateOf(room.Id));
+        var before = DateTimeOffset.Now;
+        _hub.Send(room.Id, "sleep now");
+        await Until(ch, e => e.Kind == "start");
+        Assert.Equal(new RoomState(RoomNow.Answering, null), _hub.StateOf(room.Id));
+        _hub.Stop(room.Id);
+        await Until(ch, e => e.Kind == "idle");
+        var stopped = _hub.StateOf(room.Id);
+        Assert.Equal((RoomNow.Idle, TurnOutcome.Stopped), (stopped.Now, stopped.LastEnd!.Outcome));
+        Assert.InRange(stopped.LastEnd.At, before, DateTimeOffset.Now);
+
+        _hub.Send(room.Id, "fail now");
+        await Until(ch, e => e.Kind == "start");
+        Assert.Equal(TurnOutcome.Stopped, _hub.StateOf(room.Id).LastEnd!.Outcome);
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(TurnOutcome.Failed, _hub.StateOf(room.Id).LastEnd!.Outcome);
+
+        _hub.Send(room.Id, "hello");
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(TurnOutcome.Ok, _hub.StateOf(room.Id).LastEnd!.Outcome);
     }
 
     [Fact]
@@ -235,6 +266,7 @@ public sealed class RoomHubTests : IDisposable
     [Fact]
     public async Task Interrupt_StopsCurrent_RunsFirst_KeepsQueue()
     {
+        _hub.SessionTimings = QuickControl;
         var room = NewRoom();
         var ch = _hub.Subscribe(room.Id);
         Assert.Null(_hub.Send(room.Id, "sleep please"));
@@ -256,6 +288,7 @@ public sealed class RoomHubTests : IDisposable
     [Fact]
     public async Task SendNow_MovesThatMessageFirst_AndCutsCurrentTurn()
     {
+        _hub.SessionTimings = QuickControl;
         // 기다리는 말의 "지금" (3차 b): 그 말이 먼저, 다른 기다리는 말은 남아 뒤에 돈다
         var room = NewRoom();
         var ch = _hub.Subscribe(room.Id);
@@ -336,6 +369,7 @@ public sealed class RoomHubTests : IDisposable
     [Fact]
     public async Task Interrupt_EndTextSaysInterrupted()
     {
+        _hub.SessionTimings = QuickControl;
         var room = NewRoom();
         var ch = _hub.Subscribe(room.Id);
         Assert.Null(_hub.Send(room.Id, "sleep please"));
@@ -646,6 +680,30 @@ public sealed class RoomHubTests : IDisposable
 
     // ---- 방별 연결 ----
 
+    /// <summary>한 턴에 경고가 둘이면 둘 다 보인다 — 도는 중에 방을 새로 연 화면에도. 다음 턴에는 지난 경고가 남지 않는다.</summary>
+    [Fact]
+    public async Task TwoNoticesInOneTurn_BothShown()
+    {
+        var room = _store.Create("ws", PermissionLevel.Read, "opus", null);
+        var transcript = Path.Combine(_dir, "projects", "F--ws", room.SessionId + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+        File.WriteAllText(transcript, "{\"type\":\"user\"}\n");
+        _store.Update(room.Id, r => r with { KnownSize = 1, McpExtra = ["gone"] });
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "sleep now");
+        var last = (await Until(ch, e => e.Kind == "delta")).Last(e => e.Kind == "notice").Text!;
+        Assert.Contains("이 앱 밖에서", last);
+        Assert.Contains("gone", last);
+        var opened = _hub.Subscribe(room.Id);
+        Assert.Equal(last, (await Until(opened, e => e.Kind == "notice")).Last().Text);
+        _hub.Stop(room.Id);
+        await Until(ch, e => e.Kind == "idle");
+
+        _store.Update(room.Id, r => r with { KnownSize = new FileInfo(transcript).Length });
+        _hub.Send(room.Id, "hello");
+        Assert.DoesNotContain("이 앱 밖에서", (await Until(ch, e => e.Kind == "idle")).Last(e => e.Kind == "notice").Text);
+    }
+
     [Fact]
     public async Task RoomExtraServer_WritesRoomConfig_AllowsIt_AndDeletesAfterRun()
     {
@@ -815,7 +873,7 @@ public sealed class RoomHubTests : IDisposable
         _options.UnityProjects["M"] = project;
         _options.AppUnityProjects = new WorkspaceStore(Path.Combine(_dir, "data", "unity-projects.json"), _options.UnityProjects, [], usedBy: r => r.UnityProject);
         var room = _store.Create("ws", PermissionLevel.Command, "opus", null);
-        var setup = new RoomHub.RunSetup(Terminal: false, Unity: "M", Extras: [], McpOn: false, AskWrites: false, Workspace: "ws", AppAskWrites: true);
+        var setup = new RoomHub.RunSetup(Terminal: false, Unity: "M", Extras: [], McpOn: false, AskWrites: false);
 
         Assert.Null(_options.AppUnityProjects.SetMeasure("M", true));
         Assert.Contains("실측 전용이다", _hub.RulesFor(room, setup));
@@ -845,7 +903,7 @@ public sealed class RoomHubTests : IDisposable
         _options.AppUnityProjects = new WorkspaceStore(Path.Combine(_dir, "data", "unity-projects.json"), _options.UnityProjects, [], usedBy: r => r.UnityProject);
         foreach (var name in new[] { "A", "B", "C" }) Assert.Null(_options.AppUnityProjects.SetMeasure(name, true));
         var app = _store.Create("ws", PermissionLevel.App, "opus", null);
-        var setup = new RoomHub.RunSetup(Terminal: false, Unity: null, Extras: [], McpOn: false, AskWrites: true, Workspace: "ws", AppAskWrites: true);
+        var setup = new RoomHub.RunSetup(Terminal: false, Unity: null, Extras: [], McpOn: false, AskWrites: true);
 
         var rules = _hub.RulesFor(app, setup);
         Assert.Contains($"'A' {good} (6000.3.23f1)", rules);
@@ -930,8 +988,8 @@ public sealed class RoomHubTests : IDisposable
         Assert.False(end.Ok);
         Assert.Contains("말이 너무 깁니다", end.Text);
         Assert.Empty(_specs); // claude를 띄우지 않았다
-        Assert.True(System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(new string('가', 30_000))) < ClaudeRunner.MaxStdinLineBytes); // 한글 그대로 — 약 90KB
-        Assert.Contains("가", ClaudeRunner.UserLine("가"));
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(new string('가', 30_000), "u")) < ClaudeRunner.MaxStdinLineBytes); // 한글 그대로 — 약 90KB
+        Assert.Contains("가", ClaudeRunner.UserLine("가", "u"));
     }
 
     [Fact]

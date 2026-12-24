@@ -276,7 +276,7 @@ public sealed partial class RoomHub
         {
             if (tool != ClaudeArgs.RunModeTool) return true;
             var modes = ModeCatalog.Read(host.Workspace, options.Value.McpServer);
-            if (modes.Find(ModeNameOf(input)) is not { Work: false })
+            if (modes.Find(ToolGate.ModeNameOf(input)) is not { Work: false })
                 return Deny("작업 모드 · 모르는 모드", "Codex 방은 작업 모드를 쓰지 않습니다 (모드를 못 찾았거나 작업 모드) — 거절");
             if (room.Level != PermissionLevel.App) return true;
             // 앱 단계: 외부로 보내기 전 허용/거절 카드 (사용자 결정) — 승인 답은 입력을 바꿀 수 없어 모델 선택 카드 대신 그대로 보이기만 한다

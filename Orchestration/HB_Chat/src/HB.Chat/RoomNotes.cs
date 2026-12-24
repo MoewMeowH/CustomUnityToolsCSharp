@@ -136,7 +136,7 @@ public sealed class RoomNotes(Func<string> dataFolder)
             if (Str(e, "room") is not { Length: > 0 } room || Str(e, "tool") is not { Length: > 0 } tool) return null;
             if (!e.TryGetProperty("at", out var atEl) || atEl.ValueKind != JsonValueKind.String || !atEl.TryGetDateTimeOffset(out var at)) return null;
             if (tool == ClaudeArgs.AskTool) return null; // 질문 카드 답은 '나' 말풍선으로 이미 있다
-            if (tool == RoomHub.ShellTool) return null;  // '!' 명령은 결과 말(세션 기록)로 보인다 — 승인 기록에는 감사용으로만
+            if (tool == ShellCommands.ShellTool) return null;  // '!' 명령은 결과 말(세션 기록)로 보인다 — 승인 기록에는 감사용으로만
             var decision = Str(e, "decision") ?? "";
             if (decision == RoomHub.AppCallLabel) return null; // 앱 단계 호출은 approvals.jsonl에만 — 도구 칩이 이미 있다
             var summary = FirstLine(Str(e, "summary") ?? "", 120);
@@ -150,7 +150,7 @@ public sealed class RoomNotes(Func<string> dataFolder)
                 _ => summary.Length > 0 ? $"승인 {decision} — {tool}: {summary}" : $"승인 {decision} — {tool}",
             };
             // "항상 허용"은 없앤 단추의 옛 기록. 고쳐 허용한 카드(모델 선택 · 새 방)는 "허용 (…)"로 남는다
-            var denied = tool is not (BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool) && decision is not ("허용" or "항상 허용" or RoomHub.TurnAllowLabel)
+            var denied = tool is not (BackgroundTool or TerminalTool or AgyTool or RepeatFailureTool) && decision is not ("허용" or "항상 허용" or RoomCards.TurnAllowLabel)
                 && !decision.StartsWith("허용 (", StringComparison.Ordinal);
             return (room, new RoomNote(at, text, denied));
         }

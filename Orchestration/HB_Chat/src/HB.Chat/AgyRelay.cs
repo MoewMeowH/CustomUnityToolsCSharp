@@ -109,7 +109,10 @@ public sealed class AgyRelay(Func<ChatOptions> options, Func<string>? settingsPa
     }
 
     /// <summary>켜져 있고 학습 끄기를 확인했는지 (방 규칙 · 도구를 보일지). 판 · 설정 검사는 도구가 부를 때 본다.</summary>
-    public bool Enabled => Read(out var e) is { Enabled: true, TelemetryOffAt: not null } && e is null;
+    public bool Enabled => ReadEnabled(out var e) && e is null;
+
+    /// <param name="error">agy.json을 읽지 못한 까닭 — 이때 돌려준 값은 뜻이 없다.</param>
+    public bool ReadEnabled(out string? error) => Read(out error) is { Enabled: true, TelemetryOffAt: not null };
 
     private string? Update(Func<State, State> change)
     {

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using HB.Orchestration.Shared;
 
 namespace HB.Chat;
 
@@ -47,7 +48,7 @@ public static partial class CodexMcp
         (string Name, JsonObject Entry)? orchestration, IReadOnlyList<(string Name, JsonObject Entry)> roomServers,
         Func<string, string?>? inherited = null)
     {
-        inherited ??= Environment.GetEnvironmentVariable;
+        inherited ??= ChildEnvironment.Inherited; // 자식에 없는 키를 있는 것처럼 풀지 않게
         var servers = new JsonObject();
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         // 서버마다 자식이 받아야 할 값 (물려받은 값 그대로 넘기는 이름 포함) — 앞 서버가 같은 이름을 바꾸면 물려받기만 하는 서버도 바뀐 값을 받는다
@@ -91,11 +92,16 @@ public static partial class CodexMcp
             foreach (var (k, v) in need) required[k] = v;
             foreach (var (k, v) in serverEnv) env[k] = v;
             foreach (var n in names) envNames.Add(n);
+            if (ChildEnvironment.UnfilledIn(entry.ToJsonString()) is { Count: > 0 } keys) warnings.Add($"{name}: {UnfilledKeys(keys)}");
             servers[name] = Common(def, hidden);
             if (orchestration is { } o && name == o.Name) orchestrationName = name;
         }
         return new ServerSet(servers, env, envNames, orchestrationName, new Dictionary<string, string>(StringComparer.Ordinal), warnings);
     }
+
+    /// <summary>API 키를 부르지만 받지 못하는 서버의 알림 문구 (Claude 방도 같이 쓴다).</summary>
+    internal static string UnfilledKeys(IReadOnlyList<string> names) =>
+        $"API 키는 지휘자에 넘기지 않아 {string.Join(", ", names)} 값을 받지 못합니다 — 그 서버의 인증이 안 될 수 있습니다.";
 
     /// <summary>mcp__서버__도구 → 도구.</summary>
     private static string BareTool(string tool) => tool[(tool.IndexOf("__", 5, StringComparison.Ordinal) + 2)..];
@@ -137,7 +143,7 @@ public static partial class CodexMcp
         var names = new List<string>();
         foreach (var (key, raw) in entry["env"] as JsonObject ?? [])
         {
-            if (key.StartsWith(RoomHub.AgyVariablePrefix, StringComparison.OrdinalIgnoreCase) || key.StartsWith(RoomHub.WorkVariablePrefix, StringComparison.OrdinalIgnoreCase)) continue;
+            if (key.StartsWith(ChatContract.AgyPrefix, StringComparison.OrdinalIgnoreCase) || key.StartsWith(ChatContract.WorkPrefix, StringComparison.OrdinalIgnoreCase)) continue;
             var value = Expand((string?)raw ?? "", inherited);
             var had = inherited(key);
             if (had == value || had is null && value.Length == 0)

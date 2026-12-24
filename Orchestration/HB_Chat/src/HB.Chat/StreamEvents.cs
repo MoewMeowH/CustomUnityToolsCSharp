@@ -47,12 +47,6 @@ public sealed record TaskEvent(string Phase, string TaskId, string? Agent, strin
     public const string BashKind = "local_bash";
 }
 
-/// <summary>
-/// 메인 답(result)이 끝났는데 백그라운드 작업(서브에이전트 · 백그라운드 명령)이 남아 기다리는 중 — ClaudeRunner가 내는 이벤트(CLI 줄이 아님).
-/// Count가 0이면 기다림이 끝났다. Until은 그때까지 안 끝나면 정리하는 시각.
-/// </summary>
-public sealed record BackgroundWaitEvent(int Count, DateTimeOffset? Until) : StreamEvent;
-
 /// <summary>흘림 글 조각 (stream_event content_block_delta / text_delta).</summary>
 public sealed record DeltaEvent(string Text) : StreamEvent;
 
@@ -284,7 +278,7 @@ public static class StreamParser
                 _ => new OtherEvent(subtype is null ? type : $"{type}/{subtype}"),
             };
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) // 뒤엣것: 칸의 종류가 예상과 다름
         {
             return new OtherEvent("invalid");
         }
@@ -361,7 +355,7 @@ public static class StreamParser
             return subTools.Count > 0 || subTexts.Count > 0 || subSaid.Count > 0
                 ? new SubagentToolsEvent(subTools)
                 {
-                    ParentId = Cap(parent.GetString(), 200),
+                    ParentId = Cap(Text(parent), 200),
                     Texts = [.. subTexts.Select(t => Cap(t, SubagentChars)!)],
                     Narrations = [.. subSaid.Select(t => Cap(t, SubagentChars)!)],
                     Handback = Cap(handback, SubagentChars),
@@ -437,7 +431,7 @@ public static class StreamParser
     private static StreamEvent ParseToolImages(JsonElement e)
     {
         // 서브에이전트인지는 글 칸이 있는지로 (빈 id여도 서브에이전트 줄 — 메인 그림 · 결과로 다루지 않는다)
-        var sub = e.TryGetProperty("parent_tool_use_id", out var parent) && parent.ValueKind == JsonValueKind.String ? Cap(parent.GetString(), 200) ?? "" : null;
+        var sub = e.TryGetProperty("parent_tool_use_id", out var parent) && parent.ValueKind == JsonValueKind.String ? Cap(Text(parent), 200) ?? "" : null;
         if (!e.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
             || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) return new OtherEvent(sub is null ? "user" : "user/subagent");
         var results = new List<ToolResult>();
@@ -480,7 +474,7 @@ public static class StreamParser
         string? text = null;
         if (error && block.TryGetProperty("content", out var c))
         {
-            if (c.ValueKind == JsonValueKind.String) text = c.GetString();
+            if (c.ValueKind == JsonValueKind.String) text = Text(c);
             else if (c.ValueKind == JsonValueKind.Array)
                 text = string.Join("\n", c.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object && Str(p, "type") == "text").Select(p => Str(p, "text")).OfType<string>());
         }
@@ -497,7 +491,7 @@ public static class StreamParser
     private static string? FirstResultText(JsonElement block)
     {
         if (!block.TryGetProperty("content", out var c)) return null;
-        if (c.ValueKind == JsonValueKind.String) return c.GetString();
+        if (c.ValueKind == JsonValueKind.String) return Text(c);
         if (c.ValueKind != JsonValueKind.Array) return null;
         foreach (var part in c.EnumerateArray())
             if (part.ValueKind == JsonValueKind.Object && Str(part, "type") == "text") return Str(part, "text");
@@ -536,7 +530,7 @@ public static class StreamParser
     /// <summary>글자 배열 (글자가 아닌 칸은 건너뜀). 없으면 빈 목록.</summary>
     private static IReadOnlyList<string> Strs(JsonElement e, string name) =>
         e.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
-            ? [.. list.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)]
+            ? [.. list.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(Text).OfType<string>()]
             : [];
 
     private static IReadOnlyList<(string, string)> Plugins(JsonElement e)
@@ -548,8 +542,16 @@ public static class StreamParser
             .ToList();
     }
 
+    /// <summary>글 칸. 객체가 아니거나 글로 읽을 수 없으면 null.</summary>
     private static string? Str(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? Text(v) : null;
+
+    /// <summary>글 값. 글로 읽을 수 없으면(짝 없는 서로게이트 — GetString이 던진다) null — 그 줄(특히 result)을 통째로 잃지 않게.</summary>
+    private static string? Text(JsonElement v)
+    {
+        try { return v.GetString(); }
+        catch (InvalidOperationException) { return null; }
+    }
 
     private static int? Int(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;

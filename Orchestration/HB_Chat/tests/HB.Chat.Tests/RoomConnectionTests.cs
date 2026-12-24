@@ -87,7 +87,7 @@ public sealed class RoomConnectionTests : IDisposable
     [InlineData("Bash", null)]
     [InlineData("mcp__", null)]
     [InlineData("mcp____eval", null)]
-    public void McpServerOf_ReadsServerName(string tool, string? server) => Assert.Equal(server, RoomHub.McpServerOf(tool));
+    public void McpServerOf_ReadsServerName(string tool, string? server) => Assert.Equal(server, ToolGate.McpServerOf(tool));
 
     [Fact]
     public void ServerName_RejectsPathAndDots()
@@ -251,6 +251,26 @@ public sealed class RoomConnectionTests : IDisposable
             Environment.SetEnvironmentVariable(name, null);
         }
         Assert.Equal("plain $HOME", McpProbe.Expand("plain $HOME"));
+    }
+
+    /// <summary>연결 확인도 방처럼 API 키를 받지 않는다 (확인만 되고 방에서는 안 되는 서버가 없게).</summary>
+    [Fact]
+    public async Task Probe_DoesNotPassApiKeys()
+    {
+        const string key = "HBCHAT_PROBE_API_KEY";
+        var file = Path.Combine(_dir, "probe-env.txt");
+        Environment.SetEnvironmentVariable(key, "secret");
+        try
+        {
+            Assert.Equal("a-def", McpProbe.Expand($"a-${{{key}:-def}}"));
+            var entry = new JsonObject { ["command"] = "cmd.exe", ["args"] = new JsonArray("/d", "/c", $"set HBCHAT_PROBE>{file}&set HBCHAT_KEEP>>{file}"), ["env"] = new JsonObject { ["HBCHAT_KEEP"] = "k" } };
+            await new McpProbe().ProbeAsync(Room, "x", entry, Ws, CancellationToken.None);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, null);
+        }
+        Assert.Equal("HBCHAT_KEEP=k", File.ReadAllText(file).Trim());
     }
 
     [Fact]

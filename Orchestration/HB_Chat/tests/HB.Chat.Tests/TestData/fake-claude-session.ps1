@@ -14,8 +14,15 @@
 #   server <id>           start a background task that never ends
 #   fg <ms>               a turn that takes <ms> (foreground command)
 #   ask                   a permission request inside the turn; answer 'allow' -> result 'allowed', else 'denied'
-#   bgask <ms> <id>       background task that asks for permission after <ms> (while idle), then ends
+#   bgask <file> <id>     background task that asks for permission once <file> exists (the test makes it while idle), then ends
 #   die                   exit 3 in the middle of the turn
+#   leave <text>          answer <text>, leaving an orphan program that holds our stdout and stderr for about 20 seconds
+#   leavedie              leave the orphan, write to stderr, then exit 3 in the middle of the turn
+#   leavejson             leave an orphan that keeps writing JSON lines to our stdout, then exit 3 in the middle of the turn
+#   leavefg <ms>          leave the orphan, then a turn that takes <ms>
+#   child                 start a program that does not hold our output (ends by itself in about 20 seconds) and answer its process id
+#   sayquit <text>        answer <text> and exit at once
+#   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
 # Controls: interrupt (ends the running turn with error_during_execution, tasks live on), stop_task, set_model, apply_flag_settings.
 # ASCII only - Windows PowerShell reads this file as ANSI.
@@ -30,7 +37,7 @@ function Now { [long]([DateTime]::UtcNow.Ticks / 10000) }
 
 $cost = 0.0
 $model = 'claude-sonnet-5-5'
-$tasks = [ordered]@{}        # id -> @{ End = tick or -1 (never); Ask = tick or $null; Asked = bool }
+$tasks = [ordered]@{}        # id -> @{ End = tick or -1 (never); Ask = file or $null; Asked = bool }
 $queue = New-Object System.Collections.ArrayList   # queued user messages (objects with uuid, text)
 $turn = $null                # running turn: @{ End = tick; Text = answer; Folded = list }
 $asks = @{}                  # request id -> $true while waiting for a control_response
@@ -49,6 +56,10 @@ function Result([string]$text) {
     $script:cost += 0.01
     Emit ('{"type":"result","subtype":"success","is_error":false,"result":' + (J $text) + ',"total_cost_usd":' + $script:cost.ToString([Globalization.CultureInfo]::InvariantCulture) + ',"permission_denials":[]}')
 }
+
+# cmd starts ping and exits at once: killing our process tree cannot reach ping any more
+function LeaveOrphan { Start-Process -NoNewWindow -Wait:$false cmd -ArgumentList '/c', 'start /b ping -n 20 127.0.0.1'; Start-Sleep -Milliseconds 700 }
+function LeaveJsonOrphan { Start-Process -NoNewWindow -Wait:$false cmd -ArgumentList '/c', 'start /b cmd /c "for /l %i in (1,1,25) do @(echo {}& ping -n 2 127.0.0.1 >nul)"'; Start-Sleep -Milliseconds 700 }
 
 function Init { Emit ('{"type":"system","subtype":"init","session_id":"' + $Sid + '","claude_code_version":"0.0.0-fake","model":"' + $script:model + '","mcp_servers":[]}') }
 
@@ -91,7 +102,7 @@ function StartUserTurn {
             $script:turn.Text = 'server ' + $words[1]
         }
         'bgask' {
-            $tasks[$words[2]] = @{ End = -1; Ask = (Now) + [int]$words[1]; Asked = $false }
+            $tasks[$words[2]] = @{ End = -1; Ask = $words[1]; Asked = $false }
             TaskList
             $script:turn.Text = 'agent ' + $words[2]
         }
@@ -103,6 +114,18 @@ function StartUserTurn {
             $script:turn.Wait = 'req_t'
         }
         'nointerrupt' { $script:refuseInterrupt = $true; $script:turn.Text = 'refusing interrupts' }
+        'leave' { LeaveOrphan; $script:turn.Text = ($body.Trim().Substring(5)).Trim() }
+        'leavedie' { LeaveOrphan; [Console]::Error.WriteLine('fake died'); exit 3 }
+        'leavejson' { LeaveJsonOrphan; exit 3 }
+        'child' { $script:turn.Text = [string](Start-Process ping.exe -ArgumentList '-n','20','127.0.0.1' -WindowStyle Hidden -PassThru).Id }
+        'sayquit' { Result ($body.Trim().Substring(7)).Trim(); exit 0 }
+        'leavefg' { LeaveOrphan; $script:turn.End = (Now) + [int]$words[1]; $script:turn.Text = 'fg done' }
+        'odd' {
+            Emit '{"type":"stream_event","event":{"type":"content_block_delta","delta":"x"}}'
+            Emit '{"type":"stream_event","event":{"type":"content_block_start","content_block":[1]}}'
+            Emit '{"type":"assistant","message":{"model":"\ud800","content":[{"type":"text","text":"\ud800"}]}}'
+            $script:turn.Text = ($body.Trim().Substring(3)).Trim()
+        }
         'die' { [Console]::Error.WriteLine('fake died'); exit 3 }
         default { $script:turn.Text = 'echo ' + $body }
     }
@@ -174,7 +197,7 @@ while ($true) {
     # background tasks: permission asks and ends
     foreach ($k in @($tasks.Keys)) {
         $t = $tasks[$k]
-        if ($null -ne $t.Ask -and -not $t.Asked -and $now -ge $t.Ask) {
+        if ($null -ne $t.Ask -and -not $t.Asked -and (Test-Path -LiteralPath $t.Ask)) {
             $t.Asked = $true
             $asks[('req_' + $k)] = $true
             Emit ('{"type":"control_request","request_id":' + (J ('req_' + $k)) + ',"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo ' + $k + '"},"agent_id":"a1","tool_use_id":"toolu_' + $k + '"}}')
