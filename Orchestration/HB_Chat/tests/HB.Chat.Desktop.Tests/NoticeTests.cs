@@ -20,8 +20,8 @@ public sealed class NoticeTests
         Assert.Equal("", rooms[1].Title);
         Assert.Null(RoomStates.Parse("{\"rooms\":[]}"));
         Assert.Null(RoomStates.Parse("oops"));
-        Assert.True(RoomStates.AnyRunning("[{\"id\":\"a\",\"activity\":\"Busy\"}]"));
-        Assert.False(RoomStates.AnyRunning("not json"));
+        Assert.Equal(0, rooms[0].Background); // 칸이 없는 옛 서버
+        Assert.Equal(2, RoomStates.Parse("[{\"id\":\"a\",\"activity\":\"Idle\",\"background\":2}]")![0].Background);
     }
 
     [Fact]

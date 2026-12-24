@@ -25,7 +25,7 @@ public enum ServerState
 /// 서버 하나: 이미 떠 있으면 붙기만, 없으면 빌드된 exe를 창 없이 띄워 앱 Job에 넣는다.
 /// 확인: 채팅은 `GET /api/rooms`가 JSON 배열, 대시보드는 `GET /`의 제목이 HB Orchestration (서버 쪽에 새 끝점을 두지 않음).
 /// 띄운 서버는 답할 때까지(또는 끝날 때까지) 기다린다 — 늦게 떠도 탭이 오류에 멈추지 않게.
-/// 출력은 로그 파일에 (켤 때마다 새로).
+/// 출력은 로그 파일에 (켤 때마다 새로, 이전 것은 <see cref="ServerLogs"/>가 3개까지 남긴다). 같은 객체로 다시 켤 수 있다.
 /// </summary>
 public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, string contentRoot, IReadOnlyList<string> extraArgs, string logPath,
     Func<int, bool>? isListening = null)
@@ -44,6 +44,33 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
 
     /// <summary>이 앱이 띄운 서버인지 (끝낼 때 같이 끝남).</summary>
     public bool Owned { get; private set; }
+
+    private Process? _process;
+    private StreamWriter? _log;
+
+    /// <summary>이 앱이 띄운 서버가 아직 살아 있는지.</summary>
+    public bool OwnedAlive => Owned && _process is { HasExited: false };
+
+    /// <summary>이 앱이 띄운 서버가 끝나면 종료 코드로 끝나는 작업. 붙기만 했으면 null.</summary>
+    public Task<int>? Exited { get; private set; }
+
+    /// <summary>그 포트를 듣는 것이 있는지.</summary>
+    public bool Listening => _isListening(baseUrl.Port);
+
+    public string LogPath => logPath;
+
+    internal int? ProcessId => _process?.Id;
+
+    /// <summary>띄웠던 서버를 놓는다 (끝난 뒤 다시 켜기 전 · 다른 서버에 붙을 때). 마지막 출력까지 적히게 로그는 여기서 닫는다.</summary>
+    public void Release()
+    {
+        Owned = false;
+        Exited = null;
+        _process?.Dispose();
+        _process = null;
+        if (_log is { } log) lock (log) log.Dispose();
+        _log = null;
+    }
 
     /// <summary>이 시간이 지나도 답이 없으면 "아직 켜는 중"을 알린다 (기다리기는 계속).</summary>
     public static readonly TimeSpan SlowAfter = TimeSpan.FromSeconds(40);
@@ -98,6 +125,7 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
     /// <summary>서버를 쓸 수 있게 한다. 성공이면 null, 아니면 화면에 보일 이유. 느릴 때 progress로 알린다.</summary>
     public async Task<string?> EnsureAsync(DesktopJob job, HttpClient http, IProgress<string>? progress, CancellationToken ct)
     {
+        Release();
         var state = await ProbeAsync(http, ct);
         for (var i = 0; state == ServerState.Busy && i < BusyRetries; i++)
         {
@@ -115,7 +143,7 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
             return $"{Name} 서버 파일이 없습니다: {exePath} — HB_Chat_Desktop.bat으로 빌드하거나 desktop.json에 경로를 적으세요.";
 
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
-        var log = new StreamWriter(logPath, append: false, new UTF8Encoding(false)) { AutoFlush = true };
+        var log = ServerLogs.Open(logPath);
         // 창 없는 자식도 숨은 콘솔(OEM 코드 페이지)로 쓴다 — 그 코드 페이지로 읽어야 한국어 로그가 깨지지 않는다
         var console = ConsoleEncoding();
         var psi = new ProcessStartInfo(exePath)
@@ -152,6 +180,17 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Write(log, e.Data); };
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+        // WaitForExitAsync는 출력을 물려받은 손자 프로세스까지 기다릴 수 있어 Exited 이벤트로 본다 (이미 끝났어도 온다)
+        var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.Exited += (_, _) =>
+        {
+            var code = process.ExitCode;
+            Write(log, $"[desktop] 서버 끝남 (종료 코드 {code})");
+            exited.TrySetResult(code);
+        };
+        process.EnableRaisingEvents = true;
+        _process = process;
+        _log = log;
 
         var slowAt = DateTime.UtcNow + SlowAfter;
         var warned = false;
@@ -159,16 +198,26 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
         {
             if (process.HasExited)
             {
-                var code = process.ExitCode;
-                process.Dispose();
-                await log.DisposeAsync();
+                var code = await exited.Task;
+                Release();
                 return $"{Name} 서버가 켜지다 끝났습니다 (종료 코드 {code}) — 로그: {logPath}";
             }
             if (await ProbeAsync(http, ct) == ServerState.Ours)
             {
                 // 그 사이 다른 우리 서버가 답했을 수 있다 — 띄운 것이 살아 있을 때만 소유
                 await Task.Delay(300, ct);
-                Owned = !process.HasExited;
+                if (process.HasExited)
+                {
+                    await exited.Task; // 종료 코드를 읽은 뒤에 놓는다
+                    if (await ProbeAsync(http, ct) == ServerState.Ours)
+                    {
+                        Release(); // 붙기만
+                        return null;
+                    }
+                }
+                // 답한 직후 끝났어도 띄운 것으로 한다 — Exited로 지켜보는 쪽이 바로 안다
+                Owned = true;
+                Exited = exited.Task;
                 return null;
             }
             if (!warned && DateTime.UtcNow > slowAt)
@@ -203,6 +252,46 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
         lock (log)
         {
             try { log.WriteLine(line); } catch (ObjectDisposedException) { } catch (IOException) { }
+        }
+    }
+}
+
+/// <summary>서버 로그 파일: 켤 때마다 새로 쓰고 이전 것을 `이름.1.log`(가장 최근) ~ `.3.log`로 남긴다.</summary>
+public static class ServerLogs
+{
+    public const int Keep = 3;
+
+    public static string Old(string path, int n) => Path.ChangeExtension(path, $".{n}{Path.GetExtension(path)}");
+
+    /// <summary>이전 로그를 하나씩 민다. 하나라도 못 옮기면 거기서 멈춘다 — 그 앞의 것을 덮어 잃지 않게.</summary>
+    public static bool Roll(string path)
+    {
+        try
+        {
+            for (var n = Keep; n >= 1; n--)
+            {
+                var from = n == 1 ? path : Old(path, n - 1);
+                if (File.Exists(from)) File.Move(from, Old(path, n), overwrite: true);
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>밀고 새로 연다. 못 밀었으면 이어 쓰고, 열지도 못하면(다른 프로그램이 잡고 있음) 기록 없이 — 로그 때문에 서버를 못 켜지 않게.</summary>
+    public static StreamWriter Open(string path)
+    {
+        Roll(path);
+        try
+        {
+            return new StreamWriter(path, append: true, new UTF8Encoding(false)) { AutoFlush = true };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new StreamWriter(Stream.Null);
         }
     }
 }

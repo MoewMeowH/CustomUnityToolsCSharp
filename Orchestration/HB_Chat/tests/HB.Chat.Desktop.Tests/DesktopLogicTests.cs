@@ -87,12 +87,78 @@ public sealed class DesktopLogicTests : IDisposable
     }
 
     [Fact]
-    public void AnyRunning_ReadsActivity()
+    public void Running_CountsTurnsAndBackground()
     {
-        Assert.False(RoomStates.AnyRunning("[{\"activity\":\"Idle\"},{\"activity\":\"Idle\"}]"));
-        Assert.True(RoomStates.AnyRunning("[{\"activity\":\"Idle\"},{\"activity\":\"Approval\"}]"));
-        Assert.True(RoomStates.AnyRunning("[{\"activity\":\"Busy\"}]"));
-        Assert.False(RoomStates.AnyRunning("not json")); // 읽지 못하면 끄기를 막지 않음
+        Assert.Equal(new RunningWork(0, 0), RoomStates.Running("[{\"activity\":\"Idle\"},{\"activity\":\"Idle\"}]")); // 칸이 없는 옛 서버는 0
+        Assert.Equal(new RunningWork(2, 0), RoomStates.Running("[{\"activity\":\"Idle\"},{\"activity\":\"Approval\"},{\"activity\":\"Busy\"}]"));
+        Assert.Equal(new RunningWork(0, 3), RoomStates.Running("[{\"activity\":\"Idle\",\"background\":2},{\"activity\":\"Idle\",\"background\":1}]"));
+        Assert.Null(RoomStates.Running("not json"));
+        Assert.Null(RoomStates.Running("{}"));
+    }
+
+    [Fact]
+    public void ExitQuestion_NoneSomeUnknown()
+    {
+        Assert.Null(RunningWork.ExitQuestion(new RunningWork(0, 0)));
+        Assert.Equal("도는 턴 2개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(2, 0)));
+        Assert.Equal("백그라운드 작업 1개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(0, 1)));
+        Assert.Equal("도는 턴 1개 · 백그라운드 작업 3개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(1, 3)));
+        Assert.StartsWith("도는 턴이 있는지 확인하지 못했습니다", RunningWork.ExitQuestion(null));
+    }
+
+    [Fact]
+    public void Rebuild_PassesArgsAndPortsToBatch()
+    {
+        var dir = Directory.CreateTempSubdirectory("hb re&build ").FullName;
+        try
+        {
+            var batch = Path.Combine(dir, RebuildCommand.BatchName);
+            Assert.Null(RebuildCommand.Batch(null));
+            Assert.Null(RebuildCommand.Batch(new RepoLayout(dir, "", "", "")));
+            File.WriteAllText(batch, "@>\"%~dp0out.txt\" echo %CHAT_PORT% %DASH_PORT% %*\r\n");
+            Assert.Equal(batch, RebuildCommand.Batch(new RepoLayout(dir, "", "", "")));
+
+            var data = Path.Combine(dir, "데이터 a&b");
+            string[] args = ["--rebuild", "--data=" + Path.GetRelativePath(Environment.CurrentDirectory, data), "--chat-url=http://localhost:5299"];
+            var info = RebuildCommand.Create(batch, args, new DesktopSettings { DataFolder = data, ChatUrl = "http://localhost:5299", DashboardUrl = "http://localhost:5289" });
+            info.CreateNoWindow = true;
+            using (var process = System.Diagnostics.Process.Start(info)!) Assert.True(process.WaitForExit(10_000));
+            // 한글은 콘솔 코드 페이지로 적힌다 — 인자 모양만 본다
+            var line = File.ReadAllText(Path.Combine(dir, "out.txt")).Trim();
+            Assert.StartsWith("5299 5289 --rebuild \"--data=" + dir, line);
+            Assert.EndsWith("a&b\" \"--chat-url=http://localhost:5299\"", line);
+
+            // 끝이 \ 인 폴더 (드라이브 루트)도 닫는 따옴표를 먹지 않는다
+            Assert.Contains("\"--data=D:\\\\\"", RebuildCommand.Create(batch, [@"--data=D:\"], new DesktopSettings { DataFolder = @"D:\" }).Arguments);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void ServerLogs_KeepThreeOld_AndNeverBlockStarting()
+    {
+        var path = Path.Combine(_dir, "desktop-chat-server.log");
+        for (var i = 1; i <= 5; i++)
+        {
+            using var log = ServerLogs.Open(path);
+            log.Write(i);
+        }
+        Assert.Equal(["5", "4", "3", "2"], new[] { path, ServerLogs.Old(path, 1), ServerLogs.Old(path, 2), ServerLogs.Old(path, 3) }.Select(File.ReadAllText));
+        Assert.Equal("desktop-chat-server.1.log", Path.GetFileName(ServerLogs.Old(path, 1)));
+        Assert.Equal(4, Directory.GetFiles(_dir, "*.log").Length);
+
+        // .2를 다른 프로그램이 잡고 있으면 밀지 않고 이어 쓴다 — 앞의 것을 잃지 않는다
+        using (new FileStream(ServerLogs.Old(path, 2), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            using var log = ServerLogs.Open(path);
+            log.Write("+");
+        }
+        Assert.Equal(("5+", "4"), (File.ReadAllText(path), File.ReadAllText(ServerLogs.Old(path, 1))));
+
+        // 지금 로그를 잡고 있어도 던지지 않는다
+        using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var none = ServerLogs.Open(path);
+        none.Write("버려짐");
     }
 
     [Fact]

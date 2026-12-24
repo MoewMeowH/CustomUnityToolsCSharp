@@ -29,6 +29,9 @@ public sealed class PetForm : Form
     private Point _down, _grab;
     private bool _pressed, _dragging;
 
+    /// <summary>마우스로 누르고 있다 (끌기 포함).</summary>
+    public bool Held => _pressed;
+
     /// <summary>클릭 (끌기가 아닌 왼쪽 단추 누르고 떼기).</summary>
     public event Action? Clicked;
 
@@ -188,6 +191,7 @@ public sealed class PetForm : Form
         if (Size == size) return;
         Size = size;
         Render();
+        Relocated?.Invoke(); // 말풍선이 떠 있으면 새 크기에 맞춰 자리를 잡는다
     }
 
     private PetAction Current => _once ?? _walkFacing ?? _steady;
