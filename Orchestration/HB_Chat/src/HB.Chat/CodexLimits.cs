@@ -17,10 +17,10 @@ public static class CodexLimits
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// app-server 인자. plugins를 끄지 않으면 시작할 때 플러그인 마켓 확인으로 <c>git ls-remote</c>를 띄운다 (0.165.0 실측) —
+    /// app-server 인자 — 턴 실행과 같은 기능을 끈다. plugins를 끄지 않으면 시작할 때 플러그인 마켓 확인으로 <c>git ls-remote</c>를 띄운다 (0.165.0 실측) —
     /// 한도 조회에는 필요 없다. 사용자 config의 MCP 서버는 스레드를 만들 때만 띄워 여기서는 돌지 않는다 (실측).
     /// </summary>
-    public static readonly IReadOnlyList<string> Args = ["app-server", "--disable", "plugins", "--disable", "remote_plugin"];
+    public static readonly IReadOnlyList<string> Args = CodexConductor.Args([]);
 
     /// <summary>한 번 조회. 실행 파일이 없거나 · 시간 초과 · 오류 응답 · 모양이 다르면 null (예외를 내지 않는다).</summary>
     public static async Task<LimitSnapshot?> ReadAsync(string? exe, string? codexHome, CancellationToken ct)

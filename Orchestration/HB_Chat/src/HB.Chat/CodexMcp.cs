@@ -150,7 +150,7 @@ public static partial class CodexMcp
         return (stdio, env, null);
     }
 
-    /// <summary><c>${이름}</c> · <c>${이름:-기본}</c>을 물려받은 환경 값으로.</summary>
+    /// <summary><c>${이름}</c> · <c>${이름:-기본}</c>을 물려받은 환경 값으로 (연결 탭 확인 <see cref="McpProbe"/>도 같이 쓴다).</summary>
     internal static string Expand(string value, Func<string, string?> inherited) =>
         Placeholder().Replace(value, m => inherited(m.Groups[1].Value) is { Length: > 0 } v ? v : m.Groups[2].Success ? m.Groups[2].Value : "");
 
