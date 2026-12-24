@@ -17,7 +17,7 @@ export function TrustLine({ room }: { room: string }) {
   };
   return (
     <div className="trust-line warn-line" role="status">
-      <span>이 턴은 명령을 묻지 않습니다</span>
+      <span>이번 턴은 명령을 묻지 않고 바로 실행해요</span>
       <button type="button" className="btn" disabled={busy} onClick={() => void off()}>끄기</button>
       {error && <span className="error-line" role="alert">{error}</span>}
     </div>

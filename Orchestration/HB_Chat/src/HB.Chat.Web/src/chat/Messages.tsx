@@ -56,7 +56,7 @@ export const Relay = ({ name, cls = "", at, line, children }: { name: string; cl
   <div className={`relay ${cls}`} role="note" aria-label={name} tabIndex={0} data-line={line ?? undefined}>{at && <span className="when">{fullTime(at)}</span>}{children}</div>
 );
 
-export const NarrationNote = () => <span className="detail" title="서버가 요약한 중간 글 — 지휘자가 쓴 원문이 아닙니다">요약</span>;
+export const NarrationNote = () => <span className="detail" title="중간 글을 요약한 것이라 지휘자 원문이 아니에요">요약</span>;
 
 /** 가운데 작은 줄. */
 function Line({ m, cls = "", children }: { m: MessageJson; cls?: string; children: ReactNode }) {
@@ -110,7 +110,7 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
         <Bubble cls={m.interim ? "subagent interim" : "subagent"} who={m.who!} at={m.at} line={m.line} raw={m.raw} note={
           <>
             <span className="detail">{m.detail}</span>
-            {m.interim && <span className="detail" title="서브에이전트가 자기 백그라운드 작업을 남기고 멈춰 낸 보고 — 그 작업이 끝나면 다시 보고할 수 있습니다">중간 보고</span>}
+            {m.interim && <span className="detail" title="백그라운드 작업이 남은 보고예요. 끝나면 또 올 수 있어요">중간 보고</span>}
           </>
         }>
           <Long m={m} label="답" />

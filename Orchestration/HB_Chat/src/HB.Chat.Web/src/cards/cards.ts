@@ -57,7 +57,7 @@ function finish(cards: Card[], id: string, label: string | null, answers?: Recor
 function doneLine(card: Card, label: string | null): Done {
   const a = card.approval;
   if (!a) return { text: `질문 ${label ?? "끝남"}`, ok: label === "답함" };
-  if (a.plan) return label === "허용" ? { text: "계획 승인 — 진행합니다", ok: true } : { text: `계획 ${label ?? "끝남"}`, ok: false };
+  if (a.plan) return label === "허용" ? { text: "계획 승인 — 진행해요", ok: true } : { text: `계획 ${label ?? "끝남"}`, ok: false };
   const ok = allowed.includes(label ?? "") || (!!(a.mode || a.roomOpen) && !!label?.startsWith("허용"));
   const what = a.mode ? `외부 에이전트 ${a.mode.mode}` : a.roomOpen ? "새 방 열기" : `${a.tool}: ${a.summary.slice(0, 120)}`;
   return { text: `승인 ${label ?? "끝남"} — ${what}`, ok };

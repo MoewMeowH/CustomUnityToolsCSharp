@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { ChatJson, QueuedMessage, StepItem } from "../api-types";
 import { errorText, post } from "../shared/api";
+import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
 import { useAction } from "../shared/useAction";
 import { useRoomJson } from "../shared/useRoomJson";
@@ -40,12 +41,12 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
   const canAttach = !!chat && chat.trashDays == null;
   const upload = async (files: File[]) => {
     setError(null);
-    if (!chat) { if (files.length) setError("방 정보를 아직 받지 못해 첨부할 수 없습니다 — 잠시 뒤 다시 넣으세요."); return; }
-    if (!canAttach) { if (files.length) setError("휴지통에 있는 방입니다 — 되살린 뒤 첨부하세요."); return; }
+    if (!chat) { if (files.length) setError("방 정보를 아직 받지 못해 첨부할 수 없어요. 잠시 뒤 다시 넣으세요."); return; }
+    if (!canAttach) { if (files.length) setError("휴지통에 있는 방이에요. 되살린 뒤 첨부하세요."); return; }
     for (const f of files) {
       const now = boxOf(room);
-      if (now.draft.attached.length + now.uploading >= chat.maxAttachments) { setError(`첨부는 한 말에 ${chat.maxAttachments}개까지입니다.`); return; }
-      if (f.size > chat.maxAttachmentBytes) { setError(`${f.name}: 파일 하나는 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB까지입니다.`); continue; }
+      if (now.draft.attached.length + now.uploading >= chat.maxAttachments) { setError(`첨부는 한 말에 ${chat.maxAttachments}개까지예요.`); return; }
+      if (f.size > chat.maxAttachmentBytes) { setError(`${f.name}: 파일 하나는 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB까지예요.`); continue; }
       countUpload(room, 1);
       try {
         const res = await post(room, "Attach", { file: f.name ? f : new File([f], "capture.png", { type: f.type }) });
@@ -69,14 +70,14 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
     const { draft: d, uploading: left } = boxOf(room);
     const text = d.text.trim();
     if (!text && d.attached.length === 0) { box.current?.focus(); return; }
-    if (left > 0) { setError("첨부를 올리는 중입니다 — 다 올라간 뒤 보내세요."); return; } // 지금 보내면 그 파일이 다음 말로 넘어간다
+    if (left > 0) { setError("첨부를 올리는 중이에요. 다 올라간 뒤 보내세요."); return; } // 지금 보내면 그 파일이 다음 말로 넘어간다
     setError(null);
     const bare = !d.quote && d.attached.length === 0;
     const bang = bare && !d.request ? /^!\s*(\S[\s\S]*)$/.exec(text)?.[1] : undefined;
-    if (bang && /[\r\n]/.test(bang)) { setError("'!' 명령은 한 줄만 됩니다."); return; }
+    if (bang && /[\r\n]/.test(bang)) { setError("'!' 명령은 한 줄만 돼요."); return; }
     // 앱이 처리하는 기본 명령 — CLI는 새 세션으로 넘어가거나 이 세션에서만 바꾼다
     const slash = d.request || bang ? null : /^\/(clear|reset|new|model|effort)(?=\s|$)([\s\S]*)$/.exec(text);
-    if (slash && !bare) { setError(`/${slash[1]}에는 인용 · 첨부를 붙일 수 없습니다 — 빼고 다시 보내세요.`); return; }
+    if (slash && !bare) { setError(`/${slash[1]}에는 인용 · 첨부를 붙일 수 없어요. 빼고 다시 보내세요.`); return; }
 
     // 응답을 기다리는 사이 이어 쓴 글이 앞 글에 붙거나 같은 말이 두 번 가지 않게 먼저 비우고, 실패하면 되돌린다
     change(() => ({ text: "", quote: null, attached: [], request: null }));
@@ -122,20 +123,20 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
   const { quote, attached, request } = draft;
   return (
     <div className="composer">
-      {peers.length > 0 && <div className="warn-line" role="status">⚠ 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중 — 커밋 전에 곁칸 '변경' 탭에서 인덱스를 보세요.</div>}
+      {peers.length > 0 && <div className="warn-line" role="status"><Icon name="alert" size={14} /> 같은 저장소에서 {peers.map((n) => `'${n}'`).join(", ")} 작업 중이에요. 커밋 전에 곁칸 '변경 내용'에서 인덱스를 보세요.</div>}
       {queue.length > 0 && <Queue room={room} items={queue} />}
       {picking && <ModePick room={room} current={request} onClose={() => { setPicking(false); box.current?.focus(); }} onPick={(r) => { change(() => ({ request: r })); setPicking(false); box.current?.focus(); }} />}
       {list.view}
       <form className="island" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void send(false); }}>
         <StepsTray steps={steps} />
         {quote && <Tag onRemove={() => change(() => ({ quote: null }))} label="인용 빼기">{quote.who}{quote.when && ` ${quote.when}`}: {quote.text.replace(/\s+/g, " ").slice(0, 120)}</Tag>}
-        {request && <Tag onRemove={() => change(() => ({ request: null }))} label="외부 요청 빼기">외부 요청: {request.label} — 이 말과 함께 보냅니다</Tag>}
+        {request && <Tag onRemove={() => change(() => ({ request: null }))} label="외부 요청 빼기">외부 요청: {request.label} — 이 말과 함께 보내요</Tag>}
         {(attached.length > 0 || uploading > 0) && (
           <div className="attach-chips">
             {attached.map((a) => (
               <span key={a.path} className="chip attach-chip">
                 {a.image && <img src={a.url} alt="" />}<span className="cut">{a.name}</span>
-                <button type="button" className="chip-x" title="첨부 빼기 (올린 파일은 방 첨부 폴더에 남음)" aria-label={`${a.name} 첨부 빼기`} onClick={() => change((d) => ({ attached: d.attached.filter((b) => b.path !== a.path) }))}>✕</button>
+                <button type="button" className="chip-x" title="이번 말에서 빼기 (첨부 탭에는 남아요)" aria-label={`${a.name} 첨부 빼기`} onClick={() => change((d) => ({ attached: d.attached.filter((b) => b.path !== a.path) }))}><Icon name="x" size={12} /></button>
               </span>
             ))}
             {uploading > 0 && <span className="muted">올리는 중 {uploading}개…</span>}
@@ -146,16 +147,16 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
         {(error ?? stop.error) && <div className="error-line" role="alert">{error ?? stop.error}</div>}
         <div className="island-bar">
           {(canAttach || chat?.canModeRequest) && (
-            <Menu label="+" title="첨부 · 외부 에이전트 요청" up>
-              {canAttach && <button type="button" title={`끌어 놓기 · 캡처 붙여 넣기도 됨, 하나 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB · 한 말에 ${chat.maxAttachments}개까지`} onClick={() => fileInput.current?.click()}>파일 첨부</button>}
-              {chat?.canModeRequest && <button type="button" title="모드 · 에이전트 · 추론 강도를 골라 지휘자에게 외부 에이전트 요청을 보냅니다" onClick={() => setPicking(true)}>외부 에이전트 요청</button>}
+            <Menu label={<Icon name="plus" />} title="첨부 · 외부 에이전트 요청" up>
+              {canAttach && <button type="button" title={`끌어 놓기 · 캡처 붙여 넣기도 돼요 (하나 ${Math.round(chat.maxAttachmentBytes / 1048576)}MB, ${chat.maxAttachments}개까지)`} onClick={() => fileInput.current?.click()}>파일 첨부</button>}
+              {chat?.canModeRequest && <button type="button" title="모드 · 에이전트 · 강도를 골라 외부에 요청하기" onClick={() => setPicking(true)}>외부 에이전트 요청</button>}
             </Menu>
           )}
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void upload([...(e.target.files ?? [])]); e.target.value = ""; }} />
           {chat && <Switches room={room} chat={chat} askRest={askRest} onPatch={onPatch} onSwitched={onSwitched} onError={setError} />}
           <span className="push island-acts">
             {busy && <button type="button" className="btn danger" disabled={stop.busy} onClick={() => void stop.run("Stop")}>중지</button>}
-            {busy && <button type="button" className="btn" title="지금 턴을 멈추고 이 말을 바로 보냅니다 (기다리는 말은 남음)" onClick={() => void send(true)}>끼어들기</button>}
+            {busy && <button type="button" className="btn" title="지금 턴을 멈추고 이 말을 바로 보내요 (기다리는 말은 남아요)" onClick={() => void send(true)}>끼어들기</button>}
             <button type="submit" className="btn primary">보내기</button>
           </span>
         </div>
@@ -166,7 +167,7 @@ export function Composer({ ref, room, chat, busy, queue, steps, peers, refresh, 
 }
 
 const Tag = ({ label, onRemove, children }: { label: string; onRemove: () => void; children: ReactNode }) => (
-  <div className="tag"><span className="cut">{children}</span><button type="button" className="chip-x" title={label} aria-label={label} onClick={onRemove}>✕</button></div>
+  <div className="tag"><span className="cut">{children}</span><button type="button" className="chip-x" title={label} aria-label={label} onClick={onRemove}><Icon name="x" size={12} /></button></div>
 );
 
 /** 진행 단계 요약. 펴면 목록 — 곁칸 단계 탭과 같은 것. */
@@ -194,8 +195,8 @@ function Queue({ room, items }: { room: string; items: QueuedMessage[] }) {
         return (
           <span key={q.id} className="chip queued" title={text.slice(0, 500)}>
             <span className="cut">{line.length > 40 ? `${line.slice(0, 40)}…` : line}</span>
-            <button type="button" className="link" disabled={busy} title="지금 턴을 멈추고 이 말을 바로 보냅니다" onClick={() => void run("SendNow", { queued: q.id })}>지금</button>
-            <button type="button" className="chip-x" disabled={busy} title="이 말 취소" aria-label="이 말 취소" onClick={() => void run("CancelQueued", { queued: q.id })}>✕</button>
+            <button type="button" className="link" disabled={busy} title="지금 턴을 멈추고 이 말을 바로 보내요" onClick={() => void run("SendNow", { queued: q.id })}>지금</button>
+            <button type="button" className="chip-x" disabled={busy} title="이 말 취소" aria-label="이 말 취소" onClick={() => void run("CancelQueued", { queued: q.id })}><Icon name="x" size={12} /></button>
           </span>
         );
       })}
@@ -205,10 +206,10 @@ function Queue({ room, items }: { room: string; items: QueuedMessage[] }) {
 }
 
 const switches = [
-  { key: "planNext", handler: "PlanNext", name: "계획 먼저", title: "켜면 다음 말은 지휘자가 먼저 계획을 세워 계획 카드로 묻습니다. 승인하면 바로 진행하고 이 스위치는 꺼집니다." },
-  { key: "askRunMode", handler: "AskRunMode", name: "외부 요청 전에 묻기", title: "켜면 지휘자가 외부 에이전트(run_mode)를 부를 때마다 카드로 묻습니다 — 에이전트 · 추론 강도를 바꿔 허가하거나 거절합니다. 다음 실행부터 적용됩니다." },
-  { key: "chrome", handler: "Chrome", name: "Chrome 쓰기", title: "켜면 지휘자가 사용자의 실제 Chrome(Claude in Chrome 확장, 로그인된 상태)을 씁니다 — 탭을 열고 읽고 누를 수 있습니다(이 앱 · 대시보드 주소는 열지 않음). 켜기는 다음 실행부터, 끄면 지금 턴도 멈춥니다." },
-  { key: "peers", handler: "Peers", name: "다른 세션과 대화", title: "켜면 지휘자가 이 PC의 다른 Claude 세션(터미널 CLI · 데스크톱 앱 Code 세션)을 보고 말을 보낼 수 있습니다 — 보낼 때마다 카드로 묻습니다. 켠 방만 다른 세션의 말을 받고(도는 동안), 끈 방은 받지 않습니다. 다음 실행부터 적용됩니다." },
+  { key: "planNext", handler: "PlanNext", name: "계획 먼저", title: "다음 말은 먼저 계획을 세워 카드로 물어요. 승인하면 바로 진행하고 스위치는 꺼져요." },
+  { key: "askRunMode", handler: "AskRunMode", name: "외부 요청 전에 묻기", title: "외부 에이전트를 부를 때마다 카드로 물어요. 모델 · 강도를 바꿔 허용할 수 있어요 (다음 실행부터)." },
+  { key: "chrome", handler: "Chrome", name: "Chrome 쓰기", title: "로그인된 내 실제 Chrome을 지휘자가 열고 읽고 눌러요. 켜면 다음 실행부터, 끄면 지금 턴도 멈춰요." },
+  { key: "peers", handler: "Peers", name: "다른 세션과 대화", title: "이 PC의 다른 Claude 세션과 말을 주고받아요. 보낼 때마다 카드로 묻고, 켠 방만 말을 받아요 (다음 실행부터)." },
 ] as const;
 
 function Switches({ room, chat, askRest, onPatch, onSwitched, onError }: { room: string; chat: ChatJson; askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSwitched: () => void; onError: (text: string | null) => void }) {
@@ -221,7 +222,7 @@ function Switches({ room, chat, askRest, onPatch, onSwitched, onError }: { room:
     onPatch({ [s.key]: { on } });
     try {
       await post(room, s.handler, { on: String(on) });
-      await endRest().catch((e: unknown) => onError(`설정은 바꿨지만 백그라운드 작업을 끝내지 못했습니다 — ${errorText(e)}`));
+      await endRest().catch((e: unknown) => onError(`설정은 바꿨지만 백그라운드 작업을 끝내지 못했어요 — ${errorText(e)}`));
     } catch (e) {
       onPatch({ [s.key]: { on: !on } });
       onError(errorText(e));

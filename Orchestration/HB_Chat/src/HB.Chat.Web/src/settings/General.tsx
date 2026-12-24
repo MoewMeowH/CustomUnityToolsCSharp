@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { GeneralJson, ProfileRowJson, SnippetJson } from "../api-types";
+import { More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { avatarFile } from "./avatarFile";
 import { AddForm, Loading, saveShown, Section, useSave, Warn, type SetData, type TabProps } from "./parts";
@@ -13,7 +14,7 @@ export function General({ active, onTheme }: TabProps & { onTheme: () => void })
     <>
       <Loading has error={error} onRetry={reload} />
       <Section title="화면 테마" save={theme}>
-        <p className="muted note">데스크톱 앱에서는 대시보드 탭과 맨 위 줄도 같은 테마로 보입니다.</p>
+        <p className="muted note">데스크톱 앱에서는 대시보드 탭과 맨 위 줄도 같은 테마로 보여요.</p>
         <select className="field" name="theme" aria-label="화면 테마" value={data.theme} onChange={(e) => {
           const next = e.target.value;
           void saveShown(theme, setData, { theme: data.theme }, { theme: next }, "Theme", { theme: next }).then((ok) => { if (ok) onTheme(); });
@@ -22,7 +23,7 @@ export function General({ active, onTheme }: TabProps & { onTheme: () => void })
       <Profiles data={data} setData={setData} reload={reload} />
       <SnippetList data={data} setData={setData} reload={reload} />
       <Section title="데스크톱 알림" save={notify}>
-        <p className="muted note">켜면 '답 끝' · '실패' 풍선에 지휘자 답 앞부분(방 목록 미리보기와 같은 80자)이 보입니다. 글이 Windows 알림 센터에 남으니 회사에서는 끄세요. 승인 · 질문 풍선은 늘 방 제목만.</p>
+        <p className="muted note">켜면 '답 끝' · '실패' 알림에 답 앞부분(80자)이 보여요. Windows 알림 센터에 남으니 회사에서는 끄세요. 승인 · 질문 알림은 늘 방 제목만 보여요.</p>
         <label className="toggle"><input type="checkbox" role="switch" className="switch" name="notifyBody" checked={data.notifyBody} onChange={(e) => {
           const on = e.target.checked;
           void saveShown(notify, setData, { notifyBody: !on }, { notifyBody: on }, "Notify", { notifyBody: String(on) });
@@ -38,8 +39,9 @@ function Profiles({ data, setData, reload }: PartProps) {
   const save = useSave(reload);
   return (
     <Section title="프로필" save={save}>
-      <p className="muted note">말풍선 · 방 목록 · 미니 창에 보이는 이름 · 아바타. 그림은 png · jpg · webp, {data.maxImageKb}KB까지이고 고르면 바로 바뀝니다 (회사 모드에서는 숨김). 외부 에이전트는 호출 기록에 나온 이름, 서브에이전트는 종류(기본 종류 · 작업 폴더 .claude/agents)입니다. 비우면 기본값.</p>
-      {data.profilesError && <Warn>profiles.json을 읽지 못해 저장을 막았습니다 (덮어쓰지 않음): {data.profilesError}</Warn>}
+      <p className="muted note">말풍선 · 방 목록 · 미니 창에 보일 이름과 아바타를 정해요. 비우면 기본값을 써요.</p>
+      <More>그림은 png · jpg · webp, {data.maxImageKb}KB까지이고 고르면 바로 바뀌어요 (회사 모드에서는 숨겨요). 외부 에이전트는 호출 기록에 나온 이름, 서브에이전트는 종류(기본 종류 · 작업 폴더 .claude/agents)로 나와요.</More>
+      {data.profilesError && <Warn>profiles.json을 읽지 못해 저장을 막았어요 (덮어쓰지 않음): {data.profilesError}</Warn>}
       <ul className="set-rows">
         {data.profiles.map((p) => (
           <Profile key={p.key} p={p} max={data.maxProfileName} busy={save.busy}
@@ -91,7 +93,7 @@ function SnippetList({ data, setData, reload }: PartProps) {
   const save = useSave(reload);
   return (
     <Section title="지시 상용구" save={save}>
-      <p className="muted note">방 입력칸에 <code>;</code>로 시작해 이름을 치면 목록이 뜨고, 고르면 글이 입력칸에 들어갑니다 (보내지 않음). 이름 {data.maxSnippetName}자 · 글 {data.maxSnippetText}자 · {data.maxSnippets}개까지.</p>
+      <p className="muted note">방 입력칸에 <code>;</code>로 시작해 이름을 치면 목록이 뜨고, 고르면 글이 입력칸에 들어가요 (보내지 않음). 이름 {data.maxSnippetName}자 · 글 {data.maxSnippetText}자 · {data.maxSnippets}개까지.</p>
       <ul className="set-rows">
         {data.snippets.map((s) => (
           <Snippet key={s.name} s={s} data={data} busy={save.busy}

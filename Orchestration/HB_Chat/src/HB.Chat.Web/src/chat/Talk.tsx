@@ -147,11 +147,11 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   return (
     <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick} onKeyDown={onKeyDown}>
       <div className="feed-in" ref={inner}>
-        {missed && <div className="banner warn reach-fail" role="alert">찾은 말까지 가지 못했습니다 — 검색 결과를 다시 누르세요. <button type="button" className="btn" onClick={() => setMissed(false)}>닫기</button></div>}
+        {missed && <div className="banner warn reach-fail" role="alert">찾은 말까지 가지 못했어요. 검색 결과를 다시 누르세요. <button type="button" className="btn" onClick={() => setMissed(false)}>닫기</button></div>}
         {children}
         {s.error && <div className="banner err" role="alert">{s.error} <button type="button" className="btn" onClick={store.refresh}>다시 받기</button></div>}
-        {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했습니다 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 됨)"}</button>}
-        {blank && cards.length === 0 && <p className="empty">아직 대화가 없습니다. 아래에 첫 말을 쓰세요.</p>}
+        {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했어요 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 돼요)"}</button>}
+        {blank && cards.length === 0 && <p className="empty">아직 대화가 없어요. 아래에 첫 말을 쓰세요.</p>}
         <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} /></RunContext>
         <LiveItems room={room} items={s.live} cards={cards} people={people} typing={typing} onClose={onClose} />
         {trust && <TrustLine room={room} />}

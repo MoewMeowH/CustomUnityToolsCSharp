@@ -80,7 +80,7 @@ export class TermScreen {
       if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return true;
       if (e.code === "KeyC" && this.term.hasSelection()) {
         if (e.type === "keydown") {
-          navigator.clipboard.writeText(this.term.getSelection()).catch(() => this.onError("복사하지 못했습니다."));
+          navigator.clipboard.writeText(this.term.getSelection()).catch(() => this.onError("복사하지 못했어요."));
           this.term.clearSelection();
         }
         return false;
@@ -127,7 +127,7 @@ export class TermScreen {
     } catch (e) {
       if (this.gone) return;
       this.end = null;
-      this.onError(`터미널 출력을 받지 못했습니다 — ${errorText(e)}`);
+      this.onError(`터미널 출력을 받지 못했어요 — ${errorText(e)}`);
     } finally {
       this.busy = false;
     }
@@ -167,7 +167,7 @@ export class TermScreen {
       this.typed = ""; // 가운데가 빠진 채 뒤만 들어가지 않게
       if (this.gone || !this.accepts) return; // 그사이 끝난 셸
       this.lost = true;
-      this.onError(`입력을 보내지 못했습니다 — ${errorText(e)}`);
+      this.onError(`입력을 보내지 못했어요 — ${errorText(e)}`);
     } finally {
       this.sending = false;
     }

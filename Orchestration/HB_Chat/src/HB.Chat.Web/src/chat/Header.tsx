@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatJson, RoomStatus } from "../api-types";
 import { errorText, post, roomUrl } from "../shared/api";
 import { tokens } from "../shared/format";
+import { Icon } from "../shared/Icons";
 import { Menu } from "../shared/Menu";
 import type { ChatState } from "./store";
 
@@ -24,11 +25,11 @@ export function Header(p: HeaderProps) {
     try { await work(); } catch (e) { setError(errorText(e)); }
   };
   const fork = () => {
-    if (!confirm("이 방 대화를 이어받는 새 방을 만들까요?\n새 방에 첫 말을 보낼 때 그때까지의 이 방 대화가 복사됩니다 (그 전에 이 방에서 더 나눈 대화도 포함).")) return;
+    if (!confirm("이 대화를 이어받는 갈래 방을 만들까요?\n새 방에 첫 말을 보낼 때 그때까지의 이 방 대화를 복사해요. 그 전에 이 방에서 더 나눈 대화도 들어가요.")) return;
     void act(async () => p.onPick(((await (await post(room, "Fork", {})).json()) as { id: string }).id));
   };
   const trash = () => {
-    if (!confirm("이 방을 휴지통에 넣을까요?\n30일 뒤 방 목록에서 지웁니다 (세션 기록은 남음). 그 전에는 휴지통에서 되살릴 수 있습니다.")) return;
+    if (!confirm("이 방을 휴지통에 넣을까요?\n30일 뒤 지워요. 그 전에는 되살릴 수 있고, 세션 기록은 남아요.")) return;
     void act(async () => { await post(room, "Trash", {}); p.onPick(null); });
   };
   const line = status?.needsAction ? `할 일: ${status.needsAction}` : status?.detail;
@@ -52,22 +53,22 @@ export function Header(p: HeaderProps) {
         {chat && (
           <div className="hdr-facts">
             <span className="badge" title={chat.levelText}>{chat.levelName}</span>
-            <span className="mono muted cut" title="모델 · 추론 강도 (곁칸 방 정보에서 바꿈)">{chat.model}{chat.effort && ` · ${chat.effort}`}</span>
+            <span className="mono muted cut" title="모델 · 추론 강도 (방 정보 탭에서 바꿔요)">{chat.model}{chat.effort && ` · ${chat.effort}`}</span>
             {chat.contextTokens != null && <Context used={chat.contextTokens} size={chat.contextWindow} />}
-            {chat.costUsd != null && <span className="muted note" title="claude가 알려 준 세션 누적 비용 (클라이언트 추정)">≈${chat.costUsd.toFixed(3)}</span>}
+            {chat.costUsd != null && <span className="muted note" title="이 방 누적 예상 비용 (claude 추정)">≈${chat.costUsd.toFixed(3)}</span>}
           </div>
         )}
-        {!p.gone && <button type="button" ref={p.dockButton} className={p.dockOpen ? "btn on dock-btn" : "btn dock-btn"} aria-expanded={p.dockOpen} onClick={p.onDock}>곁칸</button>}
-        {chat && <button type="button" className="btn" title="놀이방 — 작업을 집 안 캐릭터로 보는 따로 창" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")?.focus()}>놀이방</button>}
+        {!p.gone && <button type="button" ref={p.dockButton} className={p.dockOpen ? "btn on dock-btn" : "btn dock-btn"} title="곁칸 열기 · 닫기" aria-label="곁칸" aria-expanded={p.dockOpen} onClick={p.onDock}><Icon name="panel" /><span className="btn-text">곁칸</span></button>}
+        {chat && <button type="button" className="btn" title="캐릭터 놀이방을 새 창으로 열기" aria-label="놀이방" onClick={() => window.open(`/House/${room}`, `hb-house-${room}`, "width=1000,height=720")?.focus()}><Icon name="house" /><span className="btn-text">놀이방</span></button>}
         {chat && (
-          <Menu label="⋯" title="방 메뉴">
+          <Menu label={<Icon name="more" />} title="방 메뉴">
             <button type="button" onClick={() => setRenaming(true)}>이름 바꾸기</button>
-            {!chat.codex && <button type="button" title="이 방 대화를 이어받는 새 방 (새 방에 첫 말을 보낼 때 그때까지의 대화가 복사됨)" onClick={fork}>방 복제 (갈래)</button>}
+            {!chat.codex && <button type="button" title="이 대화를 이어받는 갈래 방 만들기" onClick={fork}>방 복제 (갈래)</button>}
             <a href={roomUrl(room, "Export")} download>Markdown 내보내기</a>
-            {chat.dashboard && <a href={chat.dashboard} target="_blank" rel="noopener" title="run_mode 실행 · 판정 엮임">대시보드 채팅방</a>}
+            {chat.dashboard && <a href={chat.dashboard} target="_blank" rel="noopener" title="외부 실행 · 판정을 대시보드에서 보기">대시보드 채팅방</a>}
             <a href={`/Room/${room}`}>지금 화면에서 열기</a>
             {chat.trashDays == null && <button type="button" onClick={trash}>휴지통으로</button>}
-            <span className="mono muted menu-note" title="이 앱 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요">세션 {chat.session}</span>
+            <span className="mono muted menu-note" title="HB Chat 전용 세션 — Claude 앱 · CLI에서 이어 쓰지 마세요">세션 {chat.session}</span>
           </Menu>
         )}
       </header>
@@ -79,7 +80,7 @@ export function Header(p: HeaderProps) {
 function Context({ used, size }: { used: number; size?: number | null }) {
   const share = size ? Math.min(100, (used * 100) / size) : 0;
   return (
-    <span className="ctx muted note" title="마지막 턴이 끝날 때의 컨텍스트 크기 / 모델 컨텍스트 창 (토큰)">
+    <span className="ctx muted note" title="마지막 턴까지 쓴 컨텍스트 / 모델 최대 (토큰)">
       <span className="ctx-bar"><span style={{ width: `${share}%` }} /></span>컨텍스트 {tokens(used)}{size ? ` / ${tokens(size)}` : ""}
     </span>
   );

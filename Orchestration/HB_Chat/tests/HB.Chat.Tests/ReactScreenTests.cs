@@ -197,7 +197,8 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     internal static async Task TabAsync(ChatPage page, string tab)
     {
         await page.WaitForAsync($"document.querySelector('[data-tab=\"{tab}\"]')", tab + " 탭");
-        await ClickAsync(page, $"[data-tab=\"{tab}\"]");
+        if (!await page.EvalAsync<bool>($"document.querySelector('[data-tab=\"{tab}\"]').ariaSelected === 'true'")) // 열린 탭을 다시 누르면 접힌다
+            await ClickAsync(page, $"[data-tab=\"{tab}\"]");
     }
 
     private async Task<ChatPage> OpenChangesAsync(Room room)
@@ -279,7 +280,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         second.AssertNoErrors();
     }
 
-    /// <summary>같은 승인 요청에서 두 화면의 글 · 단추가 같다 — 새 화면이 항목을 빠뜨리면 모르고 허용하게 된다.</summary>
+    /// <summary>같은 승인 요청에서 두 화면의 글 · 단추가 같다 (경고의 말투만 다름) — 새 화면이 항목을 빠뜨리면 모르고 허용하게 된다.</summary>
     [ReactTheory]
     [InlineData("""{"command":"git push","description":"Push it","timeout":5000}""", true)]
     [InlineData("""{"command":"npm run dev","run_in_background":true}""", true)]
@@ -295,7 +296,9 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await old.WaitForAsync("document.querySelector('.approval .acts')", "옛 카드");
         static string Read(string card, string command) => $"JSON.stringify([[...document.querySelectorAll('{card} {command}, {card} .desc, {card} .warn-line')], " +
             $"[...document.querySelectorAll('{card} .acts button')]].map(l => l.map(e => e.textContent.replace('지금 화면의 ', ''))))";
-        var expected = await old.EvalAsync<string>(Read(".approval", ".cmd"));
+        var expected = (await old.EvalAsync<string>(Read(".approval", ".cmd")))
+            .Replace("보이지 않습니다 — 거절만", "보이지 않아요. 거절만").Replace("할 수 있습니다.", "할 수 있어요.")
+            .Replace("계속 돕니다 — 대화", "계속 돌아요. 대화").Replace("먼저 정리할", "먼저 끝낼");
         Assert.Equal(expected, await page.EvalAsync<string>(Read(".approve-card", ".approve-cmd")));
         Assert.Equal(canAllow, expected.Contains("\"허용\""));
         await ClickAsync(page, ".acts .btn", "거절");
@@ -372,7 +375,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         var other = app.Room("다른 방");
         await using var page = await OpenAsync("0123456789ab");
         await page.WaitForAsync($"document.querySelector('[data-room=\"{other.Id}\"]')", "방 목록");
-        await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '없는 방' && document.querySelector('.feed').textContent.includes('방을 찾지 못했습니다')", "없는 방 안내");
+        await page.WaitForAsync("document.querySelector('.hdr-title').textContent === '없는 방' && document.querySelector('.feed').textContent.includes('방을 찾지 못했어요')", "없는 방 안내");
         await page.WaitForAsync("!document.querySelector('.hdr-sub').textContent.includes('연결 끊김')", "끊김으로 보이지 않음");
         Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.dock-btn, .shade.dock')")); // 열 곁칸이 없다
         var late = app.Room("나중 방");
@@ -543,11 +546,12 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
                     Assert.Equal(closed, await page.EvalAsync<int>(box + "('.main')"));
                 }
                 var main = await page.EvalAsync<int>(box + "('.main')");
-                var dock = await page.EvalAsync<int>(box + "('.dock-host')");
+                var dock = await page.EvalAsync<int>(box + "('.dock-wrap')");
+                var rail = await page.EvalAsync<int>(box + "('.dock-rail')");
                 var outside = await page.EvalAsync<string>("(() => { const m = document.querySelector('.main').getBoundingClientRect(); return [...document.querySelectorAll('.hdr > *, .acts .btn, .island-acts .btn')].filter(e => e.offsetParent)" +
                     ".filter(e => { const r = e.getBoundingClientRect(); return r.left < m.left || r.right > m.right + 1; }).map(e => e.textContent).join('|'); })()");
-                var over = await page.EvalAsync<bool>("document.documentElement.scrollWidth > innerWidth || document.querySelector('.dock-host').getBoundingClientRect().right > innerWidth + 1");
-                if (main < 480 || dock < 380 || outside != "" || over) bad.Add($"{(hidden ? "목록 접음 " : "")}{width}: 대화 {main} · 곁칸 {dock} · 밖 [{outside}] · 넘침 {over}");
+                var over = await page.EvalAsync<bool>("document.documentElement.scrollWidth > innerWidth || document.querySelector('.dock-rail').getBoundingClientRect().right > innerWidth + 1");
+                if (main < 480 || dock < 380 || rail != 42 || outside != "" || over) bad.Add($"{(hidden ? "목록 접음 " : "")}{width}: 대화 {main} · 곁칸 {dock} (아이콘 줄 {rail}) · 밖 [{outside}] · 넘침 {over}");
                 if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, $"wide-{width}{(hidden ? "-hidden" : "")}.png"));
             }
             await page.ResizeAsync(1440, 800);

@@ -32,7 +32,7 @@ export function BrowserTab({ room, shown, refresh, view, subscribe }: TabProps &
   return (
     <div className="scroll">
       <p className={open ? "browser-state" : "browser-state muted"} title={view?.url ?? undefined}>
-        {open ? `${view.url || "빈 화면"}${view.title ? ` — ${view.title}` : ""}` : "지휘자 브라우저가 닫혀 있습니다 — 지휘자가 웹 페이지를 열면 여기에 실시간으로 보입니다 (보기만)."}
+        {open ? `${view.url || "빈 화면"}${view.title ? ` — ${view.title}` : ""}` : "지휘자 브라우저가 닫혀 있어요. 지휘자가 웹 페이지를 열면 여기에 실시간으로 보여요 (보기만)."}
       </p>
       {open && view.blocked && <p className="warn-line">막은 이동: {view.blocked} (허용되지 않은 사이트)</p>}
       {open && src && <img className="browser-frame" src={src} alt="지휘자 브라우저 화면" onLoad={() => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); }} />}

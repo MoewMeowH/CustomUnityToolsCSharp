@@ -13,9 +13,9 @@ export function Attachments({ room, shown, refresh }: TabProps) {
   const url = (name: string) => roomUrl(room, `Attachment&name=${encodeURIComponent(name)}`);
   return (
     <div className="scroll">
-      {error && <p className="error-line" role="alert">첨부 목록을 받지 못했습니다 — {error}</p>}
+      {error && <p className="error-line" role="alert">첨부 목록을 받지 못했어요 — {error}</p>}
       {!data && !error && <p className="muted">받는 중…</p>}
-      {data?.files.length === 0 && <p className="muted">이 방에 올린 첨부가 없습니다.</p>}
+      {data?.files.length === 0 && <p className="muted">아직 올린 첨부가 없어요.</p>}
       <ul className="rows">
         {data?.files.map((f) => (
           <li key={f.name}>
@@ -24,7 +24,7 @@ export function Attachments({ room, shown, refresh }: TabProps) {
           </li>
         ))}
       </ul>
-      {data?.more && <p className="muted">최근 {data.max}개만 보입니다.</p>}
+      {data?.more && <p className="muted">최근 {data.max}개만 보여요.</p>}
       {shot !== null && <Shot src={url(shot)} label={`첨부 그림 ${shot}`} onClose={() => setShot(null)} />}
     </div>
   );

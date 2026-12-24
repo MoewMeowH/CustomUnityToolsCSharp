@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ConnectionJson, ConnectionsJson } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { shortTime } from "../shared/format";
-import { unityRule } from "../shared/rules";
+import { More, unityRule } from "../shared/rules";
 import { useRoomJson } from "../shared/useRoomJson";
 import type { AskRest } from "./live";
 import type { TabProps } from "./Runs";
@@ -49,8 +49,9 @@ export function Connections({ room, shown, refresh, askRest }: TabProps & { askR
   };
   return (
     <div className="scroll">
-      <p className="muted note">다음 말부터 적용됩니다. 켠 연결의 도구는 지휘자가 <b>묻지 않고</b> 씁니다 — 방 권한 단계와 상관없이 (읽기 방이어도 그 서버의 쓰기 도구는 돕니다). 끄거나 권한을 내리면 실행 중인 턴에서도 바로 막힙니다. 상태는 이 방 마지막 실행 · '확인' 결과입니다.</p>
-      {error && <p className="error-line" role="alert">연결을 받지 못했습니다 — {error}</p>}
+      <p className="muted note"><b>켠 연결의 도구는 방 권한과 상관없이 묻지 않고 써요.</b> 읽기 방이어도 쓰기 도구가 돌아요.</p>
+      <More>다음 말부터 적용돼요. 끄거나 권한을 내리면 실행 중인 턴에서도 바로 막혀요. 상태는 이 방 마지막 실행 · '확인' 결과예요.</More>
+      {error && <p className="error-line" role="alert">연결을 받지 못했어요 — {error}</p>}
       {Object.entries(failed).map(([name, text]) => <p key={name} className="error-line" role="alert">{name}: {text}</p>)}
       {!data && !error && <p className="muted">받는 중…</p>}
       <ul className="mcp-list">
@@ -72,9 +73,9 @@ function Connection({ c, statusAt, busy, probing, onToggle, onProbe }: { c: Conn
         {c.kind !== "unity" && <input type="checkbox" role="switch" className="switch push" aria-label={`${c.name} 켜기`} checked={c.on} disabled={busy} onChange={onToggle} />}
       </div>
       {c.command && <div className="mono muted cut" title={c.command}>{c.command}</div>}
-      {c.shadowed && <p className="muted note">앱 서버 목록에도 같은 이름이 있습니다 — 이 작업 폴더 .mcp.json 것을 씁니다.</p>}
-      {c.alwaysOn && <p className="muted note">모든 방 기본 켬 (설정) — 끄면 이 방에서만 꺼집니다.</p>}
-      {c.needsLogin && <p className="muted note">OAuth로 로그인하는 서버(Notion 등)는 터미널 claude의 /mcp에서 한 번 로그인해 두면 이 방에서도 붙습니다.</p>}
+      {c.shadowed && <p className="muted note">앱 서버 목록에도 같은 이름이 있어요. 이 작업 폴더 .mcp.json 것을 써요.</p>}
+      {c.alwaysOn && <p className="muted note">모든 방 기본 켬 (설정) — 끄면 이 방에서만 꺼져요.</p>}
+      {c.needsLogin && <p className="muted note">OAuth로 로그인하는 서버(Notion 등)는 터미널 claude의 /mcp에서 한 번 로그인해 두면 이 방에서도 붙어요.</p>}
       <div className="mcp-state">
         <State c={c} statusAt={statusAt} />
         {c.kind !== "app" && <button type="button" className="btn push" disabled={busy || probing} onClick={onProbe}>{probing ? "확인 중…" : "확인"}</button>}
@@ -83,7 +84,7 @@ function Connection({ c, statusAt, busy, probing, onToggle, onProbe }: { c: Conn
         <p className="note">
           <span className="muted">확인 {shortTime(c.probe.at)} — </span>
           {c.probe.ok ? `도구 ${c.probe.tools}개 (${c.probe.millis}ms)` : <span className={c.probe.needsLogin ? "muted" : "err"}>{!c.probe.needsLogin && "실패: "}{c.probe.error}</span>}
-          {c.probe.ok && c.kind === "unity" && c.probe.tools === 0 && <span className="warn-line"> — 에디터가 꺼져 있습니다 (그 프로젝트 에디터를 켜야 도구가 보입니다)</span>}
+          {c.probe.ok && c.kind === "unity" && c.probe.tools === 0 && <span className="warn-line"> — 에디터가 꺼져 있어요 (그 프로젝트 에디터를 켜야 도구가 보여요)</span>}
         </p>
       )}
       {c.toolCount > 0 && (
@@ -91,7 +92,7 @@ function Connection({ c, statusAt, busy, probing, onToggle, onProbe }: { c: Conn
           <summary>도구 {c.toolCount}개</summary>
           <ul className="tools">
             {c.tools.map((t) => <li key={t.name}><span className="mono">{t.name}</span>{t.description?.trim() && <span className="muted"> — {t.description}</span>}</li>)}
-            {c.toolCount > c.tools.length && <li className="muted">앞 {c.tools.length}개만 보입니다.</li>}
+            {c.toolCount > c.tools.length && <li className="muted">앞 {c.tools.length}개만 보여요.</li>}
           </ul>
         </details>
       )}
@@ -102,18 +103,18 @@ function Connection({ c, statusAt, busy, probing, onToggle, onProbe }: { c: Conn
 function State({ c, statusAt }: { c: ConnectionJson; statusAt: string | null }) {
   if (c.note) return <span className="muted">{c.note}</span>;
   if (!c.on) return <span className="muted">꺼짐</span>;
-  if (!c.init) return <span className="muted">{statusAt ? "다음 실행부터 붙습니다" : "아직 상태 없음 — 이 방에서 말을 보내면 보입니다"}</span>;
+  if (!c.init) return <span className="muted">{statusAt ? "다음 실행부터 붙어요" : "아직 상태 없음 · 말을 보내면 보여요"}</span>;
   return (
     <span>
       <span className={c.init === "connected" ? "ok" : "err"}>● {c.init === "connected" ? "연결됨" : c.init}</span>
-      {statusAt && <span className="muted" title="이 방 마지막 실행이 시작될 때 claude가 알려 준 상태"> (마지막 실행 {shortTime(statusAt)})</span>}
+      {statusAt && <span className="muted" title="마지막 실행이 시작될 때의 연결 상태"> (마지막 실행 {shortTime(statusAt)})</span>}
     </span>
   );
 }
 
 function Unity({ data, busy, onPick }: { data: ConnectionsJson; busy: boolean; onPick: (project: string) => void }) {
-  if (data.codex) return <p className="muted note">Codex 방은 Unity 프로젝트를 연결하지 않습니다 — Claude 방을 쓰세요.</p>;
-  const why = data.unity ? null : !data.runsCommands ? "명령 · 앱 단계 방에서만 연결합니다." : data.unityProjects.length === 0 ? "설정 화면에서 Unity 프로젝트를 먼저 더하세요." : null;
+  if (data.codex) return <p className="muted note">Codex 방은 Unity 프로젝트를 연결하지 않아요. Claude 방을 쓰세요.</p>;
+  const why = data.unity ? null : !data.runsCommands ? "명령 · 앱 단계 방에서만 연결해요." : data.unityProjects.length === 0 ? "설정 화면에서 Unity 프로젝트를 먼저 더하세요." : null;
   return (
     <div className="side-form">
       {why ? <p className="muted note"><b>Unity 프로젝트</b> — {why}</p> : (
@@ -124,7 +125,8 @@ function Unity({ data, busy, onPick }: { data: ConnectionsJson; busy: boolean; o
               {data.unityProjects.map((u) => <option key={u.value} value={u.value} disabled={u.disabled}>{u.label}</option>)}
             </select>
           </label>
-          <p className="muted note">{unityRule} C# 코드가 쓰는 파일은 편집 금지 경로도 막지 못합니다. capture 그림(게임 · 씬 · 에디터 창)은 대화 기록에 남습니다.</p>
+          <p className="muted note">{unityRule} C# 코드가 쓰는 파일은 편집 금지 경로도 막지 못해요.</p>
+          <More>capture 그림(게임 · 씬 · 에디터 창)은 대화 기록에 남아요.</More>
         </>
       )}
     </div>

@@ -66,12 +66,12 @@ export function DiffView({ room, path, onBack }: { room: string; path: string; o
         <span className="path mono" title={path}><bdi>{path}</bdi></span>
         <button type="button" className="btn push" onClick={() => setAgain((n) => n + 1)}>다시 받기</button>
       </div>
-      {error && <p className="error-line" role="alert">diff를 받지 못했습니다 — {error}. 그 사이 변경 목록에서 빠졌을 수 있습니다.</p>}
+      {error && <p className="error-line" role="alert">diff를 받지 못했어요 — {error}. 그 사이 변경 목록에서 빠졌을 수 있어요.</p>}
       {!diff && !error && <p className="muted">diff를 받는 중…</p>}
       {lost && (
         <div className="diff-card">
           <div className="diff-cmt-head">
-            <span className="muted">쓰던 코멘트 — 그 줄이 새 diff에 없습니다</span>
+            <span className="muted">쓰던 코멘트 — 그 줄이 새 diff에 없어요</span>
             <CopyButton text={`${path}\n> ${lost.line}\n${lost.text}`} label="복사" />
             <button type="button" className="btn" onClick={() => { drafts.delete(draftKey); setLost(null); }}>버리기</button>
           </div>
@@ -92,7 +92,7 @@ export function DiffView({ room, path, onBack }: { room: string; path: string; o
       )}
       {stale.length > 0 && (
         <div className="diff-stale">
-          <p className="muted">이전 변경 내용 — 이 코멘트를 단 뒤 파일이 바뀌었습니다.</p>
+          <p className="muted">이전 변경 내용 — 이 코멘트를 단 뒤 파일이 바뀌었어요.</p>
           {stale.map((c) => <CommentCard key={c.id} room={room} c={c} current={false} onDeleted={deleted} />)}
         </div>
       )}

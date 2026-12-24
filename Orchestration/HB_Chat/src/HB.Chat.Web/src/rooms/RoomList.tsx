@@ -2,6 +2,7 @@ import { Fragment, useState, type RefObject } from "react";
 import type { LimitsJson, RoomRow, SideJson } from "../api-types";
 import { errorText, post } from "../shared/api";
 import { listTime } from "../shared/format";
+import { Icon } from "../shared/Icons";
 import { inApp, type Go } from "../shared/nav";
 import { useStoredSet } from "../shared/stored";
 import { LimitAlerts, Limits } from "./Limits";
@@ -41,30 +42,30 @@ export function RoomList(p: ListProps) {
     <nav className="sidebar" aria-label="방 목록">
       <div className="side-head">
         <a className="brand" href="/v2" onClick={link}>HB Chat</a>{waiting > 0 && <span className="r-badge">기다림 {waiting}</span>}
-        <a className="btn push new-room" href="/v2" onClick={link}>＋ 새 방</a>
-        <button type="button" className="btn hide-btn" title="방 목록 접기 (Ctrl+B)" aria-label="방 목록 접기" onClick={p.onHide}>«</button>
+        <a className="btn push new-room" href="/v2" onClick={link}><Icon name="plus" size={14} />새 방</a>
+        <button type="button" className="btn hide-btn" title="방 목록 접기 (Ctrl+B)" aria-label="방 목록 접기" onClick={p.onHide}><Icon name="sidebar" /></button>
       </div>
       {side?.cliBanner && <a className="side-banner warn" href="/v2/settings#cli" onClick={link}>{side.cliBanner}</a>}
       {p.limits && <LimitAlerts alerts={p.limits.alerts} />}
-      {p.error && <p className="error-line side-error" role="alert">방 목록을 받지 못했습니다 — {p.error}</p>}
+      {p.error && <p className="error-line side-error" role="alert">방 목록을 불러오지 못했어요 — {p.error}</p>}
       <input ref={p.search} type="search" className="field search" aria-label="검색" placeholder="방 · 대화 검색" maxLength={100} value={query} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.stopPropagation(); setQuery(""); } }} />
       {!!rooms?.length && (picking
         ? <TrashPicked hidden={searching} busy={moving} onBusy={setMoving} rooms={rooms.filter((r) => picking.has(r.id))} onDone={(left) => { setPicking(left.size ? left : null); p.onReload(); }} onCancel={() => setPicking(null)} go={go} />
-        : !searching && <div className="list-tools"><span className="muted">방 {rooms.length}개</span><button type="button" className="link push" title="여러 방을 골라 한 번에 휴지통으로" onClick={() => setPicking(new Set())}>고르기</button></div>)}
+        : !searching && <div className="list-tools"><span className="muted">방 {rooms.length}개</span><button type="button" className="link push" title="여러 방을 한 번에 휴지통으로 보내기" onClick={() => setPicking(new Set())}>고르기</button></div>)}
       {searching ? <SearchHits query={query.trim()} onPick={p.onPick} /> : (
         <div className="rooms">
           {!rooms && !p.error && <p className="muted" role="status">방 목록을 받는 중…</p>}
-          {rooms?.length === 0 && <p className="muted">방이 없습니다.</p>}
+          {rooms?.length === 0 && <p className="muted">아직 방이 없어요.</p>}
           {rooms && <Groups rooms={rooms} current={current} picked={picking} locked={moving} onPick={(id) => (picking ? toggle(id) : p.onPick(id))} />}
         </div>
       )}
       <Limits limits={p.limits} />
       <div className="side-foot">
-        <a href="/v2/trash" title="휴지통 (30일 뒤 지움)" onClick={link}>휴지통{side ? ` ${side.trash}` : ""}</a>
-        <a href="/v2/settings" onClick={link}>설정</a>
-        <a href={p.oldUrl} title="같은 것을 옛 화면에서">옛 화면</a>
-        <label className="push" title="지휘자 표정 · 스티커를 숨깁니다 (이 브라우저에만 저장)">회사 <input type="checkbox" role="switch" className="switch" aria-label="회사 모드" checked={p.company} onChange={(e) => p.onCompany(e.target.checked)} /></label>
+        <a href="/v2/trash" title="휴지통 · 30일 뒤 지워요" onClick={link}><Icon name="trash" size={14} />휴지통{side ? ` ${side.trash}` : ""}</a>
+        <a href="/v2/settings" onClick={link}><Icon name="settings" size={14} />설정</a>
+        <a href={p.oldUrl} title="옛 화면으로 열기"><Icon name="external" size={14} />옛 화면</a>
+        <label className="push" title="지휘자 표정 · 스티커를 숨겨요 (이 브라우저만)">회사 <input type="checkbox" role="switch" className="switch" aria-label="회사 모드" checked={p.company} onChange={(e) => p.onCompany(e.target.checked)} /></label>
       </div>
     </nav>
   );
@@ -103,7 +104,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
         {(!shut || stays(top)) && <Room r={top} {...item} />}
         {!shut && subs.length > 0 && (
           <button type="button" className="sub-head" data-subs={top.id} aria-expanded={!closed} onClick={() => setFolded(flip(top.id))}>
-            <span aria-hidden="true">{closed ? "▸" : "▾"}</span>하위 방 {subs.length}{waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}{running > 0 && <span className="run-text">실행 중 {running}</span>}
+            <Icon name={closed ? "chevronRight" : "chevronDown"} size={13} />하위 방 {subs.length}{waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}{running > 0 && <span className="run-text">실행 중 {running}</span>}
           </button>
         )}
         {subs.filter((r) => !(shut || closed) || stays(r)).map((r) => <Room key={r.id} r={r} sub {...item} />)}
@@ -120,7 +121,7 @@ function Groups({ rooms, ...item }: { rooms: RoomRow[] } & ItemProps) {
     return (
       <section key={key} className="ws" data-ws={key}>
         <button type="button" className="ws-head" aria-expanded={!shut} onClick={() => setClosed(flip(key))}>
-          <span aria-hidden="true">{shut ? "▸" : "▾"}</span><span className="cut">{fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
+          <Icon name={shut ? "chevronRight" : "chevronDown"} size={13} /><span className="cut">{fams[0]!.top.workspace}</span><span className="muted">({list.length})</span>
           {waiting > 0 && <span className="warn-text">답 기다림 {waiting}</span>}
           {running > 0 && <span className="run-text">실행 중 {running}</span>}
           {unread > 0 && <span className="r-badge push" title="안 읽은 지휘자 말">{count(unread)}</span>}
@@ -156,7 +157,7 @@ function Room({ r, sub, current, picked, locked, onPick }: { r: RoomRow; sub?: b
 function TrashPicked({ rooms, hidden, busy, onBusy, onDone, onCancel, go }: { rooms: RoomRow[]; hidden: boolean; busy: boolean; onBusy: (on: boolean) => void; onDone: (left: ReadonlySet<string>) => void; onCancel: () => void; go: Go }) {
   const [failed, setFailed] = useState<string[]>([]);
   const trash = async () => {
-    if (!confirm(`고른 방 ${rooms.length}개를 휴지통에 넣을까요?\n30일 뒤 방 목록에서 지웁니다 (세션 기록은 남음). 그 전에는 휴지통에서 되살릴 수 있습니다.`)) return;
+    if (!confirm(`고른 방 ${rooms.length}개를 휴지통에 넣을까요?\n30일 뒤 지워요. 그 전에는 되살릴 수 있고, 세션 기록은 남아요.`)) return;
     onBusy(true);
     const left = new Set<string>();
     const why: string[] = [];

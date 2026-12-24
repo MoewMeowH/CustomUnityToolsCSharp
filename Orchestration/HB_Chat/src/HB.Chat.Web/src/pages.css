@@ -4,7 +4,7 @@
 .page-in p { margin: 0 0 8px; }
 .page-in code { padding: 1px 4px; border-radius: 4px; background: var(--bg-elevated); font: 11.5px var(--mono); }
 .wrap { overflow-wrap: anywhere; } .grow { flex: 1; min-width: 0; }
-.level-help summary { cursor: pointer; } .level-help p { margin: 6px 0 0; white-space: pre-line; }
+.level-help summary { cursor: pointer; } .level-help p { margin: 6px 0 0; white-space: pre-line; } .scroll > .level-help { margin-bottom: 8px; }
 .banner.notice { display: flex; align-items: center; gap: 10px; } .banner.notice > span { flex: 1; min-width: 0; }
 .page-in > .banner { margin-bottom: 10px; }
 .badge.warn { border-color: var(--ochre); color: var(--ochre); }

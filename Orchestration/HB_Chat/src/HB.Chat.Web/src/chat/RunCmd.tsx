@@ -28,7 +28,7 @@ export function ConductorBody({ html }: { html: string }) {
     <>
       <div ref={box}><Html className="body" html={html} /></div>
       {has && blocks.map((b, n) => createPortal(<RunButton command={b.command} onError={setError} />, b.pre, n))}
-      {error && <p className="error-line" role="alert">명령을 돌리지 못했습니다 — {error}</p>}
+      {error && <p className="error-line" role="alert">명령을 돌리지 못했어요 — {error}</p>}
     </>
   );
 }
@@ -53,5 +53,5 @@ function RunButton({ command, onError }: { command: string; onError: (text: stri
   };
   // 글자는 CSS로 넣는다 — 답장 인용이 본문 글을 읽을 때 섞이지 않게
   return <button type="button" className="run-cmd" aria-label="이 명령 실행" disabled={sending || ctx.busy} onClick={() => void run()}
-    title={ctx.busy ? "앞 '!' 명령이 아직 돕니다" : "작업 폴더에서 바로 실행하고 결과를 지휘자에게 보냅니다 (승인 없음)"} />;
+    title={ctx.busy ? "앞 '!' 명령이 아직 돌고 있어요" : "승인 없이 바로 실행하고, 결과를 지휘자에게 보내요"} />;
 }

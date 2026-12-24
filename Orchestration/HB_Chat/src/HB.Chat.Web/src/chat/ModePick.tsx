@@ -42,7 +42,7 @@ export function ModePick({ room, current, onPick, onClose }: { room: string; cur
   useEffect(() => {
     const abort = new AbortController();
     roomJson<Modes>(room, "Modes", abort.signal).then(
-      (l) => { if (l.modes.length) setList(l); else setError(l.error ?? "모드 목록을 읽지 못했습니다."); },
+      (l) => { if (l.modes.length) setList(l); else setError(l.error ?? "모드 목록을 읽지 못했어요."); },
       (e: unknown) => { if (!abort.signal.aborted) setError(errorText(e)); },
     );
     return () => abort.abort();
@@ -76,7 +76,7 @@ export function ModePick({ room, current, onPick, onClose }: { room: string; cur
       </div>
       <div className="desc">{mode.description}  [{flowText(mode)}]{mode.ownReview && " · 지휘자 자체 검토 필수"}</div>
       <ModeRows choices={choices} value={value} disabled={false} onChange={(v) => setPicked({ mode: mode.name, value: v })} />
-      <div className="muted note">정한 뒤 입력칸에 요청을 쓰고 보내면, 지휘자가 이 모드로 외부 에이전트를 부르고 카드로 한 번 더 확인합니다.</div>
+      <div className="muted note">정한 뒤 입력칸에 요청을 쓰고 보내면, 지휘자가 이 모드로 외부 에이전트를 부르기 전에 카드로 한 번 더 확인해요.</div>
       <div className="acts">
         <button type="button" className="btn primary" onClick={() => onPick({ mode: mode.name, value, fields: { mode: mode.name, ...modeFields(choices, value) }, label: labelOf(mode, choices, value) })}>정하기</button>
         {closeButton}

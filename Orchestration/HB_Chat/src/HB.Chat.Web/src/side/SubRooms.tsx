@@ -29,11 +29,11 @@ export function SubRooms({ room, shown, refresh, rows, subscribe, onPick }: Prop
   const waiting = data?.rooms.filter((r) => r.report && !r.report.delivered).length ?? 0;
   return (
     <div className="scroll">
-      {error && <p className="error-line" role="alert">하위 방을 받지 못했습니다 — {error}</p>}
+      {error && <p className="error-line" role="alert">하위 방을 받지 못했어요 — {error}</p>}
       {!data && !error && <p className="muted">받는 중…</p>}
       {data && (
         <>
-          <label className="dock-tools" title="끄면 보고가 와도 이 방이 저절로 답하지 않습니다 — [지금 전하기]로 직접 보냅니다">
+          <label className="dock-tools" title="끄면 보고가 와도 저절로 답하지 않아요. [지금 전하기]로 보내요">
             <span>보고가 오면 이 방이 이어서 답함</span>
             <input type="checkbox" role="switch" className="switch" checked={data.wake} disabled={act.busy} onChange={(e) => void send("SubWake", { on: String(e.target.checked) })} />
           </label>

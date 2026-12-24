@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { RoomInfoJson, RoomRow } from "../api-types";
 import type { FileAt } from "../chat/fileRefs";
+import { Icon } from "../shared/Icons";
 import { useRoomJson } from "../shared/useRoomJson";
 import { Attachments } from "./Attachments";
 import { BrowserTab } from "./BrowserTab";
@@ -13,18 +14,20 @@ import { Runs } from "./Runs";
 import { SubRooms } from "./SubRooms";
 import { Terminals } from "./Terminals";
 
-const tabNames = { steps: "단계", subs: "하위 방", info: "정보", runs: "외부", files: "첨부", docs: "문서", changes: "변경", mcp: "연결", term: "터미널", browser: "브라우저" };
-type Tab = keyof typeof tabNames;
-const fullNames: Partial<Record<Tab, string>> = { info: "방 정보", runs: "외부 실행" }; // 탭 줄이 한 줄에 들어가게 줄인 이름
+const tabNames = {
+  subs: "하위 방", steps: "진행 단계", changes: "변경 내용", docs: "문서 (계획서 · 로그)", runs: "외부 실행 기록", files: "첨부 파일",
+  term: "터미널", browser: "지휘자 브라우저", mcp: "연결 (MCP · Unity)", info: "방 정보",
+};
+type Tab = keyof typeof tabNames; // 아이콘 이름이기도 하다
 const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
 
-interface DockProps { room: string; open: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onClose: () => void }
+interface DockProps { room: string; open: boolean; narrow: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
 
-/** 곁칸. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, open, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, onSaved, onClose }: DockProps) {
-  const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open, refresh);
+/** 곁칸: 본문과 오른쪽 아이콘 줄. 넓은 창에서는 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
+export function Dock({ room, open, narrow, busy, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, onSaved, onOpen, onClose }: DockProps) {
+  const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !narrow, refresh); // 브라우저 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받는다
   const [picked, setPicked] = useState(savedTab);
   const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || subs.length > 0));
   const tab = tabs.includes(picked) ? picked : "steps";
@@ -36,19 +39,34 @@ export function Dock({ room, open, refresh, live, peers, subs, onPick, askRest, 
   if (file !== shownFile) { setShownFile(file); if (file) setPicked("docs"); }
 
   const pick = (t: Tab) => { setPicked(t); localStorage.setItem(tabKey, t); };
-  const list = useRef<HTMLDivElement>(null);
-  const onKeys = (e: KeyboardEvent) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]!;
-    pick(next);
-    list.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+  // 넓은 창: 닫혀 있으면 그 탭으로 열고, 열린 탭을 다시 누르면 접는다
+  const press = (t: Tab) => {
+    const same = open && t === tab;
+    pick(t);
+    if (!open) onOpen(true);
+    else if (same && !narrow) onOpen(false);
   };
-  // 한 줄에 다 안 들어가면 탭 줄이 옆으로 구른다 — 고른 탭은 늘 보이게
-  useEffect(() => { if (open) list.current?.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [open, tab]);
+  const rail = useRef<HTMLDivElement>(null);
+  const onKeys = (e: KeyboardEvent) => {
+    const at = tabs.indexOf(tab);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = tabs.at(to % tabs.length)!;
+    pick(next);
+    rail.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+  };
+  // 창이 낮으면 아이콘 줄이 구른다 — 고른 탭은 늘 보이게
+  useEffect(() => { if (open) rail.current?.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: "nearest" }); }, [open, tab]);
   const running = live.terminals.filter((t) => t.running).length;
-  const label = (t: Tab) => t === "term" && running ? `터미널 ${running}` : t === "browser" && live.browser?.open ? "브라우저 ●" : tabNames[t];
+  const waiting = subs.filter((r) => r.activity === "Approval").length;
+  /** 아이콘 위의 수 · 점과 그 뜻. 멈춘 턴의 단계는 "하는 중"으로 남아 있어 답하는 동안에만 점을 켠다. */
+  const mark = (t: Tab): { text: string; count?: number; dot?: string } | null =>
+    t === "subs" && waiting ? { text: `답 기다림 ${waiting}`, count: waiting }
+    : t === "term" && running ? { text: `실행 중 ${running}`, count: running }
+    : t === "steps" && busy && live.steps.some((s) => s.status === "in_progress") ? { text: "하는 중", dot: "now" }
+    : t === "changes" && peers.length ? { text: `같은 저장소에서 작업 중: ${peers.join(", ")}`, dot: "warn" }
+    : t === "browser" && live.browser?.open ? { text: "열림", dot: "on" } : null;
   const panel = (t: Tab): ReactNode => {
     const shown = open && t === tab;
     const props = { room, shown, refresh };
@@ -66,28 +84,37 @@ export function Dock({ room, open, refresh, live, peers, subs, onPick, askRest, 
     }
   };
   const wide = (tab === "changes" && diff !== null) || (tab === "docs" && (doc !== null || file !== null));
+  const size = wide ? " wide" : "";
   return (
-    <aside className={wide ? "dock-host wide" : "dock-host"} aria-label="곁칸" hidden={!open}>
-      <div className="dock-head">
-        <div className="dock-tabs" role="tablist" aria-label="곁칸 탭" ref={list} onKeyDown={onKeys}>
-          {tabs.map((t) => (
-            <button key={t} type="button" role="tab" id={`tab-${t}`} data-tab={t} title={fullNames[t]} aria-controls={`panel-${t}`} aria-selected={t === tab} tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>
-              {label(t)}
-              {t === "changes" && peers.length > 0 && <span className="tab-dot" role="img" title={`같은 저장소에서 작업 중: ${peers.join(", ")}`} aria-label="같은 저장소에서 다른 방이 작업 중" />}
-            </button>
-          ))}
+    <aside className={`dock-wrap${size}`} aria-label="곁칸" hidden={narrow && !open}>
+      <div className={`dock-host${size}`} hidden={!open}>
+        <div className="dock-head">
+          <h2 className="dock-title cut">{tabNames[tab]}</h2>
+          <button type="button" className="btn push" aria-label="곁칸 닫기" title="곁칸 닫기 (Esc)" onClick={onClose}><Icon name="x" /></button>
         </div>
-        <button type="button" className="btn push" aria-label="곁칸 닫기" title="곁칸 닫기 (Esc)" onClick={onClose}>✕</button>
+        {tabs.map((t) => visited.has(t) && <section key={t} className="dock-panel" role="tabpanel" id={`panel-${t}`} aria-labelledby={`tab-${t}`} hidden={t !== tab}>{panel(t)}</section>)}
       </div>
-      {tabs.map((t) => visited.has(t) && <section key={t} className="dock-panel" role="tabpanel" id={`panel-${t}`} aria-labelledby={`tab-${t}`} hidden={t !== tab}>{panel(t)}</section>)}
+      <div className="dock-rail" role="tablist" aria-orientation="vertical" aria-label="곁칸 탭" ref={rail} onKeyDown={onKeys}>
+        {tabs.map((t) => {
+          const m = mark(t);
+          const name = m ? `${tabNames[t]} — ${m.text}` : tabNames[t];
+          return (
+            <button key={t} type="button" role="tab" id={`tab-${t}`} data-tab={t} title={name} aria-label={name} aria-controls={`panel-${t}`} aria-selected={open && t === tab} aria-expanded={t === tab ? open : undefined} tabIndex={t === tab ? 0 : -1} onClick={() => press(t)}>
+              <Icon name={t} size={18} />
+              {m?.count && <span className="tab-count">{m.count}</span>}
+              {m?.dot && <span className={`tab-dot ${m.dot}`} />}
+            </button>
+          );
+        })}
+      </div>
     </aside>
   );
 }
 
-const stepMarks: Record<string, [string, string]> = { completed: ["✓", "끝남"], in_progress: ["▸", "하는 중"] };
+const stepMarks: Record<string, [ReactNode, string]> = { completed: [<Icon name="check" size={13} />, "끝남"], in_progress: [<Icon name="chevronRight" size={13} />, "하는 중"] };
 
 function Steps({ live }: { live: SideLive }) {
-  if (live.steps.length === 0) return <div className="scroll"><p className="muted">지휘자가 할 일 도구로 단계를 만들면 여기에 보입니다.</p></div>;
+  if (live.steps.length === 0) return <div className="scroll"><p className="muted">지휘자가 작업 단계를 만들면 여기에 보여요.</p></div>;
   return (
     <div className="scroll">
       <p className="muted">{live.steps.filter((s) => s.status === "completed").length} / {live.steps.length} 끝남</p>

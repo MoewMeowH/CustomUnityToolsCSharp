@@ -29,7 +29,7 @@ export function useSave(done: () => void): Save {
     setNote(null);
     try {
       const { text, failed } = await postPage("/Settings", handler, await fields);
-      setNote({ ok: !failed, text: text ?? "저장했습니다." });
+      setNote({ ok: !failed, text: text ?? "저장했어요." });
       return !failed;
     } catch (e) {
       setNote({ ok: false, text: errorText(e) });
@@ -73,7 +73,7 @@ export function Section({ id, title, warn, save, children }: { id?: string; titl
 
 /** 탭 하나의 받기 상태. 받은 값이 있을 때는 오류만 — 옛 값을 보고 있다는 뜻이다. */
 export const Loading = ({ error, onRetry, has = false }: { error: string | null; onRetry: () => void; has?: boolean }) =>
-  error ? <p className="error-line" role="alert">설정을 {has && "새로 "}받지 못했습니다 — {error} <button type="button" className="link" onClick={onRetry}>다시</button></p> : has ? null : <p className="muted">받는 중…</p>;
+  error ? <p className="error-line" role="alert">설정을 {has && "새로 "}받지 못했어요 — {error} <button type="button" className="link" onClick={onRetry}>다시</button></p> : has ? null : <p className="muted">받는 중…</p>;
 
 export const Warn = ({ children }: { children: ReactNode }) => <p className="warn-text note">{children}</p>;
 

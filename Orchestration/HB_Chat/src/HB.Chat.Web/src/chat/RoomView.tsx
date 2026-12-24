@@ -92,7 +92,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
     if (e.key !== "Escape" || e.isComposing || !dockOpen || document.querySelector("dialog[open]")) return;
     const at = e.target instanceof Element ? e.target : null;
     if (at?.closest(".term-host")) return; // 터미널 속 프로그램의 Esc
-    if (narrow || at?.closest(".dock-host")) closeDock();
+    if (narrow || at?.closest(".dock-wrap")) closeDock();
   });
   useEffect(() => {
     const key = (e: KeyboardEvent) => onEscape(e);
@@ -116,7 +116,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   const askRest: AskRest = () => {
     const n = side.tasks.length;
     if (n === 0) return async () => {};
-    if (!confirm(`백그라운드 작업 ${n}개가 돌고 있습니다. 이 설정을 바꾸면 그 작업을 끝내고(지금 답하는 중이면 그 답이 끝난 뒤) 다음 말부터 새로 시작합니다. 바꿀까요?`)) return null;
+    if (!confirm(`백그라운드 작업 ${n}개가 돌고 있어요.\n이 설정을 바꾸면 그 작업을 끝내고(답하는 중이면 그 답이 끝난 뒤) 다음 말부터 새로 시작해요. 바꿀까요?`)) return null;
     return () => post(room, "EndRest", {});
   };
   const insert = (text: string) => {
@@ -147,7 +147,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
         <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={gone ? "" : (row && stateText(row)) || "쉬는 중"}
           waiting={waiting.length} onShowCard={showCard} others={others[0] ? { title: others.map((r) => r.title).join(", "), count: others.length, onOpen: () => onPick(others[0]!.id) } : null}
           dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />
-        {gone ? <div className="feed"><p className="empty">방을 찾지 못했습니다 — 지웠거나 주소가 틀렸습니다.</p></div> : (
+        {gone ? <div className="feed"><p className="empty">방을 찾지 못했어요. 지웠거나 주소가 틀렸어요.</p></div> : (
           <>
             <Talk store={store} room={room} chat={chat} cards={cards} trust={trust} reveal={reveal} feed={feed} onClose={(id) => dispatch({ type: "close", id })} onQuote={(q) => composer.current?.quote(q)} onPick={onPick} onFile={openFile}>
               {chat && <Banners room={room} chat={chat} onRestored={() => { reloadChat(); onRooms(); }} />}
@@ -155,7 +155,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
               {chat?.lastError && !ran && <div className="banner err">마지막 실행 실패: {chat.lastError}</div>}
             </Talk>
             <WaitBar waiting={waiting} offscreen={offscreen} onShow={showCard} />
-            {chatError && !chat && !missing && <div className="banner err info-fail" role="alert">방 정보를 받지 못해 스위치 · 첨부를 쓸 수 없습니다: {chatError} <button type="button" className="btn" onClick={reloadInfo}>다시 받기</button></div>}
+            {chatError && !chat && !missing && <div className="banner err info-fail" role="alert">방 정보를 받지 못해 스위치 · 첨부를 쓸 수 없어요: {chatError} <button type="button" className="btn" onClick={reloadInfo}>다시 받기</button></div>}
             <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onSwitched={reloadInfo} onPick={onPick}
               onSent={() => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }} />
           </>
@@ -164,7 +164,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && (
         <InsertContext value={insert}>
-          <Dock room={room} open={dockOpen} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onClose={closeDock} />
+          <Dock room={room} open={dockOpen} narrow={narrow} busy={busy} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
         </InsertContext>
       )}
     </>

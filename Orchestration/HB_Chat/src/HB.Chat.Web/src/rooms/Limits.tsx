@@ -1,5 +1,6 @@
 import type { LimitsJson, LimitWindowJson } from "../api-types";
 import { shortTime } from "../shared/format";
+import { Icon } from "../shared/Icons";
 import { useStoredSet } from "../shared/stored";
 
 const tone = (level?: string | null) => (level === "err" ? "err" : level === "warn" ? "warn-text" : undefined);
@@ -12,7 +13,7 @@ export function LimitAlerts({ alerts }: { alerts: LimitsJson["alerts"] }) {
   return alerts.filter((a) => !closed.has(a.id)).map((a) => (
     <div key={a.id} className={`side-banner ${a.level === "err" ? "err" : "warn"}`} role="status" data-alert={a.id}>
       <span><b>{a.title}</b> — {a.text}</span>
-      <button type="button" className="link" title="닫기 (이 브라우저에 기억)" aria-label={`${a.title} 알림 닫기`} onClick={() => close(a.id)}>✕</button>
+      <button type="button" className="link" title="닫기 (이 브라우저에 기억)" aria-label={`${a.title} 알림 닫기`} onClick={() => close(a.id)}><Icon name="x" size={12} /></button>
     </div>
   ));
 }
@@ -22,7 +23,7 @@ export function Limits({ limits }: { limits: LimitsJson | null }) {
   if (!limits) return null;
   return (
     <details className="limits">
-      <summary title="구독 사용량 한도 — 누르면 자세히">
+      <summary title="구독 사용량 · 눌러서 자세히 보기">
         {limits.sources.map((s) => (
           <span key={s.name} className={s.stale ? "limit-sum stale" : "limit-sum"}>
             <b>{s.name}</b> {s.missing ? <span className="muted">—</span> : s.summary.length === 0 ? "0%" : s.summary.map((w) => <span key={w.label} className={tone(w.level)}>{w.label} {w.text} </span>)}
@@ -38,7 +39,7 @@ export function Limits({ limits }: { limits: LimitsJson | null }) {
             {s.at && <p className="muted">받은 시각 {shortTime(s.at)}{s.stale && " (지난 값)"}{s.from && ` · ${s.from}`}</p>}
           </section>
         ))}
-        <p className="muted">Claude는 HB_Chat에서 Claude를 돌릴 때마다, Codex는 5분마다 계정에서, AGY는 agy를 띄워 둔 동안 갱신됩니다. 7일 창이 80 · 95%를 넘으면 한 번씩 알립니다.</p>
+        <p className="muted">Claude는 HB_Chat에서 돌릴 때마다, Codex는 5분마다, AGY는 agy를 띄워 둔 동안 새로 받아요. 7일 창이 80 · 95%를 넘으면 한 번씩 알려요.</p>
       </div>
     </details>
   );

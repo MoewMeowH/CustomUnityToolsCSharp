@@ -22,7 +22,7 @@ export function Changes({ room, shown, refresh, open, onOpen }: TabProps & { ope
           )}
           <button type="button" className="btn push" onClick={reload}>다시 받기</button>
         </div>
-        {error && <p className="error-line" role="alert">변경 목록을 받지 못했습니다 — {error}</p>}
+        {error && <p className="error-line" role="alert">변경 목록을 받지 못했어요 — {error}</p>}
         {!data && !error && <p className="muted">변경 목록을 받는 중…</p>}
         {data && <List data={data} room={room} onOpen={onOpen} onDeleted={(id) => setData((d) => d && { ...d, orphans: d.orphans.filter((c) => c.id !== id) })} />}
       </div>
@@ -58,11 +58,11 @@ function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: stri
           )}
           {data.stagedNotMineCount > 0 && (
             <div className="warn-line">
-              인덱스(staged)에 이 방이 고치지 않은 파일 {data.stagedNotMineCount}개 — 커밋에 섞일 수 있습니다.
+              인덱스(staged)에 이 방이 고치지 않은 파일 {data.stagedNotMineCount}개 — 커밋에 섞일 수 있어요.
               <ul>{data.stagedNotMine.map((f) => <li key={f.path} className="mono">{f.path}{f.origin === "Other" && ` (${f.otherName})`}</li>)}</ul>
             </div>
           )}
-          {data.files.length === 0 && <p className="muted">바뀐 파일이 없습니다.</p>}
+          {data.files.length === 0 && <p className="muted">바뀐 파일이 없어요.</p>}
           {data.files.map((f) => <FileRow key={f.path} f={f} onOpen={onOpen} />)}
           {data.orphans.length > 0 && <Orphans room={room} list={data.orphans} onDeleted={onDeleted} />}
         </>
@@ -81,7 +81,7 @@ function FileRow({ f, onOpen }: { f: ChangeFileJson; onOpen: (path: string) => v
       {f.staged && <span className="badge">staged</span>}
       {f.origin === "Mine" ? <span className="origin mine">이 방</span>
         : f.origin === "Other" ? <span className="origin other">{f.otherName}{f.otherCount > 1 && ` 외 ${f.otherCount - 1}`}</span>
-        : <span className="origin" title="쓰기 도구 기록에 없음 — Bash · 다른 프로그램 · 이 앱 밖 세션">출처 모름</span>}
+        : <span className="origin" title="쓰기 도구 기록에 없음 (Bash · 다른 프로그램 · 앱 밖 세션)">출처 모름</span>}
     </button>
   );
 }

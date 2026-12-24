@@ -34,14 +34,14 @@ export function Terminals({ room, list, shown, shells, agents, infoError, onRetr
         {shells.map((s) => <button key={s.value} type="button" className="btn" data-shell={s.value} title={`새 ${s.label} (작업 폴더에서)`} onClick={() => void openShell(s.value)}>+ {s.label}</button>)}
       </div>
       {error && <p className="error-line" role="alert">{error}</p>}
-      {infoError && <p className="error-line" role="alert">셸 목록을 받지 못했습니다 — {infoError} <button type="button" className="btn" onClick={onRetry}>다시</button></p>}
+      {infoError && <p className="error-line" role="alert">셸 목록을 받지 못했어요 — {infoError} <button type="button" className="btn" onClick={onRetry}>다시</button></p>}
       {now ? (
         <div className="dock-tools">
           <span className="cut" title={now.command}>{now.name} · {stateText(now)}{now.kind === "Agent" && ` · 지휘자 · ${now.command}`}</span>
           {now.running ? <button type="button" className="btn push" onClick={() => void act("TerminalStop", { term: now.id })}>중지</button>
             : <button type="button" className="btn push" onClick={() => void act("TerminalClose", { term: now.id })}>닫기</button>}
         </div>
-      ) : <p className="muted">+ 단추로 작업 폴더에서 셸을 엽니다.{agents && " 지휘자가 서버를 띄우면 '지휘자' 탭으로 보입니다 (읽기 전용)."}</p>}
+      ) : <p className="muted">+ 단추로 작업 폴더에서 셸을 열어요.{agents && " 지휘자가 서버를 띄우면 '지휘자' 탭으로 보여요 (읽기 전용)."}</p>}
       {list.map((t) => <Screen key={t.id} room={room} id={t.id} shell={t.kind === "Shell"} running={t.running} shown={shown && t === now} focus={t.id === picked?.id ? picked : null} subscribe={subscribe} />)}
     </div>
   );
@@ -60,7 +60,7 @@ function Screen({ room, id, shell, running, shown, focus, subscribe }: ScreenPro
   useEffect(() => {
     if (!shown || loaded) return;
     let gone = false;
-    loadXterm().then(() => { if (!gone) setLoaded(true); }, () => { if (!gone) setError("터미널 화면(xterm.js)을 불러오지 못했습니다."); });
+    loadXterm().then(() => { if (!gone) setLoaded(true); }, () => { if (!gone) setError("터미널 화면(xterm.js)을 불러오지 못했어요."); });
     return () => { gone = true; };
   }, [shown, loaded, attempt]);
   useEffect(() => {
@@ -78,7 +78,7 @@ function Screen({ room, id, shell, running, shown, focus, subscribe }: ScreenPro
   useEffect(() => {
     // 그사이 다른 곳(입력칸)에서 치고 있으면 초점을 빼앗지 않는다
     const at = document.activeElement;
-    if (screen && shell && focus && (at === document.body || at?.closest(".dock-host"))) screen.focus();
+    if (screen && shell && focus && (at === document.body || at?.closest(".dock-wrap"))) screen.focus();
   }, [screen, shell, focus]);
   const retry = () => {
     setError(null);
