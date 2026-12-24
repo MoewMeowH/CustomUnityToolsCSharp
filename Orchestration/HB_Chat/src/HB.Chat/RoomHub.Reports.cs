@@ -62,6 +62,26 @@ public sealed partial class RoomHub
         if (store.Get(roomId) is { } room && (room.IsSub ? room.Lead : room.Id) is { } lead) DeliverReports(lead);
     }
 
+    /// <summary>
+    /// /clear로 대화를 새로 시작한 방에 총괄 · 하위 관계를 옮긴다: 하위 방이면 새 방이 보고를 잇고, 총괄 방이면 하위 방들(휴지통 포함)이 새 방에 보고한다.
+    /// 옮기면서 깨우지는 않는다 — 밀린 보고는 다음에 어느 쪽이든 턴이 끝날 때 간다.
+    /// </summary>
+    public void MoveRelation(string oldId, string freshId)
+    {
+        lock (_reportGate)
+        {
+            if (store.Get(oldId) is not { } old) return;
+            if (old.Lead is not null)
+            {
+                store.Update(freshId, r => r with { Lead = old.Lead, Report = old.Report });
+                store.Update(oldId, r => r with { Lead = null, Report = null });
+                Touch(old.Lead);
+            }
+            foreach (var sub in store.All().Where(r => r.Lead == oldId).ToList()) store.Update(sub.Id, r => r with { Lead = freshId });
+        }
+        Touch(oldId);
+    }
+
     private bool InTurn(string roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var live)) return false;

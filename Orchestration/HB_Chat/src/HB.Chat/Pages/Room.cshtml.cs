@@ -477,7 +477,8 @@ public sealed partial class RoomModel(
                 forkSourceSize: transcripts.Size(Room.SessionId), effort: Room.Effort, shape: r => r with
                 {
                     Worktree = Room.Worktree, StickerPack = Room.StickerPack, McpExtra = Room.McpExtra, McpOff = Room.McpOff, UnityProject = Room.UnityProject,
-                    AskRunMode = Room.AskRunMode, AttachFrom = [.. Room.AttachFrom.Where(a => a != Room.Id), Room.Id],
+                    AskRunMode = Room.AskRunMode, IsSub = Room.IsSub, // 갈래는 총괄 방에 보고하지 않지만 하위 방의 제한은 남는다
+                    AttachFrom = [.. Room.AttachFrom.Where(a => a != Room.Id), Room.Id],
                 }));
             if (fork is null) return BadRequest($"복제하지 못했습니다: {refused}");
             memos.Copy(Room.Id, fork.Id); // 방 메모도 — 이어받은 대화의 결정 · 기다리는 일
@@ -506,6 +507,7 @@ public sealed partial class RoomModel(
             var (fresh, refused) = worktrees.CreateShared(room,
                 () => store.Create(room.Workspace, room.Level, room.Model, null, effort: room.Effort, shape: r => SlashCommands.CarryOver(r, room)));
             if (fresh is null) return BadRequest($"새 방을 만들지 못했습니다: {refused}");
+            hub.MoveRelation(id, fresh.Id);
             hub.Touch(fresh.Id);
             return new JsonResult(new { ok = true, id = fresh.Id });
         }

@@ -71,6 +71,36 @@ public sealed class RoomRemoverTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.DoesNotContain(fork.Id, File.ReadAllText(Path.Combine(Data, "rooms.json.prev")));
     }
 
+    /// <summary>/clear: 하위 방의 새 대화가 보고를 잇고, 총괄 방의 새 대화가 하위 방들의 총괄이 된다. 어느 쪽도 저절로 깨우지 않는다. 갈래는 제한만 남고 관계는 없다.</summary>
+    [Fact]
+    public async Task Clear_MovesRelation_ForkDoesNot()
+    {
+        var lead = app.Room("총괄", ChatApp.User("총괄 말", 1));
+        var sub = app.Room("하위", ChatApp.User("하위 말", 1));
+        var report = new RoomReport("r1", RoomReportKind.Done, "보고", DateTimeOffset.Now);
+        app.Store.Update(lead.Id, r => r with { WakeOff = true });
+        app.Store.Update(sub.Id, r => r with { IsSub = true, Lead = lead.Id, Report = report });
+
+        var before = app.Store.All().Select(r => r.Id).ToHashSet();
+        Assert.Equal(HttpStatusCode.OK, await Post($"/Room/{sub.Id}?handler=Fork"));
+        var fork = Assert.Single(app.Store.All(), r => !before.Contains(r.Id));
+        Assert.Equal((RoomRole.DetachedSub, (string?)null, (RoomReport?)null), (fork.Role, fork.Lead, fork.Report));
+
+        before.Add(fork.Id);
+        Assert.Equal(HttpStatusCode.OK, await Post($"/Room/{sub.Id}?handler=NewSession"));
+        var fresh = Assert.Single(app.Store.All(), r => !before.Contains(r.Id));
+        Assert.Equal((RoomRole.Sub, lead.Id, report), (fresh.Role, fresh.Lead, fresh.Report));
+        var old = app.Store.Get(sub.Id)!;
+        Assert.Equal((RoomRole.DetachedSub, (string?)null, (RoomReport?)null), (old.Role, old.Lead, old.Report));
+
+        before.Add(fresh.Id);
+        Assert.Equal(HttpStatusCode.OK, await Post($"/Room/{lead.Id}?handler=NewSession"));
+        var freshLead = Assert.Single(app.Store.All(), r => !before.Contains(r.Id));
+        Assert.Equal((RoomRole.Normal, true), (freshLead.Role, freshLead.WakeOff));
+        Assert.Equal((freshLead.Id, report), (app.Store.Get(fresh.Id)!.Lead, app.Store.Get(fresh.Id)!.Report));
+        Assert.Null(app.Store.Get(old.Id)!.Lead);
+    }
+
     [Fact]
     public void Purge_DeletesRoomInUse()
     {
