@@ -16,6 +16,10 @@
 #   ask                   a permission request inside the turn; answer 'allow' -> result 'allowed', else 'denied'
 #   bgask <ms> <id>       background task that asks for permission after <ms> (while idle), then ends
 #   die                   exit 3 in the middle of the turn
+#   leave <text>          answer <text>, leaving an orphan program that holds our stdout and stderr for about 20 seconds
+#   leavedie              leave the orphan, then exit 3 in the middle of the turn
+#   leavefg <ms>          leave the orphan, then a turn that takes <ms>
+#   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
 # Controls: interrupt (ends the running turn with error_during_execution, tasks live on), stop_task, set_model, apply_flag_settings.
 # ASCII only - Windows PowerShell reads this file as ANSI.
@@ -49,6 +53,9 @@ function Result([string]$text) {
     $script:cost += 0.01
     Emit ('{"type":"result","subtype":"success","is_error":false,"result":' + (J $text) + ',"total_cost_usd":' + $script:cost.ToString([Globalization.CultureInfo]::InvariantCulture) + ',"permission_denials":[]}')
 }
+
+# cmd starts ping and exits at once: killing our process tree cannot reach ping any more
+function LeaveOrphan { Start-Process -NoNewWindow -Wait:$false cmd -ArgumentList '/c', 'start /b ping -n 20 127.0.0.1'; Start-Sleep -Milliseconds 700 }
 
 function Init { Emit ('{"type":"system","subtype":"init","session_id":"' + $Sid + '","claude_code_version":"0.0.0-fake","model":"' + $script:model + '","mcp_servers":[]}') }
 
@@ -103,6 +110,15 @@ function StartUserTurn {
             $script:turn.Wait = 'req_t'
         }
         'nointerrupt' { $script:refuseInterrupt = $true; $script:turn.Text = 'refusing interrupts' }
+        'leave' { LeaveOrphan; $script:turn.Text = ($body.Trim().Substring(5)).Trim() }
+        'leavedie' { LeaveOrphan; exit 3 }
+        'leavefg' { LeaveOrphan; $script:turn.End = (Now) + [int]$words[1]; $script:turn.Text = 'fg done' }
+        'odd' {
+            Emit '{"type":"stream_event","event":{"type":"content_block_delta","delta":"x"}}'
+            Emit '{"type":"stream_event","event":{"type":"content_block_start","content_block":[1]}}'
+            Emit '{"type":"assistant","message":{"model":"\ud800","content":[{"type":"text","text":"\ud800"}]}}'
+            $script:turn.Text = ($body.Trim().Substring(3)).Trim()
+        }
         'die' { [Console]::Error.WriteLine('fake died'); exit 3 }
         default { $script:turn.Text = 'echo ' + $body }
     }

@@ -1366,7 +1366,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
             return Record(room, new RunResult(false, false, ex.Message, null, null, null, 0, 0, null));
         }
 
-        store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now });
+        MarkRunStarted(room.Id);
         using var stopOnMismatch = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // 화면 처리: 쉬는 실행이면 프로세스가 사는 동안(다음 턴 · 자동 턴) 같은 처리를 쓴다
         var state = new RunView(room, live, generation, unityName, stopOnMismatch);
@@ -1618,6 +1618,7 @@ public sealed partial class RoomHub(RoomStore store, ChatTranscripts transcripts
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // 방 색인이 깨졌거나 저장하지 못했다 — 결과는 화면에 그대로 보낸다 (RoomStore는 저장 실패 때 메모리도 되돌린다).
+            if (_rooms.TryGetValue(room.Id, out var live)) Notice(live, $"이번 실행의 비용 · 상태를 방 목록에 저장하지 못했습니다 (답은 그대로 있습니다): {ex.Message}");
         }
         return result;
     }

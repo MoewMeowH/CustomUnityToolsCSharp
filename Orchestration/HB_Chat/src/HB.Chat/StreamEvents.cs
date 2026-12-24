@@ -284,7 +284,7 @@ public static class StreamParser
                 _ => new OtherEvent(subtype is null ? type : $"{type}/{subtype}"),
             };
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) // 뒤엣것: 칸의 종류가 예상과 다름
         {
             return new OtherEvent("invalid");
         }
@@ -548,8 +548,13 @@ public static class StreamParser
             .ToList();
     }
 
-    private static string? Str(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    /// <summary>글 칸. 객체가 아니거나 글로 읽을 수 없으면(짝 없는 서로게이트 — GetString이 던진다) null — 그 줄(특히 result)을 통째로 잃지 않게.</summary>
+    private static string? Str(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v) || v.ValueKind != JsonValueKind.String) return null;
+        try { return v.GetString(); }
+        catch (InvalidOperationException) { return null; }
+    }
 
     private static int? Int(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;

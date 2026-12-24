@@ -56,7 +56,8 @@ public sealed class ClaudeSession
     /// <summary>
     /// 시간 값. Cap = 쉬는 실행 전체 상한(결정 "2시간"), IdleGrace = 작업이 없을 때 자동 턴을 기다렸다 닫는 시간(0 이하면 result에서 바로 닫음),
     /// WriteTimeout = stdin 한 줄 쓰기 제한(넘으면 CLI가 입력을 안 읽는 것으로 보고 트리 정리 — design_main dbeb07f870),
-    /// CloseGrace = stdin을 닫은 뒤 스스로 끝나기를 기다리는 시간, ControlTimeout = 제어 요청 답 기다림.
+    /// CloseGrace = stdin을 닫은 뒤 스스로 끝나기를 기다리는 시간, ControlTimeout = 제어 요청 답 기다림,
+    /// DrainQuiet = 프로세스가 끝난 뒤 남은 출력이 이만큼 조용하면 더 기다리지 않음 (남은 자식이 출력을 쥐고 있을 수 있다).
     /// </summary>
     public sealed record SessionTimings
     {
@@ -65,6 +66,7 @@ public sealed class ClaudeSession
         public TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(15);
         public TimeSpan CloseGrace { get; init; } = TimeSpan.FromSeconds(10);
         public TimeSpan ControlTimeout { get; init; } = TimeSpan.FromSeconds(15);
+        public TimeSpan DrainQuiet { get; init; } = TimeSpan.FromSeconds(2);
     }
 
     /// <summary>작업이 다 끝난 뒤 자동 턴(init)을 기다리는 최소 시간.</summary>
@@ -99,6 +101,12 @@ public sealed class ClaudeSession
     private string? _closedBy;
     private int _closedLeft;
     private int _controlSeq;
+
+    /// <summary>줄 처리와 "더 받지 않기로 함"을 가른다 — 끝을 알린 뒤 늦은 줄이 상태 · 화면을 바꾸지 않게.</summary>
+    private readonly Lock _lineGate = new();
+    private bool _abandoned;    // _lineGate 안에서만
+    private int _linesRead;     // 읽은 CLI 줄 수 (JSON 줄만 — 남은 자식이 쓰는 글은 세지 않는다)
+    private string? _readError;
 
     private ClaudeSession(Process proc, Action<StreamEvent> onEvent, Func<ToolPermission, CancellationToken, Task<string>>? onPermission, SessionTimings timings)
     {
@@ -382,34 +390,61 @@ public sealed class ClaudeSession
         try { _onEvent(ev); } catch { /* 화면 쪽 실패가 실행을 멈추지 않게 */ }
     }
 
-    private async Task ReadLoopAsync()
+    /// <summary>출력을 끝까지 읽어 줄마다 처리한다. 예외를 던지지 않는다 — 읽지 못하면 프로세스를 끝낸다 (살려 두면 턴이 끝나지 않는다).</summary>
+    private async Task ReadLinesAsync(StreamReader output)
     {
-        var stderrTask = ClaudeRunner.ReadTail(_proc.StandardError, ClaudeRunner.MaxStderrChars);
-        string? error = null;
         try
         {
-            while (await _proc.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
+            while (await output.ReadLineAsync().ConfigureAwait(false) is { } line)
             {
                 if (line.Length > ClaudeRunner.MaxLineChars)
                 {
-                    error = "출력 한 줄이 너무 길어 실행을 끝냈습니다.";
+                    _readError = "출력 한 줄이 너무 길어 실행을 끝냈습니다.";
                     ClaudeRunner.Kill(_proc);
-                    break;
+                    return;
                 }
                 var ev = StreamParser.Parse(line);
                 if (ev is null) continue;
-                if (!Handle(ev)) continue;
-                Emit(ev);
-                if (ev is ResultEvent r) AfterResult(r);
+                lock (_lineGate)
+                {
+                    if (_abandoned) continue; // 끝을 알린 뒤 — 남은 자식이 막히지 않게 읽기만 한다
+                    if (ev is not OtherEvent { Type: "invalid" }) Interlocked.Increment(ref _linesRead);
+                    if (!Handle(ev)) continue;
+                    Emit(ev);
+                    if (ev is ResultEvent r) AfterResult(r);
+                }
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex)
         {
-            error ??= $"출력 읽기 실패: {ex.Message}";
+            _readError ??= $"출력 읽기 실패: {ex.Message}";
+            ClaudeRunner.Kill(_proc);
         }
+    }
+
+    /// <summary>
+    /// 읽기를 돌리고 프로세스가 끝나면 끝을 알린다. 끝은 프로세스로 정한다 — claude가 띄운 프로그램이 출력을 물려받아 쥐고 있으면
+    /// 출력은 닫히지 않는다 (그것까지 기다리면 방이 "실행 중"에 멈추고 중지도 듣지 않는다). 남은 프로그램은 끝내지 않는다.
+    /// </summary>
+    private async Task ReadLoopAsync()
+    {
+        var stderrTask = ClaudeRunner.ReadTail(_proc.StandardError, ClaudeRunner.MaxStderrChars);
+        var lines = ReadLinesAsync(_proc.StandardOutput);
+        var exited = _proc.WaitForExitAsync(CancellationToken.None);
+        await Task.WhenAny(lines, exited);
+        if (!exited.IsCompleted)
+        {
+            // 출력을 닫고도 안 끝나면 유예 뒤 정리한다
+            _ = CloseInputAsync(killLater: true);
+            await exited;
+        }
+        var drained = Task.WhenAll(lines, stderrTask);
+        for (int seen = -1, now; !drained.IsCompleted && (now = Volatile.Read(ref _linesRead)) != seen; seen = now)
+            await Task.WhenAny(drained, Task.Delay(_t.DrainQuiet));
+        lock (_lineGate) _abandoned = true;
         await _input.CloseAsync();
-        await _proc.WaitForExitAsync(CancellationToken.None);
-        var stderr = await stderrTask;
+        var error = _readError;
+        var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : null;
         bool cut;
         string? by;
         int left;

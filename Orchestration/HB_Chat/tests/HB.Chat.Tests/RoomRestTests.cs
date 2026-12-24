@@ -514,4 +514,31 @@ public sealed class RoomRestTests : IDisposable
         for (var i = 0; i < 200 && !_hub.AnsweringUser(roomId); i++) await Task.Delay(25);
         Assert.True(_hub.AnsweringUser(roomId));
     }
+
+    /// <summary>claude가 띄운 프로그램이 출력을 쥔 채 남아도 턴이 끝나고 다음 말이 새 프로세스로 돈다.</summary>
+    [Fact]
+    public async Task OrphanHoldingOutput_DoesNotBlockTheRoom()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "leavedie"));
+        await UntilAll(ch, e => e.Kind == "end" && e.Ok == false);
+        Assert.Null(_hub.Send(room.Id, "say again"));
+        await UntilAll(ch, e => e.Kind == "end" && e.Ok == true);
+        Assert.Equal(2, _launched);
+    }
+
+    /// <summary>방 목록이 잠겨 시작 · 결과를 저장하지 못해도 답은 오고, 저장하지 못했다고 알린다.</summary>
+    [Fact]
+    public async Task ResultNotSaved_IsNoticed()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        using (new FileStream(Path.Combine(_dir, "data", "rooms.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Null(_hub.Send(room.Id, "say hi"));
+            await UntilAll(ch, e => e.Kind == "notice" && e.Text!.Contains("저장하지 못했습니다"), e => e.Kind == "end" && e.Ok == true);
+        }
+        Assert.Null(_store.Get(room.Id)!.LastRunAt);
+    }
 }
