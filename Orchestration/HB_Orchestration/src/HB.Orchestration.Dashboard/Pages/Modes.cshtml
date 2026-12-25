@@ -166,7 +166,7 @@
                 <div class="table-scroll">
                     <table class="agents edit">
                         <thead>
-                        <tr><th>이름</th><th>제공사</th><th>모델 ID</th><th>출력 상한</th><th title="호출 하나의 시간 상한. 비우면 제공사 값 → @(HB.Orchestration.Agents.AgentSettings.DefaultTimeout.TotalSeconds)초">타임아웃(초)</th><th title="추론 강도. 비우면 보내지 않음(제공사·모델 기본값). 모델마다 받는 값이 다르다 — 설명서 manual/agents.md. 실행마다 run_mode reasoning으로 덮어쓸 수 있다">추론 강도</th><th>사용</th><th title="이미지 입력을 받는지 (Vision). 표시 전용 — 바꾸려면 appsettings.json을 직접 고친다">이미지</th><th>삭제</th><th>쓰는 모드</th></tr>
+                        <tr><th>이름</th><th>제공사</th><th>모델 ID</th><th title="호출 하나의 시간 상한. 비우면 제공사 값 → @(HB.Orchestration.Agents.AgentSettings.DefaultTimeout.TotalSeconds)초">타임아웃(초)</th><th title="추론 강도. 비우면 보내지 않음(제공사·모델 기본값). 모델마다 받는 값이 다르다 — 설명서 manual/agents.md. 실행마다 run_mode reasoning으로 덮어쓸 수 있다">추론 강도</th><th>사용</th><th title="이미지 입력을 받는지 (Vision). 표시 전용 — 바꾸려면 appsettings.json을 직접 고친다">이미지</th><th>삭제</th><th>쓰는 모드</th></tr>
                         </thead>
                         <tbody>
                         @foreach (var (i, row) in Model.AgentRows.Index())
@@ -187,7 +187,6 @@
                                     </select>
                                 </td>
                                 <td><input class="mono wide" name="@("ag.model." + i)" value="@row.Model" placeholder="모델 ID" /></td>
-                                <td><input type="number" min="1" name="@("ag.max." + i)" value="@row.MaxOutputTokens" placeholder="없음" /></td>
                                 <td><input type="number" min="1" name="@("ag.timeout." + i)" value="@row.TimeoutSeconds" placeholder="@Model.TimeoutPlaceholder(a)" /></td>
                                 <td>
                                     <select name="@("ag.effort." + i)">

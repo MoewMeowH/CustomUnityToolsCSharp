@@ -370,7 +370,7 @@ public sealed class ModeEditorSaveTests : IDisposable
     }
 
     private static AgentEdit Row(string original, string name, string model = "m", string provider = "p") =>
-        new(original, name, provider, model, "", true, false);
+        new(original, name, provider, model, true, false);
 
     [Fact]
     public void Renaming_an_agent_says_the_source_is_not_changed()
@@ -443,7 +443,7 @@ public sealed class ModeEditorSaveTests : IDisposable
         }
         var model = Model(new()
         {
-            ["ag.orig.0"] = "a1", ["ag.name.0"] = "a1", ["ag.provider.0"] = "p", ["ag.model.0"] = "새-모델", ["ag.max.0"] = "-5", ["ag.enabled.0"] = "true",
+            ["ag.orig.0"] = "a1", ["ag.name.0"] = "a1", ["ag.provider.0"] = "p", ["ag.model.0"] = "새-모델", ["ag.timeout.0"] = "-5", ["ag.enabled.0"] = "true",
             ["ag.orig.1"] = "", ["ag.name.1"] = "added", ["ag.provider.1"] = "w", ["ag.model.1"] = "x", ["ag.effort.1"] = "high",
         });
 
@@ -452,7 +452,7 @@ public sealed class ModeEditorSaveTests : IDisposable
         Assert.NotEmpty(model.Errors);
         Assert.Equal(("stale", snap.SettingsStamp), (model.AgentsStamp, model.AgentsSettingsStamp)); // 다시 눌러도 그 사이 변경을 덮지 않는다
         Assert.Equal([("a1", "새-모델", "-5", true), ("added", "x", "", false)],
-            model.AgentRows.Select(r => (r.Name, r.Model, r.MaxOutputTokens, r.Enabled)));
+            model.AgentRows.Select(r => (r.Name, r.Model, r.TimeoutSeconds, r.Enabled)));
         Assert.Equal("high", model.AgentRows[1].ReasoningEffort);
 
         var opened = Model([]);

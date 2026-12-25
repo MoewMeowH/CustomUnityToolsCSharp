@@ -48,9 +48,9 @@ public sealed class ModesModel(ModesConfigService service, CallLogCache log) : P
     /// <summary>에이전트 표의 줄. 저장이 거절되면 보낸 값을 그대로 다시 보인다. 마지막 줄은 새 에이전트 자리.</summary>
     public IReadOnlyList<AgentEdit> AgentRows => _postedAgents?.Rows ??
     [
-        .. (Snapshot?.Agents ?? []).Select(a => new AgentEdit(a.Name, a.Name, a.Provider, a.Model, $"{a.MaxOutputTokens}", a.Enabled, Delete: false,
+        .. (Snapshot?.Agents ?? []).Select(a => new AgentEdit(a.Name, a.Name, a.Provider, a.Model, a.Enabled, Delete: false,
             $"{a.TimeoutSeconds}", a.ReasoningEffort ?? "")),
-        new AgentEdit("", "", "", "", "", Enabled: true, Delete: false),
+        new AgentEdit("", "", "", "", Enabled: true, Delete: false),
     ];
 
     /// <summary>에이전트 표 폼의 스탬프 둘. 거절된 뒤에는 <see cref="EditorStamp"/>와 같은 까닭으로 화면이 보낸 것을 둔다.</summary>
@@ -110,7 +110,6 @@ public sealed class ModesModel(ModesConfigService service, CallLogCache log) : P
                 Name: F("name"),
                 Provider: F("provider"),
                 Model: F("model"),
-                MaxOutputTokens: F("max"),
                 Enabled: F("enabled") == "true",
                 Delete: F("del") == "true",
                 TimeoutSeconds: F("timeout"),

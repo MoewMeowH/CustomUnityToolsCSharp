@@ -231,10 +231,9 @@ public class ResponseCheckerTests
     [Fact]
     public void EmptyResponse_StillFails_WithLimitHint()
     {
-        var agent = new AgentOptions { Name = "a", MaxOutputTokens = 10000 };
-        Assert.StartsWith("[빈 응답] 출력 토큰 상한(10,000)", ResponseChecker.EmptyFailure("", ChatFinishReason.Length, 3000, agent));
-        Assert.StartsWith("[빈 응답] 에이전트가 내용 없이", ResponseChecker.EmptyFailure(" ", ChatFinishReason.Stop, 10, agent));
-        Assert.Null(ResponseChecker.EmptyFailure("내용", ChatFinishReason.Stop, 10, agent));
+        Assert.StartsWith("[빈 응답] 출력 토큰 상한", ResponseChecker.EmptyFailure("", ChatFinishReason.Length, 3000));
+        Assert.StartsWith("[빈 응답] 에이전트가 내용 없이", ResponseChecker.EmptyFailure(" ", ChatFinishReason.Stop, 10));
+        Assert.Null(ResponseChecker.EmptyFailure("내용", ChatFinishReason.Stop, 10));
     }
 
     // ── 영어 문장 섞임 (sol 5e81a2ed47의 작업 메모) ──

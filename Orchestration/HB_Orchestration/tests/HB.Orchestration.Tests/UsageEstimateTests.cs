@@ -118,15 +118,6 @@ public sealed class UsageEstimateTests : IDisposable
         Assert.True(est[0].Success);
     }
 
-    [Fact]
-    public void Estimated_cost_is_counted()
-    {
-        var price = new PricingOptions { Models = { ["m"] = new ModelPrice { InputPerMillion = 2, OutputPerMillion = 10 } } };
-        var est = UsageEstimator.Apply([Rec("ok", true, attempt: 2, input: 1_000_000, output: 100_000), Rec("cut", false, "Network")]);
-
-        Assert.Equal(2 * (2m + 1m), new BudgetOptions().CountedCost(est, price));
-    }
-
     // ── 호출 중 표시 ──
 
     [Fact]

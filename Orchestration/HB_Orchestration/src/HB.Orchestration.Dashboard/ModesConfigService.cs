@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace HB.Orchestration.Dashboard;
 
-public sealed record AgentInfo(string Name, string Provider, string Model, int? MaxOutputTokens, bool Enabled, int? TimeoutSeconds = null, bool Vision = true,
+public sealed record AgentInfo(string Name, string Provider, string Model, bool Enabled, int? TimeoutSeconds = null, bool Vision = true,
     string? ReasoningEffort = null);
 
 /// <summary>디스크에서 읽은 MCP 설정(modes.json + appsettings.json) 한 시점의 상태.</summary>
@@ -62,7 +62,7 @@ public sealed class ModesSnapshot
 }
 
 /// <summary>에이전트 표의 한 줄. OriginalName이 비어 있으면 새 에이전트.</summary>
-public sealed record AgentEdit(string? OriginalName, string Name, string Provider, string Model, string MaxOutputTokens, bool Enabled, bool Delete, string TimeoutSeconds = "",
+public sealed record AgentEdit(string? OriginalName, string Name, string Provider, string Model, bool Enabled, bool Delete, string TimeoutSeconds = "",
     string ReasoningEffort = "");
 
 public sealed record SaveResult(List<string> Errors, List<string> Warnings)
@@ -270,7 +270,7 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             if (mcpOptions is { } mcp)
             {
                 foreach (var a in mcp.Agents)
-                    agents.Add(new AgentInfo(a.Name, a.Provider, a.Model, a.MaxOutputTokens, a.Enabled, a.TimeoutSeconds, a.Vision, a.ReasoningEffort));
+                    agents.Add(new AgentInfo(a.Name, a.Provider, a.Model, a.Enabled, a.TimeoutSeconds, a.Vision, a.ReasoningEffort));
                 providers.AddRange(mcp.Providers.Keys.Order(StringComparer.OrdinalIgnoreCase));
                 foreach (var (name, p) in mcp.Providers)
                 {
@@ -405,13 +405,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             if (model.Length == 0)
                 errors.Add($"[{label}] 모델 ID를 입력하세요.");
 
-            int? max = null;
-            if (!string.IsNullOrWhiteSpace(row.MaxOutputTokens))
-            {
-                if (int.TryParse(row.MaxOutputTokens.Trim(), out var m) && m > 0) max = m;
-                else errors.Add($"[{label}] 출력 상한은 1 이상의 숫자이거나 비워야 합니다.");
-            }
-
             int? timeout = null;
             if (!string.IsNullOrWhiteSpace(row.TimeoutSeconds))
             {
@@ -431,8 +424,6 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             obj[KeyOf(obj, "Name")] = JsonValue.Create(name);
             obj[KeyOf(obj, "Provider")] = JsonValue.Create(row.Provider);
             obj[KeyOf(obj, "Model")] = JsonValue.Create(model);
-            if (max is { } maxValue) obj[KeyOf(obj, "MaxOutputTokens")] = JsonValue.Create(maxValue);
-            else obj.Remove(KeyOf(obj, "MaxOutputTokens"));
             if (timeout is { } timeoutValue) obj[KeyOf(obj, "TimeoutSeconds")] = JsonValue.Create(timeoutValue);
             else obj.Remove(KeyOf(obj, "TimeoutSeconds"));    // 비우면 제공사 값 → 기본값
             if (effortName is not null) obj[KeyOf(obj, "ReasoningEffort")] = JsonValue.Create(effortName);
@@ -441,7 +432,7 @@ public sealed partial class ModesConfigService(IOptions<DashboardOptions> option
             else obj[KeyOf(obj, "Enabled")] = JsonValue.Create(false);
 
             newArray.Add(obj);
-            finalAgents.Add(new AgentInfo(name, row.Provider, model, max, row.Enabled, timeout, ReasoningEffort: effortName));
+            finalAgents.Add(new AgentInfo(name, row.Provider, model, row.Enabled, timeout, ReasoningEffort: effortName));
 
             if (original.Length > 0 && !string.Equals(original, name, StringComparison.Ordinal))
                 renames[original] = name;

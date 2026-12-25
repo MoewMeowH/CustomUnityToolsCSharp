@@ -57,7 +57,6 @@
 | `Enabled` | `true` | 켜고 끄기 |
 | `TimeoutSeconds` | 제공사 값 → 15분 | 호출 하나의 시간 상한 |
 | `MaxAttempts` | 제공사 값 → 2 | 첫 시도를 포함한 시도 횟수 (1~5). codex만 씁니다 ([재시도](#재시도)) |
-| `MaxOutputTokens` | 제한 없음 | 답 길이 상한. codex · agy에는 보내지 않아 효과가 없으니 비워 둡니다 |
 | `Vision` | `true` | 이미지를 받는지. `false`인 에이전트가 낀 모드에 `images`를 주면 거절합니다 |
 | `StructuredOutput` | 제공사 값 → `Prompt` | [구조화 출력](modes.md#구조화-출력-역할-output)을 요청하는 법. `Prompt` 글로만 · `Schema` JSON 스키마로 강제 (codex) |
 | `ReasoningEffort` | 보내지 않음 | [추론 강도](#추론-강도-reasoningeffort) |
@@ -91,10 +90,6 @@
 | `Debug.DumpToolResults` | `false` | `run_mode` 결과를 `dumps/`에 남길지 (조사용) |
 
 `DenyPatterns` 내장 목록: `.env` · `.env.*` · `*.pem` · `*.key` · `*.p8` · `*.p12` · `*.pfx` · `*.keystore` · `*.jks` · `*.mobileprovision` · `*.provisionprofile` · `credentials*` · `secrets*` · `.git/`.
-
-### 단가 (`Pricing`)
-
-API로 부르던 때의 단가 · 환율 설정입니다. 지금은 이 값으로 비용을 보이는 화면이 없어 고칠 일이 없습니다.
 
 ## `sub_main` (검토형 리뷰)
 

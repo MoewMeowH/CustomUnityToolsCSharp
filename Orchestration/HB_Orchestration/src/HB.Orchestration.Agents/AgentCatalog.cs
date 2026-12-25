@@ -179,10 +179,6 @@ public sealed partial class AgentCatalog
 
                 var client = provider.Create(a.Provider, providerOptions, a);
 
-                // 출력 상한: 모든 호출에 MaxOutputTokens를 기본값으로 건다.
-                if (a.MaxOutputTokens is { } max)
-                    client = client.AsBuilder().ConfigureOptions(o => o.MaxOutputTokens ??= max).Build();
-
                 agents[a.Name] = new AgentEntry(a, client) { ProviderOptions = providerOptions, Reasoning = reasoning };
                 _logger.LogInformation("에이전트 등록: {Name} ({Provider}/{Model})", a.Name, a.Provider, a.Model);
             }
@@ -195,11 +191,6 @@ public sealed partial class AgentCatalog
 
         if (agents.Count == 0)
             _logger.LogWarning("사용 가능한 에이전트가 없습니다. appsettings.json을 확인하세요.");
-
-        // 단가 변경 구간 오류는 경고만 한다 (읽지 못한 변경은 적용하지 않음).
-        foreach (var (model, price) in options.Pricing.Models)
-            foreach (var problem in price.ChangeProblems())
-                _logger.LogWarning("단가 '{Model}' Changes: {Problem}", model, problem);
 
         return new Snapshot(options, agents, skipped, DateTimeOffset.Now, settingsBytes);
     }

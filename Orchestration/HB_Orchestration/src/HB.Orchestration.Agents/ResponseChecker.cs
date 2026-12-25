@@ -34,18 +34,17 @@ public static partial class ResponseChecker
     public static bool IsSupportedLanguage(string? language) =>
         string.IsNullOrWhiteSpace(language) || string.Equals(language.Trim(), "ko", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>빈 응답이면 실패 문구, 아니면 null. 기존 빈 응답 검사와 같고, 종료 이유가 길이 제한이면 상한 안내를 확실히 한다.</summary>
-    public static string? EmptyFailure(string? text, ChatFinishReason? finishReason, long? outTokens, AgentOptions agent)
+    /// <summary>빈 응답이면 실패 문구, 아니면 null. 종료 이유가 길이 제한이면 그 까닭을 적는다.</summary>
+    public static string? EmptyFailure(string? text, ChatFinishReason? finishReason, long? outTokens)
     {
         if (!string.IsNullOrWhiteSpace(text)) return null;
 
-        // 추론 모델은 생각 토큰도 MaxOutputTokens에 포함된다. 상한을 다 쓰면 답변 없이 "성공"으로 끝나므로
+        // 추론 모델이 출력 상한을 생각에 다 쓰면 답변 없이 "성공"으로 끝난다.
         // Claude가 "문제 없음"으로 오해하지 않도록 실패로 돌려준다.
-        var max = agent.MaxOutputTokens;
-        var hitLimit = finishReason == ChatFinishReason.Length || (max is { } m && outTokens >= m * 0.95);
-        return hitLimit
-            ? $"[빈 응답] 출력 토큰 상한({(max is { } mm ? mm.ToString("N0") : "제공사 기본")})을 추론에 다 써서 답변을 못 했습니다. appsettings.json에서 '{agent.Name}'의 MaxOutputTokens를 올리세요."
-            : $"[빈 응답] 에이전트가 내용 없이 응답했습니다. (출력 토큰 {outTokens?.ToString("N0") ?? "-"})";
+        var reason = finishReason == ChatFinishReason.Length
+            ? "출력 토큰 상한을 추론에 다 써서 답변을 못 했습니다."
+            : "에이전트가 내용 없이 응답했습니다.";
+        return $"[빈 응답] {reason} (출력 토큰 {outTokens?.ToString("N0") ?? "-"})";
     }
 
     /// <summary>내용이 있는 응답의 경고 목록. 경고가 없으면 빈 목록.</summary>

@@ -154,7 +154,7 @@ public sealed class ModeGraphTests
         Assert.StartsWith("[모드 'g'] Flow 값 '7'", result);
         Assert.Equal(0, h.Client.Calls);
         Assert.Contains("(설정 오류: Flow 값 '7'", h.Runner.Listing.Describe());
-        Assert.Contains(ModesConfigService.Validate(json, [new AgentInfo("a1", "p", "m", null, true)]).Errors,
+        Assert.Contains(ModesConfigService.Validate(json, [new AgentInfo("a1", "p", "m", true)]).Errors,
             e => e.StartsWith("[g] Flow 값 '7'", StringComparison.Ordinal));
     }
 
@@ -369,7 +369,7 @@ public sealed class ModeGraphTests
     [Fact]
     public void Dashboard_validation_reports_wrong_wiring()
     {
-        AgentInfo[] agents = [new("a1", "p", "m", null, true)];
+        AgentInfo[] agents = [new("a1", "p", "m", true)];
 
         var bad = ModesConfigService.Validate(Json("""{ "Flow": "Graph", "Steps": [ { "Role": "R", "Agent": "a1", "From": ["x"] } ] }"""), agents);
         var good = ModesConfigService.Validate(Json($$"""{ "Flow": "Graph", "Steps": [ {{A}}, { "Role": "R", "Agent": "a1", "From": ["input", "a"] } ] }"""), agents);
@@ -388,7 +388,7 @@ public sealed class ModeGraphTests
         var steps = Enumerable.Repeat("""{ "Role": "R", "Agent": "a1" }""", always)
             .Concat(Enumerable.Repeat("""{ "Role": "R", "Agent": "a1", "Second": true }""", second));
 
-        var result = ModesConfigService.Validate(Json($$"""{ "Flow": "Debate", "Steps": [ {{string.Join(", ", steps)}} ] }"""), [new("a1", "p", "m", null, true)]);
+        var result = ModesConfigService.Validate(Json($$"""{ "Flow": "Debate", "Steps": [ {{string.Join(", ", steps)}} ] }"""), [new("a1", "p", "m", true)]);
 
         Assert.Equal(ok, result.Ok);
     }

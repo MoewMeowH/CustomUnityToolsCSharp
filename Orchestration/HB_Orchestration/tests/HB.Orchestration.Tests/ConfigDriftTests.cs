@@ -101,10 +101,10 @@ public sealed class ConfigDriftTests : IDisposable
     [Fact]
     public void NamedArray_MatchedByName_CaseInsensitive()
     {
-        var source = """{ "Agents": [ { "Name": "a", "Model": "m", "MaxOutputTokens": 1 }, { "Name": "new_one", "Model": "m" } ] }""";
+        var source = """{ "Agents": [ { "Name": "a", "Model": "m", "TimeoutSeconds": 1 }, { "Name": "new_one", "Model": "m" } ] }""";
         var live = """{ "Agents": [ { "name": "A", "Model": "다른 모델" } ] }""";
         Assert.Equal(
-            ["OnlyInSource Agents[Name=a].MaxOutputTokens", "OnlyInSource Agents[Name=new_one]"],
+            ["OnlyInSource Agents[Name=a].TimeoutSeconds", "OnlyInSource Agents[Name=new_one]"],
             Lines(Diff(source, live)));
     }
 
@@ -155,10 +155,10 @@ public sealed class ConfigDriftTests : IDisposable
     [Fact]
     public void SpecialCharacterNames_Quoted()
     {
-        var source = """{ "Pricing": { "Models": { "gpt-6.1-sol": {}, "a b": {} } }, "Agents": [ { "Name": "x.y" } ] }""";
-        var live = """{ "Pricing": { "Models": {} }, "Agents": [] }""";
+        var source = """{ "Context": { "ExtraRoots": { "gpt-6.1-sol": {}, "a b": {} } }, "Agents": [ { "Name": "x.y" } ] }""";
+        var live = """{ "Context": { "ExtraRoots": {} }, "Agents": [] }""";
         Assert.Equal(
-            ["OnlyInSource Pricing.Models[\"gpt-6.1-sol\"]", "OnlyInSource Pricing.Models[\"a b\"]", "OnlyInSource Agents[Name=\"x.y\"]"],
+            ["OnlyInSource Context.ExtraRoots[\"gpt-6.1-sol\"]", "OnlyInSource Context.ExtraRoots[\"a b\"]", "OnlyInSource Agents[Name=\"x.y\"]"],
             Lines(Diff(source, live)));
     }
 

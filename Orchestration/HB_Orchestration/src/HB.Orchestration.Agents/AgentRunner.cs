@@ -267,7 +267,7 @@ public sealed class AgentRunner
             var reasoningTokens = response.Usage?.ReasoningTokenCount;
 
             // 빈 응답은 실패다 (다시 보내도 같으므로 재시도하지 않는다).
-            if (ResponseChecker.EmptyFailure(text, response.FinishReason, outTokens, call.Agent.Options) is { } emptyFailure)
+            if (ResponseChecker.EmptyFailure(text, response.FinishReason, outTokens) is { } emptyFailure)
             {
                 text = emptyFailure;
 

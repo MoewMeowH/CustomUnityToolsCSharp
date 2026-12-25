@@ -15,7 +15,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
             {"Roles":{"r":{"Prompt":"review"}},"Modes":{"m":{"Steps":[{"Role":"r","Agent":"a"}],"Return":"Last"}}}
             """);
         File.WriteAllText(Path.Combine(_dir, "appsettings.json"), """
-            {"Orchestration":{"Providers":{"p":{"Type":"openai-compatible"}},"Agents":[{"Name":"a","Provider":"p","Model":"model"}],"Pricing":{"KrwPerUsd":1400}}}
+            {"Orchestration":{"Providers":{"p":{"Type":"openai-compatible"}},"Agents":[{"Name":"a","Provider":"p","Model":"model"}],"Images":{"MaxCount":7}}}
             """);
     }
 
@@ -48,7 +48,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
         // 첫 저장은 늘 에이전트 저장(줄 목록을 읽다 멈출 수 있는 진입점). 둘째도 에이전트 저장(true) 또는 편집기의 모드 저장(false).
         var firstTask = Task.Factory.StartNew(() =>
             first.SaveAgents(snap.SettingsStamp, snap.Stamp, new BlockingList<AgentEdit>(
-                new("a", "renamed", "p", "model", "", true, false), entered, release)),
+                new("a", "renamed", "p", "model", true, false), entered, release)),
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         Task<SaveResult>? secondTask = null;
         try
@@ -58,7 +58,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
             {
                 secondStarted.Set();
                 return agents
-                    ? second.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "other", "p", "model", "", true, false)])
+                    ? second.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "other", "p", "model", true, false)])
                     : second.SaveMode(snap.Stamp, "m", "m", """{"Steps":[{"Role":"r","Agent":"a"}],"Return":"All"}""");
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             Assert.True(secondStarted.Wait(TimeSpan.FromSeconds(5)));
@@ -91,12 +91,12 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
         var path = Path.Combine(_dir, settings ? "appsettings.json" : "modes.json");
         var timestamp = File.GetLastWriteTimeUtc(path);
         var original = File.ReadAllText(path);
-        var changed = settings ? original.Replace("1400", "1500") : original.Replace("review", "Review");
+        var changed = settings ? original.Replace("\"MaxCount\":7", "\"MaxCount\":8") : original.Replace("review", "Review");
         Assert.Equal(original.Length, changed.Length);
         File.WriteAllText(path, changed);
         File.SetLastWriteTimeUtc(path, timestamp);
         var result = settings
-            ? service.SaveAgents(before.SettingsStamp, before.Stamp, [new("a", "a", "p", "model2", "", true, false)])
+            ? service.SaveAgents(before.SettingsStamp, before.Stamp, [new("a", "a", "p", "model2", true, false)])
             : service.SaveMode(before.Stamp, "m", "m", """{"Steps":[{"Role":"r","Agent":"a"}]}""");
         Assert.False(result.Ok);
         Assert.Equal(changed, File.ReadAllText(path));
@@ -109,7 +109,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
         var snap = service.Load();
         var original = File.ReadAllText(Path.Combine(_dir, "appsettings.json"));
 
-        var result = service.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "a", "p", "model", "", true, false, ReasoningEffort: "max")]);
+        var result = service.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "a", "p", "model", true, false, ReasoningEffort: "max")]);
 
         Assert.False(result.Ok);
         Assert.Contains(result.Errors, e => e.Contains("max는 codex-cli 에이전트만"));
@@ -123,7 +123,7 @@ public sealed class ModesSaveConcurrencyTests : IDisposable
         SaveResult SaveModel(string model)
         {
             var snap = service.Load();
-            return service.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "a", "p", model, "", true, false)]);
+            return service.SaveAgents(snap.SettingsStamp, snap.Stamp, [new("a", "a", "p", model, true, false)]);
         }
         var original = File.ReadAllText(Path.Combine(_dir, "appsettings.json"));
         Assert.True(SaveModel("model2").Ok);

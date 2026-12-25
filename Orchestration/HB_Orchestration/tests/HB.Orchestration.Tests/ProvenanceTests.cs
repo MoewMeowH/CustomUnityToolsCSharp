@@ -244,8 +244,8 @@ public sealed class ProvenanceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("""{ "ApiKeyEnv": "OPENAI_API_KEY", "MaxOutputTokens": 100 }""", 0)]
-    [InlineData("""{ "Endpoint": "https://x/?k=sk-abcdefghijklmnopqrstu" }""", 1)]
+    [InlineData("""{ "ApiKeyEnv": "OPENAI_API_KEY", "TimeoutSeconds": 100 }""", 0)]
+    [InlineData("""{ "Url": "https://x/?k=sk-abcdefghijklmnopqrstu" }""", 1)]
     [InlineData("""{ "k": "AIzaSyA1234567890abcdefghijklmnopqrstu" }""", 1)]
     [InlineData("""{ "Authorization": "Bearer abcdefghijklmnop1234" }""", 1)]
     [InlineData("""{ "Password": "x", "token": "y" }""", 2)]

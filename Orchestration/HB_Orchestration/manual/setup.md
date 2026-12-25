@@ -134,7 +134,7 @@ publish가 끝나면 원본(`src/HB.Orchestration.Mcp/`)과 사용 중 설정을
 
 ```
 [알림] modes.json: 원본에만 있음 Modes.review_main.Kinds
-[알림] appsettings.json: 원본에만 있음 Agents[Name=gpt_new].MaxOutputTokens
+[알림] appsettings.json: 원본에만 있음 Agents[Name=gpt_new].TimeoutSeconds
 [알림] appsettings.json: 원본 값 바뀜 Orchestration.Agents[Name=codex_cli_sol].MaxAttempts (사용 중 1 → 원본 3)
 [알림] modes.json: 원본과 사용 중이 둘 다 바뀜 Modes.review_main.Steps (내용 다름)
 modes.json: 알릴 것 없음
