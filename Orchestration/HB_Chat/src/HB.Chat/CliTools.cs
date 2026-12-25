@@ -40,7 +40,7 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
 
     /// <summary>실행 파일 자리. 못 찾은 것은 null. NpmRoot: npm 전역 설치 폴더(…\npm\node_modules) — codex가 그 아래일 때만 npm으로 올린다.</summary>
     /// <param name="PowerShell">Windows PowerShell 절대 경로 — 설치 스크립트용 (PATH의 다른 powershell을 쓰지 않게).</param>
-    /// <param name="BadSetting">설정 경로(Chat:…Path)를 적었는데 그 파일이 없는 도구 → 설정 키. 설치하지 않는다 — 기본 자리에 깔아도 앱은 설정 경로만 본다.</param>
+    /// <param name="BadSetting">경로를 정해 두었는데(설정 파일 · 화면) 그 파일이 없는 도구 → 정한 곳. 설치하지 않는다 — 기본 자리에 깔아도 앱은 정한 경로만 본다.</param>
     public sealed record Paths(string? Codex, string? Claude, string? Unity, string? Node, string? NpmCli, string NpmRoot, string? Agy = null, string? PowerShell = null,
         IReadOnlyDictionary<string, string>? BadSetting = null)
     {
@@ -52,12 +52,8 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
             var npmCli = node is null ? null : Path.Combine(Path.GetDirectoryName(node)!, "node_modules", "npm", "bin", "npm-cli.js");
             var powerShell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
             var bad = new Dictionary<string, string>();
-            foreach (var (tool, set, key) in new[]
-                     {
-                         (CliTools.Codex, o.CodexPath, "Chat:CodexPath"), (CliTools.Claude, o.ClaudePath, "Chat:ClaudePath"),
-                         (CliTools.Unity, o.UnityCliPath, "Chat:UnityCliPath"), (CliTools.Agy, o.AgyPath, "Chat:AgyPath"),
-                     })
-                if (!string.IsNullOrWhiteSpace(set) && !File.Exists(set.Trim())) bad[tool] = key;
+            foreach (var (tool, _) in Tools)
+                if (o.PathSet(tool) is { } set && !File.Exists(set)) bad[tool] = o.PathInFile(tool) is { Value: not null, Key: { } key } ? key : "→ 연결 → 경로";
             return new Paths(bad.ContainsKey(CliTools.Codex) ? null : codex, File.Exists(claude) ? claude : null, o.ResolveUnityCli(), node,
                 File.Exists(npmCli) ? npmCli : null, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm", "node_modules"),
                 o.ResolveAgy(), File.Exists(powerShell) ? powerShell : null, bad);
@@ -108,6 +104,9 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
     public UpdateResult? LastUpdate { get; private set; }
 
     public Paths CurrentPaths => paths();
+
+    /// <summary>실행 파일을 다른 것으로 바꿨다 — 앞 파일의 판을 보이지 않게.</summary>
+    public void Forget() => LastCheck = null;
 
     // ---- 명령 (정해 둔 것만) ----
 

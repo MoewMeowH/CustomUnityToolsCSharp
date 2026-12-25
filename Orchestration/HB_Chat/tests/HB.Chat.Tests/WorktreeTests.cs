@@ -441,6 +441,26 @@ public sealed class WorktreeTests : IDisposable
         Assert.Empty(_state.Notices());
     }
 
+    /// <summary>워크트리 폴더를 화면에서 바꾸면 새 방만 새 자리로 — 옛 방은 그 자리에서 계속 돈다.</summary>
+    [Fact]
+    public async Task PickedWorktreeFolder_OnlyNewRooms_OldRoomsKeepRunning()
+    {
+        _options.WorktreeRoot = null;
+        _options.AppPaths = new PathStore(Path.Combine(_data, "paths.json"));
+        Assert.Null(_options.AppPaths.Set(PathStore.Worktrees, _trees));
+        var old = await CreateAsync();
+        var next = Path.Combine(_dir, "next");
+        Assert.Null(_options.AppPaths.Set(PathStore.Worktrees, next));
+        var fresh = await CreateAsync();
+        Assert.True(WorkspaceStore.SameOrInside(old.Worktree!.Root, _trees));
+        Assert.True(WorkspaceStore.SameOrInside(fresh.Worktree!.Root, next));
+        foreach (var room in new[] { old, fresh })
+        {
+            Assert.Null(RoomPaths.WhyNotRunnable(_options, room, out var work));
+            Assert.True(Directory.Exists(work));
+        }
+    }
+
     [Fact]
     public async Task Cleanup_OutsideCurrentWorktreeFolder_NotRemoved()
     {

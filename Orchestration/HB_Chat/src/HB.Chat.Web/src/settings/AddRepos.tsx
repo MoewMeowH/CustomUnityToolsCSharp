@@ -86,7 +86,7 @@ export function AddRepos({ mcpServer, confirmText, onClose }: { mcpServer: strin
   const savePublish = async (path: string) => {
     setPublish(false);
     try {
-      await postTo("/Settings?handler=SetPublish", { path });
+      await postTo("/Settings?handler=SetPath", { key: "publish", path });
       setError(null);
       check(picked);
     } catch (e) { setError(errorText(e)); }

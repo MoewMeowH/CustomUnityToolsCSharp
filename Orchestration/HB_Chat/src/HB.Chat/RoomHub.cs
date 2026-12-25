@@ -1071,7 +1071,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             var why = o.UnityProjectPath(unityProject) is not { } projectPath ? $"Unity 프로젝트 '{unityProject}'가 설정에 없습니다"
                 : !o.UnityProjects.ContainsKey(unityProject) && o.AppUnityProjects?.WhyUnusable(projectPath) is { } unsafeUnity ? $"Unity 프로젝트 '{unityProject}'를 지금은 쓸 수 없습니다: {unsafeUnity}"
-                : o.ResolveUnityCli() is not { } cli ? "Unity CLI(unity.exe)를 찾지 못했습니다 — 설정 Chat:UnityCliPath"
+                : o.ResolveUnityCli() is not { } cli ? "Unity CLI(unity.exe)를 찾지 못했습니다 — 설정 → 연결 → 경로(Chat:UnityCliPath)"
                 : null;
             if (why is null)
             {

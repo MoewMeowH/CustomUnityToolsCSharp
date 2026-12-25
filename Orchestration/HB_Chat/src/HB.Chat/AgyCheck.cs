@@ -196,13 +196,13 @@ public static partial class AgyCheck
     /// </summary>
     public static string? WhyBadRelay(string relay, IReadOnlyList<string> required)
     {
-        if (!DriveRule().IsMatch(relay)) return "중계 폴더는 드라이브 문자부터 쓴 절대 경로여야 합니다 (설정 Chat:AgyRelayDir).";
+        if (!DriveRule().IsMatch(relay)) return "중계 폴더는 드라이브 문자부터 쓴 절대 경로여야 합니다 (설정 → 연결 → 경로, Chat:AgyRelayDir).";
         var path = RulePath(relay);
         if (path.Length <= 3) return "드라이브 루트는 중계 폴더로 쓸 수 없습니다.";
         foreach (var r in required)
         {
             if (Covers(r, path))
-                return $"중계 폴더가 agy deny로 막을 경로 안입니다 ({r}) — 사용자 프로필 · 작업 폴더 · 데이터 폴더 밖으로 옮기세요 (설정 Chat:AgyRelayDir).";
+                return $"중계 폴더가 agy deny로 막을 경로 안입니다 ({r}) — 사용자 프로필 · 작업 폴더 · 데이터 폴더 밖으로 옮기세요 (설정 → 연결 → 경로, Chat:AgyRelayDir).";
             if (Covers(path, r)) return $"중계 폴더가 agy deny로 막을 경로를 품습니다 ({r}).";
         }
         return null;

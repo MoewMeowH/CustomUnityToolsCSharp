@@ -5,6 +5,7 @@ import { More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { Agy } from "./Agy";
 import { Mcp } from "./Mcp";
+import { Paths } from "./Paths";
 import { Loading, saveShown, Section, useSave, Warn, type SetData, type TabProps } from "./parts";
 
 export function Connect({ active }: TabProps) {
@@ -21,6 +22,7 @@ export function Connect({ active }: TabProps) {
     <>
       <Loading has error={error} onRetry={reload} />
       <Tools data={data} reload={reload} />
+      <Paths data={data} reload={reload} />
       <CliTest data={data} reload={reload} />
       <Agy agy={data.agy} reload={reload} />
       <Codex data={data} setData={setData} reload={reload} />
@@ -100,7 +102,7 @@ function Codex({ data, setData, reload }: { data: ConnectJson; setData: SetData<
       <p className="muted note">Codex 방을 만들 작업 폴더를 골라요. <b>Codex는 어느 단계든 디스크 전체를 읽고, 작업 폴더 밖 파일도 OpenAI로 보낼 수 있어요.</b> 사내 자료가 있는 PC에서는 켜지 마세요.</p>
       <More>Codex 방은 OpenAI Codex CLI가 지휘하고, ChatGPT 로그인(터미널에서 <code>codex login</code>)으로 돌아요. 처음에는 고른 폴더가 없어요.</More>
       {data.codexError && <Warn>{data.codexError}</Warn>}
-      <p className="muted note wrap">실행 파일: {data.codexExe ?? "찾지 못함 — npm i -g @openai/codex (또는 설정 Chat:CodexPath)"} · 모델: {data.codexModels.join(", ") || "목록 없음 (Codex 기본만)"}</p>
+      <p className="muted note wrap">실행 파일: {data.codexExe ?? "찾지 못함 — npm i -g @openai/codex (또는 위 '경로'에서 고르기)"} · 모델: {data.codexModels.join(", ") || "목록 없음 (Codex 기본만)"}</p>
       <div className="pills">{data.codexFolders.map((f) => <label key={f.name} className="toggle"><input type="checkbox" role="switch" className="switch" name="names" value={f.name} checked={f.on} onChange={(e) => toggle(f.name, e.target.checked)} /> {f.name}</label>)}</div>
     </Section>
   );

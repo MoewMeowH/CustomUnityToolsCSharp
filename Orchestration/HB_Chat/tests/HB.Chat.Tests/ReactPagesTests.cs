@@ -629,6 +629,45 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         finally { ChatApp.DeleteFolder(up); }
     }
 
+    /// <summary>연결 탭의 경로: .exe를 고르고 확인 칸을 체크해야 저장되고, 되돌리면 자동 값으로. 설정 파일에 적힌 것에는 단추가 없다.</summary>
+    [ReactFact]
+    public async Task Settings_Paths_PickExe_NeedsAgree_ThenBackToAuto()
+    {
+        await using var page = await OpenAsync("/Settings#tab-connect");
+        var options = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value;
+        const string row = "[data-path=unity]", pick = ".picker .btn.primary", files = "[...document.querySelectorAll('.picker-list button[aria-pressed]')]";
+        await page.WaitForAsync($"document.querySelector('{row}')", "경로 절");
+        Assert.Equal("설정 파일|0", await page.EvalAsync<string>("(() => { const r = document.querySelector('[data-path=claude]'); return r.querySelector('.badge').textContent + '|' + r.querySelectorAll('button').length; })()"));
+        Assert.Equal("자동", await page.EvalAsync<string>($"document.querySelector('{row} .badge').textContent"));
+        await ClickAsync(page, row + " .btn", "고르기");
+        await page.WaitForAsync("document.querySelector('.picker-list button')", "고르기 창");
+
+        async Task GoAsync(string path)
+        {
+            await TypeAsync(page, ".picker [aria-label='폴더 주소']", path);
+            await page.EvalAsync("document.querySelector('.picker form').requestSubmit()");
+        }
+        await GoAsync(Path.GetDirectoryName(PathStoreTests.Dotnet)!);
+        await page.WaitForAsync(files + ".some(b => b.textContent === 'dotnet.exe' && b.getAttribute('aria-pressed') === 'false')", "exe 목록");
+        await ClickAsync(page, ".picker [name=agree]");
+        Assert.True(await page.EvalAsync<bool>($"document.querySelector('{pick}').disabled")); // 파일을 고르지 않음
+        await ClickAsync(page, ".picker [name=agree]");
+        await GoAsync($"\"{PathStoreTests.Dotnet}\""); // 탐색기의 "경로로 복사" 그대로
+        await page.WaitForAsync(files + ".some(b => b.textContent === 'dotnet.exe' && b.getAttribute('aria-pressed') === 'true')", "붙여 넣은 파일이 골라짐");
+        Assert.True(await page.EvalAsync<bool>($"document.querySelector('{pick}').disabled")); // 확인 칸 없음
+        await ClickAsync(page, ".picker [name=agree]");
+        await ClickAsync(page, pick);
+        await page.WaitForAsync($"document.querySelector('{row} .badge').textContent === '고른 값'", "저장");
+        Assert.Equal(PathStoreTests.Dotnet, options.ResolveUnityCli(), ignoreCase: true);
+
+        await page.EvalAsync("(() => { window.asked = []; window.confirm = (t) => { asked.push(t); return true; }; })()");
+        await ClickAsync(page, row + " .btn", "자동으로");
+        await page.WaitForAsync($"document.querySelector('{row} .badge').textContent === '자동'", "되돌림");
+        Assert.Contains("Unity CLI", await page.EvalAsync<string>("asked.join('|')"));
+        Assert.Null(options.AppPaths!.Get(PathStore.Unity));
+        Assert.Empty(page.Errors);
+    }
+
     /// <summary>저장소 추가 창: 아래에서 찾기 → 고르기 → 바뀔 것 → 하기. 못 하는 저장소는 까닭을 말하고 나머지는 하며, 그 사이 달라진 저장소는 다시 보고 잇는다.</summary>
     [ReactFact]
     public async Task Settings_AddRepos_StepsBackAndForth_StopsOnlyTheBadOne()

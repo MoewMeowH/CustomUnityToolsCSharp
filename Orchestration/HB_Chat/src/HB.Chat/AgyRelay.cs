@@ -82,10 +82,11 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     public string RelaySettingsPath => Path.Combine(O.DataFolder, "agy-relay-settings.json");
 
     public string RelayRoot => O.AgyRelayFolder;
-    public string CurrentFolder => Path.Combine(RelayRoot, "current");
+    public string CurrentFolder => Path.Combine(RelayRoot, CurrentName);
 
     /// <summary>run_mode(agy_cli_*) 작업 폴더 — HB_Orchestration이 요청 파일을 두고 agy를 띄운다 (current와 따로, 쓰기 허용 밖).</summary>
-    public string RunModeFolder => Path.Combine(RelayRoot, "run_mode");
+    public string RunModeFolder => Path.Combine(RelayRoot, RunModeName);
+    private const string CurrentName = "current", RunModeName = "run_mode";
 
     public string ArchiveRoot => Path.Combine(O.DataFolder, "agy-runs");
     public string CanaryFile => Path.Combine(O.DataFolder, "agy-canary", "secret.md");
@@ -133,11 +134,12 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     // ---- 경로 ----
 
     /// <summary>agy deny가 덮어야 하는 경로 (이 PC에서 계산).</summary>
-    public IReadOnlyList<string> RequiredDeny() =>
+    /// <param name="relay">중계 폴더 (비우면 지금 것 — 바꾸기 전에 볼 때만 준다).</param>
+    public IReadOnlyList<string> RequiredDeny(string? relay = null) =>
         AgyCheck.RequiredPaths(profile?.Invoke() ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), O.DataFolder,
             O.AllWorkspaces.Select(w => w.Path).Concat(O.AllUnityProjects.Select(u => u.Path)).Concat(guarded?.Invoke() ?? []),
             DriveInfo.GetDrives().Where(d => d.DriveType is DriveType.Fixed or DriveType.Network or DriveType.Removable && d.IsReady)
-                .Select(d => d.RootDirectory.FullName), RelayRoot);
+                .Select(d => d.RootDirectory.FullName), relay ?? RelayRoot);
 
     /// <summary>
     /// 권장 deny: 중계 폴더가 있는 드라이브 루트의 폴더 중 숨김 · 시스템 · 링크와 Windows · Program Files · Users · 중계 폴더를 뺀 것
@@ -163,29 +165,61 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// 중계 폴더를 쓸 수 없는 까닭 — 경로 검사 · 작업 폴더와 같은 안전 검사(링크 · 시스템 · 보호 폴더). create면 없을 때 만들고 권한을 좁힌다
     /// (아니면 읽기만 — 설정 화면 그리기 · 비우기).
     /// </summary>
-    public string? WhyBadRelay(bool create = true)
+    public string? WhyBadRelay(bool create = true) => WhyBadRelay(RelayRoot, create);
+
+    private string? WhyBadRelay(string relay, bool create)
     {
-        if (AgyCheck.WhyBadRelay(RelayRoot, RequiredDeny()) is { } why) return why;
+        if (AgyCheck.WhyBadRelay(relay, RequiredDeny(relay)) is { } why) return why;
+        string current = Path.Combine(relay, CurrentName), runMode = Path.Combine(relay, RunModeName);
         if (!create)
         {
-            if (!Directory.Exists(CurrentFolder)) return null;
+            if (!Directory.Exists(current)) return null;
         }
         else
             try
             {
-                if (OperatingSystem.IsWindows() && SecureRelayRoot(RelayRoot) is { } aclWhy) return aclWhy;
-                Directory.CreateDirectory(CurrentFolder);
-                Directory.CreateDirectory(RunModeFolder);
+                if (OperatingSystem.IsWindows() && SecureRelayRoot(relay) is { } aclWhy) return aclWhy;
+                Directory.CreateDirectory(current);
+                Directory.CreateDirectory(runMode);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException
                                            or System.Security.Principal.IdentityNotMappedException)
             {
                 return $"중계 폴더를 만들지 못했습니다: {ex.Message}";
             }
-        foreach (var dir in new[] { CurrentFolder, RunModeFolder })
+        foreach (var dir in new[] { current, runMode })
             if (Directory.Exists(dir) && new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) return $"중계 폴더 {dir}가 링크입니다 — 보통 폴더로 바꾸세요.";
-        return O.AppWorkspaces?.WhyUnsafe(RelayRoot) is { } unsafeWhy ? "중계 폴더: " + unsafeWhy : null;
+        return O.AppWorkspaces?.WhyUnsafe(relay) is { } unsafeWhy ? "중계 폴더: " + unsafeWhy : null;
     }
+
+    /// <summary>
+    /// 그 폴더를 중계 폴더로 고를 수 없는 까닭 (폴더는 건드리지 않는다). 빈 폴더(또는 전에 중계 폴더였던 것)만 — 고르면 권한을 지금 사용자로 좁히고 안을 비운다.
+    /// </summary>
+    public string? WhyNotRelay(string folder)
+    {
+        if (O.AppWorkspaces?.WhyUnsafe(folder) is { } unsafeWhy) return unsafeWhy;
+        if (WhyBadRelay(folder, create: false) is { } why) return why;
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(folder).Any(e => Path.GetFileName(e) is not (CurrentName or RunModeName))
+                ? "비어 있지 않은 폴더입니다 — 앱이 권한을 좁히고 안을 비우니 빈 폴더를 고르세요." : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"폴더를 열지 못했습니다: {ex.Message}"; }
+    }
+
+    /// <summary>agy 실행 파일 · 중계 폴더를 바꾸는 일은 도는 실행이 없을 때만 — 실행이 그 경로를 여러 번 읽어, 카나리가 본 것과 적는 것이 달라질 수 있다.</summary>
+    public string? WhileIdle(Func<string?> change)
+    {
+        if (!_busy.Wait(0)) return "agy 실행 · 카나리가 도는 중입니다 — 끝난 뒤 바꾸세요.";
+        try { return change(); }
+        finally { _busy.Release(); }
+    }
+
+    /// <summary>중계 폴더 바꾸기 (null이면 기본 자리). 확인한 판을 먼저 지운다 — 막는 경로가 달라져 카나리를 다시 통과해야 쓴다.</summary>
+    public string? SetRelay(string? folder, Func<string?, string?> save) => WhileIdle(() =>
+        (folder is null ? null : WhyNotRelay(folder) ?? WhyBadRelay(folder, create: true))
+        ?? Update(s => s with { VerifiedVersion = null, VerifiedScheme = null, VerifiedAt = null, VerifiedExe = null })
+        ?? save(folder));
 
     /// <summary>
     /// 중계 폴더 권한: 드라이브 루트 아래 새 폴더는 Authenticated Users 수정 권한을 물려받아 다른 계정이 보낸 코드 사본을 읽거나 request.md를 바꿔칠 수 있다
@@ -213,7 +247,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         }
         var now = dir.GetAccessControl();
         if (now.GetOwner(typeof(System.Security.Principal.SecurityIdentifier)) is not System.Security.Principal.SecurityIdentifier owner || owner != me)
-            return $"중계 폴더 {root}의 소유자가 지금 사용자가 아닙니다 — 다른 계정이 만든 폴더일 수 있습니다. 지우거나 설정 Chat:AgyRelayDir을 바꾸세요.";
+            return $"중계 폴더 {root}의 소유자가 지금 사용자가 아닙니다 — 다른 계정이 만든 폴더일 수 있습니다. 지우거나 설정 → 연결 → 경로(Chat:AgyRelayDir)를 바꾸세요.";
         if (!now.AreAccessRulesProtected) dir.SetAccessControl(acl);
         return null;
     }
@@ -298,7 +332,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         if (error is not null) return error;
         if (!Enabled) return "agy가 꺼져 있습니다 — 설정 → 연결 → agy에서 켜세요.";
         if (WhyBadRelay() is { } why) return why;
-        if (O.ResolveAgy() is null) return "agy를 찾지 못했습니다 (설정 Chat:AgyPath 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
+        if (O.ResolveAgy() is null) return "agy를 찾지 못했습니다 (설정 → 연결 → 경로(Chat:AgyPath) 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
         return WriteRelaySettings().Error;
     }
 
@@ -306,7 +340,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     public async Task<string?> WhyNotReadyAsync()
     {
         if (WhyNotUsable() is { } why) return why;
-        if (await VersionAsync() is not { } version) return "agy --version을 읽지 못했습니다 (설정 Chat:AgyPath 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
+        if (await VersionAsync() is not { } version) return "agy --version을 읽지 못했습니다 (설정 → 연결 → 경로(Chat:AgyPath) 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
         if (Check() is { Ok: false } check) return "agy 설정 검사: " + string.Join(" / ", check.Problems);
         var state = Read(out _);
         if (!Verified(state, version))

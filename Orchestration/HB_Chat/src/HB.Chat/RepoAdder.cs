@@ -102,9 +102,12 @@ public sealed class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, st
         WorkspaceStore.WhyNotLocal(folder, out var full) is { } why ? why
         : File.Exists(Path.Combine(full, McpDllName)) ? null : $"{McpDllName}이 없는 폴더입니다 — 오케스트레이션을 publish한 폴더를 고르세요.";
 
+    /// <summary>화면에서 고른 publish 폴더, 없으면 자동.</summary>
+    public string PublishDir() => options.Value.AppPaths?.Get(PathStore.Publish) ?? AutoPublishDir();
+
     private string? PublishDll()
     {
-        var folder = options.Value.AppPaths?.Get(PathStore.Publish) ?? AutoPublishDir();
+        var folder = PublishDir();
         return WhyNotPublish(folder) is null ? Path.Combine(WorkspaceStore.Full(folder)!, McpDllName).Replace('\\', '/') : null;
     }
 

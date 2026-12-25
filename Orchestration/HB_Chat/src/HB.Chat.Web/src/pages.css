@@ -46,7 +46,7 @@
 .picker-list { flex: 0 1 340px; min-height: 120px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-canvas); outline: none; }
 .picker-list > .note { padding: 6px 10px; }
 .picker-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-primary); font-size: 12.5px; text-align: left; cursor: pointer; }
-.picker-list button:hover, .picker-list button:focus-visible { background: var(--bg-hover); } .picker-list .ico { color: var(--text-muted); }
+.picker-list button:hover, .picker-list button:focus-visible { background: var(--bg-hover); } .picker-list .ico { color: var(--text-muted); } .picker-list button[aria-pressed="true"], .picker-list button[aria-pressed="true"] .ico { color: var(--accent); }
 .picker.repos { width: min(820px, calc(100vw - 24px)); }
 .repo-rows { flex: 0 1 auto; min-height: 120px; overflow-y: auto; } .repo-rows .set-rows { margin: 0; } .repo-rows li.off { opacity: .6; }
 .repo-rows li .field { flex: 0 1 170px; }

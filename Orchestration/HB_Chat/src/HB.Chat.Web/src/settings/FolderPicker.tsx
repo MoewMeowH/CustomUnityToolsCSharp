@@ -6,13 +6,15 @@ import { Icon } from "../shared/Icons";
 import { Warn } from "./parts";
 
 /** 고른 폴더를 쓸 곳 — 서버가 그곳의 검사로 고를 수 없는 까닭을 만든다. */
-export type FolderUse = "workspace" | "write" | "unity" | "repos" | "publish";
+export type FolderUse = "workspace" | "write" | "unity" | "repos" | "publish" | "worktrees" | "agyRelay" | "exe";
 
 let lastParent = ""; // 마지막에 고른 폴더의 위 — 빈 칸에서 열면 거기서 시작한다
 
-/** 폴더 고르기 창: 드라이브 → 폴더로 들어가고, 주소 칸에 붙여 넣으면 바로 간다. 고르면 onPick만, 그냥 닫으면 onClose만 부른다. 설정 양식 안에서 열려도 숨은 탭에 갇히지 않게 body에 붙인다. */
-export function FolderPicker({ use, title, from, pickText = "이 폴더 고르기", below, onPick, onClose, children }: {
+/** 폴더 고르기 창: 드라이브 → 폴더로 들어가고, 주소 칸에 붙여 넣으면 바로 간다. 고르면 onPick만, 그냥 닫으면 onClose만 부른다. 설정 양식 안에서 열려도 숨은 탭에 갇히지 않게 body에 붙인다. use가 exe면 .exe 파일을 고른다 (path가 그 파일). */
+export function FolderPicker({ use, title, from, pickText = "이 폴더 고르기", agree, below, onPick, onClose, children }: {
   use: FolderUse; title: string; from: string; pickText?: string; onPick: (picked: FoldersJson) => void; onClose: () => void; children?: ReactNode;
+  /** 고르기 전에 체크해야 하는 확인. */
+  agree?: string;
   /** 고르기 옆의 다른 단추. */
   below?: { text: string; onPick: (picked: FoldersJson) => void };
 }) {
@@ -24,13 +26,17 @@ export function FolderPicker({ use, title, from, pickText = "이 폴더 고르�
   const [address, setAddress] = useState(from);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
-  /** 그 폴더로. 못 열면 그 까닭 (보던 폴더는 그대로). */
+  const [file, setFile] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  /** 그 폴더로. 못 열면 그 까닭 (보던 폴더는 그대로). 실행 파일 주소면 그 폴더를 열고 파일을 고른 채로. */
   const open = async (path: string): Promise<string | null> => {
     const mine = ++asked.current; // 늦게 온 앞 답이 덮지 않게
+    const exe = use === "exe" ? /^(.*[\\/])([^\\/]+\.exe)$/i.exec(path) : null;
     try {
-      const got = (await (await postTo("/Settings?handler=Folders", { path, use })).json()) as FoldersJson;
+      const got = (await (await postTo("/Settings?handler=Folders", { path: exe ? exe[1]! : path, use })).json()) as FoldersJson;
       if (mine !== asked.current) return null;
       setNow(got);
+      setFile(exe ? got.files.find((f) => f.toLowerCase() === exe[2]!.toLowerCase()) ?? null : null);
       setAddress(got.path);
       setFilter("");
       setError(null);
@@ -49,9 +55,17 @@ export function FolderPicker({ use, title, from, pickText = "이 폴더 고르�
       if (why && !await open("") && from) setError(`${from} — ${why}`); // 칸에 적어 둔 폴더를 못 열면 드라이브부터
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const pick = (to: (picked: FoldersJson) => void) => { picked.current = true; lastParent = now!.parent ?? ""; box.current?.close(); to(now!); };
-  const enter = (name: string) => void open(now!.path === "" ? name : now!.path.endsWith("\\") ? now!.path + name : `${now!.path}\\${name}`);
-  const shown = now?.folders.filter((f) => f.toLowerCase().includes(filter.trim().toLowerCase())) ?? [];
+  const inside = (name: string) => (now!.path === "" ? name : now!.path.endsWith("\\") ? now!.path + name : `${now!.path}\\${name}`);
+  const pick = (to: (picked: FoldersJson) => void) => {
+    picked.current = true;
+    if (use !== "exe") lastParent = now!.parent ?? "";
+    box.current?.close();
+    to(file ? { ...now!, path: inside(file) } : now!);
+  };
+  const has = (name: string) => name.toLowerCase().includes(filter.trim().toLowerCase());
+  const shown = now?.folders.filter(has) ?? [];
+  const files = now?.files.filter(has) ?? [];
+  const blocked = !now || now.why != null || (use === "exe" && !file) || (!!agree && !agreed);
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
@@ -66,24 +80,26 @@ export function FolderPicker({ use, title, from, pickText = "이 폴더 고르�
       </div>
       {children}
       {/* 창은 body에 붙지만 React의 submit은 연 양식까지 올라간다 — 여기서 멈춘다 */}
-      <form className="picker-row" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void open(address); }}>
+      <form className="picker-row" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void open(address.trim().replace(/^"(.*)"$/, "$1")); /* 탐색기의 "경로로 복사"는 따옴표를 붙인다 */ }}>
         <button type="button" className="btn" disabled={now?.parent == null} onClick={() => void open(now!.parent!)}><Icon name="chevronUp" />위로</button>
-        <input className="field mono grow" aria-label="폴더 주소" placeholder="경로를 붙여 넣고 Enter (예: F:/AI)" maxLength={400} value={address} onChange={(e) => setAddress(e.target.value)} />
+        <input className="field mono grow" aria-label="폴더 주소" placeholder={use === "exe" ? "파일 경로를 붙여 넣고 Enter" : "경로를 붙여 넣고 Enter (예: F:/AI)"} maxLength={400} value={address} onChange={(e) => setAddress(e.target.value)} />
         <button type="submit" className="btn">이동</button>
       </form>
       {error && <p className="error-line" role="alert">{error}</p>}
-      {now && now.folders.length > 12 && <input className="field" aria-label="이름으로 거르기" placeholder="이름으로 거르기" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+      {now && now.folders.length + now.files.length > 12 && <input className="field" aria-label="이름으로 거르기" placeholder="이름으로 거르기" value={filter} onChange={(e) => setFilter(e.target.value)} />}
       <ul ref={list} className="picker-list" tabIndex={-1} aria-label="하위 폴더" onKeyDown={onKey}>
         {!now && !error && <li className="muted note">받는 중…</li>}
-        {now && shown.length === 0 && <li className="muted note">{now.folders.length === 0 ? "하위 폴더가 없어요." : "맞는 폴더가 없어요."}</li>}
-        {shown.map((f) => <li key={f}><button type="button" onClick={() => enter(f)}><span className="grow wrap">{f}</span><Icon name="chevronRight" size={14} /></button></li>)}
+        {now && shown.length + files.length === 0 && <li className="muted note">{now.folders.length + now.files.length > 0 ? "맞는 이름이 없어요." : use === "exe" ? "하위 폴더도 .exe 파일도 없어요." : "하위 폴더가 없어요."}</li>}
+        {shown.map((f) => <li key={f}><button type="button" onClick={() => void open(inside(f))}><span className="grow wrap">{f}</span><Icon name="chevronRight" size={14} /></button></li>)}
+        {files.map((f) => <li key={`file ${f}`}><button type="button" className="mono" aria-pressed={f === file} onClick={() => setFile(f)}><span className="grow wrap">{f}</span>{f === file && <Icon name="check" size={14} />}</button></li>)}
       </ul>
-      {now?.more && <p className="muted note">많아서 앞 {now.folders.length.toLocaleString()}개만 보여요. 나머지는 주소 칸에 적어 들어가요.</p>}
+      {now?.more && <p className="muted note">많아서 앞 {Math.max(now.folders.length, now.files.length).toLocaleString()}개만 보여요. 나머지는 주소 칸에 적어 들어가요.</p>}
       {now?.why && now.path !== "" && <Warn>이 폴더는 고를 수 없어요 — {now.why}</Warn>}
+      {agree && <label className="check"><input type="checkbox" name="agree" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> <span>{agree}</span></label>}
       <div className="picker-row">
-        <span className="mono wrap grow">{now?.path}</span>
+        <span className="mono wrap grow">{file ? inside(file) : now?.path}</span>
         {below && <button type="button" className="btn" disabled={!now || now.why != null} onClick={() => pick(below.onPick)}>{below.text}</button>}
-        <button type="button" className="btn primary" disabled={!now || now.why != null} onClick={() => pick(onPick)}>{pickText}</button>
+        <button type="button" className="btn primary" disabled={blocked} onClick={() => pick(onPick)}>{pickText}</button>
       </div>
     </dialog>,
     document.body,

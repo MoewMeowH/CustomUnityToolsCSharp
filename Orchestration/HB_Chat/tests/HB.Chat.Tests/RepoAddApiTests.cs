@@ -72,8 +72,8 @@ public sealed class RepoAddApiTests(ChatApp app) : IClassFixture<ChatApp>, IDisp
 
         (string, string)[] one = [("path", Path.Combine(_beside, "repos", "하나")), ("name", "하나"), ("rules", "true")], two = [("path", Path.Combine(_beside, "repos", "둘")), ("name", "둘"), ("rules", "true")];
         Assert.True((bool)(await JsonAsync("PreviewRepo", one))["needPublish"]!);
-        await RefusedAsync(RepoAdder.McpDllName, "SetPublish", ("path", _beside));
-        Assert.True((await PostAsync("/Settings?handler=SetPublish", ("path", elsewhere))).IsSuccessStatusCode);
+        await RefusedAsync(RepoAdder.McpDllName, "SetPath", ("key", "publish"), ("path", _beside));
+        Assert.True((await PostAsync("/Settings?handler=SetPath", ("key", "publish"), ("path", elsewhere))).IsSuccessStatusCode);
         var dll = Path.Combine(elsewhere, RepoAdder.McpDllName).Replace('\\', '/');
         foreach (var repo in new[] { one, two })
         {

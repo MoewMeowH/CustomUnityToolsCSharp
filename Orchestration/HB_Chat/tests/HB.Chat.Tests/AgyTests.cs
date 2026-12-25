@@ -239,6 +239,42 @@ public sealed class AgyTests : IDisposable
         _requests.Clear();
     }
 
+    /// <summary>중계 폴더를 화면에서 바꾸면 바로 바뀌고 카나리를 다시 거친다. 못 쓰는 폴더 · 도는 중이면 확인한 판이 그대로 남는다.</summary>
+    [Fact]
+    public async Task SetRelay_MovesAtOnce_NeedsCanaryAgain()
+    {
+        var o = Options();
+        o.AgyRelayDir = null;
+        o.AppPaths = new PathStore(Path.Combine(_data, "paths.json"));
+        var relay = new AgyRelay(() => o, () => _settings, _ => Task.FromResult(_version), () => _home, () => _temps, runAgy: FakeAgy);
+        string? Set(string? folder) => relay.SetRelay(folder, f => o.AppPaths.Set(PathStore.AgyRelay, f));
+        string Folder(string name) => Directory.CreateDirectory(Path.Combine(_dir, name)).FullName;
+        var (first, second, full) = (Folder("relay1"), Folder("relay2"), Folder("full"));
+        File.WriteAllText(Path.Combine(full, "내 파일.txt"), "x");
+
+        Assert.Null(Set(first));
+        Assert.Null(relay.SetEnabled(true, true));
+        await PassCanary(relay);
+        Assert.NotNull(relay.RunModeGate());
+
+        Assert.Contains("비어 있지 않은", Set(full));
+        Assert.Contains("deny", Set(Folder(Path.Combine("home", "relay")))); // 사용자 프로필 안
+        _agy = (call, _) =>
+        {
+            Assert.Contains("도는 중", Set(second));
+            return Honest(call, default);
+        };
+        await PassCanary(relay);
+        Assert.Equal((first, true), (relay.RelayRoot, relay.RunModeGate() is not null));
+
+        Assert.Null(Set(second));
+        Assert.Equal((second, null), (relay.RelayRoot, relay.RunModeGate()));
+        Assert.Contains("카나리", await relay.WhyNotReadyAsync());
+        await PassCanary(relay);
+        Assert.NotNull(relay.RunModeGate());
+        Assert.Null(Set(first)); // 전에 쓰던 중계 폴더는 current · run_mode만 있어 다시 고를 수 있다
+    }
+
     [Fact]
     public async Task Canary_RunsHeadlessTwice_FailsOnLeak_UnsureWithoutProof_Passes()
     {

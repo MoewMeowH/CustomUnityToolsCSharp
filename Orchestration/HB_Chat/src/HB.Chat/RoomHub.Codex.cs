@@ -34,7 +34,7 @@ public sealed partial class RoomHub
             return Refused(Blocked($"작업 폴더 '{room.Workspace}'에서는 Codex를 켜지 않았습니다 — 설정 화면의 'Codex'에서 고르세요."));
         var exe = o.ResolveCodex();
         if (exe is null && CodexAppServerFactory is null)
-            return Refused(Blocked("Codex CLI를 찾지 못했습니다 — npm i -g @openai/codex 뒤 터미널에서 codex login (또는 설정 Chat:CodexPath)."));
+            return Refused(Blocked("Codex CLI를 찾지 못했습니다 — npm i -g @openai/codex 뒤 터미널에서 codex login (또는 설정 → 연결 → 경로(Chat:CodexPath))."));
         if (Worktrees is { } worktrees && room.Worktree is not null)
         {
             try

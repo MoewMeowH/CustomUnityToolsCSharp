@@ -41,6 +41,19 @@ public sealed class FolderBrowserTests : IDisposable
         Directory.Delete(link);
     }
 
+    /// <summary>실행 파일 고르기: .exe 이름도 · 숨김 폴더(AppData가 숨김이다)도 보인다. 폴더 고르기에는 파일이 없다.</summary>
+    [Fact]
+    public void List_Exes_ShowsExeFilesAndHiddenFolders()
+    {
+        File.SetAttributes(Make("숨김"), FileAttributes.Hidden);
+        File.SetAttributes(Make("시스템"), FileAttributes.System);
+        foreach (var name in new[] { "b.exe", "A.EXE", "a.exe.txt", "c.cmd" }) File.WriteAllText(Path.Combine(_dir, name), "");
+        var got = FolderBrowser.List(_dir, _ => null, exes: true).Folders!;
+        Assert.Equal(["숨김"], got.Folders);
+        Assert.Equal(["A.EXE", "b.exe"], got.Files);
+        Assert.Empty(Open(_dir).Files);
+    }
+
     [Fact]
     public void List_StartsAtLocalDrives()
     {

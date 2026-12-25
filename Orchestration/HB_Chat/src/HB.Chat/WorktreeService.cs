@@ -45,10 +45,10 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
         var folder = o.WorktreeFolder;
         try { Directory.CreateDirectory(folder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"워크트리 폴더를 만들지 못했습니다 ({folder}): {ex.Message}"); }
-        if (o.AppWorkspaces?.WhyUnsafe(folder) is { } folderWhy) return (null, $"워크트리 폴더 설정(Chat:WorktreeRoot)을 쓸 수 없습니다: {folderWhy}");
+        if (o.AppWorkspaces?.WhyUnsafe(folder) is { } folderWhy) return (null, $"워크트리 폴더(설정 → 연결 → 경로, Chat:WorktreeRoot)를 쓸 수 없습니다: {folderWhy}");
         var target = Path.Combine(folder, $"{SafeName(Path.GetFileName(repo.Root))}-{id}");
         // 편집 금지 규칙(.git 보호)을 절대 경로로 달 수 없으면 만들지 않는다 — 조용히 보호 없이 돌지 않게
-        if (!ClaudeArgs.IsRuleSafePath(target)) return (null, $"워크트리 경로에 괄호 · * ? [ ] {{ }} 글자가 있어 쓸 수 없습니다 — 설정 Chat:WorktreeRoot를 바꾸세요: {target}");
+        if (!ClaudeArgs.IsRuleSafePath(target)) return (null, $"워크트리 경로에 괄호 · * ? [ ] {{ }} 글자가 있어 쓸 수 없습니다 — 설정 → 연결 → 경로(Chat:WorktreeRoot)를 바꾸세요: {target}");
         if (Directory.Exists(target) || File.Exists(target)) return (null, $"이미 있는 경로입니다: {target}");
         var branch = $"hbchat/{id}";
         if (await git.BranchExistsAsync(repo.Root, branch, CancellationToken.None) is not false) return (null, $"브랜치 {branch}가 이미 있거나 확인하지 못했습니다.");
@@ -230,7 +230,7 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(wt.Root));
             string? why;
             if (!WorkspaceStore.SameOrInside(root, o.WorktreeFolder) || string.Equals(root, o.WorktreeFolder, StringComparison.OrdinalIgnoreCase))
-                why = $"워크트리 폴더 설정(Chat:WorktreeRoot)이 바뀌어 자동으로 치우지 않았습니다 (지금 {o.WorktreeFolder}).";
+                why = $"워크트리 폴더(설정 → 연결 → 경로, Chat:WorktreeRoot)가 바뀌어 자동으로 치우지 않았습니다 (지금 {o.WorktreeFolder}).";
             else why = await RemoveWorktreeAsync(wt);
             if (why is not null) state.AddNotice(wt.Id, wt.Root, $"워크트리를 남겼습니다 — {why} 브랜치 {wt.Branch}.");
             state.RemoveDelete(wt.Id);

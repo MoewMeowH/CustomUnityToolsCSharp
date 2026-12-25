@@ -63,7 +63,7 @@ public sealed class ChatOptions
 
     public string? ResolveCodex()
     {
-        if (!string.IsNullOrWhiteSpace(CodexPath)) return CodexPath.Trim();
+        if (PathSet(PathStore.Codex) is { } set) return set;
         // x64 · ARM64 판. npm이 PATH에 두는 codex.cmd는 cmd를 거쳐야 해서 쓰지 않는다
         foreach (var (package, triple) in new[] { ("codex-win32-x64", "x86_64-pc-windows-msvc"), ("codex-win32-arm64", "aarch64-pc-windows-msvc") })
         {
@@ -183,10 +183,9 @@ public sealed class ChatOptions
     /// <summary>워크트리 방 폴더를 만들 곳 (Chat:WorktreeRoot). 비우면 <c>%USERPROFILE%\HB_Worktrees</c>.</summary>
     public string? WorktreeRoot { get; set; }
 
-    /// <summary>워크트리 방 폴더의 부모 — <see cref="WorktreeRoot"/>를 푼 절대 경로.</summary>
-    public string WorktreeFolder => Path.TrimEndingDirectorySeparator(Path.GetFullPath(string.IsNullOrWhiteSpace(WorktreeRoot)
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "HB_Worktrees")
-        : WorktreeRoot.Trim()));
+    /// <summary>워크트리 방 폴더의 부모 — <see cref="WorktreeRoot"/>(없으면 화면에서 고른 것)를 푼 절대 경로.</summary>
+    public string WorktreeFolder => Path.TrimEndingDirectorySeparator(Path.GetFullPath(PathSet(PathStore.Worktrees)
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "HB_Worktrees")));
 
     /// <summary>새 방 화면 · 설정 화면에 보일 작업 폴더 전체 (설정 파일 것 먼저).</summary>
     public IReadOnlyList<WorkspaceEntry> AllWorkspaces =>
@@ -208,6 +207,25 @@ public sealed class ChatOptions
     /// <summary>설정 화면에서 고른 경로 (데이터 폴더 paths.json). 켤 때 Program이 채운다.</summary>
     [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_paths_not_bound__")]
     public PathStore? AppPaths { get; set; }
+
+    /// <summary>화면에서도 고를 수 있는 경로(<see cref="PathStore"/>의 이름)의 설정 파일 값과 그 키. 설정 파일에 없는 것은 둘 다 null.</summary>
+    public (string? Value, string? Key) PathInFile(string name)
+    {
+        var (value, key) = name switch
+        {
+            PathStore.Claude => (ClaudePath, "Chat:ClaudePath"),
+            PathStore.Codex => (CodexPath, "Chat:CodexPath"),
+            PathStore.Unity => (UnityCliPath, "Chat:UnityCliPath"),
+            PathStore.Agy => (AgyPath, "Chat:AgyPath"),
+            PathStore.Worktrees => (WorktreeRoot, "Chat:WorktreeRoot"),
+            PathStore.AgyRelay => (AgyRelayDir, "Chat:AgyRelayDir"),
+            _ => ((string?)null, (string?)null),
+        };
+        return (string.IsNullOrWhiteSpace(value) ? null : value.Trim(), key);
+    }
+
+    /// <summary>정해 둔 경로: 설정 파일 먼저, 그다음 화면에서 고른 것. 없으면 null — 자동 · 기본 자리.</summary>
+    public string? PathSet(string name) => PathInFile(name).Value ?? AppPaths?.Get(name);
 
     // ---- Unity 프로젝트 ----
 
@@ -258,7 +276,7 @@ public sealed class ChatOptions
     /// <summary>unity.exe 경로. 못 찾으면 null — 그 방 실행에 Unity 연결을 붙이지 않는다.</summary>
     public string? ResolveUnityCli()
     {
-        if (!string.IsNullOrWhiteSpace(UnityCliPath)) return File.Exists(UnityCliPath.Trim()) ? UnityCliPath.Trim() : null;
+        if (PathSet(PathStore.Unity) is { } set) return File.Exists(set) ? set : null;
         var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Unity", "bin", "unity.exe");
         if (File.Exists(local)) return local;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
@@ -285,15 +303,15 @@ public sealed class ChatOptions
     public string? AgyRelayDir { get; set; }
 
     public string AgyRelayFolder =>
-        !string.IsNullOrWhiteSpace(AgyRelayDir) ? AgyRelayDir.Trim()
-        : Path.Combine(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) is { Length: > 0 } root ? root : @"C:\", "agy_relay");
+        PathSet(PathStore.AgyRelay)
+        ?? Path.Combine(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) is { Length: > 0 } root ? root : @"C:\", "agy_relay");
 
     /// <summary>
     /// agy.exe 경로. 못 찾으면 null. 절대 경로만 — 앱이 agy를 자동으로 띄우므로 앱 현재 폴더 기준 상대 경로(설정 · PATH의 ".")로 다른 파일을 집지 않게.
     /// </summary>
     public string? ResolveAgy()
     {
-        if (!string.IsNullOrWhiteSpace(AgyPath)) return Path.IsPathFullyQualified(AgyPath.Trim()) && File.Exists(AgyPath.Trim()) ? AgyPath.Trim() : null;
+        if (PathSet(PathStore.Agy) is { } set) return Path.IsPathFullyQualified(set) && File.Exists(set) ? set : null;
         var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agy", "bin", "agy.exe");
         if (File.Exists(local)) return local;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
@@ -312,7 +330,7 @@ public sealed class ChatOptions
     /// <summary>claude 실행 파일 경로. 설정이 없고 PATH · %USERPROFILE%\.local\bin에서도 못 찾으면 "claude" (실행할 때 실패로 보인다).</summary>
     public string ResolveClaude()
     {
-        if (!string.IsNullOrWhiteSpace(ClaudePath)) return ClaudePath.Trim();
+        if (PathSet(PathStore.Claude) is { } set) return set;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             try

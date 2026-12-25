@@ -128,7 +128,7 @@ function Unity({ data, setData, reload }: PartProps) {
   };
   return (
     <Section title="Unity 프로젝트" save={save}>
-      <p className="muted note">명령 · 앱 단계 방의 곁칸 → 연결에서 골라요. {unityRule} Unity CLI: <span className="mono wrap">{data.unityCli ?? "찾지 못함 — Chat:UnityCliPath"}</span></p>
+      <p className="muted note">명령 · 앱 단계 방의 곁칸 → 연결에서 골라요. {unityRule} Unity CLI: <span className="mono wrap">{data.unityCli ?? "찾지 못함 — 연결 탭의 경로에서 고를 수 있어요"}</span></p>
       {data.unityError && <Warn>unity-projects.json을 읽지 못해 더하기 · 지우기를 막았어요 (덮어쓰지 않음): {data.unityError}</Warn>}
       {data.unityWarnings.map((w) => <Warn key={w}>쓰지 않는 앱 항목 — {w}</Warn>)}
       {data.unity.length === 0 && <p className="muted note">아직 없어요.</p>}

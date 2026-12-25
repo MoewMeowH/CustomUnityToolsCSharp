@@ -646,6 +646,8 @@ public sealed partial class WorkspaceStore
     [GeneratedRegex(@"^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$")]
     private static partial Regex NameShape();
 
+    internal static bool HasDriveLetter(string path) => DriveLetterPath().IsMatch(path);
+
     /// <summary>드라이브 문자 + 콜론 + 구분자로 시작 (C:\ · C:/). \\?\ · \\.\ · UNC는 아님.</summary>
     [GeneratedRegex(@"^[A-Za-z]:[\\/]")]
     private static partial Regex DriveLetterPath();

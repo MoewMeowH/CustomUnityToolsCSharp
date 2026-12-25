@@ -224,6 +224,8 @@ export interface ConnectJson {
   toolsBusy: boolean;
   toolsCheckedAt?: string | null;
   lastUpdate?: CliUpdateJson | null;
+  paths: PathJson[];
+  pathsError?: string | null;
   cli: CliJson;
   agy: AgyJson;
   codexError?: string | null;
@@ -379,6 +381,7 @@ export interface FoldersJson {
   folders: string[];
   more: boolean;
   why?: string | null;
+  files: string[];
 }
 
 export interface FoundRepoJson {
@@ -654,6 +657,14 @@ export interface OptionJson {
   value: string;
   label: string;
   disabled: boolean;
+}
+
+export interface PathJson {
+  key: string;
+  path?: string | null;
+  from: string;
+  setting?: string | null;
+  why?: string | null;
 }
 
 export interface PersonJson {

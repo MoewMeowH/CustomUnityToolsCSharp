@@ -53,7 +53,8 @@ public sealed record AppMcpJson(string Name, string Transport, string Command, i
 public sealed record McpImportJson(string Scope, string Name, string Command, bool Added);
 
 /// <summary>설정 "연결" 탭.</summary>
-public sealed record ConnectJson(IReadOnlyList<CliToolJson> Tools, bool ToolsBusy, DateTimeOffset? ToolsCheckedAt, CliUpdateJson? LastUpdate, CliJson Cli, AgyJson Agy,
+public sealed record ConnectJson(IReadOnlyList<CliToolJson> Tools, bool ToolsBusy, DateTimeOffset? ToolsCheckedAt, CliUpdateJson? LastUpdate,
+    IReadOnlyList<PathJson> Paths, string? PathsError, CliJson Cli, AgyJson Agy,
     string? CodexError, string? CodexExe, IReadOnlyList<string> CodexModels, IReadOnlyList<CodexFolderJson> CodexFolders,
     string? McpError, IReadOnlyList<string> McpWarnings, IReadOnlyList<AppMcpJson> Mcp, IReadOnlyList<McpImportJson> Imports);
 
@@ -115,7 +116,8 @@ public sealed partial class SettingsModel
     {
         FillMcp();
         return Json(new ConnectJson([.. CliTools.Tools.Select(t => ToolRow(t.Name, t.Label))], cliTools.Busy, cliTools.LastCheck?.At,
-            cliTools.LastUpdate is { } u ? new(CliToolLabel(u.Tool), u.At, u.Install, u.Before, u.After, u.Ok, u.Output) : null, CliRow(), AgyRow(),
+            cliTools.LastUpdate is { } u ? new(CliToolLabel(u.Tool), u.At, u.Install, u.Before, u.After, u.Ok, u.Output) : null,
+            PathRows(), options.Value.AppPaths!.LoadError, CliRow(), AgyRow(),
             codexSettings.LoadError, CodexExe, [.. CodexModelList.Select(m => m.Name)],
             [.. AllWorkspaceList.Select(w => new CodexFolderJson(w.Name, CodexWorkspaces.Contains(w.Name, StringComparer.OrdinalIgnoreCase)))],
             McpLoadError, McpWarnings, [.. McpRows.Select(m => new AppMcpJson(m.Name, m.Transport, m.Command, m.Rooms, m.Secrets, m.AlwaysOn))],
