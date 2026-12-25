@@ -1,6 +1,6 @@
 import type { BgTaskView, LiveEvent, MessageJson, MessagesJson, QueuedMessage, RoomStatus, RunsJson } from "../api-types";
 import { errorText, roomJson, roomUrl, getJson } from "../shared/api";
-import { afterTurn, filesKey, item, reduceLive, splitAttached, type Kind, type LiveItem } from "./live";
+import { afterTurn, filesKey, item, reduceLive, shortTool, splitAttached, type Kind, type LiveItem } from "./live";
 
 /** 세션 기록에 없어 화면이 들고 있는 말 (보내지 못한 말 · 중지된 글). after는 그때까지의 기록 줄 — 그 뒤에 끼워 그린다. */
 export interface Kept { after: number; item: LiveItem }
@@ -139,7 +139,7 @@ export class ChatStore {
       case "queued": return this.set({ queue: ev.pendingItems ?? [], unsent: ev.unsent ?? [] });
       case "notice": return this.set({ notice: ev.text ?? null });
       case "status": return this.set({ status: ev.status ?? null });
-      case "face": return this.set({ face: { name: ev.face ?? "Idle", tool: ev.face === "Tool" ? (ev.text ?? undefined) : undefined, first: false } });
+      case "face": return this.set({ face: { name: ev.face ?? "Idle", tool: ev.face === "Tool" && ev.text ? shortTool(ev.text) : undefined, first: false } });
       case "background": return this.set({ background: background(ev) });
       case "runs": void this.loadRuns(4); return;
       case "files": { // 방금 받은 기록에 이미 있거나 턴 밖이면 기록의 말풍선으로 보인다

@@ -269,6 +269,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await using var page = await OpenAsync(room); // 카드가 온 뒤에 연다
         await page.WaitForAsync("document.querySelector('.warn-line')?.textContent.includes('작업 폴더 밖 파일 쓰기')", "폴더 밖 경고");
         Assert.Equal(outside, await page.EvalAsync<string>("document.querySelector('.approve-cmd').textContent"));
+        Assert.StartsWith("쓸 내용: content=xxx", await page.EvalAsync<string>("document.querySelectorAll('.approve-cmd')[1].textContent")); // 무엇을 쓰는지도 보고 허용한다
         await ClickAsync(page, ".acts .btn", "허용");
         await page.WaitForAsync(Done("승인 허용"), "끝난 줄");
 
@@ -469,6 +470,33 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await ClickAsync(page, ".dl.add .dc");
         await page.WaitForAsync("document.querySelector('.diff-form textarea')?.value === '옮길 글'", "새 칸");
         Assert.False(await page.EvalAsync<bool>("[...document.querySelectorAll('.btn')].some(b => b.textContent === '버리기')"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>줄이 사라진 글도 입력창으로 옮길 수 있고, 옮기면 카드가 남지 않는다 (다시 받아도).</summary>
+    [ReactFact]
+    public async Task Changes_LostDraftGoesToInput()
+    {
+        var room = app.Room("사라진 줄 옮기기");
+        await using var page = await OpenChangesAsync(room);
+        const string file = "[data-change=\"f.txt\"]", card = "[...document.querySelectorAll('.btn')].some(b => b.textContent === '버리기')";
+        await page.WaitForAsync($"document.querySelector('{file}')", "파일 줄");
+        await ClickAsync(page, file);
+        await page.WaitForAsync("document.querySelector('.dl.add .code')?.textContent === '+B'", "diff");
+        await ClickAsync(page, ".dl.add .dc");
+        await page.WaitForAsync("document.querySelector('.diff-form')", "코멘트 칸");
+        await TypeAsync(page, ".diff-form textarea", "옮길 글");
+        File.WriteAllText(Path.Combine(_ws, "f.txt"), "a\nZ\nc\n");
+        await ClickAsync(page, ".diff-view .btn", "다시 받기");
+        await page.WaitForAsync(card, "사라진 줄 카드");
+        await ClickAsync(page, ".diff-view .btn", "입력창에 넣기");
+        await page.WaitForAsync("document.querySelector('#text').value === 'f.txt\\n> +B\\n옮길 글'", "입력칸");
+        Assert.False(await page.EvalAsync<bool>(card));
+        await page.EvalAsync("performance.clearResourceTimings()");
+        await ClickAsync(page, ".diff-view .btn", "다시 받기");
+        await page.WaitForAsync("performance.getEntriesByType('resource').some(e => e.name.includes('ChangeDiffJson'))", "다시 받음");
+        await page.EvalAsync("new Promise((r) => setTimeout(r, 300))");
+        Assert.False(await page.EvalAsync<bool>(card));
         page.AssertNoErrors();
     }
 

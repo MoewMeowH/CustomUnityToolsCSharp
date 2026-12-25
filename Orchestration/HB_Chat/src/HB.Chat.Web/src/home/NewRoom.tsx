@@ -68,7 +68,7 @@ function Form({ data, onPick, go }: { data: HomeJson; onPick: (id: string) => vo
   const [level, setLevel] = useState("Command");
   const [wantCodex, setWantCodex] = useState(false);
   // 엔진마다 고른 것을 따로 둔다 — 엔진을 오가도 남게
-  const [claude, setClaude] = useState({ model: data.defaultModel, effort: "" });
+  const [claude, setClaude] = useState({ model: (data.models.find((m) => m.value === data.defaultModel) ?? data.models[0])?.value ?? "", effort: "" });
   const [codexRun, setCodexRun] = useState({ model: "", effort: "" });
   const [worktree, setWorktree] = useState(false);
   const [wantLead, setWantLead] = useState(false);

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using HB.Chat;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using static HB.Chat.Tests.ReactScreenTests;
 
 namespace HB.Chat.Tests;
@@ -139,6 +140,8 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     private static Task CtrlBAsync(ChatPage page, string target = "document.body", bool repeat = false) =>
         page.EvalAsync($"{target}.dispatchEvent(new KeyboardEvent('keydown', {{ code: 'KeyB', key: 'ㅠ', ctrlKey: true, repeat: {(repeat ? "true" : "false")}, bubbles: true, cancelable: true }}))");
 
+    private static Task DrawnAsync(ChatPage page) => page.EvalAsync("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0))))");
+
     /// <summary>한도 칸을 펴면 방마다 쓴 몫을 센다. 아홉째 방부터와 방이 아닌 세션은 묶고, 방 이름을 누르면 그 방이 열린다.</summary>
     [ReactFact]
     public async Task Shares_CountWhenOpened_GroupRest()
@@ -185,6 +188,26 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         Assert.Equal((PermissionLevel.Read, "high"), (made.Level, made.Effort));
         await page.EvalAsync("history.back()");
         await page.WaitForAsync("location.pathname === '/' && document.querySelector('.card-form')", "뒤로 가면 첫 화면");
+    }
+
+    /// <summary>기본 모델이 고를 수 있는 목록에 없으면 목록 첫 모델로 — 화면에 보이는 것과 만들어지는 것이 같게.</summary>
+    [ReactFact]
+    public async Task NewRoom_UnlistedDefaultModel_UsesShownOne()
+    {
+        var o = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value;
+        var before = o.DefaultModel;
+        o.DefaultModel = "없는-모델";
+        try
+        {
+            await using var page = await OpenAsync("/");
+            await page.WaitForAsync("document.querySelector('.card-form [name=model]')", "새 방 양식");
+            var shown = await page.EvalAsync<string>("document.querySelector('.card-form [name=model]').value");
+            await TypeAsync(page, "[name=title]", "기본 모델 없음");
+            await ClickAsync(page, ".card-form .primary");
+            await page.WaitForAsync("location.pathname.startsWith('/Room/')", "만든 방");
+            Assert.Equal((o.ModelList[0], o.ModelList[0]), (shown, Assert.Single(app.Store.All(), r => r.Title == "기본 모델 없음").Model));
+        }
+        finally { o.DefaultModel = before; }
     }
 
     /// <summary>총괄 방으로 시작: 담은 것(새로 · 있는 방)을 함께 만든다. 권한을 낮춰 못 넣게 된 방이 있으면 만들지 못하고, 하나가 안 되면 나머지만 넣고 까닭을 보인다.</summary>
@@ -307,6 +330,35 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         Assert.Null(app.Store.Get(a.Id)!.DeletedAt);
     }
 
+    /// <summary>작업 폴더가 하나면 묶음 제목을 두지 않는다. 대소문자만 다른 폴더 이름은 같은 폴더다.</summary>
+    [ReactFact]
+    public async Task List_OneFolder_HasNoGroupHead()
+    {
+        foreach (var r in app.Store.All()) app.Store.Update(r.Id, x => x with { DeletedAt = DateTimeOffset.Now });
+        var one = app.Store.Create("ws", PermissionLevel.Command, "opus", "한 폴더 가");
+        var two = app.Store.Update(app.Store.Create("ws", PermissionLevel.Command, "opus", "한 폴더 나").Id, r => r with { Workspace = "WS" });
+        await using var page = await OpenAsync("/");
+        await page.WaitForAsync($"document.querySelector('[data-room=\"{one.Id}\"]') && document.querySelector('[data-room=\"{two.Id}\"]')", "두 방");
+        Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('.ws').length"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>검색어를 바꾸면 앞 결과가 남지 않는다 (질문과 답이 한 줄이라 줄 번호가 같은 결과 둘). 결과는 링크라 새 탭으로도 열린다.</summary>
+    [ReactFact]
+    public async Task Search_NextQueryReplacesRows_RowsAreLinks()
+    {
+        var room = app.Room("디비", ChatApp.User("q", 0), ChatLines.Ask("어느 DB?", 1), ChatLines.Result("t1", "ok", 2, ChatLines.Answers("어느 DB?", "SQLite")), ChatApp.Conductor("SQLite로 할게요", 3));
+        app.Room("다른", ChatApp.User("mysql 이야기", 0), ChatApp.Conductor("네", 1));
+        await using var page = await OpenAsync("/");
+        await TypeAsync(page, ".search", "SQLite");
+        await page.WaitForAsync("document.querySelectorAll('.search-hits .hit-row').length === 2", "결과 둘");
+        Assert.True(await page.EvalAsync<bool>($"[...document.querySelectorAll('.search-hits .hit-row')].every(a => a.getAttribute('href') === '/Room/{room.Id}')"));
+        await TypeAsync(page, ".search", "mysql");
+        await page.WaitForAsync("[...document.querySelectorAll('.search-hits .hit-row')].some(e => e.textContent.includes('mysql'))", "다음 결과");
+        Assert.True(await page.EvalAsync<bool>("document.querySelectorAll('.search-hits .hit-row').length === 1"));
+        page.AssertNoErrors();
+    }
+
     /// <summary>하위 방은 작업 폴더가 달라도 총괄 방 아래에. 접어도 기다리는 방 · 지금 방은 남고, 총괄 방이 휴지통에 가면 제자리로.</summary>
     [ReactFact]
     public async Task List_NestsSubRoomsUnderLead()
@@ -402,19 +454,28 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         // 터미널 안의 Ctrl+B는 터미널 입력, 누르고 있어 자동 반복된 것은 번갈아 깜빡이지 않게 — 둘 다 그대로 둔다
         await page.EvalAsync("(() => { const h = document.createElement('div'); h.className = 'term-host'; h.id = 'term'; document.body.append(h); })()");
         await CtrlBAsync(page, "document.querySelector('#term')");
+        await DrawnAsync(page);
+        Assert.True(await page.EvalAsync<bool>(shown), "터미널 안");
         await CtrlBAsync(page, repeat: true);
-        await page.EvalAsync("requestAnimationFrame(() => requestAnimationFrame(() => { window.drawn = true; }))");
-        await page.WaitForAsync("window.drawn", "그린 뒤");
-        Assert.True(await page.EvalAsync<bool>(shown));
+        await DrawnAsync(page);
+        Assert.True(await page.EvalAsync<bool>(shown), "자동 반복");
         await CtrlBAsync(page, "document.activeElement");
         await page.WaitForAsync($"!({shown}) && document.activeElement.matches('.list-btn')", "접고 여는 단추로 초점");
         await using (var again = await OpenAsync("/")) Assert.False(await again.EvalAsync<bool>(shown)); // 다음에 열어도 접힌 채
         await ClickAsync(page, ".list-btn");
         await page.WaitForAsync(shown + " && document.activeElement.matches('.search')", "펴고 검색칸으로");
+        // 쓰던 중에 접고 펴면 초점은 입력칸에 그대로
+        await page.EvalAsync("document.querySelector('#text').focus()");
+        foreach (var state in new[] { $"!({shown})", shown })
+        {
+            await CtrlBAsync(page, "document.activeElement");
+            await page.WaitForAsync(state, "접고 펴기");
+            await DrawnAsync(page);
+            Assert.Equal("text", await page.EvalAsync<string>("document.activeElement.id"));
+        }
         await page.ResizeAsync(700, 800);
         await page.WaitForAsync($"innerWidth === 700 && !({shown})", "좁은 창");
-        await page.EvalAsync("requestAnimationFrame(() => requestAnimationFrame(() => { window.settled = true; }))"); // 화면이 너비 바뀜을 받은 뒤에
-        await page.WaitForAsync("window.settled", "너비 바뀜을 받음");
+        await DrawnAsync(page); // 화면이 너비 바뀜을 받은 뒤에
         await CtrlBAsync(page);
         Assert.Equal("1", await page.EvalAsync<string>("localStorage.getItem('hbchat.rooms')")); // 좁은 창에서는 듣지 않는다
         page.AssertNoErrors();

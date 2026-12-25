@@ -25,6 +25,9 @@ export function DiffView({ room, path, onBack }: { room: string; path: string; o
   const [again, setAgain] = useState(0);
   const [formRow, setFormRow] = useState<number | null>(null);
   const [lost, setLost] = useState<Draft | null>(null); // 그 줄이 새 diff에 없는 쓰던 글
+  const insert = useContext(InsertContext);
+  const dropLost = () => { drafts.delete(draftKey); setLost(null); };
+  const lostText = lost && `${path}\n> ${lost.line}\n${lost.text}`;
   useEffect(() => {
     const abort = new AbortController();
     roomJson<ChangeDiffJson>(room, `ChangeDiffJson&path=${encodeURIComponent(path)}`, abort.signal).then(
@@ -68,12 +71,13 @@ export function DiffView({ room, path, onBack }: { room: string; path: string; o
       </div>
       {error && <p className="error-line" role="alert">diff를 받지 못했어요 — {error}. 그 사이 변경 목록에서 빠졌을 수 있어요.</p>}
       {!diff && !error && <p className="muted">diff를 받는 중…</p>}
-      {lost && (
+      {lost && lostText && (
         <div className="diff-card">
           <div className="diff-cmt-head">
             <span className="muted">쓰던 코멘트 — 그 줄이 새 diff에 없어요</span>
-            <CopyButton text={`${path}\n> ${lost.line}\n${lost.text}`} label="복사" />
-            <button type="button" className="btn" onClick={() => { drafts.delete(draftKey); setLost(null); }}>버리기</button>
+            <CopyButton text={lostText} label="복사" />
+            <button type="button" className="btn" onClick={() => { insert(lostText); dropLost(); }}>입력창에 넣기</button>
+            <button type="button" className="btn" onClick={dropLost}>버리기</button>
           </div>
           <div className="diff-cmt-text">{lost.text}</div>
         </div>

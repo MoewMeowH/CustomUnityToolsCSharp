@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import type { ChatJson, LiveEvent, RoomRow } from "../api-types";
 import { cardReducer } from "../cards/cards";
 import { useOffscreen, WaitBar } from "../cards/WaitBar";
@@ -151,17 +151,21 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   };
   const feed = useRef<HTMLDivElement>(null);
   const [dropping, setDropping] = useState(false);
-  const overFiles = (e: DragEvent) => {
-    if (!e.dataTransfer.types.includes("Files")) return;
-    e.preventDefault();
-    setDropping(true);
-  };
-  const drop = (e: DragEvent) => {
-    setDropping(false);
-    if (!e.dataTransfer.types.includes("Files")) return;
-    e.preventDefault();
-    composer.current?.upload([...e.dataTransfer.files]);
-  };
+  const drop = useEffectEvent((files: FileList) => composer.current?.upload([...files]));
+  useEffect(() => { // 창 전체에서 받는다 — 곁칸 · 방 목록 위에 놓으면 브라우저가 그 파일을 열어 화면이 넘어간다
+    const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); setDropping(true); } };
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDropping(false); }; // 창 밖으로
+    const put = (e: DragEvent) => {
+      setDropping(false);
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      drop(e.dataTransfer.files);
+    };
+    addEventListener("dragover", over);
+    addEventListener("dragleave", leave);
+    addEventListener("drop", put);
+    return () => { removeEventListener("dragover", over); removeEventListener("dragleave", leave); removeEventListener("drop", put); };
+  }, []);
 
   // 카드가 방 목록보다 먼저 온다
   const alert = connection === "lost" ? { text: "연결 끊김 · 다시 시도 중", tone: "err" as const }
@@ -170,8 +174,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
   const othersBadge = others[0] ? { title: others.map((r) => r.title).join(", "), count: others.length, onOpen: () => onPick(others[0]!.id) } : null;
   return (
     <>
-      <main className={dropping ? "main dropping" : "main"} onDragOver={overFiles} onDrop={drop}
-        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}>
+      <main className={dropping ? "main dropping" : "main"}>
         {mini ? <MiniHeader title={title} alert={alert} idle={idle} others={othersBadge} /> : <Header room={room} title={title} chat={chat} gone={gone} face={face} status={status} alert={alert} idle={idle}
           waiting={waiting.length} onShowCard={showCard} others={othersBadge}
           onFind={openFind} dockOpen={dockOpen} dockButton={dockButton} onDock={() => setDockOpen(!dockOpen)} onList={onList} onPick={onPick} onRenamed={() => { reloadChat(); onRooms(); }} />}
@@ -187,7 +190,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
             {chatError && !chat && !missing && <div className="banner err info-fail" role="alert">방 정보를 받지 못해 스위치 · 첨부를 쓸 수 없어요: {chatError} <button type="button" className="btn" onClick={reloadInfo}>다시 받기</button></div>}
             {mini && file && <div className="banner mini-file" role="status">파일은 큰 창에서 볼 수 있어요: {file.path} <button type="button" className="link" onClick={() => setFile(null)}>닫기</button></div>}
             <Composer ref={composer} room={room} chat={chat} busy={busy} queue={queue} unsent={unsent} steps={side.steps} peers={peers} refresh={refresh} askRest={askRest} onPatch={patchChat} onSettings={reloadChat} onSwitched={reloadInfo} onPick={onPick}
-              onSent={() => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }} />
+              onSent={() => { if (feed.current) feed.current.scrollTop = feed.current.scrollHeight; }} onAttached={reloadChat} />
           </>
         )}
       </main>

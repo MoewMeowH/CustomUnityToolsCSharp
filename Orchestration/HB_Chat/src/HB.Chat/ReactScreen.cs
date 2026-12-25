@@ -48,7 +48,7 @@ public static class ReactScreen
         <h1>화면을 아직 빌드하지 않았어요</h1>
         <ol>
         <li>Node.js 24를 깔아 주세요 (nodejs.org).</li>
-        <li>앱을 끄고 <code>HB_Chat_Desktop.bat</code>이나 <code>HB_Chat.bat</code>으로 다시 켜 주세요. 화면도 같이 빌드해요.</li>
+        <li>앱을 완전히 끄고 탐색기에서 <code>HB_Chat_Desktop.bat</code>이나 <code>HB_Chat.bat</code>으로 다시 켜 주세요. 화면도 같이 빌드해요. 트레이의 "다시 빌드하고 켜기"는 방금 깐 Node.js를 찾지 못해요.</li>
         </ol>
         <p>화면만 빌드하려면 <code>src\HB.Chat.Web\build.cmd</code>를 돌린 뒤 이 화면을 새로 고쳐 주세요.</p>
         </body>

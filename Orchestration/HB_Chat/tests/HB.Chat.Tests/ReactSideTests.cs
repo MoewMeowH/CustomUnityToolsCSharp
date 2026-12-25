@@ -371,9 +371,10 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await ReactScreenTests.TabAsync(page, "docs");
         await page.WaitForAsync("document.querySelector('.md').closest('.scroll').scrollTop > 100", "읽던 자리");
         // 턴이 끝나도 읽던 본문은 그대로
-        await page.EvalAsync("document.querySelector('.docs-body').mark = 1");
+        await page.EvalAsync("document.querySelector('.docs-body').mark = 1; performance.clearResourceTimings()");
         Hub.Send(room.Id, "say 1");
         await page.WaitForAsync("[...document.querySelectorAll('.history .msg.conductor .body')].some(b => b.textContent.trim() === 'say-1')", "턴 끝", ChatPage.TurnWait);
+        await page.WaitForAsync($"{Calls}.includes('InfoJson')", "턴 끝에 다시 받음", ChatPage.TurnWait);
         Assert.True(await page.EvalAsync<bool>("document.querySelector('.docs-body')?.mark === 1 && document.querySelector('.md').closest('.scroll').scrollTop > 100"));
         await ClickAsync(page, "#panel-docs .btn", "← 목록");
         await page.WaitForAsync("!document.querySelector('.md') && document.querySelector('.docs-folder').offsetParent", "목록");
@@ -430,7 +431,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
-    /// <summary>앱이 전한 다른 방의 글은 '나'로 보이지 않는다 — 기록에서도, 그 글로 시작한 진행 중인 턴에서도.</summary>
+    /// <summary>앱이 전한 다른 방의 글은 '나'로 보이지 않는다 — 기록에서도, 그 글로 시작한 진행 중인 턴에서도. 인용하면 누구의 글인지 같이 간다.</summary>
     [ReactFact]
     public async Task RelayedText_IsNeverMyBubble()
     {
@@ -440,10 +441,41 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('.history .relay')", "기록");
         Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('.msg.user').length"));
         Assert.Equal("하위 방 보고", await page.EvalAsync<string>("document.querySelector('.history .relay').ariaLabel"));
+        await ClickAsync(page, ".history .relay .reply");
+        await page.WaitForAsync("document.querySelector('.tag')", "인용 칩");
+        Assert.Matches(@"^하위 방 보고 \d\d-\d\d \d\d:\d\d: .*다 했습니다", await page.EvalAsync<string>("document.querySelector('.tag').textContent"));
         Assert.Null(Hub.Send(room.Id, RoomRelay.SendHead + " 자료입니다.\n\nhang"));
         await page.WaitForAsync("[...document.querySelectorAll('.relay')].some(e => e.ariaLabel === '총괄 방 전달')", "진행 중인 턴", ChatPage.TurnWait);
         Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('.msg.user').length"));
         Hub.Stop(room.Id);
+        page.AssertNoErrors();
+    }
+
+    /// <summary>곁칸 위에 놓은 파일도 첨부된다 (브라우저가 그 파일을 열지 않는다). 올린 것은 첨부 탭에 바로 보인다.</summary>
+    [ReactFact]
+    public async Task Attachments_DropOnDock_ShowsInTabAtOnce()
+    {
+        await using var page = await OpenAsync(app.Room("곁칸에 놓기"), "files");
+        await page.WaitForAsync("document.querySelector('#panel-files').textContent.includes('아직 올린 첨부가 없어요') && document.querySelector('.island .menu')", "빈 첨부 탭");
+        await page.EvalAsync("window.fire = (kind) => { const d = new DataTransfer(); d.items.add(new File(['x'], 'note.txt', { type: 'text/plain' })); " +
+            "const e = new DragEvent(kind, { dataTransfer: d, bubbles: true, cancelable: true }); document.querySelector('#panel-files').dispatchEvent(e); return e.defaultPrevented; }; 0");
+        Assert.True(await page.EvalAsync<bool>("fire('dragover')"));
+        await page.WaitForAsync("document.querySelector('.main.dropping')", "놓을 수 있다는 표시");
+        await page.EvalAsync("fire('dragleave')"); // 창 밖으로
+        await page.WaitForAsync("!document.querySelector('.main.dropping')", "표시 지움");
+        Assert.True(await page.EvalAsync<bool>("fire('drop')"));
+        await page.WaitForAsync("document.querySelector('.attach-chip') && document.querySelectorAll('#panel-files li').length === 1", "칩 · 첨부 탭");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>큰 토큰 수는 끊어 읽히게 — 999,500은 "1000K"가 아니라 "1M".</summary>
+    [ReactFact]
+    public async Task Info_RoundsTokensUpToMillion()
+    {
+        var room = app.Room("토큰");
+        app.Store.Update(room.Id, r => r with { ContextTokens = 999_500, ContextWindow = 1_000_000 });
+        await using var page = await OpenAsync(room, "info");
+        await page.WaitForAsync("document.querySelector('#panel-info')?.textContent.includes('1M / 1M')", "컨텍스트");
         page.AssertNoErrors();
     }
 

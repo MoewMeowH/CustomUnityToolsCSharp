@@ -64,15 +64,15 @@ public sealed class ReactEmbedTests(ChatApp app, ChatBrowser browser) : IClassFi
             ChatApp.Conductor(Block("mermaid", "%%{init: {\"securityLevel\": \"loose\"}}%%\nflowchart LR\n  A[누르기] --> B\n  click A \"javascript:alert(1)\"\n  click B call alert(2)"), 3));
         await using var page = await OpenAsync(room);
         await page.WaitForAsync("document.querySelectorAll('.history iframe.mermaid-frame').length === 3 && document.querySelector('.history .widget.mermaid .widget-note')", "도표 틀 셋 · 오류 한 줄");
+        // 그리기 틀로 간 focus는 입력칸으로 돌아온다 (뚫린 틀이 입력을 가로채지 않게). 그리기 틀은 곧 치워지므로 먼저 본다
+        Assert.True(await page.EvalAsync<bool>("(() => { const f = document.querySelector('iframe.mermaid-renderer'); document.getElementById('text').focus(); f?.focus(); return !!f; })()"), "그리기 틀이 벌써 치워짐");
+        await page.WaitForAsync("document.activeElement?.id === 'text'", "focus 되찾음");
         var loose = await page.EvalAsync<string>($"{Said}[2].querySelector('iframe.mermaid-frame').srcdoc");
         Assert.Contains("누르기", loose);
         Assert.DoesNotContain("javascript:", loose);
         Assert.DoesNotContain("alert", loose);
 
         Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.msg.user .widget, .msg.user iframe')"));
-        // 그리기 틀로 간 focus는 입력칸으로 돌아온다 (뚫린 틀이 입력을 가로채지 않게)
-        Assert.True(await page.EvalAsync<bool>("(() => { const f = document.querySelector('iframe.mermaid-renderer'); document.getElementById('text').focus(); f?.focus(); return !!f; })()"), "그리기 틀이 벌써 치워짐");
-        await page.WaitForAsync("document.activeElement?.id === 'text'", "focus 되찾음");
         await page.WaitForAsync("!document.querySelector('iframe.mermaid-renderer')", "그릴 것이 없으면 그리기 틀 치움");
         const string First = "document.querySelector('.history iframe.mermaid-frame')";
         Assert.Equal("", await page.EvalAsync<string>($"{First}.getAttribute('sandbox')"));

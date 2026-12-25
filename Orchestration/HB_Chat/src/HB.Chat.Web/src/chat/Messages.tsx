@@ -33,7 +33,7 @@ export function Bubble({ cls, id, who, name, note, at, line, reply, raw, link, c
           {note}
           {at && <span className="when">{fullTime(at)}</span>}
           {link && <a href={link} target="_blank" rel="noopener" title="호출 상세 (대시보드)">호출 상세</a>}
-          {reply && <button type="button" className="reply" title="이 말에 답장 (인용)">답장</button>}
+          {reply && <ReplyButton />}
           {raw && <CopyRaw raw={raw} />}
         </div>
         {children}
@@ -41,6 +41,9 @@ export function Bubble({ cls, id, who, name, note, at, line, reply, raw, link, c
     </div>
   );
 }
+
+/** 누르기는 대화 칸이 받는다. */
+const ReplyButton = () => <button type="button" className="reply" title="이 말에 답장 (인용)">답장</button>;
 
 /** 원문 Markdown 복사 (화면 글자가 아니다). 스티커 태그는 앱 표시라 뺀다. */
 function CopyRaw({ raw }: { raw: string }) {
@@ -53,8 +56,8 @@ function CopyRaw({ raw }: { raw: string }) {
 }
 
 /** 다른 방의 글을 앱이 전한 것. 첫 줄이 누구의 글인지 말한다. */
-export const Relay = ({ name, cls = "", at, line, children }: { name: string; cls?: string; at?: string | null; line?: number | null; children: ReactNode }) => (
-  <div className={`relay ${cls}`} role="note" aria-label={name} tabIndex={0} data-line={line ?? undefined}>{at && <span className="when">{fullTime(at)}</span>}{children}</div>
+export const Relay = ({ name, cls = "", at, line, reply, children }: { name: string; cls?: string; at?: string | null; line?: number | null; reply?: boolean; children: ReactNode }) => (
+  <div className={`relay ${cls}`} role="note" aria-label={name} tabIndex={0} data-line={line ?? undefined}>{at && <span className="when">{fullTime(at)}</span>}{reply && <ReplyButton />}{children}</div>
 );
 
 export const NarrationNote = () => <span className="detail" title="중간 글을 요약한 것이라 지휘자 원문이 아니에요">요약</span>;
@@ -147,7 +150,7 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
       );
     default: {
       const relay = m.kind === "user" && relayName(m.head);
-      if (relay) return <Relay name={relay} at={m.at} line={m.line}><Html className="body" html={m.html ?? ""} /></Relay>;
+      if (relay) return <Relay name={relay} at={m.at} line={m.line} reply><Html className="body" html={m.html ?? ""} /></Relay>;
       return (
         <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply raw={m.raw}>
           {m.chips && <div className="chips"><Chips chips={m.chips} /></div>}

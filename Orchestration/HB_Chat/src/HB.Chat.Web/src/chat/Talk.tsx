@@ -5,6 +5,7 @@ import { TrustLine } from "../cards/TrustLine";
 import { post } from "../shared/api";
 import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
+import { goHeading } from "../side/docLinks";
 import type { Quote } from "./draft";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
@@ -33,10 +34,16 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const s = useSyncExternalStore(store.subscribe, store.snapshot);
   const inner = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // 맨 아래를 보고 있다
+  const lastTop = useRef(0);
   const hold = useRef<{ el: Element; top: number } | null>(null); // 앞 말을 붙이기 전에 보던 말과 그 자리
   const [target, setTarget] = useState<Spot | null>(null);
   const [missed, setMissed] = useState<string | null>(null); // 검색 결과의 말까지 가지 못한 까닭
   const [shot, setShot] = useState<{ src: string; label: string } | null>(null);
+
+  const toEnd = useCallback((box: HTMLElement) => {
+    box.scrollTop = box.scrollHeight;
+    lastTop.current = box.scrollTop;
+  }, []);
 
   useEffect(() => {
     store.onPrepend = () => {
@@ -56,19 +63,19 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
       hold.current = null;
       if (held.el.isConnected) box.scrollTop += held.el.getBoundingClientRect().top - held.top;
       requestAnimationFrame(() => { box.style.overflowAnchor = ""; });
-    } else if (stick.current) box.scrollTop = box.scrollHeight;
-  }, [s.items, feed]);
+    } else if (stick.current) toEnd(box);
+  }, [s.items, feed, toEnd]);
   useEffect(() => { // 칸이 다 차지 않으면 스크롤이 없어 위로 올릴 수 없다 — 찰 때까지 이어 받는다
     const box = feed.current!;
     if (s.hasMore && box.clientHeight > 0 && box.scrollHeight <= box.clientHeight + NearTop) void store.loadOlder();
   }, [s.items, s.hasMore, store, feed]);
   useEffect(() => { // 글 · 그림 · 위젯이 늘어나거나 창 크기가 바뀌어도 맨 아래를 지킨다
     const box = feed.current!;
-    const watch = new ResizeObserver(() => { if (stick.current) box.scrollTop = box.scrollHeight; });
+    const watch = new ResizeObserver(() => { if (stick.current) toEnd(box); });
     watch.observe(box);
     watch.observe(inner.current!);
     return () => watch.disconnect();
-  }, [feed]);
+  }, [feed, toEnd]);
 
   // ---- 읽음 표시: 맨 아래를 보고 있고 창이 보일 때 마지막 줄을 보낸다 (앞으로만) ----
   const readUpTo = chat?.readUpTo;
@@ -88,7 +95,10 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   useEffect(markRead, [markRead, s.lastLine]);
   const onScroll = () => {
     const box = feed.current!;
-    stick.current = box.scrollTop + box.clientHeight >= box.scrollHeight - NearBottom;
+    // 스크롤 알림은 한 박자 늦게 온다 — 그 사이 글이 더 늘었을 수 있어, 위로 올렸을 때만 따라가기를 멈춘다
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - NearBottom) stick.current = true;
+    else if (box.scrollTop < lastTop.current) stick.current = false;
+    lastTop.current = box.scrollTop;
     if (box.scrollTop < NearTop && s.hasMore) void store.loadOlder();
     clearTimeout(readTimer.current);
     readTimer.current = setTimeout(markRead, 300);
@@ -149,7 +159,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const onClick = (e: MouseEvent) => {
     const at = e.target as Element;
     if (copyCode(at)) return;
-    const reply = at.closest(".reply")?.closest(".msg");
+    const reply = at.closest(".reply")?.closest(".msg, .relay");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
     const run = at.closest<HTMLElement>("[data-run]")?.dataset.run;
     if (run) { onRun(run); return; }
@@ -161,7 +171,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     const image = link.matches(".note-shot, .attach, .shown-pic") ? link.querySelector("img") : null;
     if (link.dataset.open) onPick(link.dataset.open);
     else if (image) setShot({ src: link.href, label: image.alt || "첨부 그림" });
-    else if (href.startsWith("#md-")) link.closest(".body")?.querySelector(`#${CSS.escape(href.slice(1))}`)?.scrollIntoView({ block: "start" }); // 다른 말풍선의 같은 제목으로 가지 않게
+    else if (href.startsWith("#md-")) goHeading(link, href); // 다른 말풍선의 같은 제목으로 가지 않게
     else return;
     e.preventDefault();
   };
@@ -211,7 +221,7 @@ function quoteOf(msg: Element): Quote | null {
   const text = body.innerText.trim();
   folded.forEach((d) => { d.open = false; });
   return {
-    who: msg.classList.contains("user") ? "나" : "지휘자", when: (msg.querySelector(".who .when")?.textContent ?? "").slice(0, 11),
+    who: msg.matches(".relay") ? msg.getAttribute("aria-label")! : msg.matches(".user") ? "나" : "지휘자", when: (msg.querySelector(".who .when, :scope > .when")?.textContent ?? "").slice(0, 11),
     text: text.length > QuoteChars ? `${text.slice(0, QuoteChars)}…` : text,
   };
 }

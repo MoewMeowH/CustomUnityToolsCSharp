@@ -267,10 +267,11 @@ public sealed class RepoUpdateTests : IDisposable
         Assert.DoesNotContain(-1, order);
         Assert.Equal(order.Order(), order);
 
-        // 화면 빌드 실패를 켜지는 앱에 알린다. 앞 실패의 표시는 먼저 비운다
+        // 화면 빌드 실패를 켜지는 앱에 알린다. 앞 실패의 표시는 먼저 비운다. 서버가 먼저 — 서버 빌드가 실패했는데 새 화면만 남지 않게
         int[] screen =
         [
             text.IndexOf("set \"HB_SCREEN_FAILED=\"", StringComparison.Ordinal),
+            text.IndexOf("dotnet build \"%~2\"", StringComparison.Ordinal),
             text.IndexOf("call \"%~4\"", StringComparison.Ordinal),
             text.IndexOf("set \"HB_SCREEN_FAILED=1\"", StringComparison.Ordinal),
         ];

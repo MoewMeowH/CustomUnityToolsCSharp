@@ -21,10 +21,10 @@ export interface ComposerHandle {
 
 interface Props {
   ref: Ref<ComposerHandle>; room: string; chat: ChatJson | null; busy: boolean; queue: QueuedMessage[]; unsent: QueuedMessage[]; steps: StepItem[]; peers: string[]; refresh: number;
-  askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onSwitched: () => void; onPick: (id: string) => void; onSent: () => void;
+  askRest: AskRest; onPatch: (saved: Partial<ChatJson>) => void; onSettings: () => void; onSwitched: () => void; onPick: (id: string) => void; onSent: () => void; onAttached: () => void;
 }
 
-export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent }: Props) {
+export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, refresh, askRest, onPatch, onSettings, onSwitched, onPick, onSent, onAttached }: Props) {
   const { draft, uploading } = useBox(room);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -54,6 +54,7 @@ export function Composer({ ref, room, chat, busy, queue, unsent, steps, peers, r
         const res = await post(room, "Attach", { file: f.name ? f : new File([f], "capture.png", { type: f.type }) });
         const { name, path, url, image } = (await res.json()) as Attached;
         change((d) => ({ attached: [...d.attached, { name, path, url, image }] }));
+        onAttached();
       } catch (e) {
         setError(`${f.name}: ${errorText(e)}`);
       } finally {

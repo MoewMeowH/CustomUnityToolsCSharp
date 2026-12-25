@@ -203,6 +203,15 @@ public sealed class ProjectDocsTests : IDisposable
         Assert.DoesNotContain("id=\"text\"", html);
     }
 
+    /// <summary>제목 id는 GitHub와 같은 글자 — 한글도 남고 번호도 남는다. 같은 제목은 뒤에 번호가 붙는다.</summary>
+    [Theory]
+    [InlineData("## 한글 제목", "md-한글-제목")]
+    [InlineData("## 2. 무엇을 바꾸나 (요약)", "md-2-무엇을-바꾸나-요약")]
+    [InlineData("## Setup Guide", "md-setup-guide")]
+    [InlineData("## 결정\n\n## 결정", "md-결정-1")]
+    public void SafeMarkdown_HeadingIdsLikeGitHub(string markdown, string id) =>
+        Assert.Contains($"id=\"{id}\"", HB.Orchestration.ChatUi.SafeMarkdown.ToHtml(markdown));
+
     [Theory]
     [InlineData("| 2026-10-30 | x | [계획서](plans/a.md) | [로그](worklog/a.md) | 끝 |", "끝")]
     [InlineData("| 2026-10-30 | x | [계획서](plans/a.md) | - |  |", null)]

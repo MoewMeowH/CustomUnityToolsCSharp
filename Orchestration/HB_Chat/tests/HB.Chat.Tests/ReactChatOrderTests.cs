@@ -193,6 +193,16 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
 
     // ---- 입력칸 ----
 
+    /// <summary>머리의 상태에는 MCP 도구의 긴 이름이 아니라 도구 이름만.</summary>
+    [ReactFact]
+    public async Task Header_ShowsShortToolName()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await EmitAsync(page, Start("일해 줘"), Ev(new { kind = "face", face = "Tool", text = "mcp__hb-orchestration__run_mode" }));
+        Assert.EndsWith(" · run_mode", await page.EvalAsync<string>("document.querySelector('.hdr-sub').textContent"));
+        page.AssertNoErrors();
+    }
+
     /// <summary>실행 전에 막힌 말은 첨부째 돌아온다 — 첨부가 빠지면 '!'로 시작하는 말이 셸 명령이 된다.</summary>
     [ReactFact]
     public async Task BlockedWords_ComeBackWithAttachment()

@@ -582,14 +582,17 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await SendAsync(ask, "asktext");
         await ask.WaitForAsync("document.querySelector('.approve-card input, .approve-card [role=radio], .ask-card, [data-card]')", "질문", ChatPage.TurnWait);
         var card = await ask.EvalAsync<string>("document.querySelector('[data-card]').dataset.card");
+        await ask.EvalAsync("window.canQuote = []; new MutationObserver(() => document.querySelectorAll('.msg.answer').forEach(m => canQuote.push(!!m.querySelector('.reply')))).observe(document.body, { childList: true, subtree: true }); 0");
         Assert.Null(Hub.Answer(app.Store.All().First(r => r.Title == "질문 뒤 글").Id, card, new Dictionary<string, string> { ["Which color?"] = "Blue" }));
         await ask.WaitForAsync("[...document.querySelectorAll('.msg .body')].some(b => b.textContent === 'after')", "답 뒤의 글", ChatPage.TurnWait);
         Assert.Equal(["asktext", "before", "Which color?Blue", "after"], await TextsAsync(ask, ".msg .body"));
+        Assert.True(await ask.EvalAsync<bool>("canQuote.length > 0 && canQuote.every(Boolean)")); // 방금 답한 것도 턴이 끝나기 전부터 인용할 수 있다
 
         await using var blocks = await OpenAsync(CommandRoom("글 블록"));
         await SendAsync(blocks, "commit");
         await blocks.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
         await blocks.WaitForAsync("document.querySelector('.msg.conductor .body')?.textContent === 'one\\n\\ntwo'", "두 글 블록");
+        Assert.Equal("pre-wrap", await blocks.EvalAsync<string>("getComputedStyle(document.querySelector('.msg.conductor .body')).whiteSpace")); // 흐르는 글은 아직 HTML이 아니다 — 줄바꿈이 보이게
 
         await using var narrate = await OpenAsync(CommandRoom("요약"));
         await SendAsync(narrate, "narrate");
@@ -766,7 +769,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
     {
         var opened = app.Store.Create("ws", PermissionLevel.Read, "opus", "열린 방");
         var room = app.Room("기록", ChatApp.User("q", 0), ChatApp.Conductor("# text\n\n위 말풍선", 1), ChatApp.User("q2", 2),
-            ChatApp.Conductor("# text\n\n[제목으로](#text) [없는 곳](#nowhere)", 3), ChatLines.Agent("fg", "Explore", "find files", 4),
+            ChatApp.Conductor("# text\n\n## 한글 제목\n\n[제목으로](#text) [한글로](#한글-제목) [없는 곳](#nowhere)", 3), ChatLines.Agent("fg", "Explore", "find files", 4),
             ChatLines.Result("fg", "[Subagent hand-back] x. The report follows:\n  찾은 파일 둘\nagentId: a1\n<usage>u</usage>", 5),
             ChatLines.Agent("bg", "Plan", "plan it", 6), ChatLines.Result("bg", "Async agent launched successfully.\nagentId: a2", 7), ChatApp.Conductor("기다려요", 8),
             ChatApp.User("<task-notification>\n<tool-use-id>bg</tool-use-id>\n<summary>Agent \"plan it\" waiting</summary>\n<note>interim</note>\n<result>계획 &amp; 메모</result>\n</task-notification>", 9),
@@ -777,8 +780,12 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.EvalAsync("window.into = []; Element.prototype.scrollIntoView = function () { window.into.push(this); }");
         await ClickAsync(page, ".history a[href=\"#md-text\"]");
         await ClickAsync(page, ".history a[href=\"#md-nowhere\"]");
+        await ClickAsync(page, ".history a", "한글로");
+        Assert.Equal("한글 제목", await page.EvalAsync<string>("window.into.splice(1).map(e => e.textContent).join()"));
         Assert.True(await page.EvalAsync<bool>("window.into.length === 1 && window.into[0].closest('.msg') === document.querySelector('a[href=\"#md-text\"]').closest('.msg') && location.hash === ''"));
         Assert.Equal(["Explore", "Plan"], await TextsAsync(page, ".msg.subagent .who b"));
+        Assert.Equal(["Plan"], await TextsAsync(page, ".msg.subagent.interim .who b")); // 아직 끝이 아닌 보고
+        Assert.Equal([false, true], (await TextsAsync(page, ".msg.subagent .who")).Select(t => t.Contains("중간 보고")));
         Assert.Equal(["찾은 파일 둘", "계획 & 메모"], await TextsAsync(page, ".msg.subagent .body")); // 도구가 붙인 머리 · 꼬리는 걷고, 백그라운드는 알림의 결과로
         Assert.True(await page.EvalAsync<bool>("document.querySelector('.history').textContent.includes('빌드 끝') && !/hand-back|Async agent/.test(document.querySelector('.history').textContent)"));
         Assert.Contains("새 방 '열린 방'을 열었습니다", await page.EvalAsync<string>("document.querySelector('.system.note').textContent"));
@@ -810,6 +817,40 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync(Has(Said, "say-1"), "새 말", ChatPage.TurnWait);
         Assert.True(await page.EvalAsync<bool>("(() => { const f = document.querySelector('iframe.widget-frame'); return f.dataset.mark === 'kept' && f.getAttribute('sandbox') === 'allow-scripts'; })()"));
         Assert.True(await page.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>스크롤 알림이 오기 전에 글이 더 늘어도 맨 아래를 따라간다. 위로 올리면 멈춘다.</summary>
+    [ReactFact]
+    public async Task Follow_SurvivesGrowthBeforeScrollEvent_StopsWhenScrolledUp()
+    {
+        var room = app.Room("따라가기", ChatApp.User("q", 0), ChatApp.Conductor(string.Concat(Enumerable.Repeat("줄\n\n", 80)), 1));
+        await using var page = await OpenAsync(room);
+        await page.WaitForAsync("(() => { const f = document.querySelector('.feed'); return f.scrollHeight > f.clientHeight + 500 && f.scrollTop + f.clientHeight >= f.scrollHeight - 5; })()", "맨 아래");
+        // 조금 늘리고, 그 크기 알림이 온 바로 뒤(스크롤 알림보다 먼저) 많이 늘린다
+        await page.EvalAsync("""
+            (() => {
+              const f = document.querySelector('.feed'), inner = document.querySelector('.feed-in');
+              window.grow = (px) => { const d = document.createElement('div'); d.style.cssText = `height:${px}px;flex:none`; inner.append(d); };
+              window.gap = () => Math.round(f.scrollHeight - f.scrollTop - f.clientHeight);
+              window.gaps = [];
+              const round = (n) => requestAnimationFrame(() => {
+                grow(60);
+                const seen = new ResizeObserver(() => { seen.disconnect(); setTimeout(() => grow(300), 0); });
+                seen.observe(inner);
+                setTimeout(() => { gaps.push(gap()); if (n > 1) round(n - 1); }, 300);
+              });
+              round(6);
+            })()
+            """);
+        await page.WaitForAsync("window.gaps.length === 6", "여섯 번 늘림");
+        Assert.Equal("0 0 0 0 0 0", await page.EvalAsync<string>("gaps.join(' ')"));
+
+        await page.EvalAsync("document.querySelector('.feed').scrollTop -= 500; window.stay = document.querySelector('.feed').scrollTop");
+        await page.EvalAsync("new Promise((r) => setTimeout(r, 200))");
+        await page.EvalAsync("grow(300)");
+        await page.EvalAsync("new Promise((r) => setTimeout(r, 200))");
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('.feed').scrollTop === stay && gap() > 700"));
         page.AssertNoErrors();
     }
 

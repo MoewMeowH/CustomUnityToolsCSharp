@@ -9,11 +9,16 @@ export function followDocLink(e: MouseEvent, path: string, onOpen: (path: string
   if (href == null) return;
   e.preventDefault();
   if (/^(https?|mailto):/i.test(href)) window.open(href, "_blank", "noopener");
-  else if (href.startsWith("#")) link!.closest(".body")?.querySelector(`#${CSS.escape(decode(href.slice(1)))}`)?.scrollIntoView({ block: "start" });
+  else if (href.startsWith("#")) goHeading(link!, href);
   else {
     const target = docTarget(path, href);
     if (target) onOpen(target);
   }
+}
+
+/** 같은 본문 안의 제목으로 (#제목). 한글 제목은 href에 퍼센트 글자로 온다. */
+export function goHeading(link: Element, href: string) {
+  link.closest(".body")?.querySelector(`#${CSS.escape(decode(href.slice(1)))}`)?.scrollIntoView({ block: "start" });
 }
 
 function decode(text: string): string {

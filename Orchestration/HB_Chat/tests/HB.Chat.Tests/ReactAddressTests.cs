@@ -19,20 +19,26 @@ public sealed class ReactAddressTests(ChatApp app) : IClassFixture<ChatApp>
     }
 
     [ReactFact]
-    public async Task PlainOpen_GivesReact_RequestsStayRazor()
+    public async Task PlainOpen_GivesReact()
     {
         var room = app.Room("주소");
         foreach (var path in new[] { "/", "/?trash=1", "/?new=1", "/Settings", "/settings/", "/Settings?done=theme", $"/Room/{room.Id}", $"/room/{room.Id}/", $"/Room/{room.Id}?view=mini" })
             Assert.Equal((path, (HttpStatusCode.OK, true)), (path, await OpenAsync(path)));
         foreach (var path in new[] { "/Room/000000000000", "/Room/x" }) // 없는 방도 화면은 준다
             Assert.Equal((path, (HttpStatusCode.NotFound, true)), (path, await OpenAsync(path)));
-        foreach (var path in new[] { "/?handler=SideJson", "/Settings?handler=GeneralJson", $"/Room/{room.Id}?handler=ChatJson", $"/House/{room.Id}", "/api/rooms", "/chat.util.js" })
-            Assert.Equal((path, (HttpStatusCode.OK, false)), (path, await OpenAsync(path)));
-        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/Room/000000000000?handler=ChatJson")).StatusCode);
 
         var head = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Head, "/"));
         Assert.Equal((HttpStatusCode.OK, "text/html"), (head.StatusCode, head.Content.Headers.ContentType!.MediaType));
         Assert.True((await _client.GetAsync("/")).Headers.CacheControl!.NoCache); // 빌드한 뒤 옛 스크립트 이름을 붙들지 않게
+    }
+
+    [Fact]
+    public async Task Requests_StayRazor()
+    {
+        var room = app.Room("요청");
+        foreach (var path in new[] { "/?handler=SideJson", "/Settings?handler=GeneralJson", $"/Room/{room.Id}?handler=ChatJson", $"/House/{room.Id}", "/api/rooms", "/chat.util.js" })
+            Assert.Equal((path, (HttpStatusCode.OK, false)), (path, await OpenAsync(path)));
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/Room/000000000000?handler=ChatJson")).StatusCode);
     }
 
     /// <summary>모르는 요청은 404 — 화면 없는 페이지가 200과 빈 본문으로 답하지 않는다.</summary>

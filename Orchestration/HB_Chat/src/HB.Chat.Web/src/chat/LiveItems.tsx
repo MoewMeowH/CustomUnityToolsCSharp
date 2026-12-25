@@ -25,7 +25,7 @@ export function LiveItems({ room, items, cards, people, typing, onClose }: Props
         if (!card) return null;
         const answers = card.done?.answers;
         return answers
-          ? <Bubble key={i.key} cls="user answer" who={people?.user ?? nobody("나", "나")} note={<span className="detail">질문에 답함</span>}>
+          ? <Bubble key={i.key} cls="user answer" who={people?.user ?? nobody("나", "나")} note={<span className="detail">질문에 답함</span>} reply>
               <div className="body"><Answers list={card.question!.questions.map((q) => [q.question, answers[q.question]])} /></div>
             </Bubble>
           : <CardView key={i.key} room={room} card={card} onClose={onClose} />;

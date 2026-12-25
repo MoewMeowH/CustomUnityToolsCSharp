@@ -74,6 +74,8 @@ exit /b 0
 echo [ERROR] Build failed. See the messages above.
 if not defined REBUILD goto :fail_end
 if not exist "%DESK_EXE%" goto :fail_end
+rem An app built before the React screen was the only one has no screen to show without it.
+if not exist "%~dp0src\HB.Chat\wwwroot\v2\index.html" goto :fail_end
 echo 빌드에 실패했습니다. 아무 키나 누르면 전에 빌드한 앱을 켭니다.
 pause >nul
 goto :start_same
@@ -99,6 +101,7 @@ goto :build
 
 rem %1 = port, %2 = project, %3 = name, %4 = screen build (optional, a failure only warns while an earlier build is there).
 rem Skips the build when something already listens on the port.
+rem The server is built first: a new screen on an old server would look as if saving failed.
 :build_if_free
 powershell -NoProfile -Command "if (Get-NetTCPConnection -State Listen -LocalPort %~1 -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >nul 2>nul
 if not errorlevel 1 (
@@ -109,18 +112,19 @@ if not exist "%~2" (
     echo [ERROR] Project not found: %~2
     exit /b 1
 )
-if "%~4"=="" goto :build_project
-call "%~4"
-if errorlevel 1 (
-    if not exist "%~dp0src\HB.Chat\wwwroot\v2\index.html" (
-        echo [ERROR] The screen was not built and there is no earlier build of it. Install Node.js 24 if it is missing, then run this again.
-        exit /b 1
-    )
-    set "HB_SCREEN_FAILED=1"
-    echo [WARN] The screen was not built. Starting with the last good build of it. See the messages above.
-    timeout /t 10
-)
-:build_project
 echo [Build] %~3...
 dotnet build "%~2" -c %CONFIGURATION% --nologo -v q
-exit /b %errorlevel%
+if errorlevel 1 exit /b 1
+if "%~4"=="" exit /b 0
+call "%~4"
+if not errorlevel 1 exit /b 0
+rem A rebuild from the tray menu runs with the PATH the app was started with.
+echo [WARN] If Node.js 24 is missing: install it, exit the app and start this file again from Explorer. The tray menu does not find a new Node.js.
+if not exist "%~dp0src\HB.Chat\wwwroot\v2\index.html" (
+    echo [ERROR] The screen was not built and there is no earlier build of it.
+    exit /b 1
+)
+set "HB_SCREEN_FAILED=1"
+echo [WARN] The screen was not built. Starting with the last good build of it. See the messages above.
+timeout /t 10
+exit /b 0
