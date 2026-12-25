@@ -53,6 +53,7 @@ public sealed class RunSettingsTests : IDisposable
         ["다른 세션과 대화"] = r => r with { Peers = !r.Peers },
         ["이어받은 첨부"] = r => r with { AttachFrom = ["aaaaaaaaaaaa"] },
         ["워크트리"] = r => r with { Worktree = Worktree(@"C:\wt\one") },
+        ["하위 방으로 넣기"] = r => r with { IsSub = true, Lead = "aaaaaaaaaaaa" },
     };
 
     public static TheoryData<string> RoomChangeNames => [.. RoomChanges.Keys];

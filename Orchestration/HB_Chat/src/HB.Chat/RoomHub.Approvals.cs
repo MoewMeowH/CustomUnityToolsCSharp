@@ -48,6 +48,7 @@ public sealed partial class RoomHub
         public ModePick? Pick { get { lock (live.Gate) return live.Generation == run.Generation && !live.PickUsed ? live.CurrentPick : null; } }
         public void UsePick() { lock (live.Gate) live.PickUsed = true; }
         public void ApproveRoomOpen(RoomOpenSpec pick) => hub.ApproveRoomOpen(live.Id, pick);
+        public LinkTarget? FindLink(string name, bool add) => hub.FindLink(live.Id, name, add);
     }
 
     /// <summary>턴 시작에 hb-orchestration env에 넣을 작업 환경. 작업 모드를 쓸 수 없는 방이면 null.</summary>

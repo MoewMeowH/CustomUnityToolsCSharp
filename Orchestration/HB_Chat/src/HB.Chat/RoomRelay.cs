@@ -25,6 +25,10 @@ public static partial class RoomRelay
     public const string SendTool = "room_send";
     public const string SendToolFull = "mcp__" + TerminalMcp.Server + "__" + SendTool;
 
+    public const string SubsTool = "room_subs";
+    public const string LinkTool = "room_link";
+    public const string LinkToolFull = "mcp__" + TerminalMcp.Server + "__" + LinkTool;
+
     /// <summary>카드에 전문을 보여야 하므로 카드 상한 안.</summary>
     public const int MaxSendChars = ApprovalRequest.MaxSummaryChars - 1_000;
 
@@ -75,7 +79,7 @@ public static partial class RoomRelay
     public static string? WhyNotSend(Room? from, Room? to) =>
         from is null || from.DeletedAt is not null ? "이 방이 없거나 휴지통에 있습니다."
         : from.IsSub ? "하위 방에서는 다른 방에 글을 보낼 수 없습니다."
-        : to is null || to.Lead != from.Id ? "이 방이 연 하위 방이 아닙니다 — room_open 결과나 보고에 적힌 방 id를 쓰세요."
+        : to is null || to.Lead != from.Id ? "이 방에 딸린 하위 방이 아닙니다 — room_subs나 보고에 적힌 방 id를 쓰세요."
         : to.DeletedAt is not null ? "휴지통에 있는 하위 방입니다."
         : to.Level > from.Level ? $"그 하위 방의 단계({RoomOpen.LevelName(to.Level)})가 이 방({RoomOpen.LevelName(from.Level)})보다 높습니다 — 사용자가 그 방에서 직접 말해야 합니다."
         : from.AskRunMode && !to.AskRunMode ? "이 방은 외부 요청 전에 묻는데 그 하위 방은 묻지 않습니다 — 사용자가 그 방에서 직접 말하거나 묻기를 켜야 합니다."
@@ -118,6 +122,17 @@ public static partial class RoomRelay
     /// <summary>카드에서 허용한 글의 표 이름 (<see cref="RunTokens.Approve"/>) — 콜론이 있어 터미널 이름과 겹치지 않는다.</summary>
     public static string SendTicket(string toId) => SendTool + ":" + toId;
 
+    /// <summary>room_link의 action → 넣기(true) · 빼기(false). 모르는 값이면 null.</summary>
+    public static bool? LinkAdds(string? action) => action?.Trim().ToLowerInvariant() switch { "add" => true, "remove" => false, _ => null };
+
+    /// <summary>카드에서 허용한 넣기 · 빼기의 표 이름 (표 내용은 방 id).</summary>
+    public static string LinkTicket(bool add) => LinkTool + (add ? ":add" : ":remove");
+
+    /// <summary>넣고 뺄 방을 하나로 찾지 못했을 때의 거절 글 — 없는지 여럿인지는 알리지 않는다.</summary>
+    public static string LinkNotFound(bool add) => add
+        ? "그 방을 하나로 찾지 못했습니다 — 사용자에게 정확한 방 이름을 묻거나, 이 방 곁칸의 '하위 방' 탭에서 직접 넣어 달라고 하세요."
+        : "그 하위 방을 하나로 찾지 못했습니다 — room_subs에 나온 방 id를 쓰세요.";
+
     /// <summary>줄바꿈을 맞추고 보이지 않는 글자(제어 · 서식 · 태그 · 짝 없는 서로게이트)를 뺀다 — 사용자 화면에 보이는 것과 지휘자가 받는 것이 같게.</summary>
     public static string Printable(string text)
     {
@@ -149,15 +164,15 @@ public static partial class RoomRelay
     private static partial Regex HiddenTag();
 }
 
-/// <summary>하위 방의 room_report · 총괄 방의 room_send. 어느 방인지는 요청 헤더의 실행 토큰으로. 실패는 '['로 시작하는 한 줄.</summary>
+/// <summary>하위 방의 room_report · 총괄 방의 room_send · room_subs · room_link. 어느 방인지는 요청 헤더의 실행 토큰으로. 실패는 '['로 시작하는 한 줄.</summary>
 [McpServerToolType]
 public sealed class RelayTools(RunTokens tokens, RoomStore store, RoomHub hub, IHttpContextAccessor http)
 {
     [McpServerTool(Name = RoomRelay.SendTool)]
-    [Description("이 방이 연 하위 방에 글을 보낸다 — 보고를 받고 이어서 시키거나, 막힌 하위 방에 답할 때. 사용자가 카드에서 글 전문을 보고 허용해야 간다. " +
+    [Description("이 방에 딸린 하위 방에 글을 보낸다 — 일을 맡기거나, 보고를 받고 이어서 시키거나, 막힌 하위 방에 답할 때. 사용자가 카드에서 글 전문을 보고 허용해야 간다. " +
                  "그 방이 답하는 중이면 끝난 뒤에 전해진다. 승인 카드를 대신 허용하는 데는 쓸 수 없다.")]
     public string Send(
-        [Description("하위 방 id (room_open 결과 · 보고에 적힌 12자)")] string room,
+        [Description("하위 방 id (room_subs · room_open 결과 · 보고에 적힌 12자)")] string room,
         [Description("보낼 글 전체")] string text)
     {
         if (tokens.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is not { } fromId) return "[거절] 채팅방 실행에서만 쓸 수 있습니다.";
@@ -169,8 +184,46 @@ public sealed class RelayTools(RunTokens tokens, RoomStore store, RoomHub hub, I
         return hub.Relay(room, clean) is { } error ? "[실패] " + error : "보냈음 — 그 방이 끝나거나 막히면 보고가 옵니다.";
     }
 
+    [McpServerTool(Name = RoomRelay.SubsTool)]
+    [Description("이 방에 딸린 하위 방 목록: 제목 · 방 id · 지금 상태 · 권한 · 브랜치 · 마지막 보고. 하위 방은 사용자도 화면에서 넣고 빼므로, 맡기기 전과 보고를 받았을 때 본다.")]
+    public string Subs()
+    {
+        if (tokens.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is not { } leadId) return "[거절] 채팅방 실행에서만 쓸 수 있습니다.";
+        var subs = hub.SubRooms(leadId).OrderBy(r => r.CreatedAt).ToList();
+        if (subs.Count == 0) return "이 방에 딸린 하위 방이 없습니다.";
+        return $"하위 방 {subs.Count}개" + string.Concat(subs.Select(r =>
+            $"\n- '{RoomRelay.OneLine(hub.TitleOf(r))}' (방 id {r.Id}) · {State(r)} · 작업 폴더 {r.Workspace} · 권한 {RoomRules.LevelName(r.Level)}"
+            + (r.Worktree is { } wt ? $" · 브랜치 {wt.Branch}" : "")
+            + (r.Report is { } p ? $" · 마지막 보고 {RoomRelay.KindName(p.Kind)} {p.At:MM-dd HH:mm}{(p.DeliveredAt is null ? " (아직 전하지 않음)" : "")}" : " · 보고 없음")));
+    }
+
+    private string State(Room r) => hub.ActivityOf(r.Id) switch
+    {
+        RoomActivity.Approval => "사용자 답을 기다림",
+        RoomActivity.Busy => "답하는 중",
+        _ => hub.HasRestingTasks(r.Id) ? "백그라운드 작업 중"
+            : r.LastRunAt is null ? "아직 첫 말을 받지 않음"
+            : r.LastError is not null ? "마지막 실행 실패"
+            : "쉬는 중",
+    };
+
+    [McpServerTool(Name = RoomRelay.LinkTool)]
+    [Description("이미 있는 방을 이 방의 하위 방으로 넣거나(add) 뺀다(remove) — 사용자가 그러자고 할 때. 사용자가 카드에서 허용해야 된다. 방과 대화는 그대로 남고, " +
+                 "넣은 방은 끝나거나 막히면 이 방에 보고한다. 넣은 뒤 맡길 일은 room_send로 보낸다. 새 방을 여는 것은 room_open.")]
+    public string Link(
+        [Description("add(넣기) 또는 remove(빼기)")] string action,
+        [Description("방 이름(사용자가 말한 그대로) 또는 방 id")] string room)
+    {
+        if (tokens.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is not { } leadId) return "[거절] 채팅방 실행에서만 쓸 수 있습니다.";
+        if (RoomRelay.LinkAdds(action) is not { } add) return "[거절] action은 add · remove 중 하나입니다.";
+        room = room.Trim();
+        if (!tokens.TakeApproval(leadId, RoomRelay.LinkTicket(add), room)) return "[거절] 승인 카드에서 허용되지 않은 방입니다.";
+        if ((add ? hub.Link(leadId, room) : hub.Unlink(leadId, room)) is { } not) return "[실패] " + not;
+        return add ? "넣었음 — 이제 이 방에 딸린 하위 방입니다. 맡길 일은 room_send로 보냅니다." : "뺐음 — 보통 방으로 돌아갔습니다. 방과 대화는 그대로 있습니다.";
+    }
+
     [McpServerTool(Name = RoomRelay.ReportTool)]
-    [Description("이 방(하위 방)을 연 총괄 방에 보고를 남긴다 — 맡은 일이 끝났을 때, 또는 막혀서 총괄이나 사용자의 결정이 필요할 때. " +
+    [Description("이 방(하위 방)의 총괄 방에 보고를 남긴다 — 맡은 일이 끝났을 때, 또는 막혀서 총괄이나 사용자의 결정이 필요할 때. " +
                  "이 방이 답을 끝내면 앱이 총괄 방에 전한다. 아직 전하지 않은 앞 보고는 새 보고로 바뀐다.")]
     public string Report(
         [Description("done(끝) 또는 blocked(막힘 · 결정이 필요함)")] string kind,

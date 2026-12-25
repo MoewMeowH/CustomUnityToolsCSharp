@@ -24,6 +24,8 @@ public sealed class ChatApp : IDisposable
     internal static readonly DateTimeOffset Base = new(2026, 10, 29, 0, 0, 0, TimeSpan.Zero);
 
     public string Dir { get; } = Path.Combine(Path.GetTempPath(), "hbchat-app-" + Guid.NewGuid().ToString("N")[..12]);
+    /// <summary>워크트리 방의 폴더 — 기본값은 사용자 폴더(HB_Worktrees)라 덮는다. 시험 폴더 안은 앱이 지키는 폴더(Claude 설정 자리)라 그 옆에.</summary>
+    private string Trees => Dir + "-trees";
     public WebApplicationFactory<Program> Factory { get; }
     /// <summary>Kestrel 주소 (http://127.0.0.1:포트/).</summary>
     public Uri BaseAddress { get; } = null!;
@@ -53,6 +55,7 @@ public sealed class ChatApp : IDisposable
             b.UseSetting("Chat:CodexHome", Path.Combine(Dir, "codex"));
             b.UseSetting("Chat:Workspaces:ws", Path.Combine(Dir, "ws"));
             b.UseSetting("Chat:Workspaces:ToolWithCS", Path.Combine(Dir, "ws"));
+            b.UseSetting("Chat:WorktreeRoot", Trees);
             b.UseSetting("Chat:StickerSettingsDir", "");
             b.UseSetting("Chat:Screen", "old"); // React 화면은 NewUrl로 연다
             b.UseSetting("Chat:ClaudePath", Path.Combine(Dir, "no-claude.exe")); // 가짜 claude를 빼먹으면 진짜 대신 실패로 보이게
@@ -174,6 +177,7 @@ public sealed class ChatApp : IDisposable
     {
         Factory.Dispose();
         DeleteFolder(Dir);
+        TestGit.Delete(Trees);
     }
 
     /// <summary>

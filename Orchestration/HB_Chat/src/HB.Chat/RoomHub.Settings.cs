@@ -22,6 +22,9 @@ public sealed partial class RoomHub
     {
         public required string SessionId { get; init; }
         public required PermissionLevel Level { get; init; }
+
+        /// <summary>총괄 · 하위 관계의 자리 — 앱 도구(room_report · room_send …)를 붙이고 숨기는 인자가 이것으로 갈린다.</summary>
+        public required RoomRole Role { get; init; }
         public required string Workspace { get; init; }
         public required string? UnityProject { get; init; }
 
@@ -62,7 +65,7 @@ public sealed partial class RoomHub
 
         /// <summary>이어 쓰기 열쇠. 같으면 쉬는 프로세스에 이어 쓴다.</summary>
         public string Key => string.Join("\n",
-            SessionId, Level, Workspace, UnityProject ?? "",
+            SessionId, Level, Role, Workspace, UnityProject ?? "",
             string.Join(",", McpOff), string.Join(",", McpExtra), string.Join(",", AlwaysOn),
             UnityPath ?? "", string.Join(",", AppServers), Agy,
             AskRunMode, Chrome, Peers, AskWrites, SubagentEffort ?? "",
@@ -82,6 +85,7 @@ public sealed partial class RoomHub
         {
             SessionId = room.SessionId,
             Level = room.Level,
+            Role = room.Role,
             Workspace = room.Workspace,
             UnityProject = room.UnityProject,
             UnityPath = commands ? o.UnityProjectPath(room.UnityProject) : null,

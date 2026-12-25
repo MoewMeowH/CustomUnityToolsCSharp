@@ -133,7 +133,7 @@ public sealed record Room
     public WorktreeRef? Worktree { get; init; }
 
     /// <summary>
-    /// 총괄 방이 연 하위 방. 새 방을 열거나 다른 방에 말을 보내지 못한다. 총괄 방이 지워지거나 갈래로 관계가 끊겨도 남는다.
+    /// 총괄 방에 딸린 하위 방 (총괄 방이 열었거나 사용자가 넣음). 새 방을 열거나 다른 방에 말을 보내지 못한다. 총괄 방이 지워지거나 갈래로 관계가 끊겨도 남고, 총괄 방에서 빼면 없어진다.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] // 관계 없는 방의 파일 모양은 그대로
     public bool IsSub { get; init; }

@@ -405,6 +405,12 @@ switch ($mode) {
         $d = Ask 'req_rs' ('{"subtype":"can_use_tool","tool_name":"mcp__hb-chat__room_send","display_name":"room_send","input":{"room":"' + $env:FAKE_SEND_ROOM + '","text":"' + $text + '"},"tool_use_id":"toolu_rs1"}')
         Finish $d 'mcp__hb-chat__room_send' 'sent'
     }
+    'roomlink' {
+        # 'roomlink add|remove NAME': the conductor asks to link or unlink a room (app MCP room_link) - NAME is the rest of the message
+        $words = $body.Trim() -split '\s+', 3
+        $d = Ask 'req_rl' ('{"subtype":"can_use_tool","tool_name":"mcp__hb-chat__room_link","display_name":"room_link","input":{"action":"' + $words[1] + '","room":' + (ConvertTo-Json $words[2] -Compress) + '},"tool_use_id":"toolu_rl1"}')
+        Finish $d 'mcp__hb-chat__room_link' 'linked'
+    }
     'subhand' {
         # a subagent that hands its report back with the SubagentHandback tool (2026-11-03 app session): the notification summary is only a notice
         Emit '{"type":"system","subtype":"task_started","task_id":"t_hand","tool_use_id":"toolu_hand","description":"Hand back","subagent_type":"Explore","is_backgrounded":false,"task_type":"local_agent"}'

@@ -41,6 +41,8 @@ public static class AppTools
         // 카드에서 값을 고치는 도구인데 Codex 승인 답은 입력을 바꿀 수 없다
         new(RoomOpen.ToolName, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.SendTool, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
+        new(RoomRelay.LinkTool, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
+        new(RoomRelay.SubsTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.ReportTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Sub),
         new("file_show", Commands: false, Card: true), // 카드는 작업 폴더 · 이 방 임시 폴더 밖 파일만
         // 자기 방 기록 · 메모만 다룬다 — 읽기 방에도

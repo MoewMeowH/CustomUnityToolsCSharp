@@ -734,6 +734,7 @@ export interface RoomInfoJson {
   memo?: string | null;
   memoAt?: string | null;
   shells: OptionJson[];
+  canLead: boolean;
 }
 
 export interface RoomOpenCard {
@@ -871,6 +872,14 @@ export interface StepItem {
   id: string;
   subject: string;
   status: string;
+}
+
+export interface SubPickJson {
+  id: string;
+  title: string;
+  workspace: string;
+  levelName: string;
+  why?: string | null;
 }
 
 export interface SubReportJson {

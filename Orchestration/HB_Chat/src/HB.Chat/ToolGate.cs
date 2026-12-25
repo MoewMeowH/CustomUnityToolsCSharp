@@ -11,6 +11,9 @@ namespace HB.Chat;
 internal sealed record GateRun(Room Room, int Generation, string? Workspace = null, IReadOnlyCollection<string>? Attached = null, string? Unity = null,
     bool AskWrites = false, bool AskRunMode = false);
 
+/// <summary>하위 방으로 넣거나 뺄 방. Title은 목록에 보이는 제목(한 줄로), WhyNot은 지금 할 수 없는 까닭 (되면 null).</summary>
+internal sealed record LinkTarget(Room Room, string Title, string? WhyNot);
+
 /// <summary>도구 판정이 방 · 앱에 바라는 것 (<see cref="RoomHub"/>가 실행마다 준다).</summary>
 internal interface IGateHost
 {
@@ -39,6 +42,9 @@ internal interface IGateHost
 
     /// <summary>새 방 카드에서 허용한 값의 표를 남긴다.</summary>
     void ApproveRoomOpen(RoomOpenSpec pick);
+
+    /// <summary>이 방의 하위 방으로 넣거나 뺄 방을 이름 · id로 찾는다. 하나로 찾지 못하면 null.</summary>
+    LinkTarget? FindLink(string name, bool add);
 }
 
 /// <summary>
@@ -135,6 +141,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (ask.Tool == RoomOpen.Tool && host.Terminals is not null) return await DecideRoomOpenAsync(ask, aborted);
         // 하위 방에 글 보내기: 모든 단계에서 늘 카드
         if (ask.Tool == RoomRelay.SendToolFull && host.Terminals is { } relay) return await DecideRoomSendAsync(ask, relay.Tokens, aborted);
+        // 있는 방을 하위 방으로 넣고 빼기: 모든 단계에서 늘 카드
+        if (ask.Tool == RoomRelay.LinkToolFull && host.Terminals is { } links) return await DecideRoomLinkAsync(ask, links.Tokens, aborted);
         // 파일 보여주기: 모든 단계에서. 작업 폴더 · 이 방 임시 폴더 밖 파일만 카드
         if (ask.Tool == FileTools.ShowTool && host.Terminals is { } shown) return await DecideFileShowAsync(ask, shown.Tokens, aborted);
         // 웹 도구: 검색은 카드 없이 — 검색어만, 받는 곳은 이미 대화를 보는 Anthropic. 가져오기도 공개 사이트면 카드 없이 (사용자 결정, 모든 단계)
@@ -535,6 +543,32 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (RoomRelay.WhyNotSend(host.Store.Get(room.Id), host.Store.Get(to)) is { } changed) return PermissionDecision.Deny(changed);
         tokens.Approve(room.Id, RoomRelay.SendTicket(to), text);
         return PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { room = to, text }));
+    }
+
+    /// <summary>하위 방 넣기 · 빼기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 하위 방으로 넣기: …").</summary>
+    public const string RoomLinkCardTool = "하위 방으로 넣기", RoomUnlinkCardTool = "하위 방에서 빼기";
+
+    /// <summary>room_link 승인: 찾은 방의 제목 · 폴더 · 권한을 카드에 보이고, 허용하면 그 방 id로 바꾼 입력과 표를 남긴다.</summary>
+    private async Task<string> DecideRoomLinkAsync(ToolPermission ask, RunTokens tokens, CancellationToken aborted)
+    {
+        if (RoomRelay.LinkAdds(TerminalMcp.ParseString(ask.InputJson, "action")) is not { } add || TerminalMcp.ParseString(ask.InputJson, "room") is not { } name)
+            return PermissionDecision.Deny("room_link 입력은 action(add · remove) · room 문자열이어야 합니다.");
+        if (host.FindLink(name, add) is not { } target) return PermissionDecision.Deny(RoomRelay.LinkNotFound(add));
+        if (target.WhyNot is { } not) return PermissionDecision.Deny(not);
+        var (to, lead) = (target.Room, host.Store.Get(room.Id)!);
+        var about = add
+            ? "이 방의 하위 방으로 넣습니다. 방과 대화는 그대로이고, 그 방이 끝나거나 막히면 이 방에 보고가 옵니다. 뺄 때까지 그 방은 새 방을 열거나 하위 방을 둘 수 없습니다."
+              + (lead.AskRunMode && !to.AskRunMode ? " 이 방처럼 그 방도 외부 요청 전에 묻게 됩니다." : "")
+              + (RoomRelay.OnlyIn(to, lead) is { } more ? $" 이 방에는 없고 그 방에만 켜진 것: {more}." : "")
+            : "이 방에서 빼서 보통 방으로 되돌립니다. 방과 대화는 그대로 남고, 더는 이 방에 보고하지 않습니다."
+              + (to.Report is { DeliveredAt: null } ? " 아직 전하지 않은 보고가 있습니다 — 빼면 전해지지 않습니다." : "");
+        var card = new ApprovalRequest(add ? RoomLinkCardTool : RoomUnlinkCardTool,
+            $"{target.Title} ({to.Id})\n작업 폴더 {to.Workspace} · 권한 {RoomRules.LevelName(to.Level)}" + (to.Worktree is { } wt ? $" · 브랜치 {wt.Branch}" : ""), about) { AppAction = true };
+        var answer = await AskAsync(card, aborted);
+        if (answer is not { Allow: true }) return Reply(answer, ask);
+        // 관계 · 상태는 도구가 저장하면서 다시 본다
+        tokens.Approve(room.Id, RoomRelay.LinkTicket(add), to.Id);
+        return PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { action = add ? "add" : "remove", room = to.Id }));
     }
 
     /// <summary>파일 보여주기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 파일 보여주기: …").</summary>

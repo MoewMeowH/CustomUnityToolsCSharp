@@ -34,6 +34,9 @@ public sealed record TrashRoomJson(string Id, string Title, DateTimeOffset Delet
 
 public sealed record TrashJson(IReadOnlyList<TrashRoomJson> Rooms);
 
+/// <summary>하위 방으로 고를 방 하나. Why는 넣을 수 없는 까닭 (null이면 넣을 수 있다).</summary>
+public sealed record SubPickJson(string Id, string Title, string Workspace, string LevelName, string? Why);
+
 /// <summary>React 첫 화면 · 방 목록 · 휴지통의 JSON. 계산은 옛 화면(Index · _RoomList · _Limits)과 같은 것을 쓴다.</summary>
 public sealed partial class IndexModel
 {
@@ -80,6 +83,19 @@ public sealed partial class IndexModel
             [new("", RoomEffort.Name(null)), .. RoomEffort.Levels.Select(e => new OptionJson(e, RoomEffort.Name(e)))],
             [new("", "Codex 기본 모델"), .. CodexModelList.Select(m => new OptionJson(m.Slug, m.Name))],
             [new("", "Codex 기본 강도"), .. CodexModels.Efforts.Select(e => new OptionJson(e, e))], o.WorktreeFolder));
+    }
+
+    /// <summary>
+    /// 하위 방으로 고를 방들 — 넣을 수 있는 것 먼저, 최근 쓴 차례. lead가 있으면 그 총괄 방 기준(이미 딸린 방은 뺀다), 없으면 이 권한으로 새로 만들 총괄 방 기준.
+    /// </summary>
+    public IActionResult OnGetSubPickJson(string? lead, PermissionLevel level)
+    {
+        var from = lead is null ? new Room { Id = "", SessionId = "", Workspace = "", Level = level, Model = "", CreatedAt = default } : store.Get(lead);
+        if (from is null) return NotFound();
+        return Json(store.All().Where(r => r.DeletedAt is null && r.Id != from.Id && r.Lead != from.Id)
+            .Select(r => (Room: r, Why: hub.WhyNotLink(from, r)))
+            .OrderBy(x => x.Why is not null).ThenByDescending(x => x.Room.LastRunAt ?? x.Room.CreatedAt)
+            .Select(x => new SubPickJson(x.Room.Id, TitleOf(x.Room), x.Room.Workspace, RoomRules.LevelName(x.Room.Level), x.Why)).ToList());
     }
 
     public IActionResult OnGetTrashJson()

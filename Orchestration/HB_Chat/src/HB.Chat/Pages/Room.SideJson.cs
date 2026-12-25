@@ -10,13 +10,13 @@ public sealed record OptionJson(string Value, string Label, bool Disabled = fals
 /// <summary>권한 단계 한 줄 — Description은 고르기 전에 보이는 설명.</summary>
 public sealed record LevelJson(string Value, string Label, string Description);
 
-/// <summary>곁칸 "방 정보" (JSON). Model · Effort는 빈 값이 기본. Packs가 비면 스티커 팩 줄을 숨긴다.</summary>
+/// <summary>곁칸 "방 정보" (JSON). Model · Effort는 빈 값이 기본. Packs가 비면 스티커 팩 줄을 숨긴다. CanLead는 하위 방을 둘 수 있는 방인지.</summary>
 public sealed record RoomInfoJson(string? Title, string FirstWords, bool Codex, bool RunsCommands,
     string Model, IReadOnlyList<OptionJson> Models, string Effort, IReadOnlyList<OptionJson> Efforts, string Level, IReadOnlyList<LevelJson> Levels,
     string Workspace, string? Folder, string? Branch, string? BranchFrom,
     string? Session, long? ContextTokens, long? ContextWindow, double? CostUsd, long InputTokens, long OutputTokens,
     DateTimeOffset CreatedAt, DateTimeOffset? LastRunAt, string Pack, IReadOnlyList<OptionJson> Packs,
-    bool AllowsAgents, IReadOnlyList<string>? Agents, string? Dashboard, string? Memo, DateTimeOffset? MemoAt, IReadOnlyList<OptionJson> Shells);
+    bool AllowsAgents, IReadOnlyList<string>? Agents, string? Dashboard, string? Memo, DateTimeOffset? MemoAt, IReadOnlyList<OptionJson> Shells, bool CanLead);
 
 /// <summary>곁칸 "첨부" 한 줄.</summary>
 public sealed record AttachmentJson(string Name, long Bytes, DateTimeOffset At, bool Image);
@@ -79,7 +79,7 @@ public sealed partial class RoomModel
             room.IsCodexConductor ? room.CodexThread : room.SessionId, room.ContextTokens, room.ContextWindow, (double?)room.TotalCostUsd,
             room.CodexInputTokens, room.CodexOutputTokens, room.CreatedAt, room.LastRunAt, room.StickerPack ?? "", PackOptions(),
             !room.IsCodexConductor && ClaudeArgs.AllowsAgents(room.Level), Agents, DashboardLink, memo?.Text, memo?.At,
-            [.. Terminals.Shells.Select(s => new OptionJson(s.Key, s.Value))]));
+            [.. Terminals.Shells.Select(s => new OptionJson(s.Key, s.Value))], RoomHub.WhyNotLead(room) is null));
     }
 
     /// <summary>모델 · 추론 강도 목록. 목록에 없는 지금 값도 넣는다 — 바꾼 적 없는데 다른 값으로 보이지 않게.</summary>

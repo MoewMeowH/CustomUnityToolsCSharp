@@ -599,6 +599,6 @@ public sealed partial class RoomHub
                 chrome: s.Chrome, chromeBrowser: s.Chrome ? ChromeBrowser?.Invoke() : null, peers: s.Peers,
                 // 실측 전용 Unity 목록 (판 포함)도 지금 값 — 표시 · 판이 바뀌면 지문이 바뀌어 다음 말에 다시 붙는다
                 measureUnity: room.Level == PermissionLevel.App ? options.Value.MeasureUnityProjects() : null,
-                role: room.Role)
+                role: room.Role, subs: SubRooms(room.Id).Count > 0)
         + StickerRules.For(Stickers?.Options); // 설정 태그 · Hints가 바뀌면 지문이 바뀌어 다음 말에 다시 붙는다
 }
