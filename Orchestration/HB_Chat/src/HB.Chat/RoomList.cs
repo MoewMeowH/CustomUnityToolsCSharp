@@ -63,9 +63,9 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     /// <summary>미리보기 글자 수 상한.</summary>
     public const int PreviewChars = 80;
 
-    /// <summary>최근 활동 순.</summary>
+    /// <summary>최근 활동 순. 방들을 동시에 읽는다 — 앱을 켠 뒤 처음에는 모든 방의 기록을 통째로 읽는다. 다른 스레드에서 도므로 방 잠금을 쥐고 부르지 않는다.</summary>
     public IReadOnlyList<RoomSummary> All() =>
-        [.. store.All().Where(r => r.DeletedAt is null).Select(Summarize).OrderByDescending(s => s.LastAt)];
+        [.. store.All().Where(r => r.DeletedAt is null).AsParallel().AsOrdered().Select(Summarize).AsSequential().OrderByDescending(s => s.LastAt)];
 
     public RoomSummary Summarize(Room room)
     {

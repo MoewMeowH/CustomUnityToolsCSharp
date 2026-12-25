@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.Options;
 
@@ -47,7 +46,7 @@ public static class TimePlacement
 /// 외부 에이전트 말풍선: 지휘자가 이 방에서 부른 run_mode 실행의 응답을 그 방에 보인다.
 /// 이 방 세션 기록의 run_mode 결과 머리말에 있는 runId(확정 연결)만 쓴다 — 추정 연결은 쓰지 않는다
 /// (앱 세션은 결과 머리말이 늘 있어 확정으로 잡힘, 1차 확인 ebf595880b). 판정 · 서브에이전트 말풍선은 대시보드 몫.
-/// 세션 요약은 (크기 · 시각)이 같으면 다시 읽지 않고, 호출 기록(calls.jsonl, 모든 실행이 덧붙임)은 덧붙은 줄만 읽는다
+/// runId는 이어 읽은 기록이 이미 모아 둔 것을 쓰고(세션 기록을 다시 읽지 않는다), 호출 기록(calls.jsonl, 모든 실행이 덧붙임)은 덧붙은 줄만 읽는다
 /// (줄었으면 처음부터 — a9e6066519 C3). 대시보드 서버를 부르지 않고 같은 파일을 읽는다.
 /// </summary>
 public sealed class RoomRuns(IOptions<ChatOptions> options)
@@ -56,7 +55,6 @@ public sealed class RoomRuns(IOptions<ChatOptions> options)
     private string? _callsPath;
     private long _callsEnd;
     private readonly Dictionary<string, List<CallRecord>> _byRun = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (string Stamp, IReadOnlyList<string> RunIds)> _sessions = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>그 방 세션 기록 · 본문에 맞춘 말풍선 자리. 기록이 없거나 읽지 못하면 비어 있다 (실패해도 화면은 그린다).</summary>
     public RunPlacement For(ChatTranscript? transcript)
@@ -64,10 +62,9 @@ public sealed class RoomRuns(IOptions<ChatOptions> options)
         if (transcript is not { FormatError: null } t || t.Entries.Count == 0) return RunPlacement.Empty;
         try
         {
-            var runIds = SessionRunIds(t.FilePath);
-            if (runIds.Count == 0) return RunPlacement.Empty;
+            if (t.RunIds.Count == 0) return RunPlacement.Empty;
             // 대시보드(CallLogCache)처럼 UsageEstimator.Apply — 기록을 남긴 뒤 남은 Lost 표시를 뺀다 (a9e6066519 자료 부족 1)
-            return Place(t.Entries, CallsFor(runIds).SelectMany(run => RunBubbles.ForRun(run.Key, UsageEstimator.Apply(run.Value))));
+            return Place(t.Entries, CallsFor(t.RunIds).SelectMany(run => RunBubbles.ForRun(run.Key, UsageEstimator.Apply(run.Value))));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -83,18 +80,6 @@ public sealed class RoomRuns(IOptions<ChatOptions> options)
     {
         var (before, trailing) = TimePlacement.Place(entries, bubbles, b => b.At);
         return new RunPlacement(before, trailing);
-    }
-
-    /// <summary>세션 기록의 run_mode 호출 중 결과 머리말에 runId가 있는 것 (차례대로, 중복 없이). 읽기 실패는 기억하지 않는다.</summary>
-    private IReadOnlyList<string> SessionRunIds(string path)
-    {
-        var info = new FileInfo(path);
-        var stamp = info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : "";
-        if (_sessions.TryGetValue(path, out var cached) && cached.Stamp == stamp) return cached.RunIds;
-        var summary = ClaudeTranscriptReader.Read(path);
-        IReadOnlyList<string> ids = [.. summary.RunCalls.Where(c => c.RunId is not null).Select(c => c.RunId!).Distinct(StringComparer.Ordinal)];
-        if (summary.FormatError is null) _sessions[path] = (stamp, ids);
-        return ids;
     }
 
     /// <summary>

@@ -179,14 +179,14 @@ public static partial class ClaudeTranscriptReader
     private static long SafeLength(FileInfo info) { try { return info.Exists ? info.Length : 0; } catch (Exception) { return 0; } }
     private static DateTime SafeWrite(FileInfo info) { try { return info.Exists ? info.LastWriteTimeUtc : default; } catch (Exception) { return default; } }
 
-    private sealed class PendingCall(int line, DateTimeOffset? timestamp, string toolUseId, string? mode)
+    internal sealed class PendingCall(int line, DateTimeOffset? timestamp, string toolUseId, string? mode)
     {
         public string? RunId;
         public string? Source;
         public TranscriptRunCall ToRecord() => new(line, timestamp, toolUseId, mode, RunId, Source);
     }
 
-    private sealed class State
+    internal sealed class State
     {
         public string? SessionId, Version, Cwd;
         public DateTimeOffset? StartedAt;
@@ -198,6 +198,9 @@ public static partial class ClaudeTranscriptReader
         /// <summary>record_verdicts tool_use id → 입력 runId (없으면 null, /self-review). 결과가 성공일 때만 VerdictRuns로 옮긴다.</summary>
         public readonly Dictionary<string, string?> VerdictUses = new(StringComparer.Ordinal);
         public readonly SortedSet<string> VerdictRuns = new(StringComparer.Ordinal);
+
+        /// <summary>결과 머리말로 확정된 run_mode 실행들 (부른 차례, 중복 없이).</summary>
+        public List<string> RunIds() => [.. Calls.Where(c => c.RunId is not null).Select(c => c.RunId!).Distinct(StringComparer.Ordinal)];
     }
 
     private static void ReadLine(string line, int lineNo, State s)
@@ -208,60 +211,64 @@ public static partial class ClaudeTranscriptReader
 
         using (doc)
         {
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) { s.Unknown++; return; }
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) { s.Unknown++; return; }
+            ReadLine(doc.RootElement, lineNo, s);
+        }
+    }
 
-            try
+    /// <summary>이미 해석한 줄 하나 (객체). 대화 읽기(<see cref="ClaudeChatReader"/>)도 같은 줄을 넘겨 실행 번호를 모은다 — 파일을 두 번 읽지 않게.</summary>
+    internal static void ReadLine(JsonElement root, int lineNo, State s)
+    {
+        try
+        {
+            s.SessionId ??= Str(root, "sessionId");
+            s.Version ??= Str(root, "version");
+            s.Cwd ??= Str(root, "cwd");
+            var ts = Str(root, "timestamp") is { } t && DateTimeOffset.TryParse(t, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : (DateTimeOffset?)null;
+            s.StartedAt ??= ts;
+
+            switch (Str(root, "type"))
             {
-                s.SessionId ??= Str(root, "sessionId");
-                s.Version ??= Str(root, "version");
-                s.Cwd ??= Str(root, "cwd");
-                var ts = Str(root, "timestamp") is { } t && DateTimeOffset.TryParse(t, System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : (DateTimeOffset?)null;
-                s.StartedAt ??= ts;
-
-                switch (Str(root, "type"))
-                {
-                    case "attachment":
-                        if (!root.TryGetProperty("attachment", out var att) || att.ValueKind != JsonValueKind.Object) break;
-                        if (Str(att, "type") == "instructions") ReadInstructions(att, lineNo, ts, s);
-                        // 지휘자가 일하는 도중에 끝난 백그라운드 실행의 알림 (claude 2.1.354 확인). 알림을 인용한 사용자 글은 알림으로 시작하지 않는다.
-                        else if (Str(att, "type") == "queued_command" && Str(att, "prompt") is { } queued
-                            && queued.TrimStart().StartsWith("<task-notification>", StringComparison.Ordinal))
-                            ReadNotifications(queued, s);
-                        break;
-                    case "assistant":
-                        if (!HasMessageContent(root)) { s.Unknown++; break; }
-                        foreach (var block in ContentBlocks(root))
+                case "attachment":
+                    if (!root.TryGetProperty("attachment", out var att) || att.ValueKind != JsonValueKind.Object) break;
+                    if (Str(att, "type") == "instructions") ReadInstructions(att, lineNo, ts, s);
+                    // 지휘자가 일하는 도중에 끝난 백그라운드 실행의 알림 (claude 2.1.354 확인). 알림을 인용한 사용자 글은 알림으로 시작하지 않는다.
+                    else if (Str(att, "type") == "queued_command" && Str(att, "prompt") is { } queued
+                        && queued.TrimStart().StartsWith("<task-notification>", StringComparison.Ordinal))
+                        ReadNotifications(queued, s);
+                    break;
+                case "assistant":
+                    if (!HasMessageContent(root)) { s.Unknown++; break; }
+                    foreach (var block in ContentBlocks(root))
+                    {
+                        if (Str(block, "type") != "tool_use" || Str(block, "name") is not { } name || Str(block, "id") is not { } id) continue;
+                        var input = block.TryGetProperty("input", out var i) && i.ValueKind == JsonValueKind.Object ? i : (JsonElement?)null;
+                        if (name.EndsWith(RunModeToolSuffix, StringComparison.Ordinal))
                         {
-                            if (Str(block, "type") != "tool_use" || Str(block, "name") is not { } name || Str(block, "id") is not { } id) continue;
-                            var input = block.TryGetProperty("input", out var i) && i.ValueKind == JsonValueKind.Object ? i : (JsonElement?)null;
-                            if (name.EndsWith(RunModeToolSuffix, StringComparison.Ordinal))
-                            {
-                                var mode = ModeNames.Normalize(input is { } runInput ? Str(runInput, "mode") : null);
-                                var call = new PendingCall(lineNo, ts, id, mode);
-                                s.Calls.Add(call);
-                                s.ByToolUse[id] = call;
-                            }
-                            else if (name.EndsWith(RecordVerdictsToolSuffix, StringComparison.Ordinal))
-                            {
-                                s.VerdictUses[id] = input is { } verdictInput && Str(verdictInput, "runId") is { } runId && VerdictRunIdRegex().IsMatch(runId.Trim())
-                                    ? runId.Trim()
-                                    : null;
-                            }
+                            var mode = ModeNames.Normalize(input is { } runInput ? Str(runInput, "mode") : null);
+                            var call = new PendingCall(lineNo, ts, id, mode);
+                            s.Calls.Add(call);
+                            s.ByToolUse[id] = call;
                         }
-                        break;
-                    case "user":
-                        if (!HasMessageContent(root)) { s.Unknown++; break; }
-                        ReadUser(root, s);
-                        break;
-                }
+                        else if (name.EndsWith(RecordVerdictsToolSuffix, StringComparison.Ordinal))
+                        {
+                            s.VerdictUses[id] = input is { } verdictInput && Str(verdictInput, "runId") is { } runId && VerdictRunIdRegex().IsMatch(runId.Trim())
+                                ? runId.Trim()
+                                : null;
+                        }
+                    }
+                    break;
+                case "user":
+                    if (!HasMessageContent(root)) { s.Unknown++; break; }
+                    ReadUser(root, s);
+                    break;
             }
-            catch (InvalidOperationException)
-            {
-                // 아는 항목인데 필드 타입이 예상과 다르다 (형식 변경). 줄 하나만 건너뛴다.
-                s.Unknown++;
-            }
+        }
+        catch (InvalidOperationException)
+        {
+            // 아는 항목인데 필드 타입이 예상과 다르다 (형식 변경). 줄 하나만 건너뛴다.
+            s.Unknown++;
         }
     }
 

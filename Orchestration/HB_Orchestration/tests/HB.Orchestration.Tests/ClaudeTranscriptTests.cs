@@ -178,6 +178,44 @@ public sealed class ClaudeTranscriptTests : IDisposable
         $"<task-notification>\n<task-id>{task}</task-id>\n<status>completed</status>\n<summary>MCP task {task} (hb-orchestration/run_mode) completed.</summary>\n<result>\nrunId: {runId}\n### 1. …\n</result>\n</task-notification>";
 
     [Fact]
+    public void ChatRunIds_ReadInPieces_EqualConfirmedRunCalls()
+    {
+        // 대화 읽기(ClaudeChatReader)는 서브에이전트 · 메타 줄을 건너뛰지만 실행 번호는 거기서도 모은다
+        static string Mark(string line, string flag) => line[..^1] + $",\"{flag}\":true}}";
+        string[] lines =
+        [
+            UserText(0, "물어봐 줘"),
+            RunModeUse(1, "u1", "review_main"),
+            ToolResult(2, "u1", NewBackground),
+            RunModeUse(3, "u2", "design_lite"),
+            ToolResult(4, "u2", "runId: 2222222222\n### 1. …"),
+            Mark(UserText(5, Notification("kxu568pwf", "1111111111")), "isMeta"),
+            Mark(RunModeUse(6, "u3", "design_lite"), "isSidechain"),
+            Mark(ToolResult(7, "u3", "runId: 3333333333\n### 1. …"), "isSidechain"),
+            RunModeUse(8, "u4", "design_lite"),
+            ToolResult(9, "u4", "[reason 필요] …"),
+            RunModeUse(10, "u5", "design_lite"),
+            ToolResult(11, "u5", "runId: 2222222222\n### 1. … (같은 실행의 다음 단계)"),
+        ];
+        var path = Write(lines);
+        Assert.Equal(["1111111111", "2222222222", "3333333333"], ClaudeChatReader.Read(path).RunIds);
+        Assert.Equal(ClaudeTranscriptReader.Read(path).RunCalls.Select(c => c.RunId).OfType<string>().Distinct(), ClaudeChatReader.Read(path).RunIds);
+
+        // 호출 줄과 결과 줄이 다른 읽기로 나뉘어도 같다
+        File.WriteAllText(path, "");
+        ChatResume? resume = null;
+        IReadOnlyList<string> before = [], ids = [];
+        foreach (var line in lines)
+        {
+            File.AppendAllText(path, line + "\n");
+            (var chat, resume) = ClaudeChatReader.ReadMore(path, resume);
+            (before, ids) = (ids, chat.RunIds);
+        }
+        Assert.Equal(["1111111111", "2222222222", "3333333333"], ids);
+        Assert.NotSame(before, ids); // 앞서 돌려준 결과는 그대로 둔다
+    }
+
+    [Fact]
     public void Background_phrase_inside_result_body_is_not_background()
     {
         // 리뷰 응답 본문이 이 안내 문구를 인용 (세션 연결 코드를 리뷰받는 경우 등)

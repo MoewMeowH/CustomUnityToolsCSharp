@@ -96,6 +96,25 @@ public sealed class RoomRunsTests : IDisposable
         Assert.Empty(runs.For(null).All);
     }
 
+    /// <summary>세션 기록은 200MB가 넘기도 한다 — 이미 읽은 대화로 붙이고 파일을 다시 열지 않는다 (방을 옮길 때마다 1초 가까이 걸렸다).</summary>
+    [Fact]
+    public async Task For_DoesNotReadSessionFileAgain()
+    {
+        var session = WriteSession();
+        var log = Path.Combine(_dir, "calls.jsonl");
+        await CallLog.AppendAsync(new CallRecord
+        {
+            Id = "c1", Timestamp = T0.AddSeconds(6), Tool = "run_mode", Mode = "design_lite", Model = "gpt-6.1", Agent = "gpt_main_sol",
+            Prompt = "p", RunId = "0123456789", Step = 1, Success = true, Response = "응답", ElapsedMs = 1000,
+        }, log);
+        var transcript = ClaudeChatReader.Read(session);
+        using var closed = new FileStream(session, FileMode.Open, FileAccess.ReadWrite, FileShare.None); // 열면 실패한다
+
+        var bubbles = new RoomRuns(Options.Create(new ChatOptions { CallLogPath = log })).For(transcript).All;
+
+        Assert.Equal("응답", Assert.Single(bubbles, b => b.Kind == RunBubbleKind.External).Markdown);
+    }
+
     [Fact]
     public async Task For_DropsLostMarkerOfWrittenCall()
     {

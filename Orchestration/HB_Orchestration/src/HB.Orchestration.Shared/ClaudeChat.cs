@@ -95,6 +95,9 @@ public sealed record ChatTranscript
     /// <summary>지휘자 도구 입력에 나온 파일 (줄 차례). 말 목록과 따로 — 대시보드 채팅방은 쓰지 않는다.</summary>
     public IReadOnlyList<FileMention> FileMentions { get; init; } = [];
 
+    /// <summary>이 세션에서 부른 run_mode 중 결과 머리말로 확정된 runId (부른 차례, 중복 없이 — <see cref="TranscriptRunCall"/>과 같은 규칙).</summary>
+    public IReadOnlyList<string> RunIds { get; init; } = [];
+
     public int UnknownLines { get; init; }
     public string? FormatError { get; init; }
 
@@ -181,6 +184,9 @@ public static partial class ClaudeChatReader
         public readonly List<ChatAnswer> Answers = [];
         public readonly List<FileMention> FileMentions = [];
 
+        /// <summary>run_mode 호출과 결과 잇기 (<see cref="ChatTranscript.RunIds"/>).</summary>
+        public readonly ClaudeTranscriptReader.State Runs = new();
+
         /// <summary>답을 기다리는 AskUserQuestion 호출: tool_use ID → 질문들 (답 줄에 toolUseResult가 없을 때 질문을 보이려고).</summary>
         public readonly Dictionary<string, List<ChatAnswerItem>> AskCalls = new(StringComparer.Ordinal);
 
@@ -214,6 +220,7 @@ public static partial class ClaudeChatReader
             Entries = Entries.ToList(),
             Answers = Answers.ToList(),
             FileMentions = FileMentions.ToList(),
+            RunIds = Runs.RunIds(),
             UnknownLines = Unknown,
         };
 
@@ -238,6 +245,7 @@ public static partial class ClaudeChatReader
         {
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) { s.Unknown++; return; }
+            ClaudeTranscriptReader.ReadLine(root, lineNo, s.Runs); // 아래에서 건너뛰는 줄(서브에이전트 · 메타)도 본다
             try
             {
                 s.SessionId ??= Str(root, "sessionId");
