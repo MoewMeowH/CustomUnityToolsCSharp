@@ -40,10 +40,15 @@ if not exist "%PROJ_DIR%\HB.Chat.csproj" (
     exit /b 1
 )
 
-rem A missing Node or a failed screen build only warns: the last good build stays, or the old screen opens.
+rem A failed screen build only warns while an earlier build is there. Without one there is nothing to open, so stop.
 call "%~dp0src\HB.Chat.Web\build.cmd"
 if errorlevel 1 (
-    echo [WARN] The new screen was not built. Starting with the last good build of it, or with the old screen if there is none. See the messages above.
+    if not exist "%PROJ_DIR%\wwwroot\v2\index.html" (
+        echo [ERROR] The screen was not built and there is no earlier build of it. Install Node.js 24 if it is missing, then run this again. See the messages above.
+        pause
+        exit /b 1
+    )
+    echo [WARN] The screen was not built. Starting with the last good build of it. See the messages above.
     timeout /t 10
 )
 

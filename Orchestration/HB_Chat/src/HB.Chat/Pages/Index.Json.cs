@@ -37,7 +37,7 @@ public sealed record TrashJson(IReadOnlyList<TrashRoomJson> Rooms);
 /// <summary>하위 방으로 고를 방 하나. Why는 넣을 수 없는 까닭 (null이면 넣을 수 있다), WillAsk는 넣으면 그 방도 외부 요청 전에 묻게 바뀌는지.</summary>
 public sealed record SubPickJson(string Id, string Title, string Workspace, string LevelName, string? Why, bool WillAsk);
 
-/// <summary>React 첫 화면 · 방 목록 · 휴지통의 JSON. 계산은 옛 화면(Index · _RoomList · _Limits)과 같은 것을 쓴다.</summary>
+/// <summary>React 첫 화면 · 방 목록 · 휴지통의 JSON.</summary>
 public sealed partial class IndexModel
 {
     private JsonResult Json(object value)

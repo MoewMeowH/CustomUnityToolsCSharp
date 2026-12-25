@@ -53,7 +53,7 @@ function List({ data, room, onOpen, onDeleted }: { data: ChangesJson; room: stri
           {data.addCommand && (
             <p className="dock-tools">
               <CopyButton text={data.addCommand} label="이 방 파일만 add — 명령 복사" title={data.addCommand} />
-              <button type="button" className="btn" onClick={() => insert(data.addCommand!)}>입력창에 넣기</button>
+              <button type="button" className="btn" onClick={() => insert(data.addPrompt!)}>입력창에 넣기</button>
             </p>
           )}
           {data.stagedNotMineCount > 0 && (

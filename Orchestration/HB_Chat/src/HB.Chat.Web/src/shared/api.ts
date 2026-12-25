@@ -1,21 +1,13 @@
 import type { PostedJson } from "../api-types";
 
-// 서버와 주고받기. 읽기는 JSON, 쓰기는 지금 화면과 같은 Razor 처리기(폼 + 위조 방지 토큰)를 쓴다.
+// 서버와 주고받기. 읽기는 JSON, 쓰기는 같은 주소의 Razor 처리기(폼 + 위조 방지 토큰)를 쓴다. 실패한 답의 본문은 까닭 한 줄이다.
 
 export const roomUrl = (room: string, handler: string) => `/Room/${room}?handler=${handler}`;
 
 async function get(url: string, signal?: AbortSignal): Promise<Response> {
   const res = await fetch(url, { cache: "no-store", signal });
-  if (!res.ok) throw new HttpError(res.status, await failText(res));
+  if (!res.ok) throw new HttpError(res.status, await res.text());
   return res;
-}
-
-/** 실패한 답의 글. JSON을 받겠다고 한 요청에는 서버가 글을 따옴표로 싼 JSON 문자열로 주므로 푼다. */
-async function failText(res: Response): Promise<string> {
-  const text = await res.text();
-  if (!res.headers.get("content-type")?.includes("json")) return text;
-  const value: unknown = JSON.parse(text || '""');
-  return typeof value === "string" ? value : text;
 }
 
 export const getJson = async <T>(url: string, signal?: AbortSignal) => (await (await get(url, signal)).json()) as T;
@@ -55,15 +47,15 @@ export async function postTo(url: string, fields: Fields, signal?: AbortSignal):
     const body = new FormData();
     for (const [k, v] of Object.entries(fields)) for (const one of Array.isArray(v) ? v : [v]) body.append(k, one);
     body.append("__RequestVerificationToken", await getToken());
-    return fetch(url, { method: "POST", body, headers: { Accept: "application/json" }, signal });
+    return fetch(url, { method: "POST", body, signal });
   };
   let res = await send();
-  let text = res.ok ? "" : await failText(res);
+  let text = res.ok ? "" : await res.text();
   if (res.status === 400 && !text) {
     // 글 없는 400은 처리기 앞에서 토큰이 거절된 것 (서버를 다시 켠 뒤 등) — 토큰을 새로 받아 한 번만 다시
     token = null;
     res = await send();
-    text = res.ok ? "" : await failText(res);
+    text = res.ok ? "" : await res.text();
   }
   if (!res.ok) throw new HttpError(res.status, text);
   return res;

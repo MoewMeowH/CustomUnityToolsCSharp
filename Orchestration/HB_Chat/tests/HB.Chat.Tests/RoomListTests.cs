@@ -151,19 +151,10 @@ public sealed class RoomListTests : IDisposable
         Assert.Equal("run_mode", RoomList.ShortTool("mcp__hb-orchestration__run_mode"));
         Assert.Equal("Read", RoomList.ShortTool("Read"));
         Assert.Equal("mcp__x", RoomList.ShortTool("mcp__x"));
-        // 이어진 것만 묶는다 — 진행 중 칩(chat.js addChip)과 같은 규칙 (83b453653b C9)
+        // 이어진 것만 묶는다 (83b453653b C9)
         Assert.Equal([("Read", 2), ("Grep", 1), ("Read", 1), ("run_mode", 1)],
             RoomList.ToolChips(["Read", "Read", "Grep", "Read", "mcp__hb-orchestration__run_mode"]));
     }
-
-    [Theory]
-    [InlineData(999, "999")]
-    [InlineData(7998, "8K")]
-    [InlineData(999_499, "999K")]
-    [InlineData(999_500, "1M")]  // "1000K"가 아니라 (83b453653b C10)
-    [InlineData(1_000_000, "1M")]
-    [InlineData(1_250_000, "1.3M")]
-    public void Tokens_Short(long n, string expected) => Assert.Equal(expected, HB.Chat.Pages.RoomModel.Tokens(n));
 
     [Fact]
     public void ChatEntry_ComparesToolsByContent()
@@ -176,7 +167,7 @@ public sealed class RoomListTests : IDisposable
     }
 
     [Fact]
-    public void FaceCatalog_TagUrlAndJson()
+    public void FaceCatalog_TagUrlAndLabel()
     {
         var dir = Path.Combine(_dir, "stickers");
         Directory.CreateDirectory(dir);
@@ -194,10 +185,7 @@ public sealed class RoomListTests : IDisposable
         Assert.Equal("골똘", faces.Tag(Face.Thinking));      // 설정이 먼저 (대소문자 무시)
         Assert.Equal("/sticker/" + Uri.EscapeDataString("대기"), faces.Url(Face.Idle));
         Assert.Null(faces.Url(Face.Writing));                // 기본 태그 "설명"은 그림 없음 → 글자 아바타
-        using var json = System.Text.Json.JsonDocument.Parse(faces.Json());
-        Assert.Equal(Enum.GetValues<Face>().Length, json.RootElement.EnumerateObject().Count());
-        Assert.Equal("생각 중…", json.RootElement.GetProperty("Thinking").GetProperty("label").GetString());
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.RootElement.GetProperty("Writing").GetProperty("url").ValueKind);
+        Assert.Equal("생각 중…", FaceCatalog.Label(Face.Thinking));
     }
 
     [Fact]

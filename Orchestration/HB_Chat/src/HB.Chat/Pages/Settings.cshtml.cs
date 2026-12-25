@@ -6,10 +6,10 @@ namespace HB.Chat.Pages;
 
 /// <summary>
 /// 설정 화면 (3차 d — 노션 "앱 내 설정탭에 세션 이름 및 경로 추가기능"): 작업 폴더 더하기 · 지우기(앱에서 더한 것만)와 방 이름 바꾸기
-/// (결정 "방의 제목도 변경이 가능했음 좋긴행"). 양식 POST — antiforgery · 같은 출처 검사 아래. 성공하면 다시 이 화면으로(PRG).
+/// (결정 "방의 제목도 변경이 가능했음 좋긴행"). 양식 POST — antiforgery · 같은 출처 검사 아래. 성공한 처리기는 done 코드를 단 옮겨 가기로 답하고, <see cref="JsonPosts"/>가 JSON으로 바꾼다.
 /// </summary>
 public sealed partial class SettingsModel(
-    RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options,
+    RoomStore store, RoomHub hub, ChatTranscripts transcripts, IOptions<ChatOptions> options,
     ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, CliVersions cliVersions, CliTools cliTools,
     AgyRelay agy, Snippets snippets, RepoAdder repos) : PageModel
 {
@@ -42,7 +42,6 @@ public sealed partial class SettingsModel(
             await agy.VersionAsync();
             return Redirect($"/Settings?done={(enabled ? "agy-on" : "agy-off")}#agy");
         }
-        Fill();
         return Page();
     }
 
@@ -63,7 +62,6 @@ public sealed partial class SettingsModel(
         catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested) { return new EmptyResult(); }
         AgyMessage = message;
         AgyFailed = !passed;
-        Fill();
         return Page();
     }
 
@@ -71,7 +69,6 @@ public sealed partial class SettingsModel(
     {
         Error = agy.ClearCurrent();
         if (Error is null) return Redirect("/Settings?done=agy-cleared#agy");
-        Fill();
         return Page();
     }
 
@@ -79,7 +76,6 @@ public sealed partial class SettingsModel(
     {
         Error = agy.ClearArchive();
         if (Error is null) return Redirect("/Settings?done=agy-archive#agy");
-        Fill();
         return Page();
     }
 
@@ -105,15 +101,10 @@ public sealed partial class SettingsModel(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Error = $"Codex 설정을 저장하지 못했습니다: {ex.Message}";
-            OnGet();
             return Page();
         }
         return Redirect("/Settings?done=codex");
     }
-
-    public ProfileView Profiles => profiles;
-    public FaceCatalog Faces => faces;
-    public StickerPacks Packs => packs;
 
     /// <summary>전체 스티커 팩의 그림 찾기 (표정 미리보기 — 4차 D2).</summary>
     public HB.Orchestration.ChatUi.StickerCatalog GlobalStickers => packs.For(packs.Effective((string?)null));
@@ -127,7 +118,6 @@ public sealed partial class SettingsModel(
             hub.ProfilesChanged(store.All().Select(r => r.Id));
             return RedirectToPage(new { done = "theme" });
         }
-        Fill();
         return Page();
     }
 
@@ -140,7 +130,6 @@ public sealed partial class SettingsModel(
             hub.ProfilesChanged(store.All().Select(r => r.Id));
             return RedirectToPage(new { done = "notify" });
         }
-        Fill();
         return Page();
     }
 
@@ -148,15 +137,10 @@ public sealed partial class SettingsModel(
 
     public IReadOnlyList<Snippet> SnippetList => snippets.All();
 
-    /// <summary>저장이 거절된 상용구 폼의 값 (original이 비면 새로 더하기 폼) — 다시 그릴 때 그 폼에 채운다 (sub_self C6).</summary>
-    public (string? Original, string? Name, string? Text)? SnippetDraft { get; private set; }
-
     public IActionResult OnPostSnippetSave(string? original, string? name, string? text)
     {
         Error = snippets.Save(original, name, text);
         if (Error is null) return RedirectToPage(new { done = "snippet" });
-        SnippetDraft = (original, name, text);
-        Fill();
         return Page();
     }
 
@@ -164,7 +148,6 @@ public sealed partial class SettingsModel(
     {
         Error = snippets.Remove(original); // 고치던 이름이 아니라 원래 이름으로
         if (Error is null) return RedirectToPage(new { done = "snippet" });
-        Fill();
         return Page();
     }
 
@@ -190,7 +173,6 @@ public sealed partial class SettingsModel(
             hub.ProfilesChanged(store.All().Select(r => r.Id));
             return RedirectToPage(new { done = "pack" });
         }
-        Fill();
         return Page();
     }
 
@@ -223,7 +205,6 @@ public sealed partial class SettingsModel(
             hub.ProfilesChanged(store.All().Select(r => r.Id)); // 목록 · 열린 화면이 새 이름 · 그림으로 다시 받게
             return RedirectToPage(new { done = "profile" });
         }
-        Fill();
         return Page();
     }
 
@@ -236,43 +217,15 @@ public sealed partial class SettingsModel(
             hub.ProfilesChanged(store.All().Select(r => r.Id));
             return RedirectToPage(new { done = "faces" });
         }
-        Fill();
         return Page();
     }
 
-    // ---- 탭 (노션 "채팅 설정내 탭", 결정 "이대로 5개") ----
-
-    /// <summary>탭 차례: id · 보이는 이름. 화면 스크립트가 id로 고른다 (주소 #tab-id).</summary>
-    public static readonly IReadOnlyList<(string Id, string Label)> Tabs =
-        [("general", "일반"), ("work", "작업"), ("connect", "연결"), ("decor", "꾸미기"), ("data", "데이터")];
-
-    /// <summary>
-    /// 처음 열 탭: 방금 저장한 것(리다이렉트의 done · fail)이나 실패해 다시 그린 POST의 handler가 든 탭. 모르면 null — 화면이 마지막에 본 탭을 연다.
-    /// </summary>
-    public static string? TabFor(string? done, string? handler) => (handler ?? done)?.ToLowerInvariant() switch
-    {
-        "theme" or "notify" or "profile" or "image-size" or "snippetsave" or "snippetremove" or "snippet" => "general",
-        "addworkspace" or "removeworkspace" or "addunity" or "removeunity" or "measureunity" or "measure" or "rename" or "added" or "removed" or "renamed"
-            or "appwrites" or "addappwritefolder" or "removeappwritefolder" or "appwrites-added" or "appwrites-removed" or "chromebrowser" or "chrome" => "work",
-        "cliselftest" or "cli" or "clicheck" or "cliupdate" or "cli-checked" or "cli-updated" or "codexworkspaces" or "codex" or "addmcpfields" or "addmcpjson" or "importmcp" or "removemcp" or "mcpalwayson"
-            or "mcp-added" or "mcp-secret" or "mcp-removed" or "mcp-always-on" or "mcp-always-off"
-            or "agyenable" or "agycheck" or "agycanary" or "agyclearcurrent" or "agycleararchive"
-            or "agy-on" or "agy-off" or "agy-checked" or "agy-cleared" or "agy-archive" => "connect",
-        "stickerpack" or "pack" or "faces" => "decor",
-        "backup" => "data",
-        _ => null,
-    };
-
-    public string? ActiveTab => TabFor(Done ?? Fail, HttpMethods.IsPost(Request.Method) ? Request.Query["handler"].FirstOrDefault() : null);
-
-    public SidebarView Sidebar { get; private set; } = new([], null);
     public string? Error { get; private set; }
 
     /// <summary>
-    /// 방금 한 일 (리다이렉트 뒤 한 줄). 주소의 코드만 받고 문구는 여기서 고른다 — 아무 글이나 성공 문구처럼 띄우지 못하게.
+    /// 방금 한 일 — 옮겨 갈 주소에 적힌 코드. 문구는 여기서 고른다.
     /// </summary>
-    [BindProperty(SupportsGet = true)]
-    public string? Done { get; set; }
+    public string? Done { get; private set; }
 
     public string? DoneText => Done switch
     {
@@ -343,7 +296,6 @@ public sealed partial class SettingsModel(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Error = $"백업을 만들지 못했습니다: {ex.Message}";
-            Fill();
             return Page();
         }
         finally
@@ -365,7 +317,6 @@ public sealed partial class SettingsModel(
         if (cliTools.Busy) // 올리는 중인 claude로 시험하지 않는다
         {
             Error = CliTools.BusyError;
-            Fill();
             return Page();
         }
         var o = options.Value;
@@ -375,7 +326,6 @@ public sealed partial class SettingsModel(
         if (result.Error == CliSelfTest.BusyError)
         {
             Error = result.Error;
-            Fill();
             return Page();
         }
         // 화면을 떠나 취소된 시험은 실패가 아니다 — 기록하지 않는다
@@ -396,7 +346,6 @@ public sealed partial class SettingsModel(
     {
         Error = await cliTools.CheckAsync(HttpContext.RequestAborted);
         if (Error is null) return Redirect("/Settings?done=cli-checked#cli-tools");
-        Fill();
         return Page();
     }
 
@@ -423,23 +372,8 @@ public sealed partial class SettingsModel(
             if (tool == CliTools.Claude && cliTools.LastUpdate?.After is { } version && cliVersions.Note(version)) hub.TouchAll();
             return Redirect("/Settings?done=cli-updated#cli-tools");
         }
-        Fill();
         return Page();
     }
-
-    /// <summary>요청을 받기 전에 막힌 오류 (리다이렉트 뒤 한 줄, 4차 B2) — Done처럼 코드만 받고 문구는 여기서 고른다.</summary>
-    [BindProperty(SupportsGet = true)]
-    public string? Fail { get; set; }
-
-    public string? FailText => Fail switch
-    {
-        "image-size" => $"그림이 너무 커서 받지 않았습니다 ({ProfileStore.MaxImageBytes / 1024}KB까지). 다른 그림을 고르세요 — 보통은 화면이 줄여서 올립니다.",
-        _ => null,
-    };
-
-    /// <summary>되돌려 보일 입력 (더하기 실패 때).</summary>
-    public string? NewName { get; private set; }
-    public string? NewPath { get; private set; }
 
     public string McpServer => options.Value.McpServer;
     public string? WorkspaceLoadError => options.Value.AppWorkspaces?.LoadError;
@@ -463,17 +397,12 @@ public sealed partial class SettingsModel(
     public string? UnityLoadError => options.Value.AppUnityProjects?.LoadError;
     public IReadOnlyList<string> UnityWarnings => options.Value.AppUnityProjects?.LoadWarnings ?? [];
     public string? UnityCli => options.Value.ResolveUnityCli();
-    public string? NewUnityName { get; private set; }
-    public string? NewUnityPath { get; private set; }
-
     public IActionResult OnPostAddUnity(string? name, string? path, bool confirm, bool measure)
     {
         if (!confirm) Error = "연결한 방이 에디터를 묻지 않고 조작한다는 확인에 체크해 주세요.";
         else if (options.Value.AppUnityProjects is not { } added) Error = "Unity 프로젝트 저장소가 준비되지 않았습니다.";
         else Error = added.Add(name, path, store.All(), measure);
         if (Error is null) return RedirectToPage(new { done = "added" });
-        (NewUnityName, NewUnityPath) = (name, path);
-        Fill();
         return Page();
     }
 
@@ -488,30 +417,21 @@ public sealed partial class SettingsModel(
 
     /// <summary>~/.claude.json에서 가져올 수 있는 서버 (user · local 범위).</summary>
     public IReadOnlyList<ImportableMcp> McpImports { get; private set; } = [];
-    public string? NewMcpName { get; private set; }
-    public string? NewMcpType { get; private set; }
-    public string? NewMcpCommand { get; private set; }
-    public string? NewMcpUrl { get; private set; }
-    public string? NewMcpJson { get; private set; }
-
     private const string McpConfirm = "켠 방에서 이 서버 명령이 승인 없이 돈다는 확인에 체크해 주세요.";
 
     /// <summary>칸 채우기: 이름 · 종류(stdio · http · sse) · 명령 줄 또는 URL.</summary>
     public IActionResult OnPostAddMcpFields(string? name, string? type, string? command, string? url, bool confirm)
     {
-        (NewMcpName, NewMcpType, NewMcpCommand, NewMcpUrl) = (name, type, command, url);
         return AddMcp([(name?.Trim() ?? "", AppMcpStore.FromFields(type, command, url))], confirm);
     }
 
     /// <summary>JSON 붙여넣기 — {"mcpServers": {...}} · {"이름": {...}} · 항목 하나(이름 칸과 함께).</summary>
     public IActionResult OnPostAddMcpJson(string? name, string? json, bool confirm)
     {
-        (NewMcpName, NewMcpJson) = (name, json);
         var (items, error) = AppMcpStore.ParsePaste(json, name);
         if (error is not null)
         {
             Error = error;
-            Fill();
             return Page();
         }
         return AddMcp(items, confirm);
@@ -523,7 +443,6 @@ public sealed partial class SettingsModel(
         if (AppMcpStore.ReadClaudeJson(AppMcpStore.ClaudeJsonPath()).FirstOrDefault(i => i.Scope == scope && i.Name == name) is not { } item)
         {
             Error = "~/.claude.json에서 그 서버를 찾지 못했습니다 — 화면을 새로 고쳐 보세요.";
-            Fill();
             return Page();
         }
         return AddMcp([(item.Name, item.Entry)], confirm);
@@ -557,7 +476,6 @@ public sealed partial class SettingsModel(
             }
             if (Error is null) return RedirectToPage(new { done = "mcp-removed" });
         }
-        Fill();
         return Page();
     }
 
@@ -566,7 +484,6 @@ public sealed partial class SettingsModel(
     {
         Error = options.Value.AppMcp is { } servers ? servers.SetAlwaysOn(name, on) : "MCP 서버 저장소가 준비되지 않았습니다.";
         if (Error is null) return RedirectToPage(new { done = on ? "mcp-always-on" : "mcp-always-off" });
-        Fill();
         return Page();
     }
 
@@ -588,7 +505,6 @@ public sealed partial class SettingsModel(
                 }
         if (Error is null)
             return RedirectToPage(new { done = items.Any(i => AppMcpStore.SecretWarnings(i.Entry).Count > 0) ? "mcp-secret" : "mcp-added" });
-        Fill();
         return Page();
     }
 
@@ -597,7 +513,6 @@ public sealed partial class SettingsModel(
     {
         Error = options.Value.AppUnityProjects is { } added ? added.SetMeasure(name, on) : "Unity 프로젝트 저장소가 준비되지 않았습니다.";
         if (Error is null) return RedirectToPage(new { done = "measure" });
-        Fill();
         return Page();
     }
 
@@ -605,18 +520,11 @@ public sealed partial class SettingsModel(
     {
         Error = options.Value.AppUnityProjects is { } added ? added.Remove(name, store.All()) : "Unity 프로젝트 저장소가 준비되지 않았습니다.";
         if (Error is null) return RedirectToPage(new { done = "removed" });
-        Fill();
         return Page();
     }
 
     /// <summary>방 줄 (휴지통 밖, 최근 순): 방 · 보이는 제목.</summary>
     public IReadOnlyList<(Room Room, string Title)> Rooms { get; private set; } = [];
-
-    public void OnGet()
-    {
-        if (codexSettings.LoadError is { } codex) Error ??= $"Codex 설정을 읽지 못해 켠 작업 폴더가 없는 것으로 봅니다: {codex}";
-        Fill();
-    }
 
     public IActionResult OnPostAddWorkspace(string? name, string? path, bool confirm)
     {
@@ -624,8 +532,6 @@ public sealed partial class SettingsModel(
         else if (options.Value.AppWorkspaces is not { } added) Error = "작업 폴더 저장소가 준비되지 않았습니다.";
         else Error = added.Add(name, path, store.All());
         if (Error is null) return RedirectToPage(new { done = "added" });
-        (NewName, NewPath) = (name, path);
-        Fill();
         return Page();
     }
 
@@ -633,7 +539,6 @@ public sealed partial class SettingsModel(
     {
         Error = options.Value.AppWorkspaces is { } added ? added.Remove(name, store.All()) : "작업 폴더 저장소가 준비되지 않았습니다.";
         if (Error is null) return RedirectToPage(new { done = "removed" });
-        Fill();
         return Page();
     }
 
@@ -647,7 +552,6 @@ public sealed partial class SettingsModel(
         Error = mode is not ("ask" or "allow") ? "알 수 없는 값입니다."
             : AppWrites is { } writes ? writes.SetAsk(mode == "ask") : "폴더 밖 쓰기 설정 저장소가 준비되지 않았습니다.";
         if (Error is null) return RedirectToPage(new { done = "appwrites" });
-        Fill();
         return Page();
     }
 
@@ -656,7 +560,6 @@ public sealed partial class SettingsModel(
     {
         Error = profiles.Store.SetChromeBrowser(deviceId);
         if (Error is null) return RedirectToPage(new { done = "chrome" });
-        Fill();
         return Page();
     }
 
@@ -664,8 +567,6 @@ public sealed partial class SettingsModel(
     {
         Error = AppWrites is { } writes ? writes.AddFolder(path) : "폴더 밖 쓰기 설정 저장소가 준비되지 않았습니다.";
         if (Error is null) return RedirectToPage(new { done = "appwrites-added" });
-        NewWriteFolder = path;
-        Fill();
         return Page();
     }
 
@@ -673,12 +574,8 @@ public sealed partial class SettingsModel(
     {
         Error = AppWrites is { } writes ? writes.RemoveFolder(folder) : "폴더 밖 쓰기 설정 저장소가 준비되지 않았습니다.";
         if (Error is null) return RedirectToPage(new { done = "appwrites-removed" });
-        Fill();
         return Page();
     }
-
-    /// <summary>늘 허용 폴더 더하기가 실패했을 때 입력칸에 다시 보일 값.</summary>
-    public string? NewWriteFolder { get; private set; }
 
     /// <summary>방 이름 바꾸기 — 방 화면의 Rename과 같은 검사 · 저장 · 목록 알림.</summary>
     public IActionResult OnPostRename(string? id, string? title)
@@ -699,16 +596,7 @@ public sealed partial class SettingsModel(
                 Error = $"이름을 바꾸지 못했습니다: {ex.Message}";
             }
         }
-        Fill();
         return Page();
-    }
-
-    private void Fill()
-    {
-        Sidebar = new SidebarView(list.All(), null) { TrashCount = store.All().Count(r => r.DeletedAt is not null) };
-        FillWork();
-        FillMcp();
-        FillProfiles();
     }
 
     /// <summary>작업 탭: 작업 폴더 · Unity 프로젝트 · 방 이름.</summary>

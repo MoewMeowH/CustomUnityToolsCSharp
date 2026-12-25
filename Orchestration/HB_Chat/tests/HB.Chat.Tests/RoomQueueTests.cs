@@ -104,7 +104,7 @@ public sealed class RoomQueueTests : IDisposable
     {
         (await BusyHub()).Dispose();
         var hub = Start();
-        // 방을 열지 않고 바로 보내도 (다른 프로그램 · 옛 화면) 남은 말을 덮지 않는다
+        // 방을 열지 않고 바로 보내도 (다른 프로그램) 남은 말을 덮지 않는다
         Assert.Null(hub.Send(_room.Id, "hello new"));
         var ch = hub.Subscribe(_room.Id);
         await Until(ch, e => e.Kind == "idle");

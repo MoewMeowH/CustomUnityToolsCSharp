@@ -1,10 +1,8 @@
 using System.Globalization;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Html;
 
 namespace HB.Chat;
 
@@ -363,7 +361,7 @@ public sealed partial class ProfileStore
 }
 
 /// <summary>
-/// 화면용 프로필 (3차 e): 보이는 이름 · 아바타 HTML. 아바타는 그림이 있으면 그림, 없으면 이름 첫 글자(나는 "나") · 색.
+/// 화면용 프로필 (3차 e): 보이는 이름 · 아바타 그림 주소 · 글자. 아바타는 그림이 있으면 그림, 없으면 이름 첫 글자(나는 "나") · 색.
 /// 회사 모드는 CSS가 그림을 숨기고 글자를 보인다 (표정 스티커와 같은 규칙).
 /// </summary>
 public sealed class ProfileView(ProfileStore store)
@@ -386,31 +384,4 @@ public sealed class ProfileView(ProfileStore store)
         key == ProfileStore.User && store.Get(key).Name is null ? "나"
         : key == ProfileStore.Conductor && store.Get(key).Name is null ? "C"
         : displayName.Length > 0 ? StringInfo.GetNextTextElement(displayName).ToUpperInvariant() : "?";
-
-    /// <summary>아바타 HTML (말풍선 · 목록). 글은 모두 인코딩한다. key가 null이면 프로필을 찾지 않는 글자 아바타.</summary>
-    public HtmlString Avatar(string? key, string displayName, string? title = null)
-    {
-        var p = key is null ? new Profile() : store.Get(key);
-        var sb = new StringBuilder("<div class=\"avatar\"");
-        if (p.Color is { } c) sb.Append(" style=\"background:").Append(c).Append('"'); // IsColor로 거른 #rrggbb만
-        if (title is not null) sb.Append(" title=\"").Append(WebUtility.HtmlEncode(title)).Append('"');
-        sb.Append('>');
-        if (ImageUrl(key) is { } url) sb.Append("<img class=\"profile-img\" src=\"").Append(WebUtility.HtmlEncode(url)).Append("\" alt=\"\" />");
-        sb.Append("<span class=\"avatar-letter\">").Append(WebUtility.HtmlEncode(Letter(key, displayName))).Append("</span></div>");
-        return new HtmlString(sb.ToString());
-    }
-
-    /// <summary>화면 스크립트용 (진행 중 말풍선): 나 · 지휘자의 이름 · 글자 · 색 · 그림.</summary>
-    public string Json() => JsonSerializer.Serialize(new
-    {
-        user = new { name = UserName, letter = Letter(ProfileStore.User, UserName), color = store.Get(ProfileStore.User).Color, image = ImageUrl(ProfileStore.User) },
-        conductor = new { name = ConductorName, letter = Letter(ProfileStore.Conductor, ConductorName), color = store.Get(ProfileStore.Conductor).Color, image = ImageUrl(ProfileStore.Conductor) },
-        // 진행 칸 서브에이전트 말풍선: 프로필을 둔 종류만 (없는 종류는 화면이 종류 이름 · 첫 글자로)
-        subagents = store.Subagents().ToDictionary(t => t, t =>
-        {
-            var key = ProfileStore.SubPrefix + t;
-            var name = SubName(t);
-            return new { name, letter = Letter(key, name), color = store.Get(key).Color, image = ImageUrl(key) };
-        }, StringComparer.Ordinal),
-    });
 }

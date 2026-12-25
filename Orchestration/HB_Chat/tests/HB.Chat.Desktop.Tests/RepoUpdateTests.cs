@@ -191,7 +191,7 @@ public sealed class RepoUpdateTests : IDisposable
         Assert.True(result.NeedsAttention);
         Assert.Equal(2, result.Todo.Count);
         Assert.StartsWith("채팅 서버 · 대시보드는 따로 켠 것이라", result.Todo[0]);
-        Assert.StartsWith("새 화면을 빌드하지 못해서", result.Todo[1]);
+        Assert.StartsWith("화면을 빌드하지 못해서", result.Todo[1]);
 
         result = await update.ResultAsync(from, from, [], false, default); // 빌드가 실패해 전에 빌드한 앱으로 켜졌다
         Assert.True(result.NeedsAttention);

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 using HB.Chat;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,7 +29,6 @@ public sealed class RepoAddApiTests(ChatApp app) : IClassFixture<ChatApp>, IDisp
             Content = new FormUrlEncodedContent([.. fields.Select(f => KeyValuePair.Create(f.Name, f.Value)), KeyValuePair.Create("__RequestVerificationToken", token)]),
         };
         req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         return await _client.SendAsync(req);
     }
 

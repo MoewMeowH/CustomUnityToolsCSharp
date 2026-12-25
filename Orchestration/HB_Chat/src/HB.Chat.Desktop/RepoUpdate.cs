@@ -84,7 +84,7 @@ public sealed class RepoUpdate(RepoLayout layout, string? git = null)
         var batch = Quote(Path.Combine(layout.OrchestrationDir, "HB_Orchestration.bat"));
         var todo = new List<string>();
         if (attached.Count > 0) todo.Add($"{string.Join(" · ", attached)}는 따로 켠 것이라 아직 옛 판이에요. 그쪽을 껐다 켜 주세요.");
-        if (screenFailed) todo.Add("새 화면을 빌드하지 못해서 전에 빌드한 화면(없으면 옛 화면)을 써요. \"다시 빌드하고 켜기\"를 눌러 까닭을 볼 수 있어요.");
+        if (screenFailed) todo.Add("화면을 빌드하지 못해서 전에 빌드한 화면을 써요. \"다시 빌드하고 켜기\"를 눌러 까닭을 볼 수 있어요.");
         if (await PublishNeededAsync("HEAD", ct))
             todo.Add($"오케스트레이션 서버가 아직 옛 판이에요.\n{batch} publish");
         if (changed.Any(f => f.EndsWith("/modes.json", StringComparison.Ordinal)))

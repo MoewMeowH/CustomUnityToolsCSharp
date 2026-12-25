@@ -56,7 +56,7 @@ public sealed class ProfileStoreTests : IDisposable
         Assert.Null(New().ChromeBrowser());
     }
 
-    /// <summary>서브에이전트 종류 프로필 (sub:종류): 외부 에이전트와 같은 이름이어도 따로, 화면 스크립트용 목록에는 프로필을 둔 종류만, 이름 없으면 종류 그대로.</summary>
+    /// <summary>서브에이전트 종류 프로필 (sub:종류): 외부 에이전트와 같은 이름이어도 따로, 목록에는 프로필을 둔 종류만, 이름 없으면 종류 그대로.</summary>
     [Fact]
     public void Subagent_Profiles_SeparateFromExternalAgents()
     {
@@ -72,9 +72,6 @@ public sealed class ProfileStoreTests : IDisposable
         Assert.Equal(["Plan"], again.Agents());
         var view = new ProfileView(again);
         Assert.Equal(("계획이", "Explore", "서브에이전트"), (view.SubName("Plan"), view.SubName("Explore"), view.SubName(null)));
-        var json = System.Text.Json.JsonDocument.Parse(view.Json()).RootElement.GetProperty("subagents");
-        Assert.Equal("계획이", json.GetProperty("Plan").GetProperty("name").GetString());
-        Assert.False(json.TryGetProperty("Explore", out _));
     }
 
     /// <summary>설정 탭 종류 목록: 기본 종류 + 작업 폴더 .claude/agents/*.md 이름 (없는 폴더는 건너뜀).</summary>
@@ -170,16 +167,14 @@ public sealed class ProfileStoreTests : IDisposable
 
         // key 없음: 프로필을 찾지 않는다
         Assert.Null(store.Save(ProfileStore.User, "나", "#00ff00"));
-        var html = view.Avatar(null, "봇", "봇").Value;
-        Assert.DoesNotContain("background", html);
-        Assert.Contains(">봇</span>", html);
+        Assert.Null(view.ImageUrl(null));
+        Assert.Equal("봇", view.Letter(null, "봇"));
 
         // 그림 파일이 지워졌으면 주소를 내지 않는다
         Assert.Null(await store.SetImageAsync(ProfileStore.User, new MemoryStream(Png), default));
         Assert.NotNull(view.ImageUrl(ProfileStore.User));
         File.Delete(store.ImagePath(store.Get(ProfileStore.User).Image)!);
         Assert.Null(view.ImageUrl(ProfileStore.User));
-        Assert.DoesNotContain("<img", view.Avatar(ProfileStore.User, "나").Value);
     }
 
     [Fact]
@@ -234,22 +229,17 @@ public sealed class ProfileStoreTests : IDisposable
     }
 
     [Fact]
-    public void View_EncodesAndUsesDefaults()
+    public void View_UsesDefaultsAndProfileNames()
     {
         var store = New();
         var view = new ProfileView(store);
         Assert.Equal("나", view.UserName);
         Assert.Equal("지휘자", view.ConductorName);
-        Assert.Contains(">나</span>", view.Avatar(ProfileStore.User, view.UserName).Value);
-        Assert.Contains(">C</span>", view.Avatar(ProfileStore.Conductor, view.ConductorName).Value);
+        Assert.Equal("나", view.Letter(ProfileStore.User, view.UserName));
+        Assert.Equal("C", view.Letter(ProfileStore.Conductor, view.ConductorName));
 
         Assert.Null(store.Save(ProfileStore.AgentKey("<b>bot</b>"), "<i>봇</i>", "#00ff00"));
         Assert.Equal("<i>봇</i>", view.AgentName("<b>bot</b>"));
-        var html = view.Avatar(ProfileStore.AgentKey("<b>bot</b>")!, view.AgentName("<b>bot</b>"), "<b>bot</b>").Value;
-        Assert.DoesNotContain("<b>", html);
-        Assert.DoesNotContain("<i>", html);
-        Assert.Contains("background:#00ff00", html);
-        Assert.Contains("title=\"&lt;b&gt;bot&lt;/b&gt;\"", html);
     }
 
     [Fact]

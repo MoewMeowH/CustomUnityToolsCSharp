@@ -9,18 +9,15 @@ namespace HB.Chat;
 public sealed record PostedJson(string? Id, string? Text, bool Failed);
 
 /// <summary>
-/// React 화면(Accept: application/json)이 부른 양식 처리기의 답을 JSON으로 바꾼다 — 처리기는 옛 화면과 같이 쓴다.
-/// 옮겨 가기(Redirect)는 성공, 다시 그리기(Page)는 오류가 있으면 400과 그 글. 파일 · 404는 그대로.
+/// 첫 화면 · 설정의 양식 처리기가 낸 답을 JSON으로 바꾼다. 옮겨 가기(Redirect)는 성공, Page()는 오류가 있으면 400과 그 글. 파일 · 404는 그대로.
 /// </summary>
 public static class JsonPosts
 {
-    public static bool Wanted(HttpRequest request) => request.Headers.Accept.Any(a => a?.Contains("application/json", StringComparison.OrdinalIgnoreCase) == true);
-
     /// <param name="error">처리기가 남긴 오류.</param>
     /// <param name="text">처리기가 끝까지 돌았을 때 보일 글과, 그 결과가 실패인지 — 옮겨 갈 주소의 done 코드로 고른다 (글이 없으면 null).</param>
     public static void Answer(PageHandlerExecutedContext context, Func<string?> error, Func<string?, (string? Text, bool Failed)> text)
     {
-        if (context.Exception is not null || !HttpMethods.IsPost(context.HttpContext.Request.Method) || !Wanted(context.HttpContext.Request)) return;
+        if (context.Exception is not null || !HttpMethods.IsPost(context.HttpContext.Request.Method)) return;
         context.Result = context.Result switch
         {
             RedirectResult r => Done(RoomIn(r.Url), text(Query(r.Url, "done"))),

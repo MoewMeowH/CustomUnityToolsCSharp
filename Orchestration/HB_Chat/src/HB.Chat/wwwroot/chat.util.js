@@ -1,4 +1,4 @@
-// HB Chat 화면 스크립트들이 같이 쓰는 도우미. 다른 chat.*.js보다 먼저 불러온다 (_Layout) — 스크립트끼리는 window.HBChat으로 주고받는다.
+// chat.embeds.js가 쓰는 도우미 — 화면(src/HB.Chat.Web의 chat/Body.tsx)이 그보다 먼저 불러온다. 둘은 window.HBChat으로 주고받는다.
 (() => {
     "use strict";
     if (!document.querySelector(".app")) return;

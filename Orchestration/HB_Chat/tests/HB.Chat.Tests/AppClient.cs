@@ -1,7 +1,5 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using HB.Chat;
 
@@ -30,17 +28,13 @@ internal sealed class AppClient(ChatApp app) : IDisposable
             Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token), .. form.Select(f => KeyValuePair.Create(f.Key, f.Value))]),
         };
         req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         return await Http.SendAsync(req);
     }
 
     public async Task<(HttpStatusCode Code, string Text)> PostAsync(string url, params (string Key, string Value)[] form)
     {
         using var res = await SendAsync(url, form);
-        var text = await res.Content.ReadAsStringAsync();
-        // JSON을 받겠다고 한 요청에는 거절한 글이 따옴표로 싼 JSON 문자열로 온다 (화면의 api.ts도 푼다)
-        if (!res.IsSuccessStatusCode && res.Content.Headers.ContentType?.MediaType == "application/json") text = JsonSerializer.Deserialize<string>(text)!;
-        return (res.StatusCode, text);
+        return (res.StatusCode, await res.Content.ReadAsStringAsync());
     }
 
     /// <summary>첫 화면 · 설정 처리기의 성공 답. 거절이면 까닭과 함께 실패한다.</summary>

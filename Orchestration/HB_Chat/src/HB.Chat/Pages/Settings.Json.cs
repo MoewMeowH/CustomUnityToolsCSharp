@@ -68,7 +68,7 @@ public sealed record DecorJson(string Pack, IReadOnlyList<OptionJson> Packs, IRe
 /// <summary>설정 "데이터" 탭 — 지금 백업하면 담길 것.</summary>
 public sealed record DataJson(int Files, int Sessions, long Bytes, int RunningRooms);
 
-/// <summary>React 설정 화면의 JSON — 탭마다 따로 받는다. 계산은 옛 화면과 같은 속성을 쓰고, 바꾸기도 같은 처리기다 (<see cref="JsonPosts"/>).</summary>
+/// <summary>React 설정 화면의 JSON — 탭마다 따로 받는다. 계산과 바꾸기는 Settings.cshtml.cs (바꾸기의 답은 <see cref="JsonPosts"/>).</summary>
 public sealed partial class SettingsModel
 {
     private JsonResult Json(object value)

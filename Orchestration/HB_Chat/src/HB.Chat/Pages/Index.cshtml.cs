@@ -12,8 +12,7 @@ public sealed record SearchHitJson(string RoomId, string Title, int? Line, strin
 public sealed record SearchJson(IReadOnlyList<SearchHitJson> Hits, int Max, int MaxQuery);
 
 /// <summary>
-/// 방을 고르지 않은 첫 화면: 왼쪽 방 목록 + 오른쪽 새 방 만들기.
-/// ?handler=RoomList: 앱 전체 알림을 받은 화면이 목록 부분만 다시 받는다.
+/// 첫 화면의 처리기: 방 목록 · 검색 · 새 방 만들기 · 휴지통. 화면은 React가 그리고 여기는 JSON만 준다 (바꾸기의 답은 <see cref="JsonPosts"/>).
 /// </summary>
 public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options, CodexSettings codexSettings, UsageLimits limits,
     WorktreeService worktrees, RoomRemover remover) : PageModel
@@ -27,8 +26,6 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
     /// <summary>휴지통 목록의 방 제목 — 화면 다른 곳과 같은 규칙 (이름 없으면 첫 말, /self-review 95e8b1c242 C6).</summary>
     public string TitleOf(Room room) => RoomList.TitleOf(room, transcripts.Read(room.SessionId));
 
-    public SidebarView Sidebar { get; private set; } = new([], null);
-    public ChatOptions Options => options.Value;
     public string? LoadError => store.LoadError;
     /// <summary>방 색인을 되살릴 때 남긴 깨진 파일 — 있는 동안 첫 화면에 알린다.</summary>
     public string? BrokenRooms => store.BrokenCopy;
@@ -36,31 +33,11 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
     public bool RoomListLost => store.ListLost;
     public string? Error { get; private set; }
 
-    /// <summary>?trash=1이면 오른쪽에 휴지통.</summary>
-    public bool ShowTrash { get; private set; }
-    public IReadOnlyList<Room> TrashRooms { get; private set; } = [];
-
     /// <summary>워크트리를 남겼다 · 정리하지 못했다는 알림 (사용자가 닫을 때까지).</summary>
     public IReadOnlyList<WorktreeNotice> WorktreeNotices => worktrees.State.Notices();
 
-    /// <summary>trash는 문자열로 받는다 — bool 바인딩은 "1"을 받지 않아 휴지통이 안 보였다 (2-2 c 실제 확인).</summary>
-    public void OnGet(string? trash = null)
-    {
-        Sidebar = new SidebarView(list.All(), null) { TrashCount = store.All().Count(r => r.DeletedAt is not null) };
-        ShowTrash = trash is "1" or "true";
-        if (ShowTrash) TrashRooms = [.. store.All().Where(r => r.DeletedAt is not null).OrderByDescending(r => r.DeletedAt)];
-    }
-
     /// <summary>계정 조회를 기다리는 상한 — 넘으면 있는 값으로 그리고, 조회는 뒤에서 마저 끝나 다음 갱신 때 보인다.</summary>
     private static readonly TimeSpan LimitsWait = TimeSpan.FromSeconds(3);
-
-    /// <summary>사이드바 구독 한도 줄 — 목록을 다시 받을 때 화면이 같이 받는다. Codex 계정 조회가 5분 지났으면 한 번 돌리고 잠깐 기다린다.</summary>
-    public async Task<IActionResult> OnGetLimits()
-    {
-        Response.Headers.CacheControl = "no-store";
-        await WaitCodexAsync();
-        return Partial("_Limits");
-    }
 
     private async Task WaitCodexAsync()
     {
@@ -68,23 +45,7 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { }
     }
 
-    public IActionResult OnGetRoomList(string? current)
-    {
-        Response.Headers.CacheControl = "no-store";
-        return Partial("_RoomList", new SidebarView(list.All(), RoomStore.IsRoomId(current) ? current : null)
-        {
-            TrashCount = store.All().Count(r => r.DeletedAt is not null),
-        });
-    }
-
-    /// <summary>검색: 휴지통 밖 모든 방의 제목 · 말. 결과는 왼쪽 칸에 목록 대신.</summary>
-    public IActionResult OnGetSearch(string? q)
-    {
-        Response.Headers.CacheControl = "no-store";
-        return Partial("_SearchResults", list.Search(q ?? ""));
-    }
-
-    /// <summary>검색 (React 화면, JSON). 찾는 규칙은 위와 같다.</summary>
+    /// <summary>검색 (JSON). 찾는 규칙은 <see cref="RoomList.Search(string)"/>.</summary>
     public IActionResult OnGetSearchJson(string? q, [FromServices] ProfileView profiles)
     {
         Response.Headers.CacheControl = "no-store";
@@ -110,26 +71,21 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         {
             Error = $"되살리지 못했습니다: {ex.Message}";
         }
-        if (Error is not null)
-        {
-            OnGet(trash: "1");
-            return Page();
-        }
+        if (Error is not null) return Page();
         hub.Touch(id);
         return Redirect($"/Room/{id}");
     }
 
     /// <summary>워크트리 알림 닫기 (알림만 지운다 — 남은 워크트리 · 브랜치는 그대로).</summary>
-    public IActionResult OnPostDismissWorktreeNotice(string id, string? trash = null)
+    public IActionResult OnPostDismissWorktreeNotice(string id)
     {
         try { worktrees.State.DismissNotice(id); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             Error = $"알림을 닫지 못했습니다: {ex.Message}";
-            OnGet(trash);
             return Page();
         }
-        return Redirect(trash is "1" ? "/?trash=1" : "/"); // 휴지통 화면에서 닫았으면 휴지통으로
+        return Redirect("/");
     }
 
     /// <summary>
@@ -147,7 +103,6 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             Error = $"휴지통에서 지우지 못했습니다: {ex.Message}";
-            OnGet(trash: "1");
             return Page();
         }
         return Redirect("/?trash=1");
@@ -193,7 +148,6 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
                 Error = ex.Message;
             }
         }
-        OnGet();
         return Page();
     }
 }

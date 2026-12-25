@@ -19,7 +19,7 @@ builder.Configuration.Sources.Insert(commandLineIndex < 0 ? builder.Configuratio
 if (builder.Configuration.Sources.OfType<Microsoft.Extensions.Configuration.FileConfigurationSource>().FirstOrDefault(s => s.ReloadOnChange) is { } reloading)
     throw new InvalidOperationException($"설정 파일 다시 읽기가 켜져 있습니다: {reloading.Path}");
 
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages(o => o.Conventions.ConfigureFilter(new KnownHandlersOnly()));
 builder.Services.Configure<ChatOptions>(builder.Configuration.GetSection("Chat"));
 
 // 스티커 설정은 대시보드 설정 파일(Dashboard:Stickers)을 그대로 읽는다 — 목록 · 그림 폴더를 두 벌 두지 않게.
@@ -310,15 +310,6 @@ app.Use(async (ctx, next) =>
     {
         if (ctx.Request.ContentLength is { } length && length > limit)
         {
-            // 프로필은 양식 POST라 브라우저가 응답 화면으로 옮겨 간다 — 글 대신 설정 화면으로 돌려보내 오류 한 줄 (4차 B2: 글자가 깨져 보였음).
-            // 첨부는 화면 스크립트(fetch)가 받으므로 글 그대로, 문자 집합을 붙인다.
-            // React 화면은 fetch로 올리니 첨부처럼 글로 답한다.
-            if (string.Equals(handler, "Profile", StringComparison.OrdinalIgnoreCase) && !JsonPosts.Wanted(ctx.Request))
-            {
-                ctx.Response.StatusCode = StatusCodes.Status303SeeOther;
-                ctx.Response.Headers.Location = "/Settings?fail=image-size";
-                return;
-            }
             ctx.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
             ctx.Response.ContentType = "text/plain; charset=utf-8";
             await ctx.Response.WriteAsync(text);
@@ -333,7 +324,7 @@ app.Use(async (ctx, next) =>
 // .glb(놀이방 가구 모델)는 기본 MIME 목록에 없어 더한다 — 없으면 정적 파일이 404
 var staticTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
 staticTypes.Mappings[".glb"] = "model/gltf-binary";
-app.UseReactScreen(); // 화면 주소를 그냥 열 때만 React 화면 (?handler= · POST는 Razor)
+app.UseReactScreen(); // 화면 주소를 그냥 열 때만 (?handler= · POST는 Razor 페이지 처리기)
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticTypes });
 app.MapRazorPages();
 app.MapStickerImages();

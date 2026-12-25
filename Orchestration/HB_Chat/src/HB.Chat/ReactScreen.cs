@@ -1,11 +1,10 @@
 using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.Extensions.Options;
 
 namespace HB.Chat;
 
 /// <summary>
-/// React 화면 (원본 src/HB.Chat.Web, 빌드 결과 wwwroot/v2는 git에 없음). 주소는 옛 화면과 같다 — `/` · `/Settings` · `/Room/{id}`를 그냥 열면
-/// React 화면을 주고, `?handler=…`와 POST는 Razor가 그대로 받는다. 빌드하지 않았거나 Chat:Screen이 old면 옛 화면(Razor)이 열린다.
+/// React 화면 (원본 src/HB.Chat.Web, 빌드 결과 wwwroot/v2는 git에 없음). `/` · `/Settings` · `/Room/{id}`를 그냥 열면 이 화면을 주고,
+/// `?handler=…`와 POST는 같은 주소의 Razor 페이지 처리기가 받는다. 화면을 빌드하지 않았으면 빌드하는 방법을 보인다.
 /// 스크립트 · 스타일(/v2/assets/…)은 정적 파일이 준다 — /v2/ 전체를 끝점으로 받으면 정적 파일이 비켜 간다.
 /// </summary>
 public static class ReactScreen
@@ -15,11 +14,17 @@ public static class ReactScreen
     {
         var get = HttpMethods.IsGet(ctx.Request.Method);
         if (!(get || HttpMethods.IsHead(ctx.Request.Method)) || ctx.Request.Query.ContainsKey("handler")
-            || !IsScreen(ctx.Request.Path, out var room)
-            || string.Equals(ctx.RequestServices.GetRequiredService<IOptions<ChatOptions>>().Value.Screen, "old", StringComparison.OrdinalIgnoreCase)
-            || app.Environment.WebRootFileProvider.GetFileInfo("v2/index.html") is not { Exists: true } index)
+            || !IsScreen(ctx.Request.Path, out var room))
         {
             await next();
+            return;
+        }
+        if (app.Environment.WebRootFileProvider.GetFileInfo("v2/index.html") is not { Exists: true } index)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            ctx.Response.ContentType = "text/html; charset=utf-8";
+            ctx.Response.Headers.CacheControl = "no-store";
+            if (get) await ctx.Response.WriteAsync(NotBuilt);
             return;
         }
         // 없는 방은 404로 답하되 화면은 준다 — "방을 찾지 못했어요"와 방 목록이 보인다
@@ -34,6 +39,22 @@ public static class ReactScreen
         await ctx.Response.WriteAsync((await html.ReadToEndAsync()).Replace("<html lang=\"ko\">", $"<html lang=\"ko\" data-theme=\"{theme}\">"));
     });
 
+    private const string NotBuilt = """
+        <!doctype html>
+        <html lang="ko">
+        <head><meta charset="utf-8"><title>HB Chat</title>
+        <style>body { max-width: 640px; margin: 12vh auto; padding: 0 24px; background: #16181d; color: #e6e8ec; font: 15px/1.7 "Segoe UI", "Malgun Gothic", sans-serif } code { color: #9ecbff }</style></head>
+        <body>
+        <h1>화면을 아직 빌드하지 않았어요</h1>
+        <ol>
+        <li>Node.js 24를 깔아 주세요 (nodejs.org).</li>
+        <li>앱을 끄고 <code>HB_Chat_Desktop.bat</code>이나 <code>HB_Chat.bat</code>으로 다시 켜 주세요. 화면도 같이 빌드해요.</li>
+        </ol>
+        <p>화면만 빌드하려면 <code>src\HB.Chat.Web\build.cmd</code>를 돌린 뒤 이 화면을 새로 고쳐 주세요.</p>
+        </body>
+        </html>
+        """;
+
     public static void MapReactScreen(this WebApplication app)
     {
         // 시험판 때 저장한 주소
@@ -41,7 +62,7 @@ public static class ReactScreen
         app.MapGet("/v2/room/{id}", (string id, HttpContext ctx) => Results.LocalRedirect($"/Room/{Uri.EscapeDataString(id)}{ctx.Request.QueryString}"));
         app.MapGet("/v2/trash", () => Results.LocalRedirect("/?trash=1"));
         app.MapGet("/v2/settings", () => Results.LocalRedirect("/Settings"));
-        // POST에 붙일 위조 방지 토큰 — Razor 화면은 폼에 심어 받는 것을 여기서는 주소로 받는다 (다른 출처는 CORS가 없어 읽지 못한다)
+        // POST에 붙일 위조 방지 토큰 (다른 출처는 CORS가 없어 읽지 못한다)
         app.MapGet("/v2/token", (IAntiforgery antiforgery, HttpContext ctx) =>
         {
             var token = antiforgery.GetAndStoreTokens(ctx).RequestToken;

@@ -8,12 +8,11 @@ using Microsoft.Extensions.Options;
 namespace HB.Chat.Pages;
 
 /// <summary>
-/// 방 하나. 말풍선은 세션 기록에서 읽는다 (앱은 말 본문을 따로 저장하지 않는다). 진행 중 턴은 /events/{id} SSE로 흘린다.
-/// ?handler=Messages: 말풍선 한 쪽 — 맨 끝 50개, before=줄이면 그 앞 50개(위로 불러오기), after=줄이면 그 뒤 전부(턴이 끝난 뒤 새 말).
-/// ?handler=Pane: 방 전환 때 오른쪽 칸만 (2-2 a). Send · Stop · MarkRead는 POST (antiforgery + 같은 출처).
+/// 방 하나의 처리기 — 화면은 React가 그리고 여기는 JSON과 글만 준다. 말풍선은 세션 기록에서 읽는다 (앱은 말 본문을 따로 저장하지 않는다).
+/// 진행 중 턴은 /events/{id} SSE로 흘린다. Send · Stop · MarkRead는 POST (antiforgery + 같은 출처).
 /// </summary>
 public sealed partial class RoomModel(
-    RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, StickerPacks packs, FaceCatalog faces, RoomRuns runs,
+    RoomStore store, RoomHub hub, ChatTranscripts transcripts, StickerPacks packs, FaceCatalog faces, RoomRuns runs,
     RoomNotes notes, Terminals terminals, AgentBrowser browser, McpProbe probe, IOptions<ChatOptions> options, RoomMemos memos,
     GitChanges git, RoomEdits edits, Snippets snippets, DiffComments comments, WorktreeService worktrees)
     : PageModel
@@ -33,30 +32,8 @@ public sealed partial class RoomModel(
     public StickerCatalog Stickers => _stickers ??= packs.ForRoom(Room);
     private StickerCatalog? _stickers;
 
-    public StickerPacks Packs => packs;
-
-    /// <summary>데스크톱 미니 창 배치 (`?view=mini`). 서버 동작은 같고 CSS만 다르다.</summary>
-    public bool Mini => string.Equals(Request.Query["view"], "mini", StringComparison.OrdinalIgnoreCase);
     public ChatTranscript? Transcript { get; private set; }
     public string Title => RoomList.TitleOf(Room, Transcript);
-
-    /// <summary>이번에 그릴 말풍선 쪽 (Load 뒤 맨 끝 50개, Messages 핸들러가 before · after로 바꾼다).</summary>
-    public MessagePage Messages { get; private set; } = new([], false);
-
-    /// <summary>after로 새 말만 붙이는 응답이면 true — 빈 방 안내 · 읽기 실패 줄을 그리지 않는다.</summary>
-    public bool Fragment { get; private set; }
-
-    /// <summary>
-    /// after(새 말 받기) 조각이면 true — 맨 뒤(Trailing) 실행 말풍선도 다시 보내고, 화면은 앞서 그린 Trailing을 이것으로 바꾼다
-    /// (다음 말이 생겨 그 앞으로 옮겨 간 말풍선이 두 번 보이지 않게 — /self-review a9e6066519 C1). 위로 불러오기 조각에는 없다.
-    /// </summary>
-    public bool AfterFragment { get; private set; }
-
-    /// <summary>
-    /// 턴 도중 실행 말풍선 조각(?handler=Runs)이면 그 말풍선들 — 화면에 그린 마지막 줄 뒤에 놓일 것만. null이면 보통 쪽.
-    /// _Messages가 이것만 그리고 끝낸다 (말풍선 모양을 한 곳에서 — 턴 끝에는 기록 제자리 말풍선으로 바뀐다).
-    /// </summary>
-    public IReadOnlyList<RunBubble>? LiveRuns { get; private set; }
 
     /// <summary>이 방에서 부른 run_mode 실행 말풍선의 자리. 그릴 때 처음 한 번 계산한다 (Fork 등은 안 읽음 — a9e6066519 C3).</summary>
     public RunPlacement Runs => _runs ??= runs.For(Transcript);
@@ -82,11 +59,6 @@ public sealed partial class RoomModel(
     public bool ForkSourceGrew =>
         Room.ForkOf is { } source && Room.ForkSourceSize is { } then && transcripts.Size(source) is { } now && now != then;
 
-    /// <summary>머리말 표정 (끝난 턴의 잠깐 표정 포함).</summary>
-    public Face Face => hub.FaceOf(Room);
-
-    /// <summary>왼쪽 방 목록 (첫 화면에서만 만든다 — 방 전환 · 말풍선 다시 받기에는 쓰지 않음).</summary>
-    public SidebarView Sidebar => new(list.All(), Room.Id) { TrashCount = store.All().Count(r => r.DeletedAt is not null) };
     /// <summary>대시보드 채팅방 (세션 기록이 생긴 뒤부터 보인다 — 첫 말 전에는 대시보드가 404).</summary>
     public string? DashboardLink =>
         options.Value.DashboardUrl is { Length: > 0 } url ? $"{url.TrimEnd('/')}/Room/{Room.SessionId}" : null;
@@ -134,16 +106,6 @@ public sealed partial class RoomModel(
     private string? RunLink(string runId) =>
         options.Value.DashboardUrl is { Length: > 0 } url ? $"{url.TrimEnd('/')}/Room/Run/{Uri.EscapeDataString(runId)}" : null;
 
-    /// <summary>
-    /// 곁칸 (3차 c): 방 정보 · 외부 실행 · 첨부. 열 때와 턴이 끝날 때 화면이 다시 받는다 (방 칸을 그릴 때는 만들지 않음 — 열지 않으면 계산하지 않게).
-    /// </summary>
-    public IActionResult OnGetSide(string id)
-    {
-        Response.Headers.CacheControl = "no-store";
-        if (!Load(id)) return NotFound();
-        return Partial("_RoomSide", this);
-    }
-
     /// <summary>곁칸 "문서" 탭 목록: 작업 폴더의 계획서 · 작업 로그 · 색인 (탭을 열 때 · 목록으로 돌아올 때).</summary>
     public IReadOnlyList<ProjectDocs.Project> DocProjects { get; private set; } = [];
 
@@ -153,12 +115,6 @@ public sealed partial class RoomModel(
     /// </summary>
     public IReadOnlyList<ProjectDocs.RoomProject> RoomDocs { get; private set; } = [];
     public string? RoomDocsState { get; private set; }
-
-    public IActionResult OnGetDocs(string id)
-    {
-        Response.Headers.CacheControl = "no-store";
-        return LoadDocs(id) ? Partial("_RoomDocs", this) : NotFound();
-    }
 
     private bool LoadDocs(string id)
     {
@@ -203,19 +159,6 @@ public sealed partial class RoomModel(
     public IReadOnlyList<(string Source, string Rule)> InheritedRules =>
         Room.Level == PermissionLevel.Command ? hub.InheritedCommandRules(Room) : [];
 
-    public IActionResult OnGet(string id)
-    {
-        if (!Load(id)) return NotFound();
-        return Page();
-    }
-
-    public IActionResult OnGetPane(string id)
-    {
-        Response.Headers.CacheControl = "no-store";
-        if (!Load(id)) return NotFound();
-        return Partial("_RoomPane", this);
-    }
-
     /// <summary>
     /// 읽음 표시: 화면이 맨 아래를 보고 있을 때 마지막 말의 줄 번호를 보낸다. 세션 기록 마지막 줄로 자르고 앞으로만 간다
     /// (늦게 온 작은 값이 되돌리지 않게). 바뀌었을 때만 저장하고 목록 알림을 낸다 (<see cref="RoomList.NextReadUpTo"/>).
@@ -239,32 +182,7 @@ public sealed partial class RoomModel(
         return new JsonResult(new { ok = true });
     }
 
-    public IActionResult OnGetMessages(string id, int? before, int? after)
-    {
-        Response.Headers.CacheControl = "no-store";
-        if (!Load(id)) return NotFound();
-        // 읽기 실패는 실패로 돌려준다: 화면이 앞 말풍선을 그대로 둔다 (대시보드 채팅방과 같은 처리).
-        if (Transcript?.FormatError is not null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        Messages = RoomList.Page(Transcript?.Entries ?? [], before, after);
-        Fragment = (before is not null || after is not null) && !Messages.Reset;
-        AfterFragment = Fragment && after is not null;
-        return Partial("_Messages", this);
-    }
-
-    /// <summary>
-    /// 턴 도중 run_mode 결과가 온 뒤(runs 알림) 화면이 부른다: 화면이 그린 마지막 줄(after) 뒤에 놓일 실행 말풍선만 돌려준다.
-    /// 이 방 세션 기록에서 찾으므로 다른 방 실행은 나오지 않는다.
-    /// </summary>
-    public IActionResult OnGetRuns(string id, int after)
-    {
-        Response.Headers.CacheControl = "no-store";
-        if (!Load(id)) return NotFound();
-        if (Transcript?.FormatError is not null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        LiveRuns = LiveRunsAfter(Transcript?.Entries ?? [], Runs, after);
-        return Partial("_Messages", this);
-    }
-
-    /// <summary>줄 번호가 after보다 큰 말 앞의 말풍선 + 맨 뒤 말풍선 (시각 차례). after가 마지막 말이면 맨 뒤 것만.</summary>
+    /// <summary>턴 도중 화면이 그린 마지막 줄(after) 뒤에 놓일 실행 말풍선: 그 뒤 말 앞의 말풍선 + 맨 뒤 말풍선 (시각 차례). after가 마지막 말이면 맨 뒤 것만.</summary>
     internal static IReadOnlyList<RunBubble> LiveRunsAfter(IReadOnlyList<ChatEntry> entries, RunPlacement runs, int after) =>
         [.. entries.Where(e => e.Line > after).SelectMany(runs.For).Concat(runs.Trailing).OrderBy(b => b.At)];
 
@@ -562,7 +480,7 @@ public sealed partial class RoomModel(
         return result;
     }
 
-    /// <summary>앱이 처리하는 기본 명령이 보내기 · 끼어들기로 들어오면 거절 글 (화면이 먼저 가로챈다 — 다른 탭 · 옛 화면 대비).</summary>
+    /// <summary>앱이 처리하는 기본 명령이 보내기 · 끼어들기로 들어오면 거절 글 (화면이 먼저 가로챈다 — 화면을 거치지 않은 요청 대비).</summary>
     private string? SlashRefusal(string? text) => SlashCommands.Classify(text) is not { } slash ? null
         : $"/{slash.Name}은 앱이 처리합니다 — 화면을 새로 고친 뒤 다시 보내세요.";
 
@@ -667,7 +585,6 @@ public sealed partial class RoomModel(
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return false;
         Room = room;
         Transcript = transcripts.Read(room.SessionId);
-        Messages = RoomList.Page(Transcript?.FormatError is null ? Transcript?.Entries ?? [] : [], null, null);
         _runs = null;
         _answers = null;
         _stickers = null;
@@ -677,16 +594,6 @@ public sealed partial class RoomModel(
     /// <summary>Codex 지휘자 방에서 쓰지 않는 기능 (갈래 · 계획 먼저 · 외부 요청 창 · Chrome · 다른 세션 · Unity · / 설정 · 쉬는 실행) — 곁칸 · 입력칸에서도 숨긴다.</summary>
     private static string? CodexRefusal(Room? room) =>
         room is { IsCodexConductor: true } ? "Codex 방에서는 쓰지 않는 기능입니다." : null;
-
-    /// <summary>토큰 수 짧게 (8K · 1.2M). K로 반올림해 1000이 되면 M으로 (/self-review 83b453653b C10 — "1000K"가 나오지 않게).</summary>
-    public static string Tokens(long n)
-    {
-        if (n < 1_000) return n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var k = Math.Round(n / 1_000d);
-        return k < 1_000
-            ? k.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "K"
-            : (n / 1_000_000d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "M";
-    }
 
     /// <summary>끝난 턴 표정을 앞으로 보일 밀리초 (없으면 0) · 그 표정을 보이는 전체 시간 (화면 타이머, 83b453653b C11).</summary>
     public long EndFaceLeftMs => (long)(hub.EndFaceLeft(Room.Id)?.TotalMilliseconds ?? 0);

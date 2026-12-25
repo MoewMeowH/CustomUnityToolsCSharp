@@ -62,7 +62,7 @@ public static class ChatExport
           .Append(n.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).Append("\n\n");
 
     /// <summary>
-    /// 실행 말풍선 · 질문 답 · 방 기록 줄을 화면(_Messages Placed)처럼 시각 차례로 (4차 D1 — 보류 K1: 내보낸 대화에서 고른 답이 빠졌다,
+    /// 실행 말풍선 · 질문 답 · 방 기록 줄을 화면(Room.ChatJson.cs Placed)처럼 시각 차례로 (4차 D1 — 보류 K1: 내보낸 대화에서 고른 답이 빠졌다,
     /// /self-review e464ec29ba C4: 방 기록 줄이 늘 먼저 나왔다).
     /// </summary>
     private static void AppendPlaced(StringBuilder sb, IReadOnlyList<RunBubble> runs, IReadOnlyList<ChatAnswer> answers, IReadOnlyList<RoomNote> notes,

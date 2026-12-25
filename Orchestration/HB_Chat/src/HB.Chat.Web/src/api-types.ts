@@ -127,6 +127,7 @@ export interface ChangesJson {
   stagedNotMineCount: number;
   orphans: DiffComment[];
   addCommand?: string | null;
+  addPrompt?: string | null;
 }
 
 export interface ChatJson {

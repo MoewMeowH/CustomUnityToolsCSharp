@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 using HB.Chat;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,14 +6,14 @@ using static HB.Chat.Tests.ReactScreenTests;
 
 namespace HB.Chat.Tests;
 
-/// <summary>React 첫 화면 · 휴지통 · 설정이 쓰는 주소: 읽기 JSON과 양식 처리기의 JSON 답.</summary>
+/// <summary>React 첫 화면 · 휴지통 · 설정이 쓰는 주소: 읽기 JSON과 양식 처리기의 답.</summary>
 public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
 {
     private readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
 
     private async Task<JsonNode> GetAsync(string url) => JsonNode.Parse(await _client.GetStringAsync(url))!;
 
-    private async Task<HttpResponseMessage> PostAsync(string url, bool json, params (string Name, string Value)[] fields)
+    private async Task<HttpResponseMessage> PostAsync(string url, params (string Name, string Value)[] fields)
     {
         var token = (string)(await GetAsync("/v2/token"))["token"]!;
         using var req = new HttpRequestMessage(HttpMethod.Post, url)
@@ -22,51 +21,34 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
             Content = new FormUrlEncodedContent([.. fields.Select(f => KeyValuePair.Create(f.Name, f.Value)), KeyValuePair.Create("__RequestVerificationToken", token)]),
         };
         req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        if (json) req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         return await _client.SendAsync(req);
     }
 
     [Fact]
-    public async Task Post_JsonGetsResult_FormKeepsRedirect()
+    public async Task Post_GivesResultOrWhy()
     {
-        var made = await PostAsync("/?handler=Create", true, ("workspace", "ws"), ("level", "Read"), ("engine", "claude"), ("model", "opus"), ("effort", ""), ("title", "JSON으로"), ("worktree", "false"));
+        var made = await PostAsync("/?handler=Create", ("workspace", "ws"), ("level", "Read"), ("engine", "claude"), ("model", "opus"), ("effort", ""), ("title", "JSON으로"), ("worktree", "false"));
         var id = (string)JsonNode.Parse(await made.Content.ReadAsStringAsync())!["id"]!;
         Assert.Equal((HttpStatusCode.OK, "JSON으로"), (made.StatusCode, app.Store.Get(id)!.Title));
 
-        var refused = await PostAsync("/?handler=Create", true, ("workspace", "없는폴더"), ("level", "Read"), ("model", "opus"));
+        var refused = await PostAsync("/?handler=Create", ("workspace", "없는폴더"), ("level", "Read"), ("model", "opus"));
         var why = await refused.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         Assert.True(why.Length is > 0 and < 300 && !why.Contains('<'), why); // 화면이 아니라 글 한 줄
 
-        var saved = await PostAsync("/Settings?handler=Theme", true, ("theme", "light"));
+        var saved = await PostAsync("/Settings?handler=Theme", ("theme", "light"));
         Assert.Equal("화면 테마를 바꿨습니다.", (string)JsonNode.Parse(await saved.Content.ReadAsStringAsync())!["text"]!);
         Assert.Equal("light", (string)(await GetAsync("/Settings?handler=GeneralJson"))["theme"]!);
-        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Theme", true, ("theme", "없는테마"))).StatusCode);
-
-        // 옛 화면의 양식은 그대로 옮겨 가고, 오류면 화면을 다시 그린다
-        Assert.Equal(HttpStatusCode.Redirect, (await PostAsync("/Settings?handler=Theme", false, ("theme", ProfileStore.ThemeDiscord))).StatusCode);
-        var page = await PostAsync("/Settings?handler=Theme", false, ("theme", "없는테마"));
-        Assert.Equal((HttpStatusCode.OK, "text/html"), (page.StatusCode, page.Content.Headers.ContentType!.MediaType));
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Theme", ("theme", "없는테마"))).StatusCode);
 
         // 돌리기는 했는데 결과가 실패면 200이어도 실패로 알린다 (꺼진 agy의 카나리)
-        var canary = JsonNode.Parse(await (await PostAsync("/Settings?handler=AgyCanary", true)).Content.ReadAsStringAsync())!;
+        var canary = JsonNode.Parse(await (await PostAsync("/Settings?handler=AgyCanary")).Content.ReadAsStringAsync())!;
         Assert.True((bool)canary["failed"]! && ((string)canary["text"]!).Length > 0);
         // 휴지통을 보는 사이 지워진 방은 되살린 것으로 답하지 않는다
-        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/?handler=Restore", true, ("id", "0123456789ab"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/?handler=Restore", ("id", "0123456789ab"))).StatusCode);
 
-        var zip = await PostAsync("/Settings?handler=Backup", true);
+        var zip = await PostAsync("/Settings?handler=Backup");
         Assert.Equal("application/zip", zip.Content.Headers.ContentType!.MediaType);
-    }
-
-    [Fact]
-    public async Task Post_ProfileTooLarge_JsonGetsText()
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=Profile") { Content = new ByteArrayContent(new byte[ProfileStore.MaxImageBytes + 128 * 1024]) };
-        req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        var res = await _client.SendAsync(req);
-        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, res.StatusCode);
-        Assert.Contains("KB까지", await res.Content.ReadAsStringAsync());
     }
 
     /// <summary>MCP 서버의 env · headers 값은 이름까지만 나간다.</summary>
@@ -74,7 +56,7 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
     public async Task ConnectJson_HasNoSecretValues()
     {
         const string json = """{"mcpServers":{"local-s":{"command":"npx","args":["x"],"env":{"API_TOKEN":"sk-hidden-1"}},"web-s":{"type":"http","url":"https://example.com/mcp","headers":{"Authorization":"Bearer hidden-2"}}}}""";
-        var added = await PostAsync("/Settings?handler=AddMcpJson", true, ("json", json), ("confirm", "true"));
+        var added = await PostAsync("/Settings?handler=AddMcpJson", ("json", json), ("confirm", "true"));
         Assert.True(added.IsSuccessStatusCode, await added.Content.ReadAsStringAsync());
         var text = await _client.GetStringAsync("/Settings?handler=ConnectJson");
         Assert.Contains("local-s", text);
@@ -94,7 +76,7 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         }
         async Task<string?> Why(string use, string path)
         {
-            var res = await PostAsync("/Settings?handler=Folders", true, ("use", use), ("path", path));
+            var res = await PostAsync("/Settings?handler=Folders", ("use", use), ("path", path));
             var text = await res.Content.ReadAsStringAsync();
             Assert.True(res.IsSuccessStatusCode, text);
             return (string?)JsonNode.Parse(text)!["why"];
@@ -113,7 +95,7 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
             Assert.Contains("품거나", await Why("workspace", Path.Combine(app.Dir, "data")));
         }
         finally { ChatApp.DeleteFolder(plain); }
-        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Folders", true, ("use", "딴것"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Folders", ("use", "딴것"))).StatusCode);
     }
 
     /// <summary>탭마다 화면에 그릴 값이 빠짐없이 실린다.</summary>

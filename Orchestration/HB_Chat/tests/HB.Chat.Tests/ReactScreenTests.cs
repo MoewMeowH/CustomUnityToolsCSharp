@@ -492,6 +492,25 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         page.AssertNoErrors();
     }
 
+    /// <summary>"입력창에 넣기"는 명령만이 아니라 다른 방 파일을 올리지 말라는 부탁까지 넣는다.</summary>
+    [ReactFact]
+    public async Task Changes_InsertPutsWholeRequest()
+    {
+        File.WriteAllText(Path.Combine(_ws, "other.txt"), "x\n");
+        TestGit.Run(_ws, "add", "other.txt");
+        var room = app.Room("부탁");
+        app.Services.GetRequiredService<RoomEdits>().Add(room.Id, Path.Combine(_ws, "f.txt"), "Edit", DateTimeOffset.Now);
+        await using var page = await OpenChangesAsync(room);
+        await page.WaitForAsync("[...document.querySelectorAll('.changes-list .btn')].some(b => b.textContent === '입력창에 넣기')", "넣기 단추");
+        await ClickAsync(page, ".changes-list .btn", "입력창에 넣기");
+        await page.WaitForAsync("document.querySelector('#text').value !== ''", "입력칸 글");
+        var text = await page.EvalAsync<string>("document.querySelector('#text').value");
+        Assert.StartsWith("이 방에서 고친 파일만 올려 줘", text);
+        Assert.Contains(" add -- \"f.txt\"", text);
+        Assert.Contains("고치지 않은 파일 1개", text);
+        page.AssertNoErrors();
+    }
+
     /// <summary>저장소 설정에만 있는 필터는 끄고 읽는다 — 그 사실을 목록 위에 보인다.</summary>
     [ReactFact]
     public async Task Changes_SaysWhichFiltersAreOff()

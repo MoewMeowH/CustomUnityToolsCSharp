@@ -47,13 +47,6 @@ public sealed record SearchHit(string RoomId, string Title, int? Line, ChatSpeak
     public string? Name { get; init; }
 }
 
-/// <summary>왼쪽 방 목록 칸의 모델: 목록과 지금 연 방.</summary>
-public sealed record SidebarView(IReadOnlyList<RoomSummary> Rooms, string? CurrentId)
-{
-    /// <summary>휴지통에 있는 방 수 (목록 아래 "휴지통 N").</summary>
-    public int TrashCount { get; init; }
-}
-
 /// <summary>
 /// 방 목록 만들기. 세션 기록은 <see cref="ChatTranscripts"/>의 이어 읽기 캐시로 읽는다 (붙은 줄만).
 /// 휴지통에 있는 방은 넣지 않는다.
@@ -79,17 +72,6 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
             StickerPack = room.StickerPack,
             Lead = room.Lead,
         };
-    }
-
-    /// <summary>
-    /// 방 목록 묶음 (3차 d — 노션 "채팅방 세션 폴더 별 묶음"): 작업 폴더가 둘 이상이면 폴더별로, 묶음은 가장 최근 방 순 · 안은 받은 순 그대로.
-    /// 하나뿐이면 묶지 않는다(null 이름 하나).
-    /// </summary>
-    public static IReadOnlyList<(string? Workspace, IReadOnlyList<RoomSummary> Rooms)> Groups(IReadOnlyList<RoomSummary> rooms)
-    {
-        var groups = rooms.GroupBy(r => r.Workspace, StringComparer.OrdinalIgnoreCase).ToList();
-        if (groups.Count <= 1) return [(null, rooms)];
-        return [.. groups.Select(g => ((string?)g.Key, (IReadOnlyList<RoomSummary>)[.. g]))]; // 받은 목록이 최근 순이라 첫 방 순서 = 최근 순
     }
 
     /// <summary>검색 결과 상한 · 검색어 길이 상한.</summary>
@@ -229,16 +211,12 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
         return cut > 0 && cut + 2 < name.Length ? name[(cut + 2)..] : name;
     }
 
-    /// <summary>
-    /// 칩으로 묶기: 바로 이어진 같은 도구만 한 칩에 횟수 ("Read ×3"), 차례 그대로 — 진행 중 칩(chat.js addChip)과 같은 규칙이라
-    /// 턴이 끝나 기록으로 바뀌어도 모양이 같다.
-    /// </summary>
-    /// <summary>칩을 몇 개까지 보일지 — 넘으면 앞을 "앞 N개"로 접는다 (화면 chat.js MaxChips와 같음).</summary>
+    /// <summary>칩을 몇 개까지 보일지 — 넘으면 앞을 "앞 N개"로 접는다 (화면 chat/live.ts MaxChips와 같음).</summary>
     public const int MaxChips = 20;
 
     /// <summary>
     /// 끝난 턴 칩 (4차 C3 — 실행 중 칩과 같은 글): 이름 + 대상(ChatEntry.ToolTargets), 같은 글이 이어지면 ×N,
-    /// <see cref="MaxChips"/>개를 넘으면 맨 앞에 ("앞 N개", 0). 실행 중 칩은 chat.js addChip이 같은 규칙으로 그린다.
+    /// <see cref="MaxChips"/>개를 넘으면 맨 앞에 ("앞 N개", 0). 실행 중 칩은 chat/live.ts addChip이 같은 규칙으로 그린다.
     /// </summary>
     public static IReadOnlyList<(string Label, int Count)> TargetChips(IReadOnlyList<string> tools, IReadOnlyList<string?> targets)
     {

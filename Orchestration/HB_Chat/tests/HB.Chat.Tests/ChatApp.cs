@@ -59,7 +59,6 @@ public sealed class ChatApp : IDisposable
             b.UseSetting("Chat:Workspaces:ToolWithCS", Path.Combine(Dir, "ws"));
             b.UseSetting("Chat:WorktreeRoot", Trees);
             b.UseSetting("Chat:StickerSettingsDir", "");
-            b.UseSetting("Chat:Screen", "old"); // React 화면은 NewUrl로 연다
             b.UseSetting("Chat:ClaudePath", Path.Combine(Dir, "no-claude.exe")); // 가짜 claude를 빼먹으면 진짜 대신 실패로 보이게
             b.UseSetting("Chat:CallLogPath", Path.Combine(Dir, "calls.jsonl")); // 기본값은 실제 호출 기록 파일 (외부 말풍선이 읽는다)
             // CLI 도구는 가짜 실행기로 — 시험이 실제 codex · claude · Unity CLI를 올리지 않게
@@ -132,17 +131,8 @@ public sealed class ChatApp : IDisposable
         return room;
     }
 
-    /// <summary>옛 화면(Razor)의 방 주소.</summary>
-    public Uri RoomUrl(Room room) => Url("old", "/Room/" + room.Id);
-
-    /// <summary>React 화면의 주소. 두 화면이 같은 주소를 쓰므로 그 뒤에 여는 화면을 바꿔 둔다 (열린 페이지는 그대로).</summary>
-    public Uri NewUrl(string path) => Url(null, path);
-
-    private Uri Url(string? screen, string path)
-    {
-        Services.GetRequiredService<IOptions<ChatOptions>>().Value.Screen = screen;
-        return new Uri(BaseAddress, path);
-    }
+    /// <summary>화면 주소.</summary>
+    public Uri NewUrl(string path) => new(BaseAddress, path);
 
     /// <summary>사용자 말 한 줄 (시각 = 기준 + 초).</summary>
     public static string User(string text, int second) => new JsonObject

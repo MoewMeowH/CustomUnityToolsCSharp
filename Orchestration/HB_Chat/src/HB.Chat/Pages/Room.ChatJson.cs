@@ -69,7 +69,7 @@ public sealed record ChatJson(string Title, string Session, string Level, string
     bool CanModeRequest, SwitchJson? PlanNext, SwitchJson? AskRunMode, SwitchJson? Chrome, SwitchJson? Peers,
     int ReadUpTo, int MaxPromptChars, int MaxAttachments, long MaxAttachmentBytes);
 
-/// <summary>대화 칸의 JSON. 말풍선 글 · 자리 계산은 HTML 조각(_Messages)과 같은 속성을 쓴다.</summary>
+/// <summary>대화 칸의 JSON. 말풍선 글 · 자리 계산은 Room.cshtml.cs.</summary>
 public sealed partial class RoomModel
 {
     private const int HeadChars = 80;

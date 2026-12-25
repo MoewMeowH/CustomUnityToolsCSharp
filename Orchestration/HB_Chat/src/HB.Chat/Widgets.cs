@@ -2,11 +2,11 @@ namespace HB.Chat;
 
 /// <summary>
 /// 위젯: 지휘자가 ```widget 코드 블록에 쓴 HTML 한 장을 말풍선 안 격리 iframe에 그린다.
-/// 그리기는 화면(chat.js widgets — 처음엔 스크립트 없이, "실행"을 누르면 sandbox="allow-scripts" + srcdoc 문서 CSP),
+/// 그리기는 화면(wwwroot/chat.embeds.js — 처음엔 스크립트 없이, "실행"을 누르면 sandbox="allow-scripts" + srcdoc 문서 CSP),
 /// 서버는 말풍선 HTML을 그대로 두고 아래만 정한다.
-/// ```chart(차트 시안, 2026-10-29)는 Chart.js 설정 JSON — 화면(chat.js charts)이 앱에 넣어 둔 wwwroot/lib/chart.umd.min.js와 같은 격리 틀에 그린다.
-/// ```slides(슬라이드 시안)는 앱 형식 JSON — 화면(chat.js slides)이 wwwroot/lib의 reveal.js · marked · DOMPurify(+ Chart.js)로 같은 격리 틀에 그린다.
-/// ```mermaid(2026-11-07)는 Mermaid 문법 글 — 화면(chat.js mermaids)이 wwwroot/lib/mermaid.min.js를 올린 그리기 틀 하나에서 SVG를 만들어 스크립트 없는 틀에 넣는다.
+/// ```chart(차트 시안, 2026-10-29)는 Chart.js 설정 JSON — 화면이 앱에 넣어 둔 wwwroot/lib/chart.umd.min.js와 같은 격리 틀에 그린다.
+/// ```slides(슬라이드 시안)는 앱 형식 JSON — 화면이 wwwroot/lib의 reveal.js · marked · DOMPurify(+ Chart.js)로 같은 격리 틀에 그린다.
+/// ```mermaid(2026-11-07)는 Mermaid 문법 글 — 화면이 wwwroot/lib/mermaid.min.js를 올린 그리기 틀 하나에서 SVG를 만들어 스크립트 없는 틀에 넣는다.
 /// </summary>
 public static class Widgets
 {

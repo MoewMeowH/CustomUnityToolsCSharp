@@ -57,7 +57,7 @@ public sealed record DocGroupJson(string Name, string Folder, DocLinkJson? Index
 /// <summary>곁칸 "문서" (JSON). Room이 null이면 이 방 목록을 보이지 않는다 (아직 세션 기록 없음).</summary>
 public sealed record DocsJson(bool HasWorkspace, bool RoomFailed, IReadOnlyList<DocGroupJson>? Room, IReadOnlyList<DocGroupJson> Recent);
 
-/// <summary>React 화면의 곁칸 JSON — 탭마다 따로 받는다. 계산은 HTML 조각(_RoomSide · _RoomDocs)과 같은 속성을 쓴다.</summary>
+/// <summary>React 화면의 곁칸 JSON — 탭마다 따로 받는다. 계산은 Room.cshtml.cs.</summary>
 public sealed partial class RoomModel
 {
     private IActionResult Json(object value)

@@ -18,7 +18,7 @@ cd /d "%~dp0"
 rem Kept under another name and cleared: the app started below must not hand it on to its next rebuild.
 set "PUBLISH=%HB_PUBLISH%"
 set "HB_PUBLISH="
-rem Read by the app after an update: the new screen could not be built.
+rem Read by the app after an update: the screen could not be built, so it runs with the last good build.
 set "HB_SCREEN_FAILED="
 set "CONFIGURATION=Release"
 if not defined CHAT_PORT set "CHAT_PORT=5290"
@@ -97,7 +97,7 @@ rem Both ports: a server still closing would look "in use" and not be rebuilt.
 powershell -NoProfile -Command "for ($i = 0; $i -lt 20 -and (Get-NetTCPConnection -State Listen -LocalPort %CHAT_PORT%,%DASH_PORT% -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }" >nul 2>nul
 goto :build
 
-rem %1 = port, %2 = project, %3 = name, %4 = screen build (optional, a failure only warns).
+rem %1 = port, %2 = project, %3 = name, %4 = screen build (optional, a failure only warns while an earlier build is there).
 rem Skips the build when something already listens on the port.
 :build_if_free
 powershell -NoProfile -Command "if (Get-NetTCPConnection -State Listen -LocalPort %~1 -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >nul 2>nul
@@ -112,8 +112,12 @@ if not exist "%~2" (
 if "%~4"=="" goto :build_project
 call "%~4"
 if errorlevel 1 (
+    if not exist "%~dp0src\HB.Chat\wwwroot\v2\index.html" (
+        echo [ERROR] The screen was not built and there is no earlier build of it. Install Node.js 24 if it is missing, then run this again.
+        exit /b 1
+    )
     set "HB_SCREEN_FAILED=1"
-    echo [WARN] The new screen was not built. Starting with the last good build of it, or with the old screen if there is none. See the messages above.
+    echo [WARN] The screen was not built. Starting with the last good build of it. See the messages above.
     timeout /t 10
 )
 :build_project

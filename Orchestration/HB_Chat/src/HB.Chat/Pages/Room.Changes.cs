@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 
@@ -86,16 +85,7 @@ public sealed partial class RoomModel
     /// <summary>변경 목록 상한 (넘으면 개수만).</summary>
     public const int MaxChanges = 300;
 
-    public ChangesView? Changes { get; private set; }
-
-    public async Task<IActionResult> OnGetChanges(string id)
-    {
-        Response.Headers.CacheControl = "no-store";
-        Changes = await LoadChangesAsync(id);
-        return Changes is null ? NotFound() : Partial("_RoomChanges", this);
-    }
-
-    /// <summary>변경 목록 계산 — HTML 조각과 JSON이 같이 쓴다. 방이 없으면 null.</summary>
+    /// <summary>변경 목록 계산. 방이 없으면 null.</summary>
     private async Task<ChangesView?> LoadChangesAsync(string id)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return null;
@@ -139,53 +129,7 @@ public sealed partial class RoomModel
         return others.Count > 0 ? new(entry, ChangeOrigin.Other, names[others[0]], others.Count) : new(entry, ChangeOrigin.Unknown);
     }
 
-    /// <summary>
-    /// 파일 하나 diff를 HTML 조각으로 (줄마다 + · − · @@ 색, 옛 · 새 줄 번호, 코멘트용 data-row). 경로는 지금 git 변경 목록에 있는 것만 받는다 — 임의 파일을 읽지 않게.
-    /// pre의 data-token은 diff 열쇠, data-comments는 이 파일 코멘트(JSON) — 화면이 줄 밑에 다시 붙인다.
-    /// </summary>
-    public async Task<IActionResult> OnGetChangeDiff(string id, string? path)
-    {
-        Response.Headers.CacheControl = "no-store";
-        Response.Headers.XContentTypeOptions = "nosniff";
-        if (await ChangeDiffAsync(id, path) is not { } found) return NotFound();
-        var (entry, text, note) = found;
-        var html = new StringBuilder();
-        var enc = HtmlEncoder.Default;
-        if (note is not null) html.Append("<p class=\"muted diff-note\">").Append(enc.Encode(note)).Append("</p>");
-        var mine = comments.All(id).Where(c => c.Path == entry.Path).ToList();
-        if (text is null && mine.Count > 0) // 보일 diff가 없어진 파일(모드만 바뀜 등)의 코멘트 — 모두 이전 변경 내용으로 보여 지울 수 있게
-            html.Append("<pre class=\"diff\" data-token=\"\" data-comments=\"").Append(CommentsAttr(mine)).Append("\"></pre>");
-        if (text is not null)
-        {
-            html.Append("<pre class=\"diff\" data-token=\"").Append(DiffLines.Token(text))
-                .Append("\" data-comments=\"").Append(CommentsAttr(mine)).Append("\">");
-            foreach (var line in DiffLines.Parse(text, entry.Untracked))
-            {
-                var cls = line.Kind switch
-                {
-                    DiffKind.Add => "add", DiffKind.Del => "del", DiffKind.Hunk => "hunk", DiffKind.Meta => "meta", _ => null,
-                };
-                html.Append(cls is null ? "<span" : $"<span class=\"{cls}\"");
-                if (line.Anchored)
-                    html.Append($" data-row=\"{line.Row}\"><span class=\"dc\" title=\"이 줄에 코멘트\"></span><span class=\"ln\">{line.Old}</span><span class=\"ln\">{line.New}</span>");
-                else html.Append('>');
-                html.Append(enc.Encode(line.Text)).Append("</span>\n");
-            }
-            html.Append("</pre>");
-        }
-        return Content(html.ToString(), "text/html; charset=utf-8");
-    }
-
-    /// <summary>
-    /// 코멘트 JSON을 속성 값으로 — 따옴표 · 꺾쇠 · &amp;는 인코딩하고 한글 등은 그대로 (기본 인코더는 JSON에서 \uXXXX, 속성에서 &amp;#x…;로 한 글자를 늘린다).
-    /// </summary>
-    private static readonly HtmlEncoder AttrEncoder = HtmlEncoder.Create(System.Text.Unicode.UnicodeRanges.All);
-
-    private static readonly JsonSerializerOptions CommentJson = new(JsonSerializerOptions.Web) { Encoder = JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All) };
-
-    internal static string CommentsAttr(IReadOnlyList<DiffComment> list) => AttrEncoder.Encode(JsonSerializer.Serialize(list, CommentJson));
-
-    /// <summary>변경 목록에 있는 경로의 지금 diff. 방 · 작업 폴더 · 경로가 없으면 null.</summary>
+    /// <summary>파일 하나의 지금 diff. 경로는 지금 git 변경 목록에 있는 것만 받는다 — 임의 파일을 읽지 않게. 방 · 작업 폴더 · 경로가 없으면 null.</summary>
     private async Task<(GitEntry Entry, string? Text, string? Note)?> ChangeDiffAsync(string id, string? path)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room || string.IsNullOrEmpty(path)) return null;

@@ -31,7 +31,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | 웹 앱 | `HB_Chat.bat` — Release로 빌드해 따로 창에서 띄우고 브라우저를 연다 (기본 http://localhost:5290). 이미 떠 있으면 브라우저만 |
 | 데스크톱 앱 | `HB_Chat_Desktop.bat` — 채팅 서버 · 대시보드 · 데스크톱 앱을 빌드하고 띄운다. 앱이 띄운 서버는 앱을 끌 때 같이 끈다. 코드를 고친 뒤에는 트레이 메뉴 **다시 빌드하고 켜기**나 `HB_Chat_Desktop.bat --rebuild`(떠 있는 앱을 끄고 빌드한 뒤 다시 켬) — 채팅 안 `!` 명령으로 부르면 서버와 함께 꺼지므로 트레이나 탐색기에서 쓴다. 트레이 메뉴 **새 판 받고 다시 켜기**는 git으로 새 커밋을 받은 뒤(내 PC에서 고친 파일과 겹치면 받지 않고 멈춤) 같은 순서로 빌드하고, MCP 서버 소스가 게시된 것보다 새것이면 publish도 한다 |
 | 빌드 · 시험 | `dotnet build HB_Chat.slnx` · `dotnet test HB_Chat.slnx` |
-| 화면 (React) | Node 24가 있으면 두 배치 파일이 앱을 빌드할 때 같이 빌드한다 (따로 할 때는 `src/HB.Chat.Web/build.cmd`). Node가 없거나 빌드가 실패하면 10초 알린 뒤 앞서 만든 화면으로, 없으면 옛 화면으로 켜진다. 옛 화면을 쓰려면 `appsettings.local.json`에 `"Chat": { "Screen": "old" }`를 넣고 앱을 다시 켠다. 놀이방은 어느 쪽이든 따로 창으로 열린다. C# 형식을 바꾸면 `HB_WRITE_TS=1`로 `ReactTypes` 시험을 돌려 `api-types.ts`를 다시 만든다 |
+| 화면 (React) | **Node.js 24가 있어야 한다.** 두 배치 파일이 앱을 빌드할 때 같이 빌드한다 (따로 할 때는 `src/HB.Chat.Web/build.cmd`). 빌드가 실패하면 10초 알린 뒤 앞서 만든 화면으로 켜지고, 만든 적이 없으면 까닭을 보이고 멈춘다. C# 형식을 바꾸면 `HB_WRITE_TS=1`로 `ReactTypes` 시험을 돌려 `api-types.ts`를 다시 만든다 |
 
 설정 파일은 켤 때 한 번만 읽습니다 — 바꾸면 앱을 다시 켭니다. 설정 화면에서 바꾼 것은 바로 쓰입니다.
 
@@ -95,7 +95,7 @@ Claude 방의 대화 내용 자체는 Claude Code의 세션 기록(`~/.claude/pr
 HB_Chat/
 ├─ HB_Chat.slnx · HB_Chat.bat · HB_Chat_Desktop.bat
 ├─ src/
-│  ├─ HB.Chat/            웹 앱 (Razor Pages · SSE, 옛 화면)
+│  ├─ HB.Chat/            웹 앱 서버 (Razor Pages 처리기 · SSE)
 │  ├─ HB.Chat.Web/        화면 (React + TypeScript)
 │  └─ HB.Chat.Desktop/    데스크톱 앱 (WinForms + WebView2)
 └─ tests/                 HB.Chat.Tests · HB.Chat.Desktop.Tests (화면 시험은 실제 Chrome/Edge, 없으면 건너뜀)

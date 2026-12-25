@@ -1,4 +1,3 @@
-using System.Text.Json;
 using HB.Orchestration.ChatUi;
 using Microsoft.Extensions.Options;
 
@@ -71,8 +70,4 @@ public sealed class FaceCatalog(StickerCatalog stickers, IOptions<ChatOptions> o
 
     /// <summary>고를 수 있는 스티커 태그 (설정 화면 · 저장 검사).</summary>
     public IReadOnlyList<string> KnownTags => [.. stickers.Options.Files.Keys.Concat(stickers.Options.Aliases.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-
-    /// <summary>화면 스크립트용: 상태 이름 → { url, label }.</summary>
-    public string Json(StickerCatalog? pack = null) => JsonSerializer.Serialize(
-        Enum.GetValues<Face>().ToDictionary(f => f.ToString(), f => new { url = Url(f, pack), label = Label(f) }));
 }

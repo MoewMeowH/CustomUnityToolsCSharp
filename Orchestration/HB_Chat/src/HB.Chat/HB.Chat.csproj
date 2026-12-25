@@ -4,7 +4,7 @@
   <ItemGroup>
     <!-- 세션 기록 읽기 (ClaudeChatReader) -->
     <ProjectReference Include="..\..\..\HB_Orchestration\src\HB.Orchestration.Shared\HB.Orchestration.Shared.csproj" />
-    <!-- 말풍선 그리기 (SafeMarkdown · 스티커 · _ChatStyles), 대시보드와 같이 쓴다 -->
+    <!-- 말풍선 그리기 (SafeMarkdown · 스티커), 대시보드와 같이 쓴다 -->
     <ProjectReference Include="..\..\..\HB_Orchestration\src\HB.Orchestration.ChatUi\HB.Orchestration.ChatUi.csproj" />
   </ItemGroup>
 

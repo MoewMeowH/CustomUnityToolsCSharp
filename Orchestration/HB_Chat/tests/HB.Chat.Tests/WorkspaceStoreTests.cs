@@ -204,18 +204,6 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.False(WorkspaceStore.HasProjectHooks(ws));
     }
 
-    [Fact]
-    public void Groups_OnlyWhenMoreThanOneWorkspace()
-    {
-        static RoomSummary S(string id, string ws) =>
-            new(id, id, null, DateTimeOffset.Now, 0, RoomActivity.Idle, false, PermissionLevel.Read, "opus") { Workspace = ws };
-        var one = RoomList.Groups([S("a", "X"), S("b", "x")]);
-        Assert.Null(Assert.Single(one).Workspace); // 하나뿐이면 묶지 않음 (대소문자 무시)
-        var two = RoomList.Groups([S("a", "X"), S("b", "Y"), S("c", "X")]);
-        Assert.Equal(["X", "Y"], two.Select(g => g.Workspace)); // 가장 최근 방(받은 순) 기준
-        Assert.Equal(["a", "c"], two[0].Rooms.Select(r => r.Id));
-    }
-
     /// <summary>폴더의 8.3 짧은 이름 (cmd for %~s). 못 얻으면 null.</summary>
     private static string? ShortName(string folder)
     {

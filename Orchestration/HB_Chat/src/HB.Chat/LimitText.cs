@@ -1,6 +1,6 @@
 namespace HB.Chat;
 
-/// <summary>구독 한도 창을 화면에 보일 값으로 (옛 화면 · React 화면 공통).</summary>
+/// <summary>구독 한도 창을 화면에 보일 값으로.</summary>
 public static class LimitText
 {
     /// <summary>보일 사용률: 반올림한 정수(표시 · 색이 같은 값을 쓰게). 그 창의 초기화 시각이 지났으면 null(예전 값을 보이지 않음).</summary>

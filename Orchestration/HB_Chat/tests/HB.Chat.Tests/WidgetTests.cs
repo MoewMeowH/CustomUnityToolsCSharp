@@ -12,7 +12,7 @@ public sealed class WidgetTests
     [Fact]
     public void WidgetFence_RendersAsEscapedCodeWithLanguageClass()
     {
-        // 화면(chat.js)은 code.language-widget의 textContent를 iframe srcdoc으로 넘긴다 — 부모 페이지에는 글자로만 들어와야 한다
+        // 화면(chat.embeds.js)은 code.language-widget의 textContent를 iframe srcdoc으로 넘긴다 — 부모 페이지에는 글자로만 들어와야 한다
         var html = SafeMarkdown.ToHtml("보세요\n\n```widget\n<script>alert(1)</script><b>표</b>\n```\n", SafeMarkdown.Default);
         Assert.Contains("<code class=\"language-widget\">", html);
         Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;&lt;b&gt;표&lt;/b&gt;", html);
@@ -64,7 +64,7 @@ public sealed class WidgetTests
     [Fact]
     public void ChartFence_RendersAsEscapedCodeWithLanguageClass()
     {
-        // 화면(chat.js charts)은 code.language-chart의 textContent를 JSON으로 읽는다 — 부모 페이지에는 글자로만 들어와야 한다
+        // 화면(chat.embeds.js)은 code.language-chart의 textContent를 JSON으로 읽는다 — 부모 페이지에는 글자로만 들어와야 한다
         var html = SafeMarkdown.ToHtml("```chart\n{\"type\":\"bar\",\"data\":{\"labels\":[\"</script><b>\"]}}\n```\n", SafeMarkdown.Default);
         Assert.Contains("<code class=\"language-chart\">", html);
         Assert.Contains("&lt;/script&gt;&lt;b&gt;", html);
@@ -93,7 +93,7 @@ public sealed class WidgetTests
     [Fact]
     public void MermaidFence_RendersAsEscapedDiagramDiv()
     {
-        // Markdig diagrams 확장은 ```mermaid를 code 없는 pre.mermaid로 낸다(< · &만 이스케이프). 화면(chat.js mermaids)은 그 textContent를 그리기 틀로 보낸다
+        // Markdig diagrams 확장은 ```mermaid를 code 없는 pre.mermaid로 낸다(< · &만 이스케이프). 화면(chat.embeds.js)은 그 textContent를 그리기 틀로 보낸다
         // — 부모 페이지에는 글자로만 들어와야 한다
         var html = SafeMarkdown.ToHtml("```mermaid\nflowchart LR\n  A[\"</script><img src=x>\"] --> B\n```\n", SafeMarkdown.Default);
         Assert.Contains("<pre class=\"mermaid\">", html);

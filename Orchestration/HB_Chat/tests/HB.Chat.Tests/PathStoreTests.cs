@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using HB.Chat;
@@ -127,7 +126,6 @@ public sealed class PathApiTests(ChatApp app) : IClassFixture<ChatApp>, IDisposa
             Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["key"] = key, ["path"] = path, ["confirm"] = confirm ? "true" : "false", ["__RequestVerificationToken"] = token }),
         };
         req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         var res = await _client.SendAsync(req);
         return (res.StatusCode, await res.Content.ReadAsStringAsync());
     }

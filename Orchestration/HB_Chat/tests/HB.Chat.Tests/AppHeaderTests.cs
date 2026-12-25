@@ -20,16 +20,10 @@ public sealed class AppHeaderTests(ChatApp app) : IClassFixture<ChatApp>
     {
         using var client = Client();
         var room = app.Room("csp", ChatApp.User("hi", 0));
-        foreach (var path in new[] { "/", "/Room/" + room.Id, "/Settings", "/chat.util.js" })
+        // 화면을 빌드하지 않았으면 안내가 오지만 헤더는 같다
+        foreach (var path in new[] { "/", "/Room/" + room.Id, "/Settings", "/House/" + room.Id, "/chat.util.js", "/v2", "/v2/index.html" })
         {
             using var res = await client.GetAsync(path);
-            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-            Assert.Equal(Widgets.PageCsp, Assert.Single(res.Headers.GetValues("Content-Security-Policy")));
-        }
-        // React 화면 (빌드하지 않았으면 옛 화면이지만 헤더는 같다)
-        foreach (var path in new[] { "/", "/v2", "/v2/index.html", "/Room/" + room.Id })
-        {
-            using var res = await client.GetAsync(app.NewUrl(path));
             Assert.Equal(Widgets.PageCsp, Assert.Single(res.Headers.GetValues("Content-Security-Policy")));
         }
         Assert.Contains("frame-ancestors 'none'", Widgets.PageCsp); // 다른 페이지가 앱을 겹쳐 두고 승인 단추를 누르게 하지 못한다
@@ -66,7 +60,7 @@ public sealed class AppHeaderTests(ChatApp app) : IClassFixture<ChatApp>
     }
 
     [Fact]
-    public async Task ProfileUpload_OverLimit_RedirectsToSettingsWithFailLine()
+    public async Task ProfileUpload_OverLimit_Is413WithText()
     {
         using var client = Client();
         // 본문을 보내기 전에 막히는지 — Expect: 100-continue면 앱이 본문을 읽지 않고 답할 때 클라이언트도 보내지 않는다
@@ -77,15 +71,9 @@ public sealed class AppHeaderTests(ChatApp app) : IClassFixture<ChatApp>
         req.Headers.Add("Origin", Origin);
         req.Headers.ExpectContinue = true;
         using var res = await client.SendAsync(req);
-        Assert.Equal(HttpStatusCode.SeeOther, res.StatusCode);
-        Assert.Equal("/Settings?fail=image-size", res.Headers.Location?.OriginalString);
-
-        // 돌아간 설정 화면의 한 줄 (4차 B2)
-        using var page = await client.GetAsync("/Settings?fail=image-size");
-        var html = WebUtility.HtmlDecode(await page.Content.ReadAsStringAsync());
-        Assert.Contains($"그림이 너무 커서 받지 않았습니다 ({ProfileStore.MaxImageBytes / 1024}KB까지)", html);
-        using var other = await client.GetAsync("/Settings?fail=unknown");
-        Assert.DoesNotContain("role=\"alert\"", await other.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, res.StatusCode);
+        Assert.Equal("text/plain; charset=utf-8", res.Content.Headers.ContentType?.ToString());
+        Assert.Contains($"{ProfileStore.MaxImageBytes / 1024}KB까지", await res.Content.ReadAsStringAsync());
     }
 
     [Fact]
