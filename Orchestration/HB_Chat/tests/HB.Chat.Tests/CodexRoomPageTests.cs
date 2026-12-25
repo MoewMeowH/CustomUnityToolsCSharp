@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.RegularExpressions;
 using HB.Chat;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -9,22 +8,6 @@ namespace HB.Chat.Tests;
 /// <summary>Codex 지휘자 방 화면 흐름: 새 방 엔진 고르기 · 모르는 엔진 · Codex를 켜지 않은 작업 폴더 · 방 설정 · 쓰지 않는 기능 POST 거절.</summary>
 public sealed class CodexRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
 {
-    private string _token = "";
-
-    private HttpClient Client() => new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true }) { BaseAddress = app.BaseAddress };
-
-    private async Task<HttpResponseMessage> Post(HttpClient client, string url, params (string Key, string Value)[] form)
-    {
-        if (_token.Length == 0)
-            _token = Regex.Match(await client.GetStringAsync("/"), "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
-        using var req = new HttpRequestMessage(HttpMethod.Post, url)
-        {
-            Content = new FormUrlEncodedContent([new("__RequestVerificationToken", _token), .. form.Select(f => new KeyValuePair<string, string>(f.Key, f.Value))]),
-        };
-        req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        return await client.SendAsync(req);
-    }
-
     private void AllowCodex(params string[] workspaces)
     {
         var o = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value;
@@ -35,32 +18,24 @@ public sealed class CodexRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
     public async Task Create_CodexEngine_MakesConductorRoom_UnknownEngineAndNotAllowedRefused()
     {
         AllowCodex("ws");
-        using var client = Client();
+        using var client = new AppClient(app);
         var before = app.Store.All().Count;
 
-        using (var res = await Post(client, "/?handler=Create", ("workspace", "ws"), ("level", "Command"), ("model", ""), ("engine", "codex"), ("title", "코덱스 방")))
+        var made = await client.DoneAsync("/?handler=Create", ("workspace", "ws"), ("level", "Command"), ("model", ""), ("engine", "codex"), ("title", "코덱스 방"));
+        var room = app.Store.Get(made.Id!)!;
+        Assert.True(room.IsCodexConductor);
+        Assert.Equal(PermissionLevel.Command, room.Level);
+        Assert.Equal("", room.Model);
+
+        async Task Refused(string why, string workspace, string model, string engine)
         {
-            Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
-            var id = res.Headers.Location!.OriginalString.Split('/')[^1];
-            var room = app.Store.Get(id)!;
-            Assert.True(room.IsCodexConductor);
-            Assert.Equal(PermissionLevel.Command, room.Level);
-            Assert.Equal("", room.Model);
+            var (code, text) = await client.PostAsync("/?handler=Create", ("workspace", workspace), ("level", "Read"), ("model", model), ("engine", engine));
+            Assert.Equal(HttpStatusCode.BadRequest, code);
+            Assert.Contains(why, text);
         }
-        using (var res = await Post(client, "/?handler=Create", ("workspace", "ws"), ("level", "Read"), ("model", "opus"), ("engine", "gemini")))
-        {
-            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-            Assert.Contains("알 수 없는 엔진", WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync()));
-        }
-        // 같은 경로라도 이름마다 켠다 — ToolWithCS 이름은 켜지 않았다
-        using (var res = await Post(client, "/?handler=Create", ("workspace", "ToolWithCS"), ("level", "Read"), ("model", ""), ("engine", "codex")))
-        {
-            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-            Assert.Contains("Codex를 켜지 않았습니다", WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync()));
-        }
-        // 모르는 Codex 모델
-        using (var res = await Post(client, "/?handler=Create", ("workspace", "ws"), ("level", "Read"), ("model", "no-such-model-x"), ("engine", "codex")))
-            Assert.Contains("목록에 없습니다", WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync()));
+        await Refused("알 수 없는 엔진", "ws", "opus", "gemini");
+        await Refused("Codex를 켜지 않았습니다", "ToolWithCS", "", "codex"); // 같은 경로라도 이름마다 켠다 — ToolWithCS 이름은 켜지 않았다
+        await Refused("목록에 없습니다", "ws", "no-such-model-x", "codex");   // 모르는 Codex 모델
         Assert.Equal(before + 1, app.Store.All().Count);
     }
 
@@ -68,14 +43,13 @@ public sealed class CodexRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
     public async Task Settings_CodexRoom_LevelChangeWithoutModelList_UnsupportedPostsRefused()
     {
         var room = app.Store.Create("ws", PermissionLevel.App, "", "설정 방", shape: r => r with { Engine = RoomEngines.Codex });
-        using var client = Client();
+        using var client = new AppClient(app);
         // 모델 · 강도 그대로면 목록을 보지 않고 단계만 내린다
-        using (var res = await Post(client, $"/Room/{room.Id}?handler=Settings", ("model", ""), ("effort", ""), ("level", "Read"), ("expectedLevel", "App")))
-            Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/Room/{room.Id}?handler=Settings", ("model", ""), ("effort", ""), ("level", "Read"), ("expectedLevel", "App"))).Code);
         Assert.Equal(PermissionLevel.Read, app.Store.Get(room.Id)!.Level);
         // Claude 모델 이름은 Codex 목록에 없다
-        using (var res = await Post(client, $"/Room/{room.Id}?handler=Settings", ("model", "opus"), ("effort", ""), ("level", "Read"), ("expectedLevel", "Read")))
-            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsync($"/Room/{room.Id}?handler=Settings", ("model", "opus"), ("effort", ""), ("level", "Read"), ("expectedLevel", "Read"))).Code);
 
         foreach (var (handler, form) in new (string, (string, string)[])[]
                  {
@@ -83,9 +57,9 @@ public sealed class CodexRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
                      ("Fork", []), ("Unity", [("project", "M")]), ("EndRest", []),
                  })
         {
-            using var res = await Post(client, $"/Room/{room.Id}?handler={handler}", form);
-            Assert.True(res.StatusCode == HttpStatusCode.BadRequest, $"{handler}: {res.StatusCode}");
-            Assert.Contains("Codex 방에서는 쓰지 않는", await res.Content.ReadAsStringAsync());
+            var (code, text) = await client.PostAsync($"/Room/{room.Id}?handler={handler}", form);
+            Assert.True(code == HttpStatusCode.BadRequest, $"{handler}: {code}");
+            Assert.Contains("Codex 방에서는 쓰지 않는", text);
         }
         Assert.False(app.Store.Get(room.Id)!.PlanNext);
     }

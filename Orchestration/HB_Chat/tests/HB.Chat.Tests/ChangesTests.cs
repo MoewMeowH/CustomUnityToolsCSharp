@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Text.Json.Nodes;
 using HB.Chat;
+using HB.Chat.Pages;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HB.Chat.Tests;
@@ -378,24 +379,25 @@ public sealed class ChangesPageTests(ChatApp app) : IClassFixture<ChatApp>
         edits.Add(me.Id, Path.Combine(ws, "mine.txt"), "Edit");
         edits.Add(other.Id, Path.Combine(ws, "theirs.txt"), "Edit");
 
-        using var client = new HttpClient { BaseAddress = app.BaseAddress };
-        var html = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{me.Id}?handler=Changes"));
-        Assert.Contains("이 방 <b>1</b> · 다른 방 <b>1</b> · 출처 모름 <b>1</b>", html);
-        Assert.Contains("인덱스(staged)에 이 방이 고치지 않은 파일 1개", html);
-        Assert.Contains("theirs.txt (옆 방)", html);
+        using var client = new AppClient(app);
+        async Task<ChangesJson> Changes() => await client.GetAsync<ChangesJson>($"/Room/{me.Id}?handler=ChangesJson");
+        var changes = await Changes();
+        Assert.Equal((1, 1, 1, 1), (changes.Mine, changes.Other, changes.Unknown, changes.StagedNotMineCount));
+        var theirs = Assert.Single(changes.StagedNotMine);
+        Assert.Equal(("theirs.txt", "옆 방"), (theirs.Path, theirs.OtherName));
 
-        var diff = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{me.Id}?handler=ChangeDiff&path=mine.txt"));
-        Assert.Matches("<span class=\"add\" data-row=\"\\d+\">.*?\\+b</span>", diff);
+        var diff = await client.GetAsync<ChangeDiffJson>($"/Room/{me.Id}?handler=ChangeDiffJson&path=mine.txt");
+        Assert.Equal("+b", Assert.Single(diff.Lines, l => l.Kind == DiffKind.Add).Text);
         // 변경 목록에 없는 경로는 읽지 않는다
         foreach (var bad in new[] { "../../secret.txt", "mine.txt.bak", Path.Combine(ws, "mine.txt") })
-            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/Room/{me.Id}?handler=ChangeDiff&path={Uri.EscapeDataString(bad)}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.Http.GetAsync($"/Room/{me.Id}?handler=ChangeDiffJson&path={Uri.EscapeDataString(bad)}")).StatusCode);
 
-        var peers = JsonNode.Parse(await client.GetStringAsync($"/Room/{me.Id}?handler=RepoPeers"))!["working"]!.AsArray();
+        var peers = JsonNode.Parse(await client.Http.GetStringAsync($"/Room/{me.Id}?handler=RepoPeers"))!["working"]!.AsArray();
         Assert.Empty(peers); // 옆 방은 쉬는 중
 
-        Assert.DoesNotContain("끄고 봅니다", html);
+        Assert.Null(changes.FilterNote);
         TestGit.Run(ws, "config", "filter.mine.clean", "cat");
-        Assert.Contains("이 저장소의 필터(mine)를 끄고 봅니다.", WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{me.Id}?handler=Changes")));
+        Assert.Contains("이 저장소의 필터(mine)를 끄고 봅니다.", (await Changes()).FilterNote);
     }
 }
 

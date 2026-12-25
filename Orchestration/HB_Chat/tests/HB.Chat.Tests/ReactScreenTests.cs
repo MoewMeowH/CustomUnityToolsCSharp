@@ -147,6 +147,8 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         return ws;
     }
 
+    /// <summary>시험마다 먼저 만든다 — 앱은 '저장소 아님'도 5분 기억해서, 방이 먼저 돌면 변경 탭이 비어 있다.</summary>
+    private readonly string _ws = Repo(app);
     private RoomHub Hub => app.Services.GetRequiredService<RoomHub>();
     private Room CommandRoom(string title) => app.Store.Create("ws", PermissionLevel.Command, "opus", title);
 
@@ -209,21 +211,21 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     }
 
     [ReactFact]
-    public async Task Card_AllowInNewScreen_ClosesInOldScreen()
+    public async Task Card_Allow_ClosesInOtherWindow()
     {
         var room = CommandRoom("허용");
         await using var page = await OpenAsync(room);
-        await using var old = await browser.OpenAsync(app.RoomUrl(room));
+        await using var other = await OpenAsync(room);
         Hub.Send(room.Id, "approve please");
         await page.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'git status'", "명령 카드", ChatPage.TurnWait);
-        const string oldButtons = "[...document.querySelectorAll('#pane button')].some(b => b.textContent.trim() === '허용' && b.offsetParent)";
-        await old.WaitForAsync(oldButtons, "옛 화면 카드");
+        await other.WaitForAsync("document.querySelector('.approve-cmd')?.textContent === 'git status'", "다른 창의 카드");
         Assert.Equal("기다림 1", await page.EvalAsync<string>("document.querySelector('.wait-badge').textContent"));
         await page.WaitForAsync("document.querySelector('.room.on .r-state')?.textContent === '승인 기다림'", "방 목록 상태");
         await ClickAsync(page, ".acts .btn", "허용");
         await page.WaitForAsync(Done("승인 허용"), "끝난 줄");
-        await old.WaitForAsync("!" + oldButtons, "옛 화면 카드 닫힘");
+        await other.WaitForAsync("!document.querySelector('[data-card]') && " + Done("승인 허용"), "다른 창의 카드 닫힘");
         page.AssertNoErrors();
+        other.AssertNoErrors();
     }
 
     [ReactFact]
@@ -280,27 +282,21 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         second.AssertNoErrors();
     }
 
-    /// <summary>같은 승인 요청에서 두 화면의 글 · 단추가 같다 (경고의 말투만 다름) — 새 화면이 항목을 빠뜨리면 모르고 허용하게 된다.</summary>
+    /// <summary>승인 카드는 받은 입력을 빠뜨리지 않고, 위험하거나 다 보이지 않으면 거절만 된다 — 항목이 빠지면 모르고 허용하게 된다.</summary>
     [ReactTheory]
-    [InlineData("""{"command":"git push","description":"Push it","timeout":5000}""", true)]
-    [InlineData("""{"command":"npm run dev","run_in_background":true}""", true)]
-    [InlineData("""{"command":"ls","dangerouslyDisableSandbox":true}""", false)]
-    [InlineData("""{"command":"echo a","note":"LONG"}""", false)]
-    public async Task Card_SameTextAndButtonsAsOldScreen(string input, bool canAllow)
+    [InlineData("""{"command":"git push","description":"Push it","timeout":5000}""", "git push|Claude 설명: Push it|추가 입력: timeout=5000", "허용|거절")]
+    [InlineData("""{"command":"npm run dev","run_in_background":true}""", "npm run dev|추가 입력: run_in_background=true|백그라운드: 답이 끝난 뒤에도 최대 120분 계속 돌아요. 대화 아래 '지금 끝내기'로 먼저 끝낼 수 있어요.", "허용|이 턴 동안 묻지 않기|거절")]
+    [InlineData("""{"command":"ls","dangerouslyDisableSandbox":true}""", "ls|추가 입력: dangerouslyDisableSandbox=true|위험한 입력(dangerously · bypass)이 있어 거절만 할 수 있어요.", "거절")]
+    [InlineData("""{"command":"echo a","note":"LONG"}""", "echo a|추가 입력: note=LONG…|명령이나 입력이 너무 길어 끝까지 보이지 않아요. 거절만 할 수 있어요.", "거절")]
+    public async Task Card_ShowsEveryInput_DenyOnlyWhenUnclear(string input, string lines, string buttons)
     {
-        var room = CommandRoom("대조");
+        var room = CommandRoom("카드 글");
         await using var page = await OpenAsync(room);
-        await using var old = await browser.OpenAsync(app.RoomUrl(room));
         Hub.Send(room.Id, "visit - denied Bash " + input.Replace("LONG", new string('n', ApprovalRequest.MaxExtraValueChars + 100)));
-        await page.WaitForAsync("document.querySelector('.approve-card')", "새 카드", ChatPage.TurnWait);
-        await old.WaitForAsync("document.querySelector('.approval .acts')", "옛 카드");
-        static string Read(string card, string command) => $"JSON.stringify([[...document.querySelectorAll('{card} {command}, {card} .desc, {card} .warn-line')], " +
-            $"[...document.querySelectorAll('{card} .acts button')]].map(l => l.map(e => e.textContent.replace('지금 화면의 ', ''))))";
-        var expected = (await old.EvalAsync<string>(Read(".approval", ".cmd")))
-            .Replace("보이지 않습니다 — 거절만", "보이지 않아요. 거절만").Replace("할 수 있습니다.", "할 수 있어요.")
-            .Replace("계속 돕니다 — 대화", "계속 돌아요. 대화").Replace("먼저 정리할", "먼저 끝낼");
-        Assert.Equal(expected, await page.EvalAsync<string>(Read(".approve-card", ".approve-cmd")));
-        Assert.Equal(canAllow, expected.Contains("\"허용\""));
+        await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+        static string Read(string parts) => $"[...document.querySelectorAll('{parts}')].map(e => e.textContent).join('|')";
+        Assert.Equal(lines.Replace("LONG", new string('n', ApprovalRequest.MaxExtraValueChars)), await page.EvalAsync<string>(Read(".approve-card .approve-cmd, .approve-card .desc, .approve-card .warn-line")));
+        Assert.Equal(buttons, await page.EvalAsync<string>(Read(".approve-card .acts button")));
         await ClickAsync(page, ".acts .btn", "거절");
         await page.WaitForAsync(Done("승인 거절", denied: true), "거절");
         page.AssertNoErrors();
@@ -327,9 +323,8 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     }
 
     [ReactFact]
-    public async Task Changes_CommentDraftSurvivesRefreshAndRoomMove()
+    public async Task Changes_CommentDraftSurvives_Inserts_AndGoesStale()
     {
-        var ws = Repo(app);
         var room = app.Room("변경");
         var next = app.Room("옆방");
         await using var page = await OpenChangesAsync(room);
@@ -342,7 +337,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await TypeAsync(page, ".diff-form textarea", "쓰던 글");
 
         // 줄이 밀린 새 diff로 다시 받아도, 다른 방에 다녀와도 쓰던 글이 같은 줄에 남는다
-        File.WriteAllText(Path.Combine(ws, "f.txt"), "0\na\nB\nc\n");
+        File.WriteAllText(Path.Combine(_ws, "f.txt"), "0\na\nB\nc\n");
         await ClickAsync(page, ".diff-view .btn", "다시 받기");
         await page.WaitForAsync("document.querySelectorAll('.dl.add').length === 2", "새 diff");
         const string kept = "document.querySelector('.diff-form textarea')?.value === '쓰던 글' && document.querySelector('.diff-form').previousElementSibling.querySelector('.code').textContent === '+B'";
@@ -357,11 +352,15 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await ClickAsync(page, ".diff-form .btn", "저장");
         await page.WaitForAsync("document.querySelector('.diff-cmt-text')?.textContent === '쓰던 글' && !document.querySelector('.diff-form')", "코멘트 카드");
         Assert.Equal("f.txt:3", await page.EvalAsync<string>("document.querySelector('[data-comment] .mono').textContent"));
+        await TypeAsync(page, "#text", "먼저 쓴 글  ");
+        await ClickAsync(page, "[data-comment] .btn", "입력창에 넣기");
+        await page.WaitForAsync("document.querySelector('#text').value === '먼저 쓴 글\\n\\nf.txt:3\\n> +B\\n쓰던 글'", "입력칸에 넣은 코멘트");
 
         // 파일이 바뀌면 옛 코멘트 묶음으로, 지우면 없어진다
-        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nBB\nc\n");
+        File.WriteAllText(Path.Combine(_ws, "f.txt"), "a\nBB\nc\n");
         await ClickAsync(page, ".diff-view .btn", "다시 받기");
         await page.WaitForAsync("document.querySelector('.diff-stale .diff-cmt-text')", "옛 코멘트");
+        Assert.False(await page.EvalAsync<bool>("[...document.querySelectorAll('.diff-stale .btn')].some(b => b.textContent === '입력창에 넣기')")); // 지금 없는 줄
         await ClickAsync(page, ".diff-stale .btn", "지우기");
         await page.WaitForAsync("!document.querySelector('[data-comment]')", "지움");
         Assert.Empty(app.Services.GetRequiredService<DiffComments>().All(room.Id));
@@ -438,7 +437,6 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     [ReactFact]
     public async Task Changes_DeleteTwoOrphans_BothStayGone()
     {
-        Repo(app);
         var room = app.Room("코멘트 둘");
         var comments = app.Services.GetRequiredService<DiffComments>();
         const string gone = "@@ -1 +1 @@\n-a\n+b\n";
@@ -456,7 +454,6 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     [ReactFact]
     public async Task Changes_LostDraftMovesToNewForm()
     {
-        var ws = Repo(app);
         var room = app.Room("사라진 줄");
         await using var page = await OpenChangesAsync(room);
         const string file = "[data-change=\"f.txt\"]";
@@ -466,7 +463,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         await ClickAsync(page, ".dl.add .dc");
         await page.WaitForAsync("document.querySelector('.diff-form')", "코멘트 칸");
         await TypeAsync(page, ".diff-form textarea", "옮길 글");
-        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nZ\nc\n");
+        File.WriteAllText(Path.Combine(_ws, "f.txt"), "a\nZ\nc\n");
         await ClickAsync(page, ".diff-view .btn", "다시 받기");
         await page.WaitForAsync("[...document.querySelectorAll('.btn')].some(b => b.textContent === '버리기')", "사라진 줄 카드");
         await ClickAsync(page, ".dl.add .dc");
@@ -479,17 +476,16 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     [ReactFact]
     public async Task Changes_CopiedLabelResetsWhenCommandChanges()
     {
-        var ws = Repo(app);
-        File.WriteAllText(Path.Combine(ws, "g.txt"), "g\n");
+        File.WriteAllText(Path.Combine(_ws, "g.txt"), "g\n");
         var room = app.Room("복사");
         var edits = app.Services.GetRequiredService<RoomEdits>();
-        edits.Add(room.Id, Path.Combine(ws, "f.txt"), "Edit", DateTimeOffset.Now);
+        edits.Add(room.Id, Path.Combine(_ws, "f.txt"), "Edit", DateTimeOffset.Now);
         await using var page = await OpenChangesAsync(room);
         const string add = "[...document.querySelectorAll('.changes-list .btn')].find(b => b.title.includes(' add '))";
         await page.WaitForAsync(add, "명령 단추");
         await page.EvalAsync($"(() => {{ navigator.clipboard.writeText = async t => {{ window.copied = t; }}; {add}.click(); }})()");
         await page.WaitForAsync($"{add}.textContent === '복사함' && window.copied === {add}.title", "복사함");
-        edits.Add(room.Id, Path.Combine(ws, "g.txt"), "Write", DateTimeOffset.Now);
+        edits.Add(room.Id, Path.Combine(_ws, "g.txt"), "Write", DateTimeOffset.Now);
         await ClickAsync(page, ".changes-list .btn", "다시 받기");
         await page.WaitForAsync($"{add}.title.includes('g.txt')", "새 명령");
         Assert.Contains("명령 복사", await page.EvalAsync<string>($"{add}.textContent"));
@@ -500,28 +496,27 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     [ReactFact]
     public async Task Changes_SaysWhichFiltersAreOff()
     {
-        var ws = Repo(app);
-        TestGit.Run(ws, "config", "filter.mine.clean", "cat");
+        TestGit.Run(_ws, "config", "filter.mine.clean", "cat");
         try
         {
             await using var page = await OpenChangesAsync(app.Room("필터"));
             await page.WaitForAsync("document.querySelector('.changes-list')?.textContent.includes('이 저장소의 필터(mine)를 끄고 봅니다.')", "필터 안내");
             page.AssertNoErrors();
         }
-        finally { TestGit.Run(ws, "config", "--unset", "filter.mine.clean"); }
+        finally { TestGit.Run(_ws, "config", "--unset", "filter.mine.clean"); }
     }
 
     /// <summary>diff를 연 넓은 곁칸이 나란히 있어도 대화 칸은 480px 아래로 줄지 않는다. 1120px부터는 겹쳐 떠서 대화 칸 너비가 그대로다.</summary>
     [ReactFact]
     public async Task WideDock_KeepsChatWidth()
     {
-        Repo(app);
         var room = CommandRoom("긴 이름의 방 — 넓은 곁칸을 열어도 대화 칸이 눌리지 않는지 봅니다");
         var other = CommandRoom("다른 방");
         await using var page = await OpenChangesAsync(room);
         Hub.Send(room.Id, "approve please");
         Hub.Send(other.Id, "approve please"); // 머리글에 배지 둘
         await page.WaitForAsync("document.querySelectorAll('.wait-badge').length === 2", "배지 둘", ChatPage.TurnWait);
+        await page.WaitForAsync("document.querySelector('[data-change=\"f.txt\"]')", "파일 줄");
         await ClickAsync(page, "[data-change=\"f.txt\"]");
         await page.WaitForAsync("document.querySelector('.dock-host.wide .dl.add')", "diff");
         var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
@@ -568,7 +563,6 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
     [ReactFact]
     public async Task Layout_FitsEveryWidth()
     {
-        Repo(app);
         var room = CommandRoom("긴 이름의 방 — 너비가 줄어도 머리글 단추가 밀려나지 않는지 봅니다");
         await using var page = await OpenChangesAsync(room);
         Hub.Send(room.Id, "approve please");

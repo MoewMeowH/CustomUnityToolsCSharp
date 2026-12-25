@@ -2,11 +2,12 @@ using System.Diagnostics;
 using System.Net;
 using System.Text.Json.Nodes;
 using HB.Chat;
+using HB.Chat.Pages;
 using HB.Orchestration.Shared;
 
 namespace HB.Chat.Tests;
 
-/// <summary>곁칸 "문서" 탭: 작업 폴더 docs 찾기 · 경로 검사 · 색인 상태 칸 · ?handler=Docs · Doc.</summary>
+/// <summary>곁칸 "문서" 탭: 작업 폴더 docs 찾기 · 경로 검사 · 색인 상태 칸 · ?handler=DocsJson · Doc.</summary>
 public sealed class ProjectDocsTests : IDisposable
 {
     private readonly string ws = Path.Combine(Path.GetTempPath(), "hbchat-docs-" + Guid.NewGuid().ToString("N")[..12]);
@@ -211,11 +212,9 @@ public sealed class ProjectDocsTests : IDisposable
         Assert.Equal(expected, ProjectDocs.StatusOf("| 날짜 | 작업 | 계획서 | 로그 | 상태 |\n" + line + "\n", "a.md"));
 }
 
-/// <summary>?handler=Docs · Doc — 작업 폴더(시험 폴더 ws)의 docs만, 본문은 SafeMarkdown.</summary>
+/// <summary>?handler=DocsJson · Doc — 작업 폴더(시험 폴더 ws)의 docs만, 본문은 SafeMarkdown.</summary>
 public sealed class ProjectDocsPageTests(ChatApp app) : IClassFixture<ChatApp>
 {
-    private HttpClient Client() => new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
-
     [Fact]
     public async Task Docs_ListsPlans_DocRendersSafeMarkdown_RejectsOtherPaths()
     {
@@ -224,13 +223,12 @@ public sealed class ProjectDocsPageTests(ChatApp app) : IClassFixture<ChatApp>
         File.WriteAllText(Path.Combine(docs, "plans", "2026-10-30_곁칸-문서.md"), "# 제목\n\n[로그](../worklog/2026-10-30_곁칸-문서.md) <script>alert(1)</script> [x](javascript:alert(1))");
         File.WriteAllText(Path.Combine(app.Dir, "ws", "secret.md"), "secret");
         var room = app.Room("docs", ChatApp.User("hi", 0));
-        using var client = Client();
+        using var client = new AppClient(app);
 
-        var list = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{room.Id}?handler=Docs"));
-        Assert.Contains("data-doc=\"docs/plans/2026-10-30_곁칸-문서.md\"", list);
-        Assert.Contains("곁칸 문서", list);
+        var list = await client.GetAsync<DocsJson>($"/Room/{room.Id}?handler=DocsJson");
+        Assert.Contains(list.Recent.SelectMany(g => g.Rows), r => r.Doc == new DocLinkJson("docs/plans/2026-10-30_곁칸-문서.md", "곁칸 문서"));
 
-        using var doc = await client.GetAsync($"/Room/{room.Id}?handler=Doc&path=" + Uri.EscapeDataString("docs/plans/2026-10-30_곁칸-문서.md"));
+        using var doc = await client.Http.GetAsync($"/Room/{room.Id}?handler=Doc&path=" + Uri.EscapeDataString("docs/plans/2026-10-30_곁칸-문서.md"));
         Assert.Equal(HttpStatusCode.OK, doc.StatusCode);
         Assert.Equal("no-store", doc.Headers.CacheControl?.ToString());
         var html = await doc.Content.ReadAsStringAsync();
@@ -241,13 +239,13 @@ public sealed class ProjectDocsPageTests(ChatApp app) : IClassFixture<ChatApp>
 
         foreach (var bad in new[] { "secret.md", "docs/plans/../../secret.md", "docs/plans/없음.md" })
         {
-            using var res = await client.GetAsync($"/Room/{room.Id}?handler=Doc&path=" + Uri.EscapeDataString(bad));
+            using var res = await client.Http.GetAsync($"/Room/{room.Id}?handler=Doc&path=" + Uri.EscapeDataString(bad));
             Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
         }
     }
 
     [Fact]
-    public async Task Docs_RoomSection_TouchedDocsFirst_FolderListFolded_CodexRoomHasNone()
+    public async Task Docs_RoomSection_OnlyTouchedDocs_CodexRoomHasNone()
     {
         var plans = Path.Combine(app.Dir, "ws", "docs", "plans");
         Directory.CreateDirectory(plans);
@@ -257,23 +255,17 @@ public sealed class ProjectDocsPageTests(ChatApp app) : IClassFixture<ChatApp>
         var room = app.Room("docs-room", ChatApp.User("hi", 0), ChatApp.Tool("Read", new JsonObject { ["file_path"] = touched }, 1));
         var fresh = app.Room("docs-fresh", ChatApp.User("hi", 0));
         var codex = app.Store.Update(app.Room("docs-codex", ChatApp.User("hi", 0)).Id, r => r with { Engine = RoomEngines.Codex })!;
-        using var client = Client();
+        using var client = new AppClient(app);
+        Task<DocsJson> Docs(Room r) => client.GetAsync<DocsJson>($"/Room/{r.Id}?handler=DocsJson");
 
-        var list = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{room.Id}?handler=Docs"));
-        var roomPart = list[..list.IndexOf("<details", StringComparison.Ordinal)];
-        Assert.Contains("이 방에서 다룬 문서", roomPart);
-        Assert.Contains("data-doc=\"docs/plans/2026-10-30_방에서-읽음.md\"", roomPart);
-        Assert.Contains("읽음 · ", roomPart);
-        Assert.DoesNotContain("다른 방", roomPart);
-        Assert.Contains("<details class=\"docs-folder\">", list);                 // 방 기준이 있으면 접어 둔다
-        Assert.Contains("data-doc=\"docs/plans/2026-10-30_다른-방.md\"", list);
+        var list = await Docs(room);
+        Assert.False(list.RoomFailed);
+        var row = Assert.Single(Assert.Single(list.Room!).Rows);
+        Assert.Equal("docs/plans/2026-10-30_방에서-읽음.md", row.Doc.Path);
+        Assert.StartsWith("읽음 · ", row.Note);
+        Assert.Contains(list.Recent.SelectMany(g => g.Rows), r => r.Doc.Path == "docs/plans/2026-10-30_다른-방.md");
 
-        var none = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{fresh.Id}?handler=Docs"));
-        Assert.Contains("이 방에서 다룬 계획서 · 로그가 없습니다", none);
-        Assert.Contains("<details class=\"docs-folder\" open=\"open\">", none);    // 방 목록이 없으면 펼친 채로
-
-        var codexList = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{codex.Id}?handler=Docs"));
-        Assert.DoesNotContain("이 방에서 다룬", codexList);
-        Assert.Contains("<details class=\"docs-folder\" open=\"open\">", codexList); // 방 기준이 없으면 펼친 채로
+        Assert.Empty((await Docs(fresh)).Room!); // 다룬 것이 없는 방
+        Assert.Null((await Docs(codex)).Room);   // 방 기준이 없는 방
     }
 }

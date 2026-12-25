@@ -92,24 +92,16 @@ public sealed class ChatBackupTests : IDisposable
         Assert.Matches(new Regex(@"^HB_Chat-backup-\d{8}-\d{4}\.zip$"), ChatBackup.FileName(DateTimeOffset.Now));
 }
 
-/// <summary>설정 화면의 백업 단추: POST(antiforgery)로 zip을 내려받는다 · 화면에 담길 것 줄.</summary>
+/// <summary>설정 화면의 백업 단추: POST(antiforgery)로 zip을 내려받는다 · 담길 것의 수.</summary>
 public sealed class ChatBackupPageTests(ChatApp app) : IClassFixture<ChatApp>
 {
     [Fact]
     public async Task Settings_BackupDownload()
     {
         app.Room("백업 시험", ChatApp.User("안녕", 0));
-        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true }) { BaseAddress = app.BaseAddress };
-        var page = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/Settings"));
-        Assert.Contains("id=\"backup\"", page);
-        Assert.Contains("세션 기록 1개", page);
-        var token = Regex.Match(page, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
-        using var req = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=Backup")
-        {
-            Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token)]),
-        };
-        req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        using var res = await client.SendAsync(req);
+        using var client = new AppClient(app);
+        Assert.Equal(1, (await client.GetAsync<HB.Chat.Pages.DataJson>("/Settings?handler=DataJson")).Sessions);
+        using var res = await client.SendAsync("/Settings?handler=Backup");
         Assert.Equal(System.Net.HttpStatusCode.OK, res.StatusCode);
         Assert.Equal("application/zip", res.Content.Headers.ContentType?.MediaType);
         Assert.Matches(@"HB_Chat-backup-\d{8}-\d{4}\.zip", res.Content.Headers.ContentDisposition?.FileNameStar ?? res.Content.Headers.ContentDisposition?.FileName ?? "");

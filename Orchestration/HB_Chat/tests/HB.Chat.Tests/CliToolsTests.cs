@@ -1,5 +1,6 @@
-using System.Text.RegularExpressions;
+using System.Net;
 using HB.Chat;
+using HB.Chat.Pages;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HB.Chat.Tests;
@@ -324,67 +325,44 @@ public sealed class CliToolsTests
 
 /// <summary>설정 화면의 CLI 도구 칸: 버전 확인 · 올리기 단추(POST), 도는 방이 있으면 거절, claude를 올리면 본 판이 바뀐다.</summary>
 [Collection(SelfTestCollection)]
-public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>
+public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>, IDisposable
 {
     /// <summary>카드 자가 시험을 돌리는 시험과 같은 묶음 — 자가 시험이 도는 동안은 올리기가 거절된다 (CliSelfTest.Running은 전역).</summary>
     public const string SelfTestCollection = "cli-selftest";
 
-    private async Task<(HttpClient Client, string Token)> OpenAsync()
-    {
-        var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true }) { BaseAddress = app.BaseAddress };
-        var page = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/Settings"));
-        return (client, Regex.Match(page, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value);
-    }
+    private readonly AppClient _client = new(app);
+    public void Dispose() => _client.Dispose();
 
-    private async Task<HttpResponseMessage> PostAsync(HttpClient client, string token, string handler, string? tool = null)
-    {
-        List<KeyValuePair<string, string>> form = [new("__RequestVerificationToken", token)];
-        if (tool is not null) form.Add(new("tool", tool));
-        using var req = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=" + handler) { Content = new FormUrlEncodedContent(form) };
-        req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        return await client.SendAsync(req);
-    }
+    private Task<ConnectJson> ConnectAsync() => _client.GetAsync<ConnectJson>("/Settings?handler=ConnectJson");
+
+    private Task<(HttpStatusCode Code, string Text)> UpdateAsync(string tool) => _client.PostAsync("/Settings?handler=CliUpdate", ("tool", tool));
 
     [Fact]
     public async Task Page_CheckThenUpdate()
     {
-        var (client, token) = await OpenAsync();
-        using (client)
-        {
-            var before = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/Settings"));
-            Assert.Contains(">CLI 도구</h3>", before);
-            Assert.Contains("handler=CliCheck", before);
-            Assert.Contains("handler=CliUpdate", before);
-            Assert.Empty(app.Cli.Commands); // 화면을 여는 것만으로는 아무것도 돌리지 않는다
+        var before = await ConnectAsync();
+        Assert.Null(before.ToolsCheckedAt);
+        Assert.All(before.Tools, t => Assert.Null(t.Installed));
+        Assert.Empty(app.Cli.Commands); // 화면을 여는 것만으로는 아무것도 돌리지 않는다
 
-            using (var check = await PostAsync(client, token, "CliCheck"))
-                Assert.Equal("/Settings?done=cli-checked#cli-tools", check.Headers.Location?.OriginalString);
-            var checkedPage = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/Settings?done=cli-checked"));
-            Assert.Contains("data-active=\"connect\"", checkedPage);
-            Assert.Contains("<td>0.165.0</td>", checkedPage);
-            Assert.Contains("<td>0.170.0</td>", checkedPage);
-            Assert.Contains("<td>2.1.327 (npm 기준)</td>", checkedPage);
+        Assert.Equal("CLI 버전을 확인했습니다.", (await _client.DoneAsync("/Settings?handler=CliCheck")).Text);
+        var tools = (await ConnectAsync()).Tools;
+        Assert.Contains(tools, t => t.Installed == "0.165.0" && t.Latest == "0.170.0");
+        Assert.Contains(tools, t => t.Installed == "2.1.325" && t.Latest == "2.1.327");
 
-            // claude 올리기 — 본 판이 새 버전으로 바뀐다 (확인 필요 띠로 이어짐)
-            var versions = app.Services.GetRequiredService<CliVersions>();
-            versions.Note("2.1.325");
-            using (var update = await PostAsync(client, token, "CliUpdate", CliTools.Claude))
-                Assert.Equal("/Settings?done=cli-updated#cli-tools", update.Headers.Location?.OriginalString);
-            Assert.Equal("2.1.327", versions.Read().Seen);
-            Assert.True(versions.Read().NeedsCheck);
-            var updated = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/Settings?done=cli-updated"));
-            Assert.Contains("claude CLI: 2.1.325 → 2.1.327로 올렸습니다.", updated);
-            Assert.Contains("마지막 올리기", updated);
+        // claude 올리기 — 본 판이 새 버전으로 바뀐다 (확인 필요 띠로 이어짐)
+        var versions = app.Services.GetRequiredService<CliVersions>();
+        versions.Note("2.1.325");
+        Assert.Equal("claude CLI: 2.1.325 → 2.1.327로 올렸습니다.", (await _client.DoneAsync("/Settings?handler=CliUpdate", ("tool", CliTools.Claude))).Text);
+        Assert.Equal("2.1.327", versions.Read().Seen);
+        Assert.True(versions.Read().NeedsCheck);
+        var last = (await ConnectAsync()).LastUpdate!;
+        Assert.Equal(("2.1.325", "2.1.327", true), (last.Before, last.After, last.Ok));
 
-            // 알 수 없는 도구 이름은 아무것도 돌리지 않는다
-            var ran = app.Cli.Commands.Count;
-            using (var bad = await PostAsync(client, token, "CliUpdate", "npm"))
-            {
-                Assert.Equal(System.Net.HttpStatusCode.OK, bad.StatusCode);
-                Assert.Contains("알 수 없는 도구입니다.", System.Net.WebUtility.HtmlDecode(await bad.Content.ReadAsStringAsync()));
-            }
-            Assert.Equal(ran, app.Cli.Commands.Count);
-        }
+        // 알 수 없는 도구 이름은 아무것도 돌리지 않는다
+        var ran = app.Cli.Commands.Count;
+        Assert.Equal((HttpStatusCode.BadRequest, "알 수 없는 도구입니다."), await UpdateAsync("npm"));
+        Assert.Equal(ran, app.Cli.Commands.Count);
     }
 
     /// <summary>도는 방이 있으면 올리기를 시작하지 않는다 — 방이 말을 받자마자(Busy) 센다.</summary>
@@ -393,22 +371,18 @@ public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>
     {
         var room = app.Room("도는 방", ChatApp.User("안녕", 0));
         var hub = app.Services.GetRequiredService<RoomHub>();
-        var (client, token) = await OpenAsync();
-        using (client)
+        await _client.TokenAsync(); // 도는 사이에 바로 보내게 미리 받는다
+        var ran = app.Cli.Commands.Count;
+        Assert.Null(hub.Send(room.Id, "say 1"));
+        Assert.Null(hub.TryHoldStarts(out var active)); // 보낸 직후 — 실행이 끝나기 전
+        Assert.Equal(1, active);
+        if (hub.IsBusy(room.Id))
         {
-            var ran = app.Cli.Commands.Count;
-            Assert.Null(hub.Send(room.Id, "say 1"));
-            Assert.Null(hub.TryHoldStarts(out var active)); // 보낸 직후 — 실행이 끝나기 전
-            Assert.Equal(1, active);
-            if (hub.IsBusy(room.Id))
-            {
-                using var res = await PostAsync(client, token, "CliUpdate", CliTools.Unity);
-                var html = System.Net.WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync());
-                // 요청이 닿기 전에 가짜 실행이 끝났으면 올리기가 돌았을 수 있다 — 그때는 거절 문구를 볼 수 없다
-                if (app.Cli.Commands.Count == ran) Assert.Contains("방 1개가 도는 중입니다 (백그라운드 작업 포함) — 끝난 뒤 올리세요.", html);
-            }
-            for (var i = 0; i < 200 && hub.IsBusy(room.Id); i++) await Task.Delay(50);
+            var (_, text) = await UpdateAsync(CliTools.Unity);
+            // 요청이 닿기 전에 가짜 실행이 끝났으면 올리기가 돌았을 수 있다 — 그때는 거절 문구를 볼 수 없다
+            if (app.Cli.Commands.Count == ran) Assert.Contains("방 1개가 도는 중입니다 (백그라운드 작업 포함) — 끝난 뒤 올리세요.", text);
         }
+        for (var i = 0; i < 200 && hub.IsBusy(room.Id); i++) await Task.Delay(50);
     }
 
     /// <summary>올리는 동안(새 실행 막힘) 방은 새 말을 받지 않고, 풀리면 다시 받는다. 막힌 동안 두 번째 올리기도 시작하지 않는다.</summary>
@@ -434,14 +408,9 @@ public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>
             Assert.False(hub.IsBusy(room.Id));
             Assert.Null(hub.TryHoldStarts(out _)); // 이미 막혀 있음
 
-            var (client, token) = await OpenAsync();
-            using (client)
-            {
-                var ran = app.Cli.Commands.Count;
-                using var res = await PostAsync(client, token, "CliUpdate", CliTools.Unity);
-                Assert.Contains(CliTools.BusyError, System.Net.WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync()));
-                Assert.Equal(ran, app.Cli.Commands.Count);
-            }
+            var ran = app.Cli.Commands.Count;
+            Assert.Contains(CliTools.BusyError, (await UpdateAsync(CliTools.Unity)).Text);
+            Assert.Equal(ran, app.Cli.Commands.Count);
         }
         Assert.Null(hub.Send(room.Id, "say 1")); // 풀린 뒤에는 받는다
         for (var i = 0; i < 200 && hub.IsBusy(room.Id); i++) await Task.Delay(50);

@@ -2,13 +2,13 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using HB.Chat;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace HB.Chat.Tests;
 
-/// <summary>곁칸 JSON: 지금 화면의 HTML 조각과 같은 값, 비밀 값은 보내지 않는다.</summary>
+/// <summary>곁칸 JSON: 방마다 보일 값, 비밀 값은 보내지 않는다.</summary>
 public sealed class ReactSideApiTests(ChatApp app) : IClassFixture<ChatApp>
 {
     private static readonly string[] Handlers = ["InfoJson", "SideRunsJson", "AttachmentsJson", "ConnectionsJson", "DocsJson", "SubRoomsJson"];
@@ -34,25 +34,21 @@ public sealed class ReactSideApiTests(ChatApp app) : IClassFixture<ChatApp>
         }
     }
 
+    /// <summary>고르는 목록 셋. 허용 목록에서 빠진 지금 모델도 (다시 고를 수는 없게) 보인다.</summary>
     [Fact]
-    public async Task Info_SameChoicesAsOldSide()
+    public async Task Info_Choices_IncludeGoneModel()
     {
         using var client = new HttpClient { BaseAddress = app.BaseAddress };
         var room = app.Store.Create("ws", PermissionLevel.Command, "gone-model", "정보");
         var info = await GetAsync(client, room, "InfoJson");
-        var html = await client.GetStringAsync($"/Room/{room.Id}?handler=Side");
-        var old = WebUtility.HtmlDecode(html);
-        foreach (var (name, list) in new[] { ("model", "models"), ("effort", "efforts"), ("level", "levels") })
-        {
-            var select = Regex.Match(html, $"<select name=\"{name}\">(.*?)</select>", RegexOptions.Singleline).Groups[1].Value;
-            var expected = Regex.Matches(select, "<option value=\"([^\"]*)\"[^>]*>([^<]*)</option>").Select(m => (WebUtility.HtmlDecode(m.Groups[1].Value), WebUtility.HtmlDecode(m.Groups[2].Value).Trim())).ToList(); // 풀기 전에 자른다 — 설명 글에 '>'가 있다
-            Assert.NotEmpty(expected);
-            Assert.Equal(expected, info[list]!.AsArray().Select(o => ((string)o!["value"]!, (string)o["label"]!)));
-        }
+        IEnumerable<(string, string)> Choices(string list) => info[list]!.AsArray().Select(o => ((string)o!["value"]!, (string)o["label"]!));
+        var allowed = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.ModelList;
+        Assert.Equal([.. allowed.Select(m => (m, m)), ("gone-model", "gone-model (허용 목록에 없음)")], Choices("models"));
+        Assert.Equal([("", "기본"), ("low", "low (빠름)"), ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh"), ("max", "max (가장 깊게)")], Choices("efforts"));
+        Assert.Equal([("Read", "읽기"), ("Command", "명령"), ("App", "앱")], Choices("levels"));
         Assert.Equal(("gone-model", "", "Command"), ((string)info["model"]!, (string)info["effort"]!, (string)info["level"]!));
         Assert.True((bool)info["models"]!.AsArray().Single(o => (string)o!["value"]! == "gone-model")!["disabled"]!);
-        Assert.Contains((string)info["folder"]!, old);
-        Assert.Contains((string)info["session"]!, old);
+        Assert.Equal((Path.Combine(app.Dir, "ws"), room.SessionId), ((string)info["folder"]!, (string)info["session"]!));
     }
 
     /// <summary>비교 화면: 이 방의 실행만, 지적은 한 줄씩 · 나머지는 따로, 같은 지적을 다시 판정했으면 마지막 것.</summary>
@@ -358,7 +354,8 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         Directory.CreateDirectory(Path.Combine(docs, "worklog"));
         File.WriteAllText(Path.Combine(docs, "plans", "2026-01-02_일감.md"), "# 일감 계획\n\n[끝으로](#the-end)\n\n" + string.Concat(Enumerable.Repeat("줄\n\n", 100)) + "## The end\n");
         File.WriteAllText(Path.Combine(docs, "worklog", "2026-01-02_일감.md"), "# 일감 로그\n\n[계획](../plans/2026-01-02_일감.md) <script>window.bad = 1</script> [위험](javascript:alert(1))\n\n한 줄 `code`\n\n```cs\nvar 글 = \"가나다\";\n```\n");
-        await using var page = await OpenAsync(app.Room("문서"), "docs");
+        var room = app.Room("문서");
+        await using var page = await OpenAsync(room, "docs");
         await page.WaitForAsync("document.querySelector('.docs-folder[open] [data-doc$=\"plans/2026-01-02_일감.md\"]')", "문서 목록");
         await ClickAsync(page, "[data-doc$=\"worklog/2026-01-02_일감.md\"]");
         await page.WaitForAsync("document.querySelector('.md h1')?.textContent === '일감 로그' && document.querySelector('.dock-host.wide')", "로그 본문");
@@ -373,11 +370,80 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("!document.querySelector('.dock-host.wide')", "다른 탭");
         await ReactScreenTests.TabAsync(page, "docs");
         await page.WaitForAsync("document.querySelector('.md').closest('.scroll').scrollTop > 100", "읽던 자리");
+        // 턴이 끝나도 읽던 본문은 그대로
+        await page.EvalAsync("document.querySelector('.docs-body').mark = 1");
+        Hub.Send(room.Id, "say 1");
+        await page.WaitForAsync("[...document.querySelectorAll('.history .msg.conductor .body')].some(b => b.textContent.trim() === 'say-1')", "턴 끝", ChatPage.TurnWait);
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('.docs-body')?.mark === 1 && document.querySelector('.md').closest('.scroll').scrollTop > 100"));
         await ClickAsync(page, "#panel-docs .btn", "← 목록");
         await page.WaitForAsync("!document.querySelector('.md') && document.querySelector('.docs-folder').offsetParent", "목록");
         await ClickAsync(page, ".docs-folder summary");
         await page.WaitForAsync("!document.querySelector('.docs-folder').open", "접음");
         Assert.False(await page.EvalAsync<bool>("!!window.bad"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>문서 본문의 도표 · 차트는 말풍선처럼 그리고, 위젯 · 슬라이드는 코드 그대로. 문법 오류는 이유 한 줄 + 코드.</summary>
+    [ReactFact]
+    public async Task Docs_DrawsMermaidAndChart_WidgetStaysCode()
+    {
+        var plans = Path.Combine(app.Dir, "ws", "DocsDraw", "docs", "plans");
+        Directory.CreateDirectory(plans);
+        File.WriteAllText(Path.Combine(plans, "2026-01-04_도표.md"),
+            "# 도표 본문\n\n```mermaid\nflowchart LR\n  A[문서 시작] --> B[끝]\n```\n\n```mermaid\nflowchart LR\n  A -->\n```\n\n" +
+            "```chart\n{\"type\":\"bar\",\"data\":{\"labels\":[\"가\",\"나\"],\"datasets\":[{\"label\":\"값\",\"data\":[1,2]}]}}\n```\n\n" +
+            "```widget\n<p>위젯</p>\n```\n\n```slides\n{\"slides\":[{\"title\":\"장\"}]}\n```\n");
+        await using var page = await OpenAsync(app.Room("문서 도표"), "docs");
+        await page.WaitForAsync("document.querySelector('[data-doc$=\"2026-01-04_도표.md\"]')", "문서 목록");
+        await ClickAsync(page, "[data-doc$=\"2026-01-04_도표.md\"]");
+        await page.WaitForAsync("document.querySelector('.docs-body iframe.mermaid-frame') && document.querySelector('.docs-body .widget.mermaid .widget-note') && document.querySelector('.docs-body iframe.chart-frame')",
+            "문서 도표 · 오류 한 줄 · 차트", TimeSpan.FromSeconds(20));
+
+        Assert.Equal("", await page.EvalAsync<string>("document.querySelector('.docs-body iframe.mermaid-frame').getAttribute('sandbox')"));
+        var srcdoc = await page.EvalAsync<string>("document.querySelector('.docs-body iframe.mermaid-frame').srcdoc");
+        Assert.Contains("문서 시작", srcdoc);
+        Assert.DoesNotContain("<script", srcdoc);
+        Assert.Contains("Parse error", await page.EvalAsync<string>("document.querySelector('.docs-body .widget.mermaid .widget-note').dataset.note"));
+        Task<string> Bar(string kind) => page.EvalAsync<string>($"getComputedStyle(document.querySelector('.docs-body .widget.{kind} .widget-bar'), '::before').content");
+        Assert.Equal(("\"문서 글로 앱이 그린 도표\"", "\"문서 데이터로 앱이 그린 차트\""), (await Bar("mermaid"), await Bar("chart")));
+        // 위젯 · 슬라이드는 말풍선 전용 — 문서에서는 코드 블록 그대로
+        Assert.Equal(2, await page.EvalAsync<int>("document.querySelectorAll('.docs-body pre > code.language-widget, .docs-body pre > code.language-slides').length"));
+        Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('.docs-body .widget.slides, .docs-body iframe:not(.mermaid-frame):not(.chart-frame)').length"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>문서 목록을 열어 둔 채 턴이 끝나면 '이 방에서 다룬 문서'를 다시 받는다.</summary>
+    [ReactFact]
+    public async Task Docs_TurnEnd_RefreshesRoomList()
+    {
+        var plan = Path.Combine(Directory.CreateDirectory(Path.Combine(app.Dir, "ws", "Turn", "docs", "plans")).FullName, "2026-01-05_턴-끝.md");
+        File.WriteAllText(plan, "# 턴 끝");
+        var room = app.Room("문서 턴", ChatApp.User("q", 0), ChatApp.Conductor("first", 1));
+        await using var page = await OpenAsync(room, "docs");
+        await page.WaitForAsync("document.querySelector('#panel-docs').textContent.includes('이 방에서 다룬 계획서 · 로그가 없어요.') && document.querySelector('.docs-folder').open", "빈 방 목록");
+
+        // 이 턴에 지휘자가 그 계획서를 읽은 것으로 — 턴이 끝나며 붙는 줄 앞에 둔다
+        File.AppendAllText(app.TranscriptPath(room.SessionId), ChatApp.Tool("Read", new JsonObject { ["file_path"] = plan }, 2) + "\n");
+        Hub.Send(room.Id, "say 1");
+        await page.WaitForAsync("[...document.querySelectorAll('#panel-docs [data-doc]')].some(a => a.dataset.doc.endsWith('2026-01-05_턴-끝.md') && !a.closest('details'))", "턴 끝에 방 목록 갱신", ChatPage.TurnWait);
+        Assert.False(await page.EvalAsync<bool>("document.querySelector('.docs-folder').open")); // 방 목록이 생겨 접힘
+        page.AssertNoErrors();
+    }
+
+    /// <summary>앱이 전한 다른 방의 글은 '나'로 보이지 않는다 — 기록에서도, 그 글로 시작한 진행 중인 턴에서도.</summary>
+    [ReactFact]
+    public async Task RelayedText_IsNeverMyBubble()
+    {
+        var room = app.Room("전한 글", ChatApp.User("내가 쓴 말", 0), ChatApp.Conductor("답", 1),
+            ChatApp.User(RoomRelay.ReportHead + " 1건 — 자료입니다.\n\n> 다 했습니다", 2), ChatApp.Conductor("받음", 3));
+        await using var page = await OpenAsync(room, "info");
+        await page.WaitForAsync("document.querySelector('.history .relay')", "기록");
+        Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('.msg.user').length"));
+        Assert.Equal("하위 방 보고", await page.EvalAsync<string>("document.querySelector('.history .relay').ariaLabel"));
+        Assert.Null(Hub.Send(room.Id, RoomRelay.SendHead + " 자료입니다.\n\nhang"));
+        await page.WaitForAsync("[...document.querySelectorAll('.relay')].some(e => e.ariaLabel === '총괄 방 전달')", "진행 중인 턴", ChatPage.TurnWait);
+        Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('.msg.user').length"));
+        Hub.Stop(room.Id);
         page.AssertNoErrors();
     }
 

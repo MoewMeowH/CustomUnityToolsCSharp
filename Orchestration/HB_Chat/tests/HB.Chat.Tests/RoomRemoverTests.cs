@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.RegularExpressions;
 using HB.Chat;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -32,21 +31,17 @@ public sealed class RoomRemoverTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.True(File.Exists(app.TranscriptPath(was.Room.SessionId))); // Claude 세션 기록은 남긴다
     }
 
-    private async Task<HttpStatusCode> Post(string url, params KeyValuePair<string, string>[] form)
+    private async Task<HttpStatusCode> Post(string url, params (string Key, string Value)[] form)
     {
-        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
-        var token = Regex.Match(await client.GetStringAsync("/?trash=1"), "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
-        using var post = new HttpRequestMessage(HttpMethod.Post, url) { Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token), .. form]) };
-        post.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        using var res = await client.SendAsync(post);
-        return res.StatusCode;
+        using var client = new AppClient(app);
+        return (await client.PostAsync(url, form)).Code;
     }
 
     [Fact]
     public async Task TrashPage_DeletesRoomInUse()
     {
         var room = RoomInUse(TimeSpan.Zero);
-        Assert.Equal(HttpStatusCode.Redirect, await Post("/?handler=DeleteTrash", new KeyValuePair<string, string>("id", room.Room.Id)));
+        Assert.Equal(HttpStatusCode.OK, await Post("/?handler=DeleteTrash", ("id", room.Room.Id)));
         AssertGone(room);
     }
 

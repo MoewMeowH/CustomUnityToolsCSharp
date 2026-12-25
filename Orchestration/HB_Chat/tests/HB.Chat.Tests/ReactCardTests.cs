@@ -42,6 +42,23 @@ public sealed class ReactCardTests(ChatApp app, ChatBrowser browser) : IClassFix
         return JsonNode.Parse(text[(at + "ALLOWED ".Length)..])!.AsObject();
     }
 
+    /// <summary>폴더 밖 파일 보여주기 카드의 안내는 앱이 쓴 글이다 — 지휘자 설명으로 보이지 않게.</summary>
+    [ReactFact]
+    public async Task FileShow_NoteIsAppsOwn()
+    {
+        var (outside, asks) = (Path.Combine(app.Dir, "out.txt"), Path.Combine(app.Dir, "asks-show.txt"));
+        File.WriteAllText(outside, "x");
+        File.WriteAllText(asks, FileTools.ShowTool + "\t" + new JsonObject { ["paths"] = new JsonArray(outside) }.ToJsonString() + "\n");
+        var room = CommandRoom("파일 카드");
+        await using var page = await OpenAsync(room);
+        Hub.Send(room.Id, "asks " + asks);
+        await page.WaitForAsync("document.querySelector('.approve-card .desc')", "파일 카드", ChatPage.TurnWait);
+        Assert.StartsWith("작업 폴더 밖 파일을", await page.EvalAsync<string>("document.querySelector('.approve-card .desc').textContent"));
+        await Click(page, ".acts .btn", "허용");
+        await page.WaitForAsync(ReactScreenTests.Done("허용"), "끝난 줄");
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task Question_NeedsEveryAnswer_ThenSendsWhatIsShown()
     {

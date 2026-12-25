@@ -1,48 +1,48 @@
-using System.Net;
 using HB.Chat;
+using HB.Chat.Pages;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HB.Chat.Tests;
 
-/// <summary>곁칸(?handler=Side): 방 메모 읽기 전용 표시와 연결 탭의 앱 MCP 줄 — 읽기 방에도 붙는 것으로 보인다.</summary>
+/// <summary>곁칸: 방 메모와 연결 탭의 앱 MCP 줄 — 읽기 방에도 붙는 것으로 보인다.</summary>
 public sealed class RoomMemorySideTests(ChatApp app) : IClassFixture<ChatApp>
 {
     [Fact]
     public async Task Side_ShowsMemo_AndAppMcpRowMatchesTheLevel()
     {
-        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
+        using var client = new AppClient(app);
+        async Task<string?> Memo(Room r) => (await client.GetAsync<RoomInfoJson>($"/Room/{r.Id}?handler=InfoJson")).Memo;
+        async Task<(ConnectionJson Row, List<string> Tools)> AppRow(Room r)
+        {
+            var row = (await client.GetAsync<ConnectionsJson>($"/Room/{r.Id}?handler=ConnectionsJson")).Connections.Single(c => c.Name == TerminalMcp.Server);
+            return (row, [.. row.Tools.Select(t => t.Name)]);
+        }
+
         var read = app.Room("읽기 방", ChatApp.User("hi", 0));
+        var (row, tools) = await AppRow(read);
+        Assert.Contains("새 방 열기 · 방 기억 도구", row.Command);
+        Assert.Equal((true, null), (row.Applies, row.Note));
+        Assert.Contains("room_search", tools);
+        Assert.Contains("room_open", tools);
+        Assert.DoesNotContain("terminal_start", tools); // 읽기 방에 안 붙는 도구는 목록에 없다
+        Assert.DoesNotContain("agy_run", tools);
 
-        var before = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{read.Id}?handler=Side"));
-        Assert.DoesNotContain("side-memo", before); // 메모가 없으면 절도 없다
-        Assert.Contains("새 방 열기 · 방 기억 도구", before);
-        Assert.DoesNotContain("명령 방에서만 붙습니다", before);
-        Assert.Contains("room_search", before);
-        Assert.DoesNotContain("terminal_start", before); // 읽기 방에 안 붙는 도구는 목록에 없다
-        Assert.Contains("room_open", before);
-        Assert.DoesNotContain("agy_run", before);
-
+        Assert.Null(await Memo(read));
         Assert.Null(app.Services.GetRequiredService<RoomMemos>().Write(read.Id, "결정: <b>굵게</b> 아님"));
-        var after = await client.GetStringAsync($"/Room/{read.Id}?handler=Side");
-        Assert.Contains("side-memo", after);
-        Assert.Contains("&lt;b&gt;", after); // 글 그대로 (인코딩 — 태그로 그려지지 않는다)
-        Assert.DoesNotContain("<b>굵게", after);
-        Assert.Contains("결정: <b>굵게</b> 아님", WebUtility.HtmlDecode(after));
+        Assert.Equal("결정: <b>굵게</b> 아님", await Memo(read)); // 글 그대로
 
         // Codex 읽기 방에는 room_open이 붙지 않는다 — 설명에도 없다
-        var codex = app.Store.Create("ws", PermissionLevel.Read, "gpt-test", "코덱스 읽기 방", shape: r => r with { Engine = RoomEngines.Codex });
-        var codexSide = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{codex.Id}?handler=Side"));
-        Assert.Contains("이 앱 (방 기억 도구", codexSide);
-        Assert.DoesNotContain("새 방 열기", codexSide);
+        (row, tools) = await AppRow(app.Store.Create("ws", PermissionLevel.Read, "gpt-test", "코덱스 읽기 방", shape: r => r with { Engine = RoomEngines.Codex }));
+        Assert.StartsWith("이 앱 (방 기억 도구", row.Command);
+        Assert.DoesNotContain("room_open", tools);
 
-        var command = app.Store.Create("ws", PermissionLevel.Command, "opus", "명령 방");
-        var side = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{command.Id}?handler=Side"));
-        Assert.Contains("터미널 · 지휘자 브라우저 · 방 기억 도구", side);
-        Assert.Contains("terminal_start", side);
-        Assert.Contains("room_memo_write", side);
-        Assert.Contains("room_open", side);
-        Assert.DoesNotContain("agy_run", side); // agy를 켜지 않았다
+        (row, tools) = await AppRow(app.Store.Create("ws", PermissionLevel.Command, "opus", "명령 방"));
+        Assert.Contains("터미널 · 지휘자 브라우저 · 방 기억 도구", row.Command);
+        Assert.Contains("terminal_start", tools);
+        Assert.Contains("room_memo_write", tools);
+        Assert.Contains("room_open", tools);
+        Assert.DoesNotContain("agy_run", tools); // agy를 켜지 않았다
     }
 }
 

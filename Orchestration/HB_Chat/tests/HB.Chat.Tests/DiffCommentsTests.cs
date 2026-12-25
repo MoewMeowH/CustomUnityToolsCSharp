@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using HB.Chat;
+using HB.Chat.Pages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -145,102 +145,46 @@ public sealed class DiffCommentPageTests(ChatApp app) : IClassFixture<ChatApp>
         File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nb\n");
         var room = app.Room("줄 코멘트");
 
-        using var client = new HttpClient(new HttpClientHandler()) { BaseAddress = app.BaseAddress };
-        var token = Regex.Match(await client.GetStringAsync($"/Room/{room.Id}"), "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
-        var diff = WebUtility.HtmlDecode(await client.GetStringAsync($"/Room/{room.Id}?handler=ChangeDiff&path=f.txt"));
-        Assert.Matches("<span class=\"del\" data-row=\"\\d+\">.*?--x</span>", diff); // '---x'는 머리줄이 아니라 지운 줄
-        var row = Regex.Match(diff, "<span class=\"add\" data-row=\"(\\d+)\"><span class=\"dc\"[^>]*></span><span class=\"ln\"></span><span class=\"ln\">2</span>\\+b</span>").Groups[1].Value;
-        Assert.NotEmpty(row);
-        var diffToken = Regex.Match(diff, "data-token=\"([0-9a-f]{64})\"").Groups[1].Value;
+        using var client = new AppClient(app);
+        Task<ChangeDiffJson> Diff() => client.GetAsync<ChangeDiffJson>($"/Room/{room.Id}?handler=ChangeDiffJson&path=f.txt");
+        async Task<IReadOnlyList<DiffComment>> Orphans() => (await client.GetAsync<ChangesJson>($"/Room/{room.Id}?handler=ChangesJson")).Orphans;
+        Task<(HttpStatusCode Code, string Text)> Post(string handler, params (string, string)[] form) => client.PostAsync($"/Room/{room.Id}?handler={handler}", form);
 
-        async Task<HttpResponseMessage> Post(string handler, params (string, string)[] form)
-        {
-            using var req = new HttpRequestMessage(HttpMethod.Post, $"/Room/{room.Id}?handler={handler}")
-            {
-                Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token), .. form.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2))]),
-            };
-            req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-            return await client.SendAsync(req);
-        }
+        var diff = await Diff();
+        Assert.Equal("---x", Assert.Single(diff.Lines, l => l.Kind == DiffKind.Del).Text); // 머리줄이 아니라 지운 줄
+        var added = Assert.Single(diff.Lines, l => l.Kind == DiffKind.Add);
+        Assert.Equal(("+b", null, 2), (added.Text, added.Old, added.New));
+        var (row, diffToken) = (added.Row.ToString(), diff.Token!);
 
         var stale = await Post("DiffComment", ("path", "f.txt"), ("token", new string('0', 64)), ("row", row), ("text", "옛 diff"));
-        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        Assert.Contains("바뀌었습니다", await stale.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.Conflict, (await Post("DiffComment", ("path", "../x"), ("token", diffToken), ("row", row), ("text", "a"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, stale.Code);
+        Assert.Contains("바뀌었습니다", stale.Text);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post("DiffComment", ("path", "../x"), ("token", diffToken), ("row", row), ("text", "a"))).Code);
 
         var ok = await Post("DiffComment", ("path", "f.txt"), ("token", diffToken), ("row", row), ("text", "b가 왜?"));
-        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
-        var id = JsonNode.Parse(await ok.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+        Assert.Equal(HttpStatusCode.OK, ok.Code);
+        var id = JsonNode.Parse(ok.Text)!["id"]!.GetValue<string>();
 
-        // 다시 받으면 data-comments에 실려 온다
-        var raw = await client.GetStringAsync($"/Room/{room.Id}?handler=ChangeDiff&path=f.txt"); // 속성 안 따옴표는 인코딩된 채로 잘라 낸 뒤 푼다
-        Assert.Contains("b가 왜?", raw); // 한글은 &#x…;로 늘리지 않는다
-        var comments = JsonNode.Parse(WebUtility.HtmlDecode(Regex.Match(raw, "data-comments=\"([^\"]*)\"").Groups[1].Value))!.AsArray();
-        Assert.Equal(("b가 왜?", "+b", 2), (comments[0]!["text"]!.GetValue<string>(), comments[0]!["line"]!.GetValue<string>(), comments[0]!["newLine"]!.GetValue<int>()));
+        // 다시 받으면 코멘트가 실려 온다
+        var comment = Assert.Single((await Diff()).Comments);
+        Assert.Equal(("b가 왜?", "+b", 2), (comment.Text, comment.Line, comment.NewLine));
 
-        // 되돌려 변경 목록에서 빠지면 목록 아래 "목록에 없는 파일" 묶음에 실려 온다 (지울 길)
+        // 되돌려 변경 목록에서 빠지면 "목록에 없는 파일" 묶음에 실려 온다 (지울 길)
         File.WriteAllText(Path.Combine(ws, "f.txt"), "a\n--x\n");
-        var list = await client.GetStringAsync($"/Room/{room.Id}?handler=Changes");
-        Assert.Contains("id=\"changes-orphans\"", list);
-        Assert.Contains("b가 왜?", WebUtility.HtmlDecode(Regex.Match(list, "id=\"changes-orphans\" data-comments=\"([^\"]*)\"").Groups[1].Value));
+        Assert.Equal("b가 왜?", Assert.Single(await Orphans()).Text);
         File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nb\n");
-        Assert.DoesNotContain("changes-orphans", await client.GetStringAsync($"/Room/{room.Id}?handler=Changes"));
+        Assert.Empty(await Orphans());
 
-        Assert.Equal(HttpStatusCode.OK, (await Post("DiffCommentDelete", ("commentId", id))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("DiffCommentDelete", ("commentId", id))).Code);
         Assert.Empty(app.Services.GetRequiredService<DiffComments>().All(room.Id));
 
         // 방을 완전히 지우면 코멘트 파일도
-        Assert.Equal(HttpStatusCode.OK, (await Post("DiffComment", ("path", "f.txt"), ("token", diffToken), ("row", row), ("text", "남김"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("DiffComment", ("path", "f.txt"), ("token", diffToken), ("row", row), ("text", "남김"))).Code);
         var data = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder;
         var file = Path.Combine(data, "diff-comments", room.Id + ".json");
         Assert.True(File.Exists(file), file);
         app.Store.Update(room.Id, r => r with { DeletedAt = DateTimeOffset.Now });
         Assert.Equal([room.Id], Trash.DeleteNow(app.Store, data, [room.Id]));
         Assert.False(File.Exists(file));
-    }
-}
-
-/// <summary>화면: 줄 코멘트 달기 → 입력창에 넣기 형식 → 파일이 바뀐 뒤 다시 받으면 "이전 변경 내용"으로 (넣기 단추 없음). 브라우저가 없으면 건너뜀.</summary>
-public sealed class DiffCommentScriptTests(ChatApp app, ChatBrowser browser) : IClassFixture<ChatApp>, IClassFixture<ChatBrowser>
-{
-    [Fact]
-    public async Task Comment_InsertFormat_AndStaleAfterRefresh()
-    {
-        if (!browser.Available) return;
-        var ws = Path.Combine(app.Dir, "ws");
-        TestGit.Init(ws);
-        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nb\n");
-        TestGit.Run(ws, "add", "f.txt");
-        TestGit.Run(ws, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first");
-        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nB\n");
-        var room = app.Room("줄 코멘트 화면");
-        await using var page = await browser.OpenAsync(app.RoomUrl(room));
-
-        await page.EvalAsync("document.querySelector('#text').value = '먼저 쓴 글  '");
-        await page.EvalAsync("document.querySelector('#side-toggle').click(); document.querySelector('#side-tab-changes').click()");
-        await page.WaitForAsync("!!document.querySelector('[data-change=\"f.txt\"]')", "변경 목록");
-        await page.EvalAsync("document.querySelector('[data-change=\"f.txt\"]').click()");
-        await page.WaitForAsync("!!document.querySelector('#changes-body pre.diff span.add[data-row]')", "diff");
-        await page.EvalAsync("document.querySelector('#changes-body pre.diff span.add[data-row] .dc').click()");
-        await page.EvalAsync("document.querySelector('.diff-form textarea').value = '대문자 까닭?'; document.querySelector('.diff-form .btn.primary').click()");
-        await page.WaitForAsync("!!document.querySelector('pre.diff .diff-card')", "저장된 코멘트 카드");
-        await page.EvalAsync("[...document.querySelectorAll('.diff-card button')].find(b => b.textContent === '입력창에 넣기').click()");
-        Assert.Equal("먼저 쓴 글\n\nf.txt:2\n> +B\n대문자 까닭?", await page.EvalAsync<string>("document.querySelector('#text').value"));
-
-        // 파일이 바뀐 뒤 다시 받기 → 이전 변경 내용 (넣기 단추 없음)
-        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nBB\n");
-        await page.EvalAsync("document.querySelector('#changes-refresh').click()");
-        await page.WaitForAsync("!!document.querySelector('.diff-stale .diff-card')", "이전 변경 묶음");
-        Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('pre.diff .diff-card').length"));
-        Assert.False(await page.EvalAsync<bool>("[...document.querySelectorAll('.diff-stale button')].some(b => b.textContent === '입력창에 넣기')"));
-
-        // 쓰던 폼 글은 다시 받기 뒤 같은 줄에 되살린다 (문맥 줄 ' a'는 그대로 있음)
-        await page.EvalAsync("[...document.querySelectorAll('#changes-body pre.diff [data-row]')].find(r => r.lastChild.textContent === ' a').querySelector('.dc').click()");
-        await page.EvalAsync("document.querySelector('.diff-form textarea').value = '쓰던 글'");
-        File.WriteAllText(Path.Combine(ws, "f.txt"), "a\nBBB\n");
-        await page.EvalAsync("document.querySelector('#changes-refresh').click()");
-        await page.WaitForAsync("document.querySelector('.diff-form textarea')?.value === '쓰던 글'", "되살린 폼");
-        Assert.Equal(" a", await page.EvalAsync<string>("document.querySelector('.diff-form').dataset.line"));
-        page.AssertNoErrors();
     }
 }

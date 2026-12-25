@@ -116,26 +116,26 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Folders", true, ("use", "딴것"))).StatusCode);
     }
 
-    /// <summary>옛 화면이 보이는 값이 JSON에도 같다 — 두 화면이 같은 계산을 쓴다.</summary>
+    /// <summary>탭마다 화면에 그릴 값이 빠짐없이 실린다.</summary>
     [Fact]
-    public async Task SettingsJson_ValuesAreOnOldPage()
+    public async Task SettingsJson_EveryTabHasItsValues()
     {
-        app.Room("옛 화면과 같은 방");
-        var html = WebUtility.HtmlDecode(await _client.GetStringAsync("/Settings"));
+        var room = app.Room("설정에 보일 방");
         var general = await GetAsync("/Settings?handler=GeneralJson");
         var work = await GetAsync("/Settings?handler=WorkJson");
         var connect = await GetAsync("/Settings?handler=ConnectJson");
         var decor = await GetAsync("/Settings?handler=DecorJson");
         var data = await GetAsync("/Settings?handler=DataJson");
-        IEnumerable<string> shown = [
-            .. general["profiles"]!.AsArray().Select(p => (string)p!["label"]!), .. general["themes"]!.AsArray().Select(t => (string)t!["label"]!),
-            .. work["workspaces"]!.AsArray().SelectMany(w => new[] { (string)w!["name"]!, (string)w["path"]! }), .. work["rooms"]!.AsArray().Select(r => (string)r!["shown"]!),
-            .. connect["tools"]!.AsArray().Select(t => (string)t!["label"]!), (string)connect["agy"]!["currentFolder"]!,
-            .. decor["faces"]!.AsArray().Select(f => (string)f!["label"]!), .. decor["tags"]!.AsArray().Select(t => (string)t!)];
-        Assert.All(shown, s => Assert.Contains(s, html));
-        Assert.Matches(@"파일 \d+개", html); // 수는 앱이 도는 동안 늘 수 있어 모양만
+        static IEnumerable<string> Values(JsonNode list, string key) => list.AsArray().Select(x => (string)x![key]!);
+        Assert.Equal(ProfileStore.Themes, Values(general["themes"]!, "value"));
+        Assert.Contains(ProfileStore.Conductor, Values(general["profiles"]!, "key"));
+        Assert.All(Values(general["themes"]!, "label").Concat(Values(general["profiles"]!, "label")), label => Assert.NotEmpty(label));
+        Assert.Contains(work["workspaces"]!.AsArray(), w => (string)w!["name"]! == "ws" && (string)w["path"]! == Path.Combine(app.Dir, "ws") && (bool)w["exists"]!);
+        Assert.Contains(work["rooms"]!.AsArray(), r => (string)r!["id"]! == room.Id && (string)r["shown"]! == "설정에 보일 방");
+        Assert.Equal(CliTools.Tools.Select(t => t.Label), Values(connect["tools"]!, "label"));
+        Assert.Equal(app.Services.GetRequiredService<AgyRelay>().CurrentFolder, (string)connect["agy"]!["currentFolder"]!);
+        Assert.Equal(Enum.GetNames<Face>(), Values(decor["faces"]!, "name"));
         Assert.True((int)data["files"]! > 0);
-        Assert.Contains(work["rooms"]!.AsArray(), r => (string)r!["shown"]! == "옛 화면과 같은 방");
     }
 }
 
@@ -154,8 +154,8 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     private static Task PickAsync(ChatPage page, string selector, string value) =>
         page.EvalAsync($"(() => {{ const e = document.querySelector({Js(selector)}); e.value = {Js(value)}; e.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()");
 
-    private static Task CtrlBAsync(ChatPage page, string target = "document.body") =>
-        page.EvalAsync($"{target}.dispatchEvent(new KeyboardEvent('keydown', {{ code: 'KeyB', key: 'ㅠ', ctrlKey: true, bubbles: true, cancelable: true }}))");
+    private static Task CtrlBAsync(ChatPage page, string target = "document.body", bool repeat = false) =>
+        page.EvalAsync($"{target}.dispatchEvent(new KeyboardEvent('keydown', {{ code: 'KeyB', key: 'ㅠ', ctrlKey: true, repeat: {(repeat ? "true" : "false")}, bubbles: true, cancelable: true }}))");
 
     /// <summary>한도 칸을 펴면 방마다 쓴 몫을 센다. 아홉째 방부터와 방이 아닌 세션은 묶고, 방 이름을 누르면 그 방이 열린다.</summary>
     [ReactFact]
@@ -417,6 +417,13 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await using var page = await OpenAsync("/Room/" + room.Id);
         await page.WaitForAsync(shown, "목록");
         await page.EvalAsync("document.querySelector('.hide-btn').focus()");
+        // 터미널 안의 Ctrl+B는 터미널 입력, 누르고 있어 자동 반복된 것은 번갈아 깜빡이지 않게 — 둘 다 그대로 둔다
+        await page.EvalAsync("(() => { const h = document.createElement('div'); h.className = 'term-host'; h.id = 'term'; document.body.append(h); })()");
+        await CtrlBAsync(page, "document.querySelector('#term')");
+        await CtrlBAsync(page, repeat: true);
+        await page.EvalAsync("requestAnimationFrame(() => requestAnimationFrame(() => { window.drawn = true; }))");
+        await page.WaitForAsync("window.drawn", "그린 뒤");
+        Assert.True(await page.EvalAsync<bool>(shown));
         await CtrlBAsync(page, "document.activeElement");
         await page.WaitForAsync($"!({shown}) && document.activeElement.matches('.list-btn')", "접고 여는 단추로 초점");
         await using (var again = await OpenAsync("/")) Assert.False(await again.EvalAsync<bool>(shown)); // 다음에 열어도 접힌 채
@@ -582,6 +589,16 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await page.EvalAsync("(() => { history.pushState(null, '', '/Settings#agy'); dispatchEvent(new PopStateEvent('popstate')); })()");
         await page.WaitForAsync("(() => { const top = document.querySelector('#agy')?.getBoundingClientRect().top; return top > 0 && top < 300; })()", "가리킨 섹션으로");
         page.AssertNoErrors();
+
+        // 주소에 탭이 없으면 마지막에 본 탭. 깨진 주소여도 오류가 없다
+        await ClickAsync(page, "#tab-btn-decor");
+        await page.WaitForAsync("document.querySelector('#tab-btn-decor').ariaSelected === 'true'", "꾸미기 탭");
+        await using var again = await OpenAsync("/Settings");
+        await again.WaitForAsync("document.querySelector('#tab-btn-decor')?.ariaSelected === 'true'", "마지막에 본 탭");
+        again.AssertNoErrors();
+        await using var broken = await OpenAsync("/Settings#%E0%A4%A");
+        await broken.WaitForAsync("document.querySelector('[role=tab][aria-selected=true]')", "깨진 주소");
+        broken.AssertNoErrors();
     }
 
     /// <summary>찾아보기는 경로 칸과 빈 이름 칸만 채운다 — 더하기는 확인 칸과 서버 검사를 그대로 거친다. 고를 수 없는 폴더는 단추가 꺼지고 까닭이 보인다.</summary>

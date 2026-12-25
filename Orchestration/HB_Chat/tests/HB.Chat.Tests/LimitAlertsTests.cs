@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using HB.Chat;
+using HB.Chat.Pages;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HB.Chat.Tests;
@@ -287,15 +288,15 @@ public sealed class LimitsPageTests(ChatApp app) : IClassFixture<ChatApp>
                 },
             }.ToJsonString());
 
-        using var client = new HttpClient { BaseAddress = app.BaseAddress };
-        var html = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/?handler=Limits"));
-        Assert.Contains("<b>AGY</b>", html);
-        Assert.Contains("Gemini 7일 97%", html); // 요약 줄은 쓴 창만
-        Assert.DoesNotContain("Claude·GPT 7일 0%", html);
-        Assert.Contains("한도 95% 넘음 · AGY Gemini 7일", html);
-        Assert.Contains("data-dismiss-alert", html);
+        using var client = new AppClient(app);
+        var limits = await client.GetAsync<LimitsJson>("/?handler=LimitsJson");
+        var agy = Assert.Single(limits.Sources, s => s.Name == "AGY");
+        var used = Assert.Single(agy.Summary); // 요약 줄은 쓴 창만
+        Assert.Equal(("Gemini 7일", "97%"), (used.Label, used.Text));
+        Assert.Equal(2, agy.Windows.Count);
+        Assert.Contains(limits.Alerts, a => a.Title == "한도 95% 넘음 · AGY Gemini 7일");
 
-        var alerts = JsonNode.Parse(await client.GetStringAsync("/api/limits/alerts"))!.AsArray();
+        var alerts = await client.GetAsync<JsonArray>("/api/limits/alerts");
         Assert.Contains(alerts, a => a!["title"]!.GetValue<string>() == "한도 95% 넘음 · AGY Gemini 7일");
     }
 
@@ -305,8 +306,7 @@ public sealed class LimitsPageTests(ChatApp app) : IClassFixture<ChatApp>
         // 옛 모양 rate_limit_event: 사용률 없이 상태만 (StreamParser가 창 하나로)
         var ev = (RateLimitEvent)StreamParser.Parse("""{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","rateLimitType":"five_hour","resetsAt":4102444800}}""")!;
         app.Services.GetRequiredService<UsageLimits>().SaveClaude(ev);
-        using var client = new HttpClient { BaseAddress = app.BaseAddress };
-        var html = await client.GetStringAsync("/?handler=Limits");
-        Assert.DoesNotContain("allowed_warning", html);
+        using var client = new AppClient(app);
+        Assert.DoesNotContain("allowed_warning", await client.Http.GetStringAsync("/?handler=LimitsJson"));
     }
 }

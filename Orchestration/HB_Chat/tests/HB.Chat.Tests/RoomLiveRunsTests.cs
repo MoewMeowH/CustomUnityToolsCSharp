@@ -78,17 +78,13 @@ public sealed class RoomLiveRunsTests(ChatApp app) : IClassFixture<ChatApp>
         }, Path.Combine(app.Dir, "calls.jsonl"));
         var other = app.Room("other room", ChatApp.User("다른 방", 0));
 
-        using var client = new HttpClient { BaseAddress = app.BaseAddress };
-        var fresh = await client.GetStringAsync($"/Room/{room.Id}?handler=Runs&after=1");
-        Assert.Contains("class=\"live-runs\"", fresh);
-        Assert.Contains("외부 리뷰 응답 LIVE", fresh);
-        Assert.Contains("data-run-key=", fresh);
-        Assert.DoesNotContain("id=\"chat\"", fresh);                            // 말풍선만 — 대화 쪽은 아님
-
-        // 그 실행 뒤 지휘자 말(4번 줄)까지 이미 그렸으면 새로 붙일 것이 없다
-        Assert.DoesNotContain("외부 리뷰 응답 LIVE", await client.GetStringAsync($"/Room/{room.Id}?handler=Runs&after=4"));
-        // 다른 방에서는 이 방 실행이 나오지 않는다
-        Assert.DoesNotContain("외부 리뷰 응답 LIVE", await client.GetStringAsync($"/Room/{other.Id}?handler=Runs&after=0"));
-        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync("/Room/000000000000?handler=Runs&after=0")).StatusCode);
+        using var client = new AppClient(app);
+        async Task<IReadOnlyList<MessageJson>> Runs(Room r, int after) => (await client.GetAsync<RunsJson>($"/Room/{r.Id}?handler=RunsJson&after={after}")).Items;
+        var fresh = await Runs(room, 1);
+        Assert.Equal(["run-start", "run"], fresh.Select(i => i.Kind)); // 말풍선만 — 대화 말은 아님
+        Assert.Contains("외부 리뷰 응답 LIVE", fresh[1].Html);
+        Assert.Empty(await Runs(room, 4)); // 그 실행 뒤 지휘자 말(4번 줄)까지 이미 그렸으면 새로 붙일 것이 없다
+        Assert.Empty(await Runs(other, 0)); // 다른 방에서는 이 방 실행이 나오지 않는다
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.Http.GetAsync("/Room/000000000000?handler=RunsJson&after=0")).StatusCode);
     }
 }

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using HB.Chat;
 using HB.Orchestration.Shared;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,7 +56,7 @@ internal static class ChatLines
 }
 
 /// <summary>대화 칸이 쓰는 JSON 주소.</summary>
-public sealed partial class ReactChatApiTests(ChatApp app) : IClassFixture<ChatApp>
+public sealed class ReactChatApiTests(ChatApp app) : IClassFixture<ChatApp>
 {
     private async Task<JsonNode> GetAsync(string path)
     {
@@ -70,9 +69,6 @@ public sealed partial class ReactChatApiTests(ChatApp app) : IClassFixture<ChatA
 
     private Task<JsonNode> MessagesAsync(Room room, string query = "") => GetAsync($"/Room/{room.Id}?handler=MessagesJson{query}");
     private static string[] Kinds(JsonNode list) => [.. list.AsArray().Select(m => (string)m!["kind"]!)];
-
-    [GeneratedRegex("<div class=\"(msg|system|tools)([^\"]*)\"")]
-    private static partial Regex OldLines();
 
     /// <summary>방 안 찾기: 최근 것부터 상한까지. 질문 카드 답은 바로 뒤 말의 줄과 말풍선 이름을, 뒤에 말이 없으면 이름만 준다.</summary>
     [Fact]
@@ -100,9 +96,9 @@ public sealed partial class ReactChatApiTests(ChatApp app) : IClassFixture<ChatA
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/Room/{room.Id}?handler=FindJson&q={new string('a', 101)}")).StatusCode);
     }
 
-    /// <summary>갖가지 줄이 든 방: 두 화면이 같은 말풍선을 같은 차례로 보인다.</summary>
+    /// <summary>갖가지 줄이 든 방: 줄마다 말풍선 하나씩, 정해 둔 차례로 (도구 칩은 모아서 거절 · 서브에이전트 뒤에).</summary>
     [Fact]
-    public async Task Messages_SameLinesAndOrderAsOldScreen()
+    public async Task Messages_KindsAndOrder()
     {
         var room = app.Room("갖가지", ChatApp.User("q", 0), ChatApp.Tool("Read", new() { ["file_path"] = "a.txt" }, 1), ChatApp.Conductor("답 **굵게**", 2),
             ChatLines.Ask("어느 쪽?", 3), ChatLines.Result("t3", "ok", 4, ChatLines.Answers("어느 쪽?", "파랑")), ChatApp.Conductor("파랑으로", 5),
@@ -112,14 +108,7 @@ public sealed partial class ReactChatApiTests(ChatApp app) : IClassFixture<ChatA
         ChatLines.Note(app, room, "맨 뒤 줄");
         var page = await MessagesAsync(room);
         var all = page["items"]!.AsArray().Concat(page["trailing"]!.AsArray()).Select(n => n!).ToList();
-        using var client = new HttpClient { BaseAddress = app.BaseAddress };
-        var old = OldLines().Matches(await client.GetStringAsync($"/Room/{room.Id}?handler=Messages")).Select(m =>
-        {
-            var c = (m.Groups[1].Value + m.Groups[2].Value).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return c[0] == "tools" ? "tools" : c[0] == "system" ? c.Contains("note") ? "note" : "system" : c.Contains("answer") ? "answer" : c[1];
-        }).ToArray();
-        Assert.Equal(old, all.Select(m => (string)m["kind"]! is "declined" or "stopped" ? "system" : (string)m["kind"]!).ToArray());
-        foreach (var kind in new[] { "user", "conductor", "answer", "declined", "subagent", "stopped", "note" }) Assert.Contains(all, m => (string)m["kind"]! == kind);
+        Assert.Equal(["user", "conductor", "answer", "conductor", "declined", "subagent", "tools", "stopped", "user", "note"], all.Select(m => (string)m["kind"]!));
         Assert.Equal(all.Count, all.Select(m => (string)m["key"]!).Distinct().Count()); // 화면은 key로 앞 말풍선을 알아본다
 
         var said = all.First(m => (string)m["kind"]! == "conductor");
@@ -600,11 +589,11 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await using var blocks = await OpenAsync(CommandRoom("글 블록"));
         await SendAsync(blocks, "commit");
         await blocks.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
-        Assert.Equal("one\n\ntwo", await blocks.EvalAsync<string>("document.querySelector('.msg.conductor .body').textContent"));
+        await blocks.WaitForAsync("document.querySelector('.msg.conductor .body')?.textContent === 'one\\n\\ntwo'", "두 글 블록");
 
         await using var narrate = await OpenAsync(CommandRoom("요약"));
         await SendAsync(narrate, "narrate");
-        await narrate.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+        await narrate.WaitForAsync("document.querySelector('.approve-card') && document.querySelector('.msg.narration')", "카드와 요약", ChatPage.TurnWait);
         Assert.Equal("middle summary", await narrate.EvalAsync<string>("document.querySelector('.msg.narration .body').textContent.trim()"));
         Assert.Contains("요약", await narrate.EvalAsync<string>("document.querySelector('.msg.narration .who').textContent"));
         foreach (var page in new[] { ask, blocks, narrate }) page.AssertNoErrors();
@@ -743,7 +732,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         var room = CommandRoom("서브");
         await using var page = await OpenAsync(room);
         await SendAsync(page, "subsay please");
-        await page.WaitForAsync("document.querySelector('.approve-card')", "서브에이전트 카드", ChatPage.TurnWait);
+        await page.WaitForAsync("document.querySelector('.approve-card') && document.querySelector('.live-sub .sub-line')", "서브에이전트 카드와 글", ChatPage.TurnWait); // 글은 카드보다 한 박자 늦게 그려진다
         Assert.Equal(["apples are red"], await TextsAsync(page, ".live-sub .sub-line"));
         await using var again = await OpenAsync(room, ".live-sub .sub-line");
         Assert.Equal(["apples are red"], await TextsAsync(again, ".live-sub .sub-line"));
@@ -778,7 +767,10 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         var opened = app.Store.Create("ws", PermissionLevel.Read, "opus", "열린 방");
         var room = app.Room("기록", ChatApp.User("q", 0), ChatApp.Conductor("# text\n\n위 말풍선", 1), ChatApp.User("q2", 2),
             ChatApp.Conductor("# text\n\n[제목으로](#text) [없는 곳](#nowhere)", 3), ChatLines.Agent("fg", "Explore", "find files", 4),
-            ChatLines.Result("fg", "[Subagent hand-back] x. The report follows:\n  찾은 파일 둘\nagentId: a1\n<usage>u</usage>", 5));
+            ChatLines.Result("fg", "[Subagent hand-back] x. The report follows:\n  찾은 파일 둘\nagentId: a1\n<usage>u</usage>", 5),
+            ChatLines.Agent("bg", "Plan", "plan it", 6), ChatLines.Result("bg", "Async agent launched successfully.\nagentId: a2", 7), ChatApp.Conductor("기다려요", 8),
+            ChatApp.User("<task-notification>\n<tool-use-id>bg</tool-use-id>\n<summary>Agent \"plan it\" waiting</summary>\n<note>interim</note>\n<result>계획 &amp; 메모</result>\n</task-notification>", 9),
+            ChatApp.User("<task-notification>\n<tool-use-id>sh</tool-use-id>\n<summary>빌드 끝</summary>\n</task-notification>", 10));
         Hub.NoteRoomOpened(room.Id, opened.Id, "열린 방");
         await using var page = await OpenAsync(room);
         Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('#text').length")); // 답의 '# text' 제목이 입력칸을 가리지 않는다
@@ -786,7 +778,9 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await ClickAsync(page, ".history a[href=\"#md-text\"]");
         await ClickAsync(page, ".history a[href=\"#md-nowhere\"]");
         Assert.True(await page.EvalAsync<bool>("window.into.length === 1 && window.into[0].closest('.msg') === document.querySelector('a[href=\"#md-text\"]').closest('.msg') && location.hash === ''"));
-        Assert.Equal(["Explore"], await TextsAsync(page, ".msg.subagent .who b"));
+        Assert.Equal(["Explore", "Plan"], await TextsAsync(page, ".msg.subagent .who b"));
+        Assert.Equal(["찾은 파일 둘", "계획 & 메모"], await TextsAsync(page, ".msg.subagent .body")); // 도구가 붙인 머리 · 꼬리는 걷고, 백그라운드는 알림의 결과로
+        Assert.True(await page.EvalAsync<bool>("document.querySelector('.history').textContent.includes('빌드 끝') && !/hand-back|Async agent/.test(document.querySelector('.history').textContent)"));
         Assert.Contains("새 방 '열린 방'을 열었습니다", await page.EvalAsync<string>("document.querySelector('.system.note').textContent"));
         await ClickAsync(page, ".note-room");
         await page.WaitForAsync($"location.pathname === '/Room/{opened.Id}' && document.querySelector('.hdr-title').textContent === '열린 방'", "열린 방으로");

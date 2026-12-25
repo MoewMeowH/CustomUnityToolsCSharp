@@ -28,7 +28,7 @@ public sealed class ReactAddressTests(ChatApp app) : IClassFixture<ChatApp>
             Assert.Equal((path, (HttpStatusCode.OK, true)), (path, await OpenAsync(path)));
         foreach (var path in new[] { "/Room/000000000000", "/Room/x" }) // 없는 방도 화면은 준다
             Assert.Equal((path, (HttpStatusCode.NotFound, true)), (path, await OpenAsync(path)));
-        foreach (var path in new[] { "/?handler=RoomList", "/Settings?handler=GeneralJson", $"/Room/{room.Id}?handler=ChatJson", $"/House/{room.Id}", "/api/rooms", "/chat.js" })
+        foreach (var path in new[] { "/?handler=SideJson", "/Settings?handler=GeneralJson", $"/Room/{room.Id}?handler=ChatJson", $"/House/{room.Id}", "/api/rooms", "/chat.util.js" })
             Assert.Equal((path, (HttpStatusCode.OK, false)), (path, await OpenAsync(path)));
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/Room/000000000000?handler=ChatJson")).StatusCode);
 

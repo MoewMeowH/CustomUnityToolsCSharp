@@ -20,7 +20,7 @@ public sealed class AppHeaderTests(ChatApp app) : IClassFixture<ChatApp>
     {
         using var client = Client();
         var room = app.Room("csp", ChatApp.User("hi", 0));
-        foreach (var path in new[] { "/", "/Room/" + room.Id, "/Settings", "/chat.js" })
+        foreach (var path in new[] { "/", "/Room/" + room.Id, "/Settings", "/chat.util.js" })
         {
             using var res = await client.GetAsync(path);
             Assert.Equal(HttpStatusCode.OK, res.StatusCode);

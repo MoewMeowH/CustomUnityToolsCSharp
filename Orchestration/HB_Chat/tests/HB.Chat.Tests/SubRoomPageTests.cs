@@ -1,6 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
-using System.Text.RegularExpressions;
 using HB.Chat;
 using HB.Chat.Pages;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,21 +6,12 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HB.Chat.Tests;
 
 /// <summary>화면이 부르는 하위 방 처리기: 새로 만들기 · 넣기 · 빼기 · 고를 방 목록.</summary>
-public sealed class SubRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
+public sealed class SubRoomPageTests(ChatApp app) : IClassFixture<ChatApp>, IDisposable
 {
-    private readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true }) { BaseAddress = app.BaseAddress };
+    private readonly AppClient _client = new(app);
+    public void Dispose() => _client.Dispose();
 
-    private async Task<(HttpStatusCode Code, string Text)> Post(string url, params (string Key, string Value)[] form)
-    {
-        var token = Regex.Match(await _client.GetStringAsync("/"), "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
-        using var req = new HttpRequestMessage(HttpMethod.Post, url)
-        {
-            Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token), .. form.Select(f => new KeyValuePair<string, string>(f.Key, f.Value))]),
-        };
-        req.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
-        using var res = await _client.SendAsync(req);
-        return (res.StatusCode, await res.Content.ReadAsStringAsync());
-    }
+    private Task<(HttpStatusCode Code, string Text)> Post(string url, params (string Key, string Value)[] form) => _client.PostAsync(url, form);
 
     private Room Make(string title, PermissionLevel level = PermissionLevel.Command) => app.Store.Create("ws", level, "opus", title);
 
@@ -119,7 +108,7 @@ public sealed class SubRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
         var (free, high, mine, trashed) = (Make("넣을 방"), Make("센 방", PermissionLevel.App), Make("이미 딸린 방"), Make("버린 방"));
         app.Store.Update(mine.Id, r => r with { IsSub = true, Lead = lead.Id });
         app.Store.Update(trashed.Id, r => r with { DeletedAt = DateTimeOffset.Now });
-        async Task<List<SubPickJson>> Pick(string query) => (await _client.GetFromJsonAsync<List<SubPickJson>>("/?handler=SubPickJson" + query))!;
+        Task<List<SubPickJson>> Pick(string query) => _client.GetAsync<List<SubPickJson>>("/?handler=SubPickJson" + query);
         string? Why(List<SubPickJson> list, Room r) => list.Single(p => p.Id == r.Id).Why;
 
         var picks = await Pick("&lead=" + lead.Id);
@@ -133,6 +122,6 @@ public sealed class SubRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Contains("다른 총괄 방", Why(fresh, mine));
         Assert.Contains("하위 방을 둔 방", Why(fresh, lead));
         Assert.Contains("높습니다", Why(await Pick("&level=Read"), free));
-        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/?handler=SubPickJson&lead=ffffffffffff")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.Http.GetAsync("/?handler=SubPickJson&lead=ffffffffffff")).StatusCode);
     }
 }
