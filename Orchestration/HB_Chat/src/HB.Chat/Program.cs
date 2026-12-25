@@ -37,7 +37,12 @@ builder.Services.Configure<StickerOptions>(stickerConfig.Build().GetSection("Das
 builder.Services.PostConfigure<StickerOptions>(o => o.Dir = StickerOptions.Resolve(o.Dir, stickerBase is { Length: > 0 } b ? Path.GetFullPath(b) : builder.Environment.ContentRootPath));
 builder.Services.AddSingleton(sp => new StickerCatalog(() => sp.GetRequiredService<IOptionsMonitor<StickerOptions>>().CurrentValue));
 
-builder.Services.AddSingleton(sp => new RoomStore(Path.Combine(sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder, "rooms.json")));
+builder.Services.AddSingleton(sp =>
+{
+    var chat = sp.GetRequiredService<IOptions<ChatOptions>>().Value;
+    return new RoomStore(Path.Combine(chat.DataFolder, "rooms.json"),
+        workspace => chat.WorkspacePath(workspace) is { } folder && McpConfigFile.Lacks(folder, chat.McpServer) ? [chat.McpServer] : []);
+});
 builder.Services.AddSingleton(sp => new ChatTranscripts(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.ProjectsRoot,
     () => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 // 터미널 곁칸: 지휘자가 띄운 서버를 앱이 ConPTY로 붙잡는다 + 앱 MCP(명령 방 실행만, 실행 토큰)
@@ -90,6 +95,9 @@ builder.Services.AddSingleton(sp => new Snippets(() => sp.GetRequiredService<IOp
 builder.Services.AddSingleton(sp => new CliVersions(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));
 // 설정 화면 CLI 도구 (codex · claude · Unity CLI 버전 확인 · 올리기)
 builder.Services.AddSingleton(sp => new CliTools(() => CliTools.Paths.From(sp.GetRequiredService<IOptions<ChatOptions>>().Value)));
+// 설정 화면 저장소 추가 (규칙 파일은 같은 저장소의 HB_Orchestration이 원본)
+builder.Services.AddSingleton(sp => new RepoAdder(sp.GetRequiredService<IOptions<ChatOptions>>(), sp.GetRequiredService<RoomStore>(),
+    Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "..", "..", "HB_Orchestration"))));
 builder.Services.AddSingleton(sp =>
 {
     var options = sp.GetRequiredService<IOptions<ChatOptions>>();
@@ -161,6 +169,10 @@ if (builder.Configuration["Chat:StickerSettingsDir"] is { Length: > 0 } configur
         app.Logger.LogWarning("앱에서 더한 작업 폴더(workspaces.json)를 읽지 못했습니다 — 덮어쓰지 않고 설정 파일 것만 씁니다: {Error}", wsError);
     foreach (var warning in chat.AppWorkspaces.LoadWarnings)
         app.Logger.LogWarning("앱에서 더한 작업 폴더를 쓰지 않습니다: {Warning}", warning);
+
+    chat.AppPaths = new PathStore(Path.Combine(chat.DataFolder, "paths.json"));
+    if (chat.AppPaths.LoadError is { } pathsError)
+        app.Logger.LogWarning("설정 화면에서 고른 경로(paths.json)를 읽지 못했습니다 — 덮어쓰지 않고 자동 값을 씁니다: {Error}", pathsError);
 
     // 앱 단계 폴더 밖 쓰기 (묻기 · 늘 허용 폴더): 폴더는 작업 폴더와 같은 검사
     var workspaces = chat.AppWorkspaces;

@@ -205,6 +205,10 @@ public sealed class ChatOptions
     [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_mcp_not_bound__")]
     public AppMcpStore? AppMcp { get; set; }
 
+    /// <summary>설정 화면에서 고른 경로 (데이터 폴더 paths.json). 켤 때 Program이 채운다.</summary>
+    [Microsoft.Extensions.Configuration.ConfigurationKeyName("__app_paths_not_bound__")]
+    public PathStore? AppPaths { get; set; }
+
     // ---- Unity 프로젝트 ----
 
     /// <summary>설정 파일의 Unity 프로젝트 이름 → 경로 (작업 폴더와 같은 모양). 앱에서 더한 것은 <see cref="AppUnityProjects"/>.</summary>

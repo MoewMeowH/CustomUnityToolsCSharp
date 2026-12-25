@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { FoldersJson } from "../api-types";
 import { errorText, postTo } from "../shared/api";
@@ -6,15 +6,20 @@ import { Icon } from "../shared/Icons";
 import { Warn } from "./parts";
 
 /** 고른 폴더를 쓸 곳 — 서버가 그곳의 검사로 고를 수 없는 까닭을 만든다. */
-export type FolderUse = "workspace" | "write" | "unity";
+export type FolderUse = "workspace" | "write" | "unity" | "repos" | "publish";
 
 let lastParent = ""; // 마지막에 고른 폴더의 위 — 빈 칸에서 열면 거기서 시작한다
 
-/** 폴더 고르기 창: 드라이브 → 폴더로 들어가고, 주소 칸에 붙여 넣으면 바로 간다. 설정 양식 안에서 열려도 숨은 탭에 갇히지 않게 body에 붙인다. */
-export function FolderPicker({ use, title, from, onPick, onClose }: { use: FolderUse; title: string; from: string; onPick: (picked: FoldersJson) => void; onClose: () => void }) {
+/** 폴더 고르기 창: 드라이브 → 폴더로 들어가고, 주소 칸에 붙여 넣으면 바로 간다. 고르면 onPick만, 그냥 닫으면 onClose만 부른다. 설정 양식 안에서 열려도 숨은 탭에 갇히지 않게 body에 붙인다. */
+export function FolderPicker({ use, title, from, pickText = "이 폴더 고르기", below, onPick, onClose, children }: {
+  use: FolderUse; title: string; from: string; pickText?: string; onPick: (picked: FoldersJson) => void; onClose: () => void; children?: ReactNode;
+  /** 고르기 옆의 다른 단추. */
+  below?: { text: string; onPick: (picked: FoldersJson) => void };
+}) {
   const box = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const asked = useRef(0);
+  const picked = useRef(false);
   const [now, setNow] = useState<FoldersJson | null>(null);
   const [address, setAddress] = useState(from);
   const [filter, setFilter] = useState("");
@@ -44,6 +49,7 @@ export function FolderPicker({ use, title, from, onPick, onClose }: { use: Folde
       if (why && !await open("") && from) setError(`${from} — ${why}`); // 칸에 적어 둔 폴더를 못 열면 드라이브부터
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (to: (picked: FoldersJson) => void) => { picked.current = true; lastParent = now!.parent ?? ""; box.current?.close(); to(now!); };
   const enter = (name: string) => void open(now!.path === "" ? name : now!.path.endsWith("\\") ? now!.path + name : `${now!.path}\\${name}`);
   const shown = now?.folders.filter((f) => f.toLowerCase().includes(filter.trim().toLowerCase())) ?? [];
   const onKey = (e: KeyboardEvent) => {
@@ -53,11 +59,12 @@ export function FolderPicker({ use, title, from, onPick, onClose }: { use: Folde
     rows[Math.max(0, rows.indexOf(document.activeElement as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1))]?.focus();
   };
   return createPortal(
-    <dialog ref={box} className="picker" aria-label={title} onClose={onClose}>
+    <dialog ref={box} className="picker" aria-label={title} onClose={() => { if (!picked.current) onClose(); }}>
       <div className="picker-top">
         <h2>{title}</h2>
         <button type="button" className="btn push" title="닫기 (Esc)" aria-label="닫기" onClick={() => box.current?.close()}><Icon name="x" /></button>
       </div>
+      {children}
       {/* 창은 body에 붙지만 React의 submit은 연 양식까지 올라간다 — 여기서 멈춘다 */}
       <form className="picker-row" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void open(address); }}>
         <button type="button" className="btn" disabled={now?.parent == null} onClick={() => void open(now!.parent!)}><Icon name="chevronUp" />위로</button>
@@ -75,7 +82,8 @@ export function FolderPicker({ use, title, from, onPick, onClose }: { use: Folde
       {now?.why && now.path !== "" && <Warn>이 폴더는 고를 수 없어요 — {now.why}</Warn>}
       <div className="picker-row">
         <span className="mono wrap grow">{now?.path}</span>
-        <button type="button" className="btn primary" disabled={!now || now.why != null} onClick={() => { lastParent = now!.parent ?? ""; onPick(now!); box.current?.close(); }}>이 폴더 고르기</button>
+        {below && <button type="button" className="btn" disabled={!now || now.why != null} onClick={() => pick(below.onPick)}>{below.text}</button>}
+        <button type="button" className="btn primary" disabled={!now || now.why != null} onClick={() => pick(onPick)}>{pickText}</button>
       </div>
     </dialog>,
     document.body,
@@ -90,6 +98,7 @@ export function FolderField({ use, label, placeholder }: { use: FolderUse; label
     input.current!.value = picked.path;
     const name = input.current!.form?.elements.namedItem("name");
     if (name instanceof HTMLInputElement && !name.value.trim()) name.value = picked.name;
+    setFrom(null);
   };
   return (
     <>

@@ -11,7 +11,7 @@ namespace HB.Chat.Pages;
 public sealed partial class SettingsModel(
     RoomStore store, RoomHub hub, RoomList list, ChatTranscripts transcripts, IOptions<ChatOptions> options,
     ProfileView profiles, FaceCatalog faces, RoomRuns runs, StickerPacks packs, CodexSettings codexSettings, CliVersions cliVersions, CliTools cliTools,
-    AgyRelay agy, Snippets snippets) : PageModel
+    AgyRelay agy, Snippets snippets, RepoAdder repos) : PageModel
 {
     // ---- agy 헤드리스 실행 (설정 검사 · 카나리 · 켜기) — 앱은 전역 agy 설정 파일을 고치지 않는다 (결정 "검사 + 추천 JSON만") ----
 

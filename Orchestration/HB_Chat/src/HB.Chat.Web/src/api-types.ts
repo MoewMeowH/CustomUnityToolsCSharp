@@ -381,6 +381,14 @@ export interface FoldersJson {
   why?: string | null;
 }
 
+export interface FoundRepoJson {
+  path: string;
+  name: string;
+  why?: string | null;
+  workspace?: string | null;
+  target: boolean;
+}
+
 export interface GeneralJson {
   theme: string;
   themes: OptionJson[];
@@ -704,6 +712,44 @@ export interface QueuedMessage {
   text: string;
   pick?: ModePick | null;
   unsure?: boolean | null;
+}
+
+export interface RepoAddedJson {
+  ok: boolean;
+  steps: RepoStepJson[];
+  changed?: RepoPreviewJson | null;
+}
+
+export interface RepoPreviewJson {
+  stop?: string | null;
+  new: string[];
+  old: string[];
+  removed: string[];
+  differ: string[];
+  settings: string;
+  gaps: string[];
+  mcp: string;
+  mcpDll?: string | null;
+  needPublish: boolean;
+  mcpCommand?: string | null;
+  hasHooks: boolean;
+  target: boolean;
+  workspace?: string | null;
+  ignore: string[];
+  noPushGuard: boolean;
+  seen: string;
+}
+
+export interface RepoStepJson {
+  step: string;
+  state: string;
+  note?: string | null;
+}
+
+export interface ReposJson {
+  repos: FoundRepoJson[];
+  more: boolean;
+  noRules?: string | null;
 }
 
 export interface RoomEdit {

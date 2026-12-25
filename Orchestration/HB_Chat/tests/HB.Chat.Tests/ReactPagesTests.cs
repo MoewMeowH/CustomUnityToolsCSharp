@@ -629,6 +629,94 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         finally { ChatApp.DeleteFolder(up); }
     }
 
+    /// <summary>저장소 추가 창: 아래에서 찾기 → 고르기 → 바뀔 것 → 하기. 못 하는 저장소는 까닭을 말하고 나머지는 하며, 그 사이 달라진 저장소는 다시 보고 잇는다.</summary>
+    [ReactFact]
+    public async Task Settings_AddRepos_StepsBackAndForth_StopsOnlyTheBadOne()
+    {
+        using var orch = new OrchestrationCopy(app.Orchestration);
+        var up = Directory.CreateDirectory(app.Dir + "-add").FullName;
+        string Repo(string name) => TestGit.Init(Path.Combine(up, "repos", name));
+        var (fresh, own, plain, known) = (Repo("fresh"), Repo("own"), Repo("plain"), Repo("known"));
+        File.WriteAllText(Path.Combine(own, "CLAUDE.md"), "# 이 저장소의 규칙\n");
+        File.WriteAllText(Path.Combine(orch.Folder, "tools", "sync-targets.local.txt"), known + "\n");
+        Directory.Move(Path.GetDirectoryName(orch.PublishDll)!, Path.Combine(up, "publish")); // 자동 값으로는 못 찾아 골라야 한다
+        var workspaces = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value.AppWorkspaces!;
+        Assert.Null(workspaces.Add("known", known, []));
+        try
+        {
+            await using var page = await OpenAsync("/Settings#tab-work");
+            string Box(string folder) => $".repos [data-repo=\"{folder.Replace("\\", "\\\\")}\"]";
+            string Text(string folder) => $"(document.querySelector('{Box(folder).Replace("\\", "\\\\")}')?.textContent ?? '')";
+            async Task GoAsync(string path)
+            {
+                await page.WaitForAsync("document.querySelector('.picker:not(.repos) .picker-list button')", "폴더 고르기 창");
+                await TypeAsync(page, ".picker:not(.repos) [aria-label='폴더 주소']", path);
+                await page.EvalAsync("document.querySelector('.picker:not(.repos) form').requestSubmit()");
+                await page.WaitForAsync($"document.querySelector('.picker:not(.repos) .picker-row .mono.wrap').textContent === {System.Text.Json.JsonSerializer.Serialize(path)}", path);
+            }
+            async Task PreviewAsync()
+            {
+                await ClickAsync(page, ".repos .btn", "바뀔 것 보기");
+                await page.WaitForAsync("document.querySelector('.repo-box') && ![...document.querySelectorAll('.repo-box')].some(b => b.textContent.includes('비교하는 중'))", "미리 보기 끝");
+            }
+
+            await page.WaitForAsync("document.querySelector('[data-workspace=known]')", "작업 폴더 목록");
+            await ClickAsync(page, "#tab-work .btn", "저장소 추가");
+            await GoAsync(up);
+            await ClickAsync(page, ".picker .btn", "아래에서 저장소 찾기");
+            await page.WaitForAsync("document.querySelectorAll('.repos li[data-repo]').length === 4", "찾은 저장소 넷");
+            Assert.True(await page.EvalAsync<bool>($"{Text(known)}.includes('이미') && document.querySelectorAll('.repos li input[type=checkbox]:disabled').length === 1"));
+            Assert.True(await page.EvalAsync<bool>("document.querySelector('.repos .btn.primary').disabled")); // 아직 고른 것 없음
+            foreach (var folder in new[] { fresh, own, plain }) await ClickAsync(page, Box(folder) + " input[type=checkbox]");
+            await page.EvalAsync($"(s => {{ s.value = 'only'; s.dispatchEvent(new Event('change', {{ bubbles: true }})); }})(document.querySelector('{(Box(plain) + " select").Replace("\\", "\\\\")}'))");
+            await TypeAsync(page, Box(plain) + " input.field", "Fresh");
+            await page.WaitForAsync("document.querySelector('.repos > .warn-text')?.textContent.includes('fresh') && document.querySelector('.repos .btn.primary').disabled", "이름 겹침");
+            await TypeAsync(page, Box(plain) + " input.field", "맨 폴더");
+
+            await PreviewAsync();
+            Assert.Contains("PROJECT.md로 옮기고", await page.EvalAsync<string>(Text(own)));
+            Assert.Contains("파일은 건드리지 않아요", await page.EvalAsync<string>(Text(plain)));
+            Assert.Contains("publish 폴더를 몰라요", await page.EvalAsync<string>(Text(fresh)));
+            await ClickAsync(page, ".repos .repo-box .btn", "publish 폴더 고르기");
+            await GoAsync(Path.Combine(up, "publish"));
+            await ClickAsync(page, ".picker:not(.repos) .btn.primary");
+            await page.WaitForAsync($"{Text(fresh)}.includes('/publish/HB.Orchestration.Mcp.dll')", "고른 publish 폴더로 다시 봄");
+            Assert.Contains("새로 생길 규칙 파일 7개", await page.EvalAsync<string>(Text(fresh)));
+
+            // 뒤로 갔다 와도 고른 것은 남고, 확인 칸은 다시 체크해야 한다
+            await page.WaitForAsync("document.querySelector('.repos .check')", "확인 칸");
+            await ClickAsync(page, ".repos > .check input");
+            await ClickAsync(page, ".repos .btn", "뒤로");
+            Assert.Equal("맨 폴더|3", await page.EvalAsync<string>($"document.querySelector('{(Box(plain) + " input.field").Replace("\\", "\\\\")}').value + '|' + document.querySelectorAll('.repos li input:checked').length"));
+            await PreviewAsync();
+            Assert.True(await page.EvalAsync<bool>("document.querySelector('.repos .btn.primary').disabled"));
+            await ClickAsync(page, ".repos > .check input");
+            File.WriteAllText(Path.Combine(fresh, "AGENTS.md"), "# 그 사이 생김\n");
+            await ClickAsync(page, ".repos .btn.primary", "2개 추가하기");
+            await page.WaitForAsync("document.querySelector('.repos .btn.primary')?.textContent === '닫기'", "끝");
+            Assert.Contains("달라져서", await page.EvalAsync<string>(Text(fresh)));
+            Assert.Contains("추가했어요", await page.EvalAsync<string>(Text(plain)));
+            Assert.Equal((false, ""), (File.Exists(Path.Combine(fresh, "CLAUDE.md")), string.Concat(Directory.GetFiles(plain))));
+
+            File.Delete(Path.Combine(fresh, "AGENTS.md"));
+            await ClickAsync(page, ".repos .btn", "안 된 1개 다시 보기");
+            await page.WaitForAsync("document.querySelector('.repos > .check')", "다시 본 것");
+            await ClickAsync(page, ".repos > .check input");
+            await ClickAsync(page, ".repos .btn.primary", "1개 추가하기");
+            await page.WaitForAsync($"{Text(fresh)}.includes('추가했어요')", "다시 해서 됨");
+            await ClickAsync(page, ".repos .btn.primary", "닫기");
+            await page.WaitForAsync("!document.querySelector('.picker') && document.querySelector('[data-workspace=fresh]') && document.querySelector('[data-workspace=\"맨 폴더\"]')", "목록에 보임");
+            Assert.True(File.Exists(Path.Combine(fresh, ".claude", "settings.json")));
+            Assert.Equal("# 이 저장소의 규칙\n", File.ReadAllText(Path.Combine(own, "CLAUDE.md")));
+            page.AssertNoErrors();
+        }
+        finally
+        {
+            foreach (var name in new[] { "known", "fresh", "맨 폴더" }) workspaces.Remove(name, []);
+            TestGit.Delete(up);
+        }
+    }
+
     [ReactFact]
     public async Task Settings_RefusalShows_AndMcpToggleAsks()
     {

@@ -124,16 +124,8 @@ public sealed partial class WorkspaceStore
         var n = name?.Trim() ?? "";
         lock (_lock)
         {
-            if (LoadError is not null) return _file.Refusal(LoadError);
-            if (!NameShape().IsMatch(n)) return "이름은 글자 · 숫자로 시작하고 글자 · 숫자 · 공백 · . _ - 만 40자까지 씁니다.";
-            if (_configured.ContainsKey(n) || _saved.ContainsKey(n)) return "이미 있는 이름입니다.";
-            if (rooms.Any(r => string.Equals(_usedBy(r), n, StringComparison.OrdinalIgnoreCase)))
-                return "그 이름을 쓰던 방이 남아 있습니다(휴지통 포함) — 다른 이름을 쓰세요.";
-            if (WhyUnsafe(path) is { } why) return why;
-            if (_extraCheck?.Invoke(Resolve(path!)!) is { } extra) return extra;
+            if (WhyNotAdd(n, path, rooms) is { } why) return why;
             var final = Resolve(path!)!;
-            foreach (var other in _configured.Values.Concat(_added.Values))
-                if ((Resolve(other) ?? Full(other)) is { } o && Same(final, o)) return "이미 다른 이름으로 있는 폴더입니다.";
             _saved[n] = final;
             _added[n] = final;
             var hadMeasure = _measure.Remove(n, out var marked);
@@ -148,6 +140,32 @@ public sealed partial class WorkspaceStore
             }
         }
         return null;
+    }
+
+    /// <summary>지금 <see cref="Add"/>하면 거절될 까닭 (null이면 더할 수 있음). 저장하지 않는다.</summary>
+    public string? WhyNotAdd(string? name, string? path, IEnumerable<Room> rooms)
+    {
+        var n = name?.Trim() ?? "";
+        lock (_lock)
+        {
+            if (LoadError is not null) return _file.Refusal(LoadError);
+            if (!NameShape().IsMatch(n)) return "이름은 글자 · 숫자로 시작하고 글자 · 숫자 · 공백 · . _ - 만 40자까지 씁니다.";
+            if (_configured.ContainsKey(n) || _saved.ContainsKey(n)) return "이미 있는 이름입니다.";
+            if (rooms.Any(r => string.Equals(_usedBy(r), n, StringComparison.OrdinalIgnoreCase)))
+                return "그 이름을 쓰던 방이 남아 있습니다(휴지통 포함) — 다른 이름을 쓰세요.";
+            if (WhyUnsafe(path) is { } why) return why;
+            if (_extraCheck?.Invoke(Resolve(path!)!) is { } extra) return extra;
+            return NameOf(path!) is null ? null : "이미 다른 이름으로 있는 폴더입니다.";
+        }
+    }
+
+    /// <summary>그 폴더를 쓰고 있는 이름 (설정 파일 것 먼저). 없으면 null.</summary>
+    public string? NameOf(string path)
+    {
+        if ((Resolve(path) ?? Full(path)) is not { } final) return null;
+        lock (_lock)
+            return _configured.Where(p => !string.IsNullOrWhiteSpace(p.Value)).Concat(_added)
+                .FirstOrDefault(p => (Resolve(p.Value) ?? Full(p.Value)) is { } other && Same(final, other)).Key;
     }
 
     /// <summary>앱에서 더한 것(쓰지 않는 항목 포함) 지우기. 그 폴더를 쓰는 방(휴지통 포함)이 있으면 거절. 오류 문구(null이면 지움).</summary>
@@ -521,7 +539,7 @@ public sealed partial class WorkspaceStore
     /// 있는 폴더의 최종 경로: 폴더 핸들의 GetFinalPathNameByHandle (Windows — subst · 8.3 짧은 이름 · 링크가 풀린 드라이브 문자 경로).
     /// 네트워크(UNC)로 풀리면 null. 없는 폴더 · 다른 OS는 GetFullPath 그대로가 아니라 null — 비교에 쓰지 않는다.
     /// </summary>
-    private static string? Resolve(string path)
+    internal static string? Resolve(string path)
     {
         if (Full(path) is not { } full || !Directory.Exists(full)) return null;
         if (!OperatingSystem.IsWindows()) return full;

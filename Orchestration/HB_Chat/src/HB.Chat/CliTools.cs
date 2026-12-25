@@ -83,7 +83,8 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
         };
     }
 
-    public sealed record Command(string FileName, IReadOnlyList<string> Args)
+    /// <param name="Env">더할 환경 변수.</param>
+    public sealed record Command(string FileName, IReadOnlyList<string> Args, IReadOnlyDictionary<string, string>? Env = null)
     {
         /// <summary>설치 전 확인 창에 보일 한 줄.</summary>
         public string Display => string.Join(' ', Args.Prepend(FileName).Select(a => a.Contains(' ') ? $"\"{a}\"" : a));
@@ -279,6 +280,7 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
         };
         foreach (var arg in command.Args) info.ArgumentList.Add(arg);
         info.Environment["NO_COLOR"] = "1";
+        foreach (var (key, value) in command.Env ?? new Dictionary<string, string>()) info.Environment[key] = value;
         Process? p = null;
         try
         {

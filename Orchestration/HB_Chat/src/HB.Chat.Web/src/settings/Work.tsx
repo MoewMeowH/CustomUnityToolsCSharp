@@ -3,6 +3,7 @@ import type { AppWritesJson, RoomTitleJson, UnityRowJson, WorkJson, WorkspaceRow
 import { inApp, roomPage, type Go } from "../shared/nav";
 import { More, unityRule } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
+import { AddRepos } from "./AddRepos";
 import { FolderField } from "./FolderPicker";
 import { AddForm, Loading, saveShown, Section, useSave, Warn, type SetData, type TabProps } from "./parts";
 
@@ -34,8 +35,11 @@ const Folder = ({ f }: { f: WorkspaceRowJson | UnityRowJson }) => (
 
 const pathRule = "드라이브 문자 경로만 받아요. 드라이브 루트 · Windows · Program Files · 사용자 홈 전체 · 이 앱과 그 저장소 · 데이터 폴더 · Claude 설정 폴더(.claude)를 품거나 그 안인 폴더, 링크(정션)를 거치는 경로는 받지 않아요.";
 
+const workspaceKnown = "이 폴더에서 지휘자가 편집 · 명령 실행을 하고, 그 폴더의 MCP 서버 명령 · 프로젝트 훅이 돈다는 것을 알아요";
+
 function Workspaces({ data, reload }: { data: WorkJson; reload: () => void }) {
   const save = useSave(reload);
+  const [adding, setAdding] = useState(false);
   return (
     <Section title="작업 폴더" save={save}>
       <p className="muted note">방은 작업 폴더 안에서 읽고 편집하고 명령을 실행해요. 그 폴더 .mcp.json의 <span className="mono">{data.mcpServer}</span> 서버 명령과 .claude/settings.json의 훅이 <b>승인 없이</b> 돌아요 — 믿을 수 있는 폴더만 더하세요.</p>
@@ -47,14 +51,16 @@ function Workspaces({ data, reload }: { data: WorkJson; reload: () => void }) {
           <li key={w.name} data-workspace={w.name}>
             <div className="grow">
               <Folder f={w} />
-              <div className="muted note wrap">MCP 서버 <span className="mono">{w.mcpCommand ?? "없음 (읽기 이상 방은 실패)"}</span> · 훅 {w.hasHooks ? "있음" : "없음"}</div>
+              <div className="muted note wrap">MCP 서버 <span className="mono">{w.mcpCommand ?? "없음 (새 방은 연결을 끈 채 시작)"}</span> · 훅 {w.hasHooks ? "있음" : "없음"}</div>
             </div>
             {!w.fromConfig && <button type="button" className="btn" disabled={save.busy || w.rooms > 0} title={w.rooms > 0 ? "이 폴더를 쓰는 방(휴지통 포함)이 있어 뺄 수 없어요" : "목록에서 빼기"}
               onClick={() => { if (confirm("목록에서 뺄까요?\n폴더 · 파일은 지우지 않아요.")) void save.run("RemoveWorkspace", { name: w.name }); }}>빼기</button>}
           </li>
         ))}
       </ul>
-      <AddForm save={save} handler="AddWorkspace" confirmText="이 폴더에서 지휘자가 편집 · 명령 실행을 하고, 그 폴더의 MCP 서버 명령 · 프로젝트 훅이 돈다는 것을 알아요">
+      <p><button type="button" className="btn" onClick={() => setAdding(true)}>저장소 추가</button> <span className="muted note">규칙 파일 · 훅 · 외부 연결까지 한 번에 맞추고 등록해요. 여러 개도 돼요.</span></p>
+      {adding && <AddRepos mcpServer={data.mcpServer} confirmText={workspaceKnown} onClose={() => { setAdding(false); reload(); }} />}
+      <AddForm save={save} handler="AddWorkspace" confirmText={workspaceKnown}>
         <input className="field" name="name" aria-label="작업 폴더 이름" placeholder="이름 (예: MyProject)" maxLength={40} required />
         <FolderField use="workspace" label="작업 폴더 경로" placeholder="절대 경로 (예: F:/AI/MyProject)" />
       </AddForm>

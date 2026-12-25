@@ -21,7 +21,7 @@ public sealed class ReactTypesTests
             typeof(RoomInfoJson), typeof(RoomModel.SideRun), typeof(OpinionsJson), typeof(AttachmentsJson), typeof(ConnectionsJson), typeof(DocsJson), typeof(SubRoomsJson), typeof(SubPickJson),
             typeof(MessagesJson), typeof(RunsJson), typeof(ChatJson), typeof(SearchJson), typeof(FindJson), typeof(FileRefsJson), typeof(FileJson),
             typeof(PostedJson), typeof(SideJson), typeof(LimitsJson), typeof(SharesJson), typeof(HomeJson), typeof(TrashJson),
-            typeof(GeneralJson), typeof(WorkJson), typeof(ConnectJson), typeof(DecorJson), typeof(DataJson), typeof(FoldersJson));
+            typeof(GeneralJson), typeof(WorkJson), typeof(ConnectJson), typeof(DecorJson), typeof(DataJson), typeof(FoldersJson), typeof(ReposJson), typeof(RepoPreviewJson), typeof(RepoAddedJson));
         if (Environment.GetEnvironmentVariable("HB_WRITE_TS") == "1")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);

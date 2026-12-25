@@ -47,6 +47,12 @@
 .picker-list > .note { padding: 6px 10px; }
 .picker-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-primary); font-size: 12.5px; text-align: left; cursor: pointer; }
 .picker-list button:hover, .picker-list button:focus-visible { background: var(--bg-hover); } .picker-list .ico { color: var(--text-muted); }
+.picker.repos { width: min(820px, calc(100vw - 24px)); }
+.repo-rows { flex: 0 1 auto; min-height: 120px; overflow-y: auto; } .repo-rows .set-rows { margin: 0; } .repo-rows li.off { opacity: .6; }
+.repo-rows li .field { flex: 0 1 170px; }
+.repo-box { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-canvas); font-size: 12.5px; } .repo-box + .repo-box { margin-top: 8px; }
+.repo-box h3 { margin: 0 0 6px; font-size: 13px; } .repo-box ul { margin: 4px 0; padding-left: 18px; } .repo-box > * + p, .repo-box > * + .check { margin-top: 6px; } .repo-box summary { cursor: pointer; }
+.lines { max-height: 200px; margin: 4px 0; overflow-y: auto; white-space: pre-line; }
 .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; } .toggle .switch { margin: 0; }
 .who-key { width: 120px; flex: none; color: var(--text-secondary); overflow-wrap: anywhere; }
 .color { width: 90px; }

@@ -213,6 +213,7 @@ public sealed class RoomStore
     private readonly Lock _lock = new();
     private readonly string _path;
     private readonly JsonFile<RoomFile> _file;
+    private readonly Func<string, IReadOnlyList<string>>? _startOff;
     private List<Room> _rooms = [];
     /// <summary>디스크에 있는 rooms.json 내용 — 다음 저장 때 .prev가 된다. 아직 파일이 없으면 null.</summary>
     private string? _saved;
@@ -236,9 +237,11 @@ public sealed class RoomStore
         : BrokenCopy is not null ? $"방 색인을 직전 상태로 되살렸습니다 — 깨진 파일({BrokenCopy})을 확인해 치우고 앱을 다시 켜면 이어서 정리합니다"
         : null;
 
-    public RoomStore(string path)
+    /// <param name="startOff">작업 폴더 이름 → 새 방이 끈 채 시작할 기본 연결 (그 폴더 .mcp.json에 항목이 없으면 첫 말이 막힌다). 이미 있는 방에는 쓰지 않는다.</param>
+    public RoomStore(string path, Func<string, IReadOnlyList<string>>? startOff = null)
     {
         _path = path;
+        _startOff = startOff;
         _file = new(path, Json, version: 1);
         var read = _file.Read(patient: true);
         LoadError = read.Error;
@@ -359,6 +362,7 @@ public sealed class RoomStore
             ForkSourceSize = forkOf is null ? null : forkSourceSize,
         };
         if (shape is not null) room = shape(room) with { Id = room.Id, SessionId = room.SessionId };
+        if (_startOff?.Invoke(room.Workspace) is { Count: > 0 } off) room = room with { McpOff = [.. room.McpOff.Union(off)] };
         lock (_lock)
         {
             ThrowIfBroken();

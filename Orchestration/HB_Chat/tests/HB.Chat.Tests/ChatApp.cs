@@ -26,6 +26,8 @@ public sealed class ChatApp : IDisposable
     public string Dir { get; } = Path.Combine(Path.GetTempPath(), "hbchat-app-" + Guid.NewGuid().ToString("N")[..12]);
     /// <summary>워크트리 방의 폴더 — 기본값은 사용자 폴더(HB_Worktrees)라 덮는다. 시험 폴더 안은 앱이 지키는 폴더(Claude 설정 자리)라 그 옆에.</summary>
     private string Trees => Dir + "-trees";
+    /// <summary>저장소 추가가 쓰는 규칙 원본 · 대상 목록 자리 — 진짜 목록 대신. 쓰는 시험이 <see cref="OrchestrationCopy"/>로 채운다.</summary>
+    public string Orchestration => Dir + "-orch";
     public WebApplicationFactory<Program> Factory { get; }
     /// <summary>Kestrel 주소 (http://127.0.0.1:포트/).</summary>
     public Uri BaseAddress { get; } = null!;
@@ -62,6 +64,7 @@ public sealed class ChatApp : IDisposable
             b.UseSetting("Chat:CallLogPath", Path.Combine(Dir, "calls.jsonl")); // 기본값은 실제 호출 기록 파일 (외부 말풍선이 읽는다)
             // CLI 도구는 가짜 실행기로 — 시험이 실제 codex · claude · Unity CLI를 올리지 않게
             b.ConfigureTestServices(s => s.AddSingleton(Cli.Tools()));
+            b.ConfigureTestServices(s => s.AddSingleton(sp => new RepoAdder(sp.GetRequiredService<IOptions<ChatOptions>>(), sp.GetRequiredService<RoomStore>(), Path.Combine(Orchestration, "HB_Orchestration"))));
             // RoomHub를 Program.cs와 같은 모양으로 다시 등록하되 ProcessFactory만 더한다 (마지막 등록이 쓰인다)
             b.ConfigureTestServices(s => s.AddSingleton(sp =>
             {

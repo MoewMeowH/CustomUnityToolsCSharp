@@ -184,6 +184,17 @@ public static class McpConfigFile
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException) { return null; }
     }
 
+    /// <summary>
+    /// 그 폴더 .mcp.json에 서버 항목이 없는지 (파일이 없는 것도) — 새 방이 그 연결을 끈 채 시작한다.
+    /// 있는데 못 읽으면 false: 고장을 숨기지 않고 첫 말에서 까닭을 말하며 막힌다.
+    /// </summary>
+    public static bool Lacks(string workspaceDir, string server)
+    {
+        var file = Path.Combine(workspaceDir, ".mcp.json");
+        try { return !File.Exists(file) || JsonNode.Parse(File.ReadAllText(file))?["mcpServers"]?[server] is not JsonObject; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
+    }
+
     private static bool SameContent(string path, string json)
     {
         try
