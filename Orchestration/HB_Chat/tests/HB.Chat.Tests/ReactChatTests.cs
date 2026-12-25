@@ -683,6 +683,22 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await OverAsync(page);
     }
 
+    /// <summary>이미 보이던 표 줄이 길어지면서 표 뒤의 글까지 한꺼번에 와도 그 글이 겹쳐 보이지 않는다.</summary>
+    [ReactFact]
+    public async Task Flow_TextAfterGrownTableRow_ShownOnce()
+    {
+        const string After = "표 뒤에 이어지는 문단은 한 번만 보여야 해요. 겹치면 안 돼요.";
+        var room = app.Room("길어진 표", ChatApp.User("q", 0));
+        await using var page = await StartFlowAsync(room, "| 가 | 나 |\n|---|---|\n| 1 | 둘");
+        await page.WaitForAsync(Count(Live + " tbody tr:not([hidden])", 1), "보이는 표 줄");
+        Feed(room, "째 칸이 길어졌어요 |\n\n" + After + "\n\n끝");
+        await page.WaitForAsync(Has(Live + " > p", "끝"), "다 풀린 글");
+        Assert.Equal([After, "끝"], await TextsAsync(page, Live + " > p"));
+        Hub.Stop(room.Id);
+        await OverAsync(page);
+        page.AssertNoErrors();
+    }
+
     /// <summary>서버가 못 그려 주면 온 그대로 보이고 다음 글에서 다시 그린다. 중지한 글은 그려진 채 남는다.</summary>
     [ReactFact]
     public async Task Flow_RawWhenServerFails_DrawnAgain_AndAfterStop()

@@ -123,7 +123,7 @@ class Flow {
     this.at = waiting.length ? 0 : this.steps.length;
     for (let i = waiting.length; i < this.steps.length; i++) {
       const s = this.steps[i]!;
-      if (seen > 0 && (s.text === null || seen >= s.size)) { seen -= s.size; continue; }
+      if (seen > 0 && (s.text === null || seen >= s.size)) { seen = Math.max(seen - s.size, 0); continue; } // 보이던 표 줄은 그새 길어졌을 수 있다
       this.at = Math.min(this.at, i);
       if (s.text === null) s.node.hidden = true;
       else {
