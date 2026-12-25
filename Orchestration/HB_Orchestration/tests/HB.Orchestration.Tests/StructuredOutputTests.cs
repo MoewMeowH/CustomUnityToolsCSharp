@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using HB.Orchestration.Agents;
+using HB.Orchestration.ChatUi;
 using HB.Orchestration.Shared;
 using HB.Orchestration.Tests.Fakes;
 using Microsoft.Agents.AI;
@@ -221,6 +223,21 @@ public sealed class StructuredOutputTests
         Assert.Contains("- 1-F1 [major] src/A.cs:42 — 문제 / 제안 / 확신도(high)\n  상세: 상세\n", text);
         Assert.Contains("- 1-F2 [nit] 위치 없음 — 문제", text);
         Assert.EndsWith("총 2건(critical 0 / major 1 / minor 0 / nit 1)", text);
+    }
+
+    /// <summary>닫는 ``` 줄에 글이 붙으면 코드 블록이 안 닫혀, 그 뒤 지적까지 코드로 보인다.</summary>
+    [Fact]
+    public void Render_code_block_closes_before_the_next_text()
+    {
+        var code = JsonSerializer.Serialize("이렇게:\n```cs\nvar a = 1;\n```").Trim('"');
+        var first = Finding("major", line: 1, problem: code).Replace("\"제안\"", $"\"{code}\"");
+        var html = SafeMarkdown.ToHtml(FindingRenderer.Render(Parse($$"""{"findings":[{{first}},{{Finding("minor", line: 2, problem: "둘째 지적")}}],"needsInfo":[]}""")));
+
+        Assert.Equal(2, Regex.Count(html, "<pre"));
+        var outside = Regex.Replace(html, "<pre.*?</pre>", "", RegexOptions.Singleline);
+        Assert.Equal(2, Regex.Count(outside, Regex.Escape("확신도(high)")));
+        Assert.Contains("둘째 지적", outside);
+        Assert.DoesNotContain("```", outside);
     }
 
     [Fact]

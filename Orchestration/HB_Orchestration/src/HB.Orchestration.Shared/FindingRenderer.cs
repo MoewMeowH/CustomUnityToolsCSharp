@@ -71,7 +71,7 @@ public static class FindingRenderer
         foreach (var i in items) sb.Append("  - ").Append(OneLine(i)).Append('\n');
     }
 
-    /// <summary>줄바꿈을 공백으로 (지적 한 항목이 여러 줄로 흩어지지 않게). 코드 펜스가 든 제안은 그대로 둔다.</summary>
+    /// <summary>줄바꿈을 공백으로 (지적 한 항목이 여러 줄로 흩어지지 않게). 코드 펜스가 든 글은 그대로 두고 앞뒤로 줄을 바꾼다 (닫는 펜스 줄에 글이 붙으면 블록이 안 닫힌다).</summary>
     private static string OneLine(string s) =>
-        s.Contains("```", StringComparison.Ordinal) ? "\n" + s.Trim() : string.Join(' ', s.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        s.Contains("```", StringComparison.Ordinal) ? "\n" + s.Trim() + "\n" : string.Join(' ', s.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
 }
