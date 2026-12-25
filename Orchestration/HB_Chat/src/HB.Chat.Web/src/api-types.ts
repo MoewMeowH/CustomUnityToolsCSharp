@@ -509,6 +509,12 @@ export interface LiveEvent {
   visits?: VisitView[] | null;
 }
 
+export interface LiveHtmlJson {
+  cut: number;
+  done: string;
+  tail: string;
+}
+
 export interface McpImportJson {
   scope: string;
   name: string;

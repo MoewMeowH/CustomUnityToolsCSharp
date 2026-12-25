@@ -168,6 +168,36 @@ switch ($mode) {
         Emit '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"wait"}}}'
         Start-Sleep -Seconds 60
     }
+    'flow' {
+        # the test feeds the words while the turn runs: each line of <transcript>.flow is a JSON string sent on as one text delta.
+        # The line 'end' writes the user line and the whole text to the transcript and ends the turn.
+        $utf8 = New-Object Text.UTF8Encoding $false
+        $feed = "$Transcript.flow"
+        $sent = 0
+        $all = ''
+        $until = [DateTime]::UtcNow.AddSeconds(90)
+        while ([DateTime]::UtcNow -lt $until) {
+            $lines = @()
+            if (Test-Path $feed) {
+                $reader = New-Object IO.StreamReader ([IO.File]::Open($feed, 'Open', 'Read', 'ReadWrite')), $utf8
+                $read = $reader.ReadToEnd()
+                $reader.Close()
+                $lines = @($read.Substring(0, $read.LastIndexOf("`n") + 1) -split "`n" | Where-Object { $_ })
+            }
+            while ($sent -lt $lines.Count -and $lines[$sent] -ne 'end') {
+                Emit ('{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":' + $lines[$sent] + '}}}')
+                $all += ($lines[$sent] | ConvertFrom-Json)
+                $sent++
+            }
+            if ($sent -lt $lines.Count) { break }
+            Start-Sleep -Milliseconds 20
+        }
+        $now = [DateTime]::UtcNow
+        $said = '{"type":"user","timestamp":"' + $now.ToString('o') + '","message":{"role":"user","content":' + (ConvertTo-Json $body.Trim() -Compress) + '}}'
+        $text = '{"type":"assistant","timestamp":"' + $now.AddMilliseconds(1).ToString('o') + '","message":{"role":"assistant","content":[{"type":"text","text":' + (ConvertTo-Json $all -Compress) + '}]}}'
+        [IO.File]::AppendAllText($Transcript, "$said`n$text`n", $utf8)
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"flowed","total_cost_usd":0.001,"permission_denials":[]}'
+    }
     'fail' {
         Emit '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom","total_cost_usd":0.002,"permission_denials":[]}'
     }

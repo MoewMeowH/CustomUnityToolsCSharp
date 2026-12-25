@@ -4,23 +4,24 @@ import { CardView } from "../cards/ApprovalCard";
 import type { Card } from "../cards/cards";
 import { clock } from "../shared/format";
 import { useAction } from "../shared/useAction";
-import { displayText, hideTags, relayName, type Kind, type LiveItem } from "./live";
+import { displayText, relayName, type Kind, type LiveItem } from "./live";
+import { LiveText } from "./LiveText";
 import { Answers, Bubble, Chips, Files, Message, NarrationNote, OpenRoom, Relay } from "./Messages";
 
 const nobody = (name: string, letter: string): PersonJson => ({ name, letter });
 export type People = Pick<ChatJson, "user" | "conductor" | "subagents"> | null;
 
-interface Props { room: string; items: LiveItem[]; cards: Card[]; people: People; typing: boolean; onClose: (id: string) => void }
+interface Props { room: string; items: LiveItem[]; cards: Card[]; people: People; busy: boolean; typing: boolean; onClose: (id: string) => void }
 
 /** 진행 중인 턴. 카드는 온 자리에, 자리가 없는 기다리는 카드(기록을 받는 사이에 온 것)는 맨 아래에 — 같은 key라 자리를 잡아도 쓰던 글이 남는다. */
-export function LiveItems({ room, items, cards, people, typing, onClose }: Props) {
+export function LiveItems({ room, items, cards, people, busy, typing, onClose }: Props) {
   const placed = new Set(items.flatMap((i) => (i.kind === "card" ? [i.id] : [])));
   const list: LiveItem[] = [...items, ...cards.filter((c) => !c.done && !placed.has(c.id)).map((c): LiveItem => ({ kind: "card", id: c.id, open: true, key: `card:${c.id}` }))];
   const conductor = people?.conductor ?? nobody("지휘자", "C");
   return (
     <>
       {list.map((i) => {
-        if (i.kind !== "card") return <Item key={i.key} i={i} room={room} people={people} />;
+        if (i.kind !== "card") return <Item key={i.key} i={i} room={room} people={people} open={busy && i === items.at(-1)} />;
         const card = cards.find((c) => c.id === i.id);
         if (!card) return null;
         const answers = card.done?.answers;
@@ -35,7 +36,8 @@ export function LiveItems({ room, items, cards, people, typing, onClose }: Props
   );
 }
 
-export const Item = memo(function Item({ i, room, people }: { i: LiveItem; room: string; people: People }) {
+/** open은 글이 더 이어질 수 있는 칸. */
+export const Item = memo(function Item({ i, room, people, open = false }: { i: LiveItem; room: string; people: People; open?: boolean }) {
   switch (i.kind) {
     case "user": {
       const relay = relayName(i.text);
@@ -53,7 +55,7 @@ export const Item = memo(function Item({ i, room, people }: { i: LiveItem; room:
           i.narration ? <NarrationNote /> : i.unsaved && <span className="detail" title="멈춘 턴의 글이라 새로 열면 사라져요">기록에 없음</span>
         }>
           {i.chips.length > 0 && <div className="chips"><Chips chips={i.chips} /></div>}
-          {i.text && <div className="body stream">{hideTags(i.text)}</div>}
+          {i.text && <LiveText room={room} text={i.text} open={open} />}
         </Bubble>
       );
     case "run": return <Message m={i.run} room={room} />;

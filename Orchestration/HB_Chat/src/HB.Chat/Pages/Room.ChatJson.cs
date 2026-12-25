@@ -94,6 +94,13 @@ public sealed partial class RoomModel
         return Json(new MessagesJson(items, trailing, LastLine, page.HasMore, page.Reset));
     }
 
+    /// <summary>답하는 중인 글을 그려 준다 (저장하지 않음). open: 글이 더 이어질 때.</summary>
+    public IActionResult OnPostLiveHtml(string id, string? text, bool open)
+    {
+        if (!RoomStore.IsRoomId(id) || store.Get(id) is null) return NotFound();
+        return Json(LiveMarkdown.Render(text ?? "", open));
+    }
+
     public IActionResult OnGetRunsJson(string id, int after, [FromServices] ProfileView profiles)
     {
         Response.Headers.CacheControl = "no-store";

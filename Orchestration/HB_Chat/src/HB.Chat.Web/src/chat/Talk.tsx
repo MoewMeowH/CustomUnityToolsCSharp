@@ -172,7 +172,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     if (link.dataset.open) onPick(link.dataset.open);
     else if (image) setShot({ src: link.href, label: image.alt || "첨부 그림" });
     else if (href.startsWith("#md-")) goHeading(link, href); // 다른 말풍선의 같은 제목으로 가지 않게
-    else return;
+    else if (!link.closest(".live-text") || /^[a-z][a-z0-9+.-]*:/i.test(href)) return; // 흐르는 글의 파일 링크는 아직 확인하지 않아 갈 곳이 없다
     e.preventDefault();
   };
 
@@ -189,7 +189,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
         {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했어요 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 돼요)"}</button>}
         {blank && cards.length === 0 && <p className="empty">아직 대화가 없어요. 아래에 첫 말을 쓰세요.</p>}
         <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} /></RunContext>
-        <LiveItems room={room} items={s.live} cards={cards} people={people} typing={typing} onClose={onClose} />
+        <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
         {trust && <TrustLine room={room} />}
         {s.background && <BackgroundLine room={room} bg={s.background} />}
       </div>

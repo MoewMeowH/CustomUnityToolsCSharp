@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using HB.Chat;
 using HB.Orchestration.Shared;
@@ -584,15 +585,14 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         var card = await ask.EvalAsync<string>("document.querySelector('[data-card]').dataset.card");
         await ask.EvalAsync("window.canQuote = []; new MutationObserver(() => document.querySelectorAll('.msg.answer').forEach(m => canQuote.push(!!m.querySelector('.reply')))).observe(document.body, { childList: true, subtree: true }); 0");
         Assert.Null(Hub.Answer(app.Store.All().First(r => r.Title == "질문 뒤 글").Id, card, new Dictionary<string, string> { ["Which color?"] = "Blue" }));
-        await ask.WaitForAsync("[...document.querySelectorAll('.msg .body')].some(b => b.textContent === 'after')", "답 뒤의 글", ChatPage.TurnWait);
+        await ask.WaitForAsync(Has(".msg .body", "after"), "답 뒤의 글", ChatPage.TurnWait);
         Assert.Equal(["asktext", "before", "Which color?Blue", "after"], await TextsAsync(ask, ".msg .body"));
         Assert.True(await ask.EvalAsync<bool>("canQuote.length > 0 && canQuote.every(Boolean)")); // 방금 답한 것도 턴이 끝나기 전부터 인용할 수 있다
 
         await using var blocks = await OpenAsync(CommandRoom("글 블록"));
         await SendAsync(blocks, "commit");
         await blocks.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
-        await blocks.WaitForAsync("document.querySelector('.msg.conductor .body')?.textContent === 'one\\n\\ntwo'", "두 글 블록");
-        Assert.Equal("pre-wrap", await blocks.EvalAsync<string>("getComputedStyle(document.querySelector('.msg.conductor .body')).whiteSpace")); // 흐르는 글은 아직 HTML이 아니다 — 줄바꿈이 보이게
+        await blocks.WaitForAsync("[...document.querySelectorAll('.msg.conductor .body > p')].map(p => p.textContent).join('|') === 'one|two'", "두 글 블록은 문단 둘");
 
         await using var narrate = await OpenAsync(CommandRoom("요약"));
         await SendAsync(narrate, "narrate");
@@ -600,6 +600,110 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.Equal("middle summary", await narrate.EvalAsync<string>("document.querySelector('.msg.narration .body').textContent.trim()"));
         Assert.Contains("요약", await narrate.EvalAsync<string>("document.querySelector('.msg.narration .who').textContent"));
         foreach (var page in new[] { ask, blocks, narrate }) page.AssertNoErrors();
+    }
+
+    /// <summary>도는 'flow' 턴에 글 조각을 흘려보낸다.</summary>
+    private void Feed(Room room, params string[] pieces) =>
+        File.AppendAllText(app.TranscriptPath(room.SessionId) + ".flow", string.Concat(pieces.Select(p => JsonSerializer.Serialize(p) + "\n")));
+    private void EndFlow(Room room) => File.AppendAllText(app.TranscriptPath(room.SessionId) + ".flow", "end\n");
+
+    private const string Live = ".feed-in > .msg.conductor .live-text";
+    private async Task<ChatPage> StartFlowAsync(Room room, string first)
+    {
+        var page = await OpenAsync(room);
+        await SendAsync(page, "flow");
+        Feed(room, first);
+        await page.WaitForAsync($"document.querySelector({Js(Live)})?.textContent.trim()", "흐르는 글", ChatPage.TurnWait);
+        return page;
+    }
+
+    /// <summary>답하는 중에도 끝난 답처럼 그려지고, 반쯤 온 기호는 안 보인다. 중간에 연 화면도 같고, 끝나면 기록의 말 하나로 바뀐다.</summary>
+    [ReactFact]
+    public async Task Flow_DrawnWhileAnswering_ThenOnceFromRecord()
+    {
+        var room = app.Room("흐르는 글", ChatApp.User("q", 0));
+        await using var page = await StartFlowAsync(room, "첫 **굵은 글");
+        await page.EvalAsync($"window.marks = 0; new MutationObserver(() => {{ if (/[*|]/.test(document.querySelector({Js(Live)})?.textContent)) marks++; }}).observe(document.body, {{ childList: true, subtree: true, characterData: true }}); 0");
+        await page.WaitForAsync(Has(Live + " strong", "굵은 글"), "닫기 전의 굵은 글씨");
+        Feed(room, "씨**예요. [파일](src/a.cs)\n\n| 가 |", " 나 |\n|---|", "---|\n| 1 | **둘** |\n| 2 | 셋");
+        await page.WaitForAsync(Has(Live + " td strong", "둘") + " && " + Count(Live + " tbody tr:not([hidden])", 2), "다 풀린 표");
+        Assert.Equal(["첫 굵은 글씨예요. 파일"], await TextsAsync(page, Live + " > p"));
+        Assert.Equal(0, await page.EvalAsync<int>("marks"));
+
+        var at = await page.EvalAsync<string>("location.href");
+        await page.EvalAsync($"document.querySelector({Js(Live + " a")}).click()"); // 아직 확인하지 않은 파일 — 다른 주소로 가면 안 된다
+        await using var again = await OpenAsync(room, Live + " td strong");
+        Assert.Equal(at, await page.EvalAsync<string>("location.href"));
+
+        Feed(room, " |\n\n끝.");
+        EndFlow(room);
+        foreach (var p in new[] { page, again })
+        {
+            await p.WaitForAsync(Has(Said + " > p", "끝."), "기록의 답", ChatPage.TurnWait);
+            await OverAsync(p);
+            Assert.True(await p.EvalAsync<bool>($"{Count(".msg.conductor", 1)} && {Count(".live-text", 0)} && {Count(Said + " tbody tr", 2)}"));
+            p.AssertNoErrors();
+        }
+    }
+
+    /// <summary>한꺼번에 온 글도 조금씩 늘고 줄지 않으며 맨 아래를 따라간다. 앞 덩어리에서 끌어 고른 글은 풀리지 않는다. 움직임을 줄인 화면은 바로 다 보인다.</summary>
+    [ReactFact]
+    public async Task Flow_GrowsSmoothly_KeepsSelection_AtOnceWithReducedMotion()
+    {
+        var room = app.Room("고르게", ChatApp.User("q", 0));
+        await using var page = await StartFlowAsync(room, "고른 글이 있는 문단\n\n둘째");
+        await page.EvalAsync($$"""
+            (() => {
+              const live = document.querySelector({{Js(Live)}});
+              getSelection().setBaseAndExtent(live.querySelector('p').firstChild, 0, live.querySelector('p').firstChild, 4);
+              window.sizes = [];
+              const look = () => {
+                const n = [...live.querySelectorAll('p, li')].filter(e => !e.closest('[hidden]')).reduce((sum, e) => sum + e.textContent.length, 0);
+                if (sizes.at(-1) !== n) sizes.push(n);
+                requestAnimationFrame(look);
+              };
+              look();
+            })()
+            """);
+        var long1 = " 문단\n\n" + string.Concat(Enumerable.Range(1, 60).Select(i => $"- 목록 줄 {i}\n")) + "\n끝 하나";
+        Feed(room, long1);
+        await page.WaitForAsync(Has(Live + " > p", "끝 하나"), "한꺼번에 온 글");
+        var sizes = (await page.EvalAsync("sizes"))!.AsArray().Select(n => (int)n!).ToArray();
+        Assert.True(sizes.Length >= 5, "몇 번에 나눠 보였나: " + string.Join(" ", sizes));
+        Assert.Equal(sizes.Order(), sizes);
+        Assert.Equal("고른 글", await page.EvalAsync<string>("getSelection().toString()"));
+        await page.WaitForAsync("(() => { const f = document.querySelector('.feed'); return f.scrollHeight > f.clientHeight + 300 && f.scrollTop + f.clientHeight >= f.scrollHeight - 5; })()", "맨 아래");
+
+        await page.EvalAsync("(() => { const real = matchMedia; window.matchMedia = (q) => (q.includes('reduced-motion') ? { matches: true } : real(q)); sizes.length = 0; })()");
+        Feed(room, "\n\n" + string.Concat(Enumerable.Repeat("움직임 없이 ", 80)) + "\n\n끝 둘");
+        await page.WaitForAsync(Has(Live + " > p", "끝 둘"), "바로 보이는 글");
+        Assert.InRange(await page.EvalAsync<int>("sizes.length"), 1, 2);
+        page.AssertNoErrors();
+        Hub.Stop(room.Id);
+        await OverAsync(page);
+    }
+
+    /// <summary>서버가 못 그려 주면 온 그대로 보이고 다음 글에서 다시 그린다. 중지한 글은 그려진 채 남는다.</summary>
+    [ReactFact]
+    public async Task Flow_RawWhenServerFails_DrawnAgain_AndAfterStop()
+    {
+        var room = app.Room("못 그림", ChatApp.User("q", 0));
+        await using var page = await StartFlowAsync(room, "하나\n\n**둘**");
+        await page.WaitForAsync(Has(Live + " strong", "둘"), "그려진 글");
+        await page.EvalAsync("(() => { window.real = fetch; window.fetch = (url, init) => (String(url).includes('LiveHtml') ? Promise.reject(new TypeError('끊김')) : real(url, init)); })()");
+        Feed(room, " 셋\n\n[[icon:완료]]");
+        await page.WaitForAsync($"document.querySelector({Js(Live + ".stream")})?.textContent.trim() === '하나\\n\\n**둘** 셋'", "온 그대로의 글");
+        Assert.Equal("pre-wrap", await page.EvalAsync<string>($"getComputedStyle(document.querySelector({Js(Live)})).whiteSpace"));
+        await page.EvalAsync("window.fetch = real; 0");
+        Feed(room, "\n\n- 넷");
+        await page.WaitForAsync(Has(Live + ":not(.stream) li", "넷"), "다시 그린 글");
+        Assert.Equal(["하나", "둘 셋"], await TextsAsync(page, Live + " > p"));
+
+        await ClickAsync(page, ".island-acts .btn", "중지");
+        await page.WaitForAsync(Has(".msg.unsaved .body:not(.stream) li", "넷"), "남긴 글", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(["하나", "둘 셋"], await TextsAsync(page, ".msg.conductor .body > p"));
+        page.AssertNoErrors();
     }
 
     [ReactFact]

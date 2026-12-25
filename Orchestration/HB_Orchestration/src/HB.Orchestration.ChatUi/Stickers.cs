@@ -169,23 +169,26 @@ public static partial class StickerRenderer
     /// Markdig로 만든 HTML에서 &lt;pre&gt; · &lt;code&gt; 밖의 [[icon:태그]]만 바꾼다. 모르는 태그는 글자 그대로 둔다.
     /// 태그는 HTML 인코딩된 채 들어오므로 풀어서 찾고, 내보낼 때 다시 인코딩한다.
     /// </summary>
-    public static string Replace(string html, StickerCatalog catalog)
+    public static string Replace(string html, StickerCatalog catalog) => OutsideCode(html, part =>
+        TagRegex().Replace(part, m => catalog.Resolve(WebUtility.HtmlDecode(m.Groups[1].Value)) is { } tag ? Html(tag, catalog) : m.Value));
+
+    /// <summary>코드 밖의 [[icon:태그]]를 지운다 — 태그뿐인 문단은 문단째.</summary>
+    public static string Remove(string html) => OutsideCode(html, part => TagRegex().Replace(TagLineRegex().Replace(part, ""), ""));
+
+    private static string OutsideCode(string html, Func<string, string> change)
     {
         if (!html.Contains("[[icon:", StringComparison.Ordinal)) return html;
         var sb = new StringBuilder(html.Length);
         var pos = 0;
         foreach (Match code in CodeRegex().Matches(html))
         {
-            sb.Append(ReplaceOutsideCode(html[pos..code.Index], catalog));
+            sb.Append(change(html[pos..code.Index]));
             sb.Append(code.Value);
             pos = code.Index + code.Length;
         }
-        sb.Append(ReplaceOutsideCode(html[pos..], catalog));
+        sb.Append(change(html[pos..]));
         return sb.ToString();
     }
-
-    private static string ReplaceOutsideCode(string html, StickerCatalog catalog) =>
-        TagRegex().Replace(html, m => catalog.Resolve(WebUtility.HtmlDecode(m.Groups[1].Value)) is { } tag ? Html(tag, catalog) : m.Value);
 
     /// <summary>스티커 하나. 그림 파일이 있으면 img, 없으면 글자 배지.</summary>
     public static string Html(string tag, StickerCatalog catalog)
@@ -202,6 +205,9 @@ public static partial class StickerRenderer
     /// <summary>태그 이름: 대괄호 · 꺾쇠 · 따옴표 · 공백 없이 40자까지.</summary>
     [GeneratedRegex(@"\[\[icon:([^\[\]<>""\s]{1,40})\]\]")]
     private static partial Regex TagRegex();
+
+    [GeneratedRegex(@"<p>\s*(?:\[\[icon:[^\[\]<>""\s]{1,40}\]\]\s*)+</p>\n?")]
+    private static partial Regex TagLineRegex();
 }
 
 public static class StickerEndpoints
