@@ -149,6 +149,7 @@ public sealed class FakeAppServer : ICodexProcess
             var result = Respond?.Invoke(method, p) ?? Default(method, p);
             if (result is null) continue;
             await SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result });
+            if (method == "turn/start") await NotifyAsync("turn/started", new JsonObject { ["threadId"] = "th", ["turn"] = result["turn"]?.DeepClone() });
             if (method == "turn/start" && OnTurn is { } turn) _ = Task.Run(() => turn(this));
             if (method == "turn/interrupt") _ = CompleteTurnAsync("interrupted");
         }

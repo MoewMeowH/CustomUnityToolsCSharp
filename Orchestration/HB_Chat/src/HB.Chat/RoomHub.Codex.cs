@@ -395,6 +395,7 @@ public sealed partial class RoomHub
         private readonly System.Text.StringBuilder _partial = new();
         private Task? _writer;
         private long _input, _output;
+        private bool _turnBegan;
         private bool _toolsSinceMessage;
 
         /// <summary>턴이 시작된 것이 확인되면 스레드 번호로 부른다.</summary>
@@ -437,7 +438,11 @@ public sealed partial class RoomHub
                 case "item/completed" when p["item"] is JsonObject item:
                     Completed(item);
                     break;
-                case "thread/tokenUsage/updated":
+                case "turn/started":
+                    _turnBegan = true;
+                    break;
+                // 이어 가는 스레드를 열면 앞 턴 마지막 사용량이 한 번 더 온다 (실제 codex 0.179.0) — 턴이 시작되기 전 것은 더하지 않는다
+                case "thread/tokenUsage/updated" when _turnBegan:
                     // last = 모델 호출 한 번 몫 — 한 턴에 여러 번 온다. total은 스레드 누적이라 더하지 않는다 (G3)
                     Interlocked.Add(ref _input, (long?)p["tokenUsage"]?["last"]?["inputTokens"] ?? 0);
                     Interlocked.Add(ref _output, (long?)p["tokenUsage"]?["last"]?["outputTokens"] ?? 0);

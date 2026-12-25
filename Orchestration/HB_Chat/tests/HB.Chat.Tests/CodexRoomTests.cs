@@ -456,6 +456,43 @@ public sealed class CodexRoomTests : IDisposable
         Assert.NotEqual("old", _store.Get(room.Id)!.RulesHash);
     }
 
+    /// <summary>이어 가는 스레드를 열면 Codex가 앞 턴의 사용량을 그 턴 번호로 한 번 더 알린다 — 이번 턴 몫에 더하지 않는다.</summary>
+    [Fact]
+    public async Task ResumeRepeatsLastTurnTokens_NotCountedAgain()
+    {
+        static JsonObject Usage(string turn, long input, long output) => new()
+        {
+            ["threadId"] = "th",
+            ["turnId"] = turn,
+            ["tokenUsage"] = new JsonObject { ["last"] = new JsonObject { ["inputTokens"] = input, ["outputTokens"] = output } },
+        };
+        var room = CodexRoom();
+        _setup = s => s.OnTurn = async f =>
+        {
+            await f.NotifyAsync("thread/tokenUsage/updated", Usage("tu-1", 100, 10));
+            await f.CompleteTurnAsync();
+        };
+        await RunToEnd(room, "하나");
+        _setup = s =>
+        {
+            s.Respond = (method, p) =>
+            {
+                // thread/resume 응답 뒤, turn/start 전
+                if (method == "mcpServerStatus/list") _ = s.NotifyAsync("thread/tokenUsage/updated", Usage("tu-0", 100, 10));
+                return null;
+            };
+            s.OnTurn = async f =>
+            {
+                await f.NotifyAsync("thread/tokenUsage/updated", Usage("tu-1", 120, 5));
+                await f.CompleteTurnAsync();
+            };
+        };
+        await RunToEnd(room, "둘");
+        Assert.Single(Last().Requests("thread/resume"));
+        Assert.Equal(220, _store.Get(room.Id)!.CodexInputTokens);
+        Assert.Equal(15, _store.Get(room.Id)!.CodexOutputTokens);
+    }
+
     /// <summary>앱을 끄느라 끊긴 턴: "실행 중" 표시가 남고(스레드 · 토큰은 저장), 다시 켠 뒤 다음 말에 알린다. 사용자 중지에는 알리지 않는다.</summary>
     [Fact]
     public async Task AppClosedMidTurn_KeepsRunMark_NextMessageSaysSo()
