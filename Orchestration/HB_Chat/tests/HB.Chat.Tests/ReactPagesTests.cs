@@ -208,6 +208,54 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         Assert.All(page.Errors, e => Assert.Contains("handler=SubNew", e)); // 일부러 거절당한 것만
     }
 
+    /// <summary>담은 방이 답하는 동안만 못 만들고, 끝나면 저절로 풀린다. 총괄 방을 워크트리에서 만들면 하위 방이 시작하는 곳을 알린다.</summary>
+    [ReactFact]
+    public async Task NewRoom_LeadPicksFollowRooms()
+    {
+        var hub = app.Services.GetRequiredService<RoomHub>();
+        var sub = app.Store.Create("ws", PermissionLevel.Command, "opus", "답하던 방");
+        await using var page = await OpenAsync("/");
+        await page.WaitForAsync("document.querySelector('.card-form')", "새 방 양식");
+        await ClickAsync(page, "[name=lead]");
+        var pick = $"document.querySelector('[data-pick=\"{sub.Id}\"]')";
+        await page.WaitForAsync(pick, "고를 방");
+        await page.EvalAsync($"{pick}.querySelector('button').click()");
+        const string Stuck = "document.querySelector('[data-chosen=\"답하던 방\"] .err') && document.querySelector('.card-form .primary').disabled";
+        hub.Send(sub.Id, "approve please");
+        await page.WaitForAsync(Stuck, "답하는 동안은 못 넣음", ChatPage.TurnWait);
+        hub.Stop(sub.Id);
+        await page.WaitForAsync("document.querySelector('[data-chosen=\"답하던 방\"]') && !document.querySelector('[data-chosen] .err') && !document.querySelector('.card-form .primary').disabled", "끝나면 저절로 풀림", ChatPage.TurnWait);
+        const string Where = "document.querySelector('.sub-pick').textContent.includes('원래 폴더에서 시작해요')";
+        Assert.False(await page.EvalAsync<bool>(Where));
+        await ClickAsync(page, "[name=worktree]");
+        await page.WaitForAsync(Where, "하위 방은 원래 폴더에서");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>만드는 동안 다른 화면으로 가도, 넣지 못한 하위 방과 까닭을 알림창으로 알린다 (끌고 오지는 않는다).</summary>
+    [ReactFact]
+    public async Task NewRoom_LeftWhileMakingLead_TellsMissedSubs()
+    {
+        await using var page = await OpenAsync("/");
+        await page.WaitForAsync("document.querySelector('.card-form')", "새 방 양식");
+        await page.EvalAsync("(() => { const real = fetch; window.told = []; window.alert = (t) => { told.push(t); }; window.fetch = async (u, o) => { if (String(u).includes('handler=SubNew')) await new Promise((r) => { window.letGo = r; }); return real(u, o); }; })()");
+        await TypeAsync(page, "[name=title]", "떠난 총괄");
+        await ClickAsync(page, "[name=lead]");
+        await page.WaitForAsync("document.querySelector('[name=sub-title]')", "하위 방 칸");
+        await TypeAsync(page, "[name=sub-title]", "못 넣을 방");
+        await ClickAsync(page, "[name=sub-worktree]"); // 시험 폴더는 저장소가 아니다
+        await ClickAsync(page, ".card-form .primary");
+        await page.WaitForAsync("window.letGo", "하위 방을 만드는 중");
+        await ClickAsync(page, ".side-foot a[href='/?trash=1']");
+        await page.WaitForAsync("!document.querySelector('.card-form')", "다른 화면");
+        await page.EvalAsync("letGo()");
+        await page.WaitForAsync("told.length === 1", "알림창");
+        var told = await page.EvalAsync<string>("told[0]");
+        Assert.All(new[] { "떠난 총괄", "못 넣을 방", "작업 폴더가 git 저장소가" }, s => Assert.Contains(s, told));
+        Assert.Equal("/?trash=1", await page.EvalAsync<string>(At));
+        Assert.All(page.Errors, e => Assert.Contains("handler=SubNew", e)); // 일부러 거절당한 것만
+    }
+
     [ReactFact]
     public async Task List_GroupsFolders_KeepsWaitingAndCurrent_TrashesSeveral()
     {

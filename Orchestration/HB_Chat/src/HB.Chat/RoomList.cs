@@ -297,6 +297,9 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
         return moved;
     }
 
+    /// <summary>이름도 말도 없는 방의 제목.</summary>
+    public const string NoTitle = "새 방";
+
     /// <summary>방 제목: 사용자가 붙인 이름 → 세션 이름(custom-title · ai-title) → 첫 사용자 말 한 줄 → "새 방".</summary>
     public static string TitleOf(Room room, ChatTranscript? transcript)
     {
@@ -304,7 +307,7 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
         if (transcript?.Title is { } sessionTitle) return sessionTitle;
         var first = transcript?.Entries.FirstOrDefault(e => e.Speaker == ChatSpeaker.User && RoomRelay.Speaker(e.Text) is null)?.Text;
         var text = first is null ? null : Attachments.WithoutLines(first); // 첨부만 보낸 첫 말이면 "첨부 n개"
-        if (string.IsNullOrWhiteSpace(text)) return "새 방";
+        if (string.IsNullOrWhiteSpace(text)) return NoTitle;
         var line = text.Trim().Split('\n')[0].Trim();
         return line.Length > 60 ? line[..60] + "…" : line;
     }

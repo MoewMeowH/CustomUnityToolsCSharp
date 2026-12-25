@@ -19,14 +19,14 @@ public sealed partial class RoomRelayTests
         _store.Update(room.Id, r => r with { McpExtra = ["aimem"], Report = new("old", RoomReportKind.Done, "딴 때 보고", DateTimeOffset.Now) });
         Assert.Null(_hub.Link(lead.Id, room.Id));
         var linked = new RoomStore(RoomsFile).Get(room.Id)!;
-        Assert.Equal((true, lead.Id, "새 방", true, null), (linked.IsSub, linked.Lead, linked.Title, linked.AskRunMode, linked.Report));
+        Assert.Equal((true, lead.Id, null, true, null), (linked.IsSub, linked.Lead, linked.Title, linked.AskRunMode, linked.Report)); // 말도 이름도 없는 방은 "새 방"으로 굳히지 않는다
         Assert.Equal((room.SessionId, "aimem"), (linked.SessionId, Assert.Single(linked.McpExtra!)));
         Assert.Contains("이미", _hub.Link(lead.Id, room.Id));
 
         Assert.Null(_hub.SaveReport(room.Id, RoomReportKind.Done, "전하지 않은 보고"));
         Assert.Null(_hub.Unlink(lead.Id, room.Id));
         var back = new RoomStore(RoomsFile).Get(room.Id)!;
-        Assert.Equal((false, null, null, true, "새 방"), (back.IsSub, back.Lead, back.Report, back.AskRunMode, back.Title));
+        Assert.Equal((false, null, null, true, null), (back.IsSub, back.Lead, back.Report, back.AskRunMode, back.Title));
         Assert.NotNull(_hub.DeliverReports(lead.Id, force: true));
         Assert.Contains("딸린 하위 방이 아닙니다", _hub.Unlink(lead.Id, room.Id));
     }
@@ -77,6 +77,93 @@ public sealed partial class RoomRelayTests
             Assert.Single(results, r => r is null);
             Assert.NotEqual(IsSubOf(b, a), IsSubOf(a, b));
         }
+    }
+
+    /// <summary>이름 없이 쓰던 방은 목록에 보이던 제목(첫 말)으로 굳힌다.</summary>
+    [Fact]
+    public async Task Link_KeepsShownTitle()
+    {
+        var room = Plain(null);
+        var folder = Directory.CreateDirectory(Path.Combine(_dir, "projects", "p")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, room.SessionId + ".jsonl"),
+            $$"""{"type":"user","uuid":"u1","sessionId":"{{room.SessionId}}","timestamp":"2026-12-25T00:00:00Z","message":{"role":"user","content":"첫 말 제목"} }""" + "\n");
+        Assert.Null(_hub.Link(Lead().Id, room.Id));
+        Assert.Equal("첫 말 제목", _store.Get(room.Id)!.Title);
+    }
+
+    /// <summary>새 하위 방을 저장하는 사이 그 총괄 방이 다른 방의 하위로 들어가지 못한다 (하위의 하위가 생기지 않게).</summary>
+    [Fact]
+    public async Task SaveSub_KeepsLeadFromBecomingSub()
+    {
+        var (lead, top) = (Lead(), Plain("위 총괄"));
+        Task<string?>? link = null;
+        var sub = _hub.SaveSub(lead.Id, () =>
+        {
+            link = Task.Run(() => _hub.Link(top.Id, lead.Id));
+            Assert.False(link.Wait(300));
+            return Sub(lead, "새 하위");
+        });
+        Assert.Contains("하위 방을 둔 방", await link!);
+        Assert.True(IsSubOf(sub, lead));
+        Assert.False(_store.Get(lead.Id)!.IsSub);
+    }
+
+    /// <summary>/clear로 새 방을 만든 바로 뒤, 관계를 옮기기 전에 넣거나 빼도 새 방이 옛 방의 지금 자리를 그대로 잇는다.</summary>
+    [Fact]
+    public void MoveRelation_TakesPlaceOfNow()
+    {
+        var (lead, old) = (Lead(), Plain("쓰던 방"));
+        _store.Update(lead.Id, r => r with { AskRunMode = true });
+        Room Clear(Room from) => _store.Create("ws", from.Level, "opus", null, shape: r => SlashCommands.CarryOver(r, from));
+
+        var fresh = Clear(old);
+        Assert.Null(_hub.Link(lead.Id, old.Id));
+        _hub.MoveRelation(old.Id, fresh.Id);
+        var moved = _store.Get(fresh.Id)!;
+        Assert.Equal((RoomRole.Sub, lead.Id, true), (moved.Role, moved.Lead, moved.AskRunMode));
+        Assert.Null(_store.Get(old.Id)!.Lead);
+
+        var next = Clear(moved);
+        Assert.Null(_hub.Unlink(lead.Id, moved.Id));
+        _hub.MoveRelation(moved.Id, next.Id);
+        Assert.Equal((false, null), (_store.Get(next.Id)!.IsSub, _store.Get(next.Id)!.Lead));
+    }
+
+    /// <summary>중지한 적 있는 보통 방도 첫 하위 방이 붙으면 보고에 깨어난다. 하위 방이 있는 채 중지한 것은 하나 더 붙어도 그대로.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstSub_ReleasesOldStop(bool link)
+    {
+        var lead = Lead();
+        var ch = _hub.Subscribe(lead.Id);
+        async Task StopTurn()
+        {
+            _hub.Send(lead.Id, "approve please");
+            await Until(ch, e => e.Kind == "approval");
+            _hub.Stop(lead.Id);
+            await Until(ch, e => e.Kind == "idle");
+        }
+        Room Add(string title)
+        {
+            if (!link) return _hub.SaveSub(lead.Id, () => Sub(lead, title));
+            var room = Plain(title);
+            Assert.Null(_hub.Link(lead.Id, room.Id));
+            return room;
+        }
+
+        await StopTurn();
+        var first = Add("첫 하위");
+        Assert.Null(_hub.SaveReport(first.Id, RoomReportKind.Done, "끝"));
+        _hub.DeliverFor(first.Id);
+        await Until(ch, e => e.Kind == "start");
+        await Until(ch, e => e.Kind == "idle");
+
+        await StopTurn();
+        var second = Add("둘째 하위");
+        Assert.Null(_hub.SaveReport(second.Id, RoomReportKind.Done, "끝"));
+        _hub.DeliverFor(second.Id);
+        await StaysIdle(lead.Id, ch);
     }
 
     /// <summary>답하는 중이거나 백그라운드 작업이 도는 방은 넣지도 빼지도 않는다.</summary>
@@ -155,7 +242,7 @@ public sealed partial class RoomRelayTests
         var card = await Ask("roomlink add 비밀 계획");
         Assert.Equal(ToolGate.RoomLinkCardTool, card.Tool);
         Assert.StartsWith($"비밀 계획 방 ({room.Id})\n작업 폴더 ws · 권한 ", card.Summary);
-        Assert.Contains("외부 요청 전에 묻게", card.Description);
+        Assert.Contains("외부 요청 전에 묻게 되고, 빼도 그대로입니다", card.Description);
         Assert.Contains("그 방에만 켜진 것: aimem", card.Description);
         Assert.False(card.TurnAllow);
         _hub.Decide(lead.Id, card.Id, ApprovalChoice.Deny, "나중에");
@@ -180,6 +267,35 @@ public sealed partial class RoomRelayTests
         Assert.Null(_hub.Unlink(lead.Id, room.Id));
         Assert.StartsWith("[실패]", tools.Link("remove", room.Id));
         await Until(ch, e => e.Kind == "idle");
+    }
+
+    /// <summary>제목 일부로 짚은 방을 넣을 수 없으면, 지휘자에게는 못 찾은 것과 같은 글을 주고 까닭은 사용자 화면 · 기록에만 남긴다. id나 전체 제목이면 까닭을 준다.</summary>
+    [Fact]
+    public async Task Link_PartOfName_DoesNotTellWhichRoom()
+    {
+        var lead = _store.Create("ws", PermissionLevel.App, "opus", "총괄");
+        var taken = Sub(Plain("남의 총괄"), "비밀 계획 방");
+        var ch = _hub.Subscribe(lead.Id);
+        async Task<(string Answer, string? Shown)> Ask(string prompt)
+        {
+            string? shown = null;
+            _hub.Send(lead.Id, prompt);
+            var end = await Until(ch, e => { if (e.Kind == "denied") shown = e.Text; return e.Kind == "end"; });
+            return (end.Text!, shown);
+        }
+
+        var none = await Ask("roomlink add 그런방없음");
+        Assert.Null(none.Shown);
+        var part = await Ask("roomlink add 비밀 계");
+        Assert.Equal(none.Answer, part.Answer);
+        Assert.Contains("비밀 계획 방", part.Shown);
+        Assert.Contains("다른 총괄 방에 딸린", part.Shown);
+        foreach (var exact in new[] { "비밀 계획 방", taken.Id })
+        {
+            var told = await Ask("roomlink add " + exact);
+            Assert.Contains("다른 총괄 방에 딸린", told.Answer);
+            Assert.Null(told.Shown);
+        }
     }
 
     [Fact]

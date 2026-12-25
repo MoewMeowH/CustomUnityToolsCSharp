@@ -3,7 +3,7 @@ import { RoomView } from "./chat/RoomView";
 import { NewRoom } from "./home/NewRoom";
 import { Trash } from "./home/Trash";
 import { RoomList } from "./rooms/RoomList";
-import { useRooms } from "./rooms/useRooms";
+import { RoomsContext, useRooms } from "./rooms/useRooms";
 import { Settings } from "./settings/Settings";
 import { getJson } from "./shared/api";
 import { mini, roomPage, type Go } from "./shared/nav";
@@ -81,12 +81,12 @@ export function App() {
       {!mini && <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room}
         company={company} onCompany={setCompany} search={search} onPick={pick} onHide={() => showList(false)} onReload={load} go={go} />}
       {listOpen && <button type="button" className="shade list" aria-label="방 목록 닫기" onClick={() => setListOpen(false)} />}
-      {place.view === "room"
+      <RoomsContext value={rooms}>{place.view === "room"
         ? <RoomView key={place.room} room={place.room} row={rooms?.find((r) => r.id === room)} reveal={reveal} missing={!!rooms && !rooms.some((r) => r.id === room)}
             others={rooms?.filter((r) => r.activity === "Approval" && r.id !== room) ?? []} subs={rooms?.filter((r) => r.lead === room) ?? []} onPick={pick} onList={onList} onRooms={load} onTheme={loadTheme} />
         : place.view === "trash" ? <Page title="휴지통" {...page}><Trash count={side?.trash} onPick={pick} onRooms={load} go={go} /></Page>
         : place.view === "settings" ? <Page title="설정" {...page}><Settings place={place} warn={!!side?.cliBanner} onTheme={loadTheme} go={go} /></Page>
-        : <Page title="새 방" {...page}><NewRoom onPick={pick} go={go} /></Page>}
+        : <Page title="새 방" {...page}><NewRoom onPick={pick} go={go} /></Page>}</RoomsContext>
     </div>
   );
 }

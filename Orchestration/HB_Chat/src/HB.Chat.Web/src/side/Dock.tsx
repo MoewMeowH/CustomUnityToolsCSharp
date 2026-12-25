@@ -24,11 +24,11 @@ const allTabs = Object.keys(tabNames) as Tab[];
 const tabKey = "hbchat.sideTab";
 const savedTab = (): Tab => allTabs.find((t) => t === localStorage.getItem(tabKey)) ?? "steps";
 
-interface DockProps { room: string; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; run: { id: string } | null; onRun: (run: { id: string } | null) => void; onGo: (spot: Spot) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
+interface DockProps { room: string; open: boolean; railHides: boolean; busy: boolean; refresh: number; live: SideLive; peers: string[]; lead: string; subs: RoomRow[]; onPick: (id: string) => void; askRest: AskRest; subscribe: Subscribe; file: FileAt | null; onFile: (file: FileAt | null) => void; run: { id: string } | null; onRun: (run: { id: string } | null) => void; onGo: (spot: Spot) => void; onSaved: () => void; onOpen: (open: boolean) => void; onClose: () => void }
 
 /** 곁칸: 본문과 오른쪽 아이콘 줄. 760px보다 넓으면 닫아도 아이콘 줄이 남는다. 닫거나 다른 탭으로 가도 숨기기만 한다 — 쓰던 글 · 읽던 자리 · 터미널 화면이 남게. 보이는 탭의 것만 서버에서 받는다. */
-export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, run, onRun, onGo, onSaved, onOpen, onClose }: DockProps) {
-  const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !railHides, refresh); // 브라우저 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받는다
+export function Dock({ room, open, railHides, busy, refresh, live, peers, lead, subs, onPick, askRest, subscribe, file, onFile, run, onRun, onGo, onSaved, onOpen, onClose }: DockProps) {
+  const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !railHides, `${refresh} ${lead}`); // 브라우저 · 하위 방 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받고, 딸린 총괄 방이 바뀌면 다시 받는다
   const [picked, setPicked] = useState(savedTab);
   const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || info.data?.canLead !== false || subs.length > 0)); // 하위 방 아이콘은 맨 위라, 둘 수 없는 방인 것을 안 뒤에 뺀다 (보통 방에서 아래 아이콘이 밀리지 않게)
   const [subsHere, setSubsHere] = useState(false); // 기억한 탭이 "하위 방"이어도, 하위 방이 없는 방에서는 여기서 고른 때만 연다

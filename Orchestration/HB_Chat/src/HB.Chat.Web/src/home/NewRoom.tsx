@@ -1,10 +1,10 @@
-import { useState } from "react";
-import type { HomeJson, OptionJson, SubPickJson, WorktreeNoticeJson } from "../api-types";
+import { useEffect, useRef, useState } from "react";
+import type { HomeJson, OptionJson, WorktreeNoticeJson } from "../api-types";
 import { errorText, post, postPage } from "../shared/api";
 import { inApp, roomPage, type Go } from "../shared/nav";
 import { LevelHelp, More } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
-import { emptyDraft, subRequest, SubPicker, type SubChoice } from "../side/SubPicker";
+import { emptyDraft, subRequest, SubPicker, usePicks, type SubChoice } from "../side/SubPicker";
 
 /** 첫 화면: 방 색인 알림과 새 방 만들기. */
 export function NewRoom({ onPick, go }: { onPick: (id: string) => void; go: Go }) {
@@ -82,10 +82,11 @@ function Form({ data, onPick, go }: { data: HomeJson; onPick: (id: string) => vo
   const run = codex ? codexRun : claude;
   const setRun = codex ? setCodexRun : setClaude;
   const lead = wantLead && !codex;
-  const picks = useJson<SubPickJson[]>(`/?handler=SubPickJson&level=${level}`, lead, 0);
+  const picks = usePicks(`level=${level}`, lead);
   const whyNot = (s: SubChoice) => picks.data?.find((p) => p.id === s.id)?.why; // 담은 뒤 권한을 낮췄거나 그 방이 답하는 중일 때
+  const here = useRef(true); // 만드는 동안 다른 화면으로 갔는가
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const create = async () => {
-    const from = location.href;
     setBusy(true);
     setError(null);
     try {
@@ -95,8 +96,10 @@ function Form({ data, onPick, go }: { data: HomeJson; onPick: (id: string) => vo
       if (id && lead) for (const s of draft.title.trim() ? [...subs, { title: draft.title.trim(), worktree: draft.worktree }] : subs) {
         try { await post(id, ...subRequest(s)); } catch (e) { failed.push({ title: s.title, why: errorText(e) }); }
       }
-      if (id && failed.length) { setMissed({ id, subs: failed }); return; }
-      if (id && location.href === from) onPick(id); // 만드는 동안 다른 화면으로 갔으면 끌고 오지 않는다
+      if (id && failed.length) {
+        if (here.current) setMissed({ id, subs: failed });
+        else alert(`총괄 방 "${title.trim() || "새 방"}" — 방은 만들었는데, 하위 방 ${failed.length}개는 넣지 못했어요.\n${failed.map((f) => `· ${f.title}: ${f.why}`).join("\n")}\n총괄 방 곁칸의 "하위 방"에서 다시 더할 수 있어요.`);
+      } else if (id && here.current) onPick(id); // 다른 화면으로 갔으면 끌고 오지 않는다
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -151,6 +154,7 @@ function Form({ data, onPick, go }: { data: HomeJson; onPick: (id: string) => vo
             </ul>
           )}
           <SubPicker list={picks} taken={subs.flatMap((s) => s.id ?? [])} draft={draft} setDraft={setDraft} busy={busy} newLabel="담기" roomLabel="담기"
+            note={worktree ? "총괄 방의 워크트리가 아니라 원래 폴더에서 시작해요." : undefined}
             onAdd={(s) => { setSubs([...subs, s]); if (!s.id) setDraft(emptyDraft); }} />
         </div>
       )}

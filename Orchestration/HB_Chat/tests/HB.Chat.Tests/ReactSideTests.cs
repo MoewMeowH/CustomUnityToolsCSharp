@@ -623,7 +623,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.EvalAsync($"(() => {{ window.yes = true; {Pick(free)}.querySelector('button').click(); }})()");
         await page.WaitForAsync($"{Closed} && {Row(free)}", "넣은 방");
         Assert.True(app.Store.Get(free.Id)!.AskRunMode);
-        Assert.True(await page.EvalAsync<bool>("asked.length === 2 && asked[1].includes('쓰던 방') && asked[1].includes('외부 요청 전에 묻게')"));
+        Assert.True(await page.EvalAsync<bool>("asked.length === 2 && asked[1].includes('쓰던 방') && asked[1].includes('외부 요청 전에 묻게') && asked[1].includes('빼도 그대로')"));
 
         Assert.Null(Hub.SaveReport(free.Id, RoomReportKind.Blocked, "막힘"));
         await page.WaitForAsync($"{Row(free)}.textContent.includes('보고 · 막힘')", "보고");
@@ -641,6 +641,63 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
             await other.WaitForAsync("document.querySelector('#panel-info .field')", "정보를 받음");
             Assert.False(await other.EvalAsync<bool>("!!document.querySelector('[data-tab=subs]')"));
         }
+    }
+
+    /// <summary>더하기 칸을 연 채로도 고를 방이 따라 바뀐다. 다시 열면 지난 거절 글이 없고, 답을 기다리는 동안은 못 닫는다. 백그라운드 작업이 도는 방은 뺄 수 없다.</summary>
+    [ReactFact]
+    public async Task SubRooms_PickerFollowsRooms()
+    {
+        var (lead, sub) = (CommandRoom("따라가는 총괄"), CommandRoom("넣었다 뺄 방"));
+        Assert.Null(Hub.Link(lead.Id, sub.Id));
+        await using var page = await OpenAsync(lead, "subs");
+        var (pick, row) = ($"document.querySelector('[data-pick=\"{sub.Id}\"]')", $"document.querySelector('[data-sub=\"{sub.Id}\"]')");
+        const string Close = "[...document.querySelectorAll('.sub-add button')].find(b => b.textContent === '닫기')";
+        await page.WaitForAsync(row, "하위 방");
+        await page.EvalAsync("(() => { const real = fetch; window.confirm = () => true; window.fetch = async (u, o) => { u = String(u); if (window.broken && u.includes('SubPickJson')) return new Response('시험 실패', { status: 500 }); if (u.includes('handler=SubLink')) await new Promise((r) => { window.letGo = r; }); return real(u, o); }; })()");
+
+        await page.EvalAsync("window.broken = true");
+        await ClickAsync(page, "#panel-subs .dock-tools .btn", "하위 방 더하기");
+        await page.WaitForAsync("document.querySelector('.sub-pick .error-line')?.textContent.includes('시험 실패')", "목록을 받지 못함");
+        await page.EvalAsync("window.broken = false");
+        await ClickAsync(page, ".sub-pick .error-line button", "다시");
+        await page.WaitForAsync($"document.querySelector('.pick-list, .sub-pick p.muted') && !document.querySelector('.sub-pick .error-line') && !{pick}", "다시 받음, 딸린 방은 없음");
+
+        await ReactScreenTests.TypeAsync(page, "[name=sub-title]", "쓰던 제목");
+        await ClickAsync(page, "[name=sub-worktree]"); // 시험 폴더는 저장소가 아니다
+        await ClickAsync(page, ".sub-pick .btn", "만들기");
+        await page.WaitForAsync("document.querySelector('.sub-add > .error-line')", "거절한 까닭");
+        await page.EvalAsync($"{Close}.click()");
+        await ClickAsync(page, "#panel-subs .dock-tools .btn", "하위 방 더하기");
+        await page.WaitForAsync("document.querySelector('.sub-add')", "다시 연 칸");
+        Assert.Equal("쓰던 제목", await page.EvalAsync<string>("document.querySelector('.sub-add > .error-line') ? '거절 글이 남음' : document.querySelector('[name=sub-title]').value"));
+
+        Hub.Send(sub.Id, "bghang please");
+        await page.WaitForAsync($"{row}.textContent.includes('백그라운드 1')", "백그라운드", ChatPage.TurnWait);
+        var remove = $"[...{row}.querySelectorAll('button')].find(b => b.textContent === '빼기')";
+        Assert.True(await page.EvalAsync<bool>($"{remove}.disabled"));
+        Hub.EndRest(sub.Id);
+        await page.WaitForAsync($"!{remove}.disabled", "작업이 끝나면 뺄 수 있음", ChatPage.TurnWait);
+        await page.EvalAsync($"{remove}.click()");
+        await page.WaitForAsync($"!{row} && {pick}?.querySelector('button')", "뺀 방이 연 목록에 보임");
+        await page.EvalAsync($"{pick}.querySelector('button').click()");
+        await page.WaitForAsync($"window.letGo && {Close}.disabled", "답을 기다리는 동안은 못 닫음");
+        await page.EvalAsync("letGo()");
+        await page.WaitForAsync($"!document.querySelector('.sub-add') && {row}", "넣은 방");
+        Assert.All(page.Errors, e => Assert.Contains("handler=SubNew", e)); // 일부러 거절당한 것만
+    }
+
+    /// <summary>열어 둔 방이 다른 곳에서 하위 방이 되면 "하위 방" 탭이 사라지고, 빠지면 다시 보인다.</summary>
+    [ReactFact]
+    public async Task SubsTab_FollowsRelation()
+    {
+        var (lead, room) = (CommandRoom("다른 창의 총괄"), CommandRoom("열어 둔 방"));
+        await using var page = await OpenAsync(room, "info");
+        await page.WaitForAsync("document.querySelector('#panel-info .field') && document.querySelector('[data-tab=subs]')", "하위 방 탭");
+        Assert.Null(Hub.Link(lead.Id, room.Id));
+        await page.WaitForAsync($"!document.querySelector('[data-tab=subs]') && document.querySelector('[data-room=\"{room.Id}\"]').classList.contains('sub')", "하위 방이 되면 사라짐"); // 목록은 0.3초 모아 받는다 — 거기에도 보인 뒤에 뺀다
+        Assert.Null(Hub.Unlink(lead.Id, room.Id));
+        await page.WaitForAsync("document.querySelector('[data-tab=subs]')", "빠지면 다시 보임");
+        page.AssertNoErrors();
     }
 
     /// <summary>아이콘 줄: 760px보다 넓으면 닫아도 남고, 누르면 그 탭으로 열리고, 열린 탭을 다시 누르면 접힌다. 더 좁으면 곁칸과 함께 뜨고 다시 눌러도 안 닫힌다.</summary>

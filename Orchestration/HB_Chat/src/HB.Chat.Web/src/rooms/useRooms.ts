@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import type { LimitsJson, RoomRow, SideJson } from "../api-types";
 import { errorText, getJson } from "../shared/api";
+
+/** 지금 방 목록 (못 받았으면 null) — 하위 방 고르는 칸이 방이 바뀐 것을 안다. */
+export const RoomsContext = createContext<RoomRow[] | null>(null);
 
 /** 방 목록 칸의 것: 방 줄 · 휴지통 수와 CLI 띠 · 구독 한도. 열 때 바로 받고, 신호가 몰려 와도 0.3초에 한 번만 다시 받는다. */
 export function useRooms() {

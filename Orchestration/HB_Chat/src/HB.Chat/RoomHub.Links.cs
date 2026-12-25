@@ -41,14 +41,19 @@ public sealed partial class RoomHub
     /// 있는 방을 하위 방으로 넣는다. 총괄 방이 외부 요청 전에 물으면 그 방도 묻게 하고(안 그러면 글을 보낼 수 없다), 이름 없는 방은 목록에 보이는 제목으로
     /// 굳힌다(보고 · 카드가 같은 이름을 쓰게). 까닭, 되면 null.
     /// </summary>
-    public string? Link(string leadId, string roomId) => Relate(leadId, roomId, () =>
+    public string? Link(string leadId, string roomId)
     {
-        var (lead, room) = (store.Get(leadId), store.Get(roomId));
-        if (WhyNotLink(lead, room) is { } not) return not;
-        var title = TitleOf(room!);
-        store.Update(roomId, r => r with { IsSub = true, Lead = leadId, Report = null, AskRunMode = r.AskRunMode || lead!.AskRunMode, Title = r.Title ?? title });
-        return null;
-    });
+        // 기록을 통째로 읽을 수 있어 잠금 전에. 아직 말이 없는 방은 굳히지 않는다 — 첫 말이 제목이 되게
+        var title = store.Get(roomId) is { Title: null } unnamed ? TitleOf(unnamed) : null;
+        if (title == RoomList.NoTitle) title = null;
+        return Relate(leadId, roomId, () =>
+        {
+            var lead = store.Get(leadId);
+            if (WhyNotLink(lead, store.Get(roomId)) is { } not) return not;
+            store.Update(roomId, r => r with { IsSub = true, Lead = leadId, Report = null, AskRunMode = r.AskRunMode || lead!.AskRunMode, Title = r.Title ?? title });
+            return null;
+        });
+    }
 
     /// <summary>하위 방을 빼서 보통 방으로 되돌린다. 전하지 않은 보고는 버린다. 까닭, 되면 null.</summary>
     public string? Unlink(string leadId, string roomId) => Relate(leadId, roomId, () =>
@@ -58,13 +63,32 @@ public sealed partial class RoomHub
         return null;
     });
 
-    /// <summary>검사와 저장을 한 잠금 안에서 — 두 방이 동시에 서로를 넣거나, 보고가 끼어들지 않게.</summary>
+    /// <summary>새 하위 방을 저장한다. save가 총괄 방을 검사하고 저장하는 동안 그 총괄 방이 다른 방의 하위로 들어가지 못한다.</summary>
+    internal Room SaveSub(string leadId, Func<Room> save)
+    {
+        lock (_reportGate)
+        {
+            var first = SubRooms(leadId).Count == 0;
+            var room = save();
+            if (first) ReleaseReports(leadId);
+            return room;
+        }
+    }
+
+    /// <summary>검사와 저장을 한 잠금 안에서 — 두 방이 동시에 서로를 넣거나, 보고가 끼어들거나, 그 방의 턴이 그사이 시작하지 않게.</summary>
     private string? Relate(string leadId, string roomId, Func<string?> change)
     {
+        if (store.Get(roomId) is null) return "없는 방입니다.";
+        var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
         try
         {
             lock (_reportGate)
-                if (change() is { } not) return not;
+            {
+                var first = SubRooms(leadId).Count == 0;
+                lock (live.Gate)
+                    if (change() is { } not) return not;
+                if (first) ReleaseReports(leadId);
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
@@ -84,11 +108,12 @@ public sealed partial class RoomHub
         name = name.Trim();
         if (name.Length == 0) return null;
         IReadOnlyList<Room> rooms = add ? [.. store.All().Where(r => r.DeletedAt is null && r.Id != leadId)] : SubRooms(leadId);
-        LinkTarget Found(Room r) => new(r, RoomRelay.OneLine(TitleOf(r)), add ? WhyNotLink(store.Get(leadId), r) : WhyNotUnlink(leadId, r));
-        if (rooms.FirstOrDefault(r => r.Id == name) is { } byId) return Found(byId);
+        LinkTarget Found(Room r, bool exact) => new(r, RoomRelay.OneLine(TitleOf(r)), add ? WhyNotLink(store.Get(leadId), r) : WhyNotUnlink(leadId, r), exact);
+        if (rooms.FirstOrDefault(r => r.Id == name) is { } byId) return Found(byId, exact: true);
         var titled = rooms.Select(r => (Room: r, Title: TitleOf(r))).ToList();
         var same = titled.Where(t => t.Title.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (same.Count == 0) same = [.. titled.Where(t => t.Title.Contains(name, StringComparison.OrdinalIgnoreCase))];
-        return same.Count == 1 ? Found(same[0].Room) : null;
+        var exact = same.Count > 0;
+        if (!exact) same = [.. titled.Where(t => t.Title.Contains(name, StringComparison.OrdinalIgnoreCase))];
+        return same.Count == 1 ? Found(same[0].Room, exact) : null;
     }
 }

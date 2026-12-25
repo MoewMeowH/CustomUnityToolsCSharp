@@ -194,7 +194,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
       {dockOpen && <button type="button" className="shade dock" aria-label="곁칸 닫기" onClick={closeDock} />}
       {!gone && !mini && (
         <InsertContext value={insert}>
-          <Dock room={room} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
+          <Dock room={room} open={dockOpen} railHides={railHides} busy={busy} refresh={refresh} live={side} peers={peers} lead={row?.lead ?? ""} subs={subs} onPick={onPick} askRest={askRest} subscribe={subscribe} file={file} onFile={setFile} run={run} onRun={setRun} onGo={goTo} onSaved={reloadChat} onOpen={setDockOpen} onClose={closeDock} />
         </InsertContext>
       )}
     </>

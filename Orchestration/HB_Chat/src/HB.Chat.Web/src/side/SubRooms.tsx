@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import type { RoomRow, SubPickJson, SubRoomJson, SubRoomsJson } from "../api-types";
+import type { RoomRow, SubRoomJson, SubRoomsJson } from "../api-types";
 import { stateText } from "../rooms/RoomList";
 import { shortTime } from "../shared/format";
 import { inApp, roomPage } from "../shared/nav";
 import { useAction } from "../shared/useAction";
-import { useJson, useRoomJson } from "../shared/useRoomJson";
+import { useRoomJson } from "../shared/useRoomJson";
 import type { Subscribe } from "./live";
 import type { TabProps } from "./Runs";
-import { emptyDraft, subRequest, SubPicker, type SubChoice } from "./SubPicker";
+import { emptyDraft, subRequest, SubPicker, usePicks, type SubChoice, type SubDraft } from "./SubPicker";
 
 interface Props extends TabProps { rows: RoomRow[]; inWorktree: boolean; subscribe: Subscribe; onPick: (id: string) => void }
 
@@ -56,20 +56,24 @@ export function SubRooms({ room, shown, refresh, rows, inWorktree, subscribe, on
 /** [하위 방 더하기]와 고르는 칸. 하나를 더하면 닫혀 현황판에 바로 보인다. */
 function Adder({ room, shown, inWorktree, onAdded }: { room: string; shown: boolean; inWorktree: boolean; onAdded: () => void }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyDraft);
-  const list = useJson<SubPickJson[]>(`/?handler=SubPickJson&lead=${room}`, open && shown, 0);
+  const [draft, setDraft] = useState(emptyDraft); // 닫아도 쓰던 것은 남는다
+  if (!open) return <div className="dock-tools"><button type="button" className="btn" onClick={() => setOpen(true)}>하위 방 더하기</button></div>;
+  return <AddForm room={room} shown={shown} inWorktree={inWorktree} draft={draft} setDraft={setDraft} onAdded={onAdded} onClose={() => setOpen(false)} />;
+}
+
+function AddForm({ room, shown, inWorktree, draft, setDraft, onAdded, onClose }: { room: string; shown: boolean; inWorktree: boolean; draft: SubDraft; setDraft: (d: SubDraft) => void; onAdded: () => void; onClose: () => void }) {
+  const list = usePicks(`lead=${room}`, shown);
   const act = useAction(room);
   const add = async (c: SubChoice) => {
-    if (c.id && !confirm(`"${c.title}" 방을 이 방의 하위 방으로 넣을까요?\n방과 대화는 그대로예요. 끝나거나 막히면 이 방에 보고하고, 뺄 때까지 그 방에서는 새 방을 열 수 없어요.${c.willAsk ? "\n이 방처럼 그 방도 외부 요청 전에 묻게 돼요." : ""}`)) return;
+    if (c.id && !confirm(`"${c.title}" 방을 이 방의 하위 방으로 넣을까요?\n방과 대화는 그대로예요. 끝나거나 막히면 이 방에 보고하고, 뺄 때까지 그 방에서는 새 방을 열 수 없어요.${c.willAsk ? "\n이 방처럼 그 방도 외부 요청 전에 묻게 돼요. 빼도 그대로예요." : ""}`)) return;
     if (!(await act.run(...subRequest(c)))) { list.reload(); return; }
-    setOpen(false);
+    onClose();
     if (!c.id) setDraft(emptyDraft);
     onAdded();
   };
-  if (!open) return <div className="dock-tools"><button type="button" className="btn" onClick={() => setOpen(true)}>하위 방 더하기</button></div>;
   return (
     <div className="sub-add">
-      <div className="sub-top"><b className="cut">하위 방 더하기</b><button type="button" className="btn push" onClick={() => setOpen(false)}>닫기</button></div>
+      <div className="sub-top"><b className="cut">하위 방 더하기</b><button type="button" className="btn push" disabled={act.busy} onClick={onClose}>닫기</button></div>
       {act.error && <p className="error-line" role="alert">{act.error}</p>}
       <SubPicker list={list} draft={draft} setDraft={setDraft} busy={act.busy} newLabel="만들기" roomLabel="넣기" onAdd={(c) => void add(c)}
         note={inWorktree ? "이 방의 워크트리가 아니라 원래 폴더에서 시작해요." : undefined} />
@@ -79,7 +83,7 @@ function Adder({ room, shown, inWorktree, onAdded }: { room: string; shown: bool
 
 function Sub({ r, row, busy, onPick, onRemove }: { r: SubRoomJson; row: RoomRow | undefined; busy: boolean; onPick: (id: string) => void; onRemove: () => void }) {
   const title = row?.title ?? r.title;
-  const working = !!row && row.activity !== "Idle";
+  const working = !!row && (row.activity !== "Idle" || row.background > 0);
   const remove = () => {
     const lost = r.report && !r.report.delivered ? "\n아직 전하지 않은 보고가 있어요. 빼면 전해지지 않아요." : "";
     if (confirm(`"${title}" 방을 하위 방에서 뺄까요?\n방과 대화는 그대로 남아요.${lost}`)) onRemove();

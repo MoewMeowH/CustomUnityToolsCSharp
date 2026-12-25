@@ -11,8 +11,8 @@ namespace HB.Chat;
 internal sealed record GateRun(Room Room, int Generation, string? Workspace = null, IReadOnlyCollection<string>? Attached = null, string? Unity = null,
     bool AskWrites = false, bool AskRunMode = false);
 
-/// <summary>하위 방으로 넣거나 뺄 방. Title은 목록에 보이는 제목(한 줄로), WhyNot은 지금 할 수 없는 까닭 (되면 null).</summary>
-internal sealed record LinkTarget(Room Room, string Title, string? WhyNot);
+/// <summary>하위 방으로 넣거나 뺄 방. Title은 목록에 보이는 제목(한 줄로), WhyNot은 지금 할 수 없는 까닭 (되면 null), Exact는 id나 전체 제목으로 짚었는지.</summary>
+internal sealed record LinkTarget(Room Room, string Title, string? WhyNot, bool Exact);
 
 /// <summary>도구 판정이 방 · 앱에 바라는 것 (<see cref="RoomHub"/>가 실행마다 준다).</summary>
 internal interface IGateHost
@@ -554,11 +554,18 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (RoomRelay.LinkAdds(TerminalMcp.ParseString(ask.InputJson, "action")) is not { } add || TerminalMcp.ParseString(ask.InputJson, "room") is not { } name)
             return PermissionDecision.Deny("room_link 입력은 action(add · remove) · room 문자열이어야 합니다.");
         if (host.FindLink(name, add) is not { } target) return PermissionDecision.Deny(RoomRelay.LinkNotFound(add));
-        if (target.WhyNot is { } not) return PermissionDecision.Deny(not);
+        if (target.WhyNot is { } not)
+        {
+            if (!add || target.Exact) return PermissionDecision.Deny(not);
+            // 제목 일부로 짚은 방의 까닭을 주면 못 찾은 것과 갈려, 이름을 조금씩 늘려 가며 관계없는 방의 제목을 알아낼 수 있다 — 까닭은 사용자에게만
+            var asked = $"{target.Title} ({target.Room.Id})";
+            host.Denied(RoomLinkCardTool, asked, not, $"{RoomLinkCardTool} {asked}: {not}");
+            return PermissionDecision.Deny(RoomRelay.LinkNotFound(add));
+        }
         var (to, lead) = (target.Room, host.Store.Get(room.Id)!);
         var about = add
             ? "이 방의 하위 방으로 넣습니다. 방과 대화는 그대로이고, 그 방이 끝나거나 막히면 이 방에 보고가 옵니다. 뺄 때까지 그 방은 새 방을 열거나 하위 방을 둘 수 없습니다."
-              + (lead.AskRunMode && !to.AskRunMode ? " 이 방처럼 그 방도 외부 요청 전에 묻게 됩니다." : "")
+              + (lead.AskRunMode && !to.AskRunMode ? " 이 방처럼 그 방도 외부 요청 전에 묻게 되고, 빼도 그대로입니다." : "")
               + (RoomRelay.OnlyIn(to, lead) is { } more ? $" 이 방에는 없고 그 방에만 켜진 것: {more}." : "")
             : "이 방에서 빼서 보통 방으로 되돌립니다. 방과 대화는 그대로 남고, 더는 이 방에 보고하지 않습니다."
               + (to.Report is { DeliveredAt: null } ? " 아직 전하지 않은 보고가 있습니다 — 빼면 전해지지 않습니다." : "");

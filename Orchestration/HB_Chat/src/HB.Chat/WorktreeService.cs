@@ -29,8 +29,9 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
     /// 요청이 끊겨도 끝까지 간다 (git 도중 멈추면 반쯤 만든 상태가 남는다).
     /// </summary>
     /// <param name="shape">저장 전에 칸을 더 채운다. InvalidOperationException을 던지면 그 까닭으로 실패하고 되돌린다.</param>
+    /// <param name="save">방 저장(shape 포함)을 감싸 부른다 — 부르는 쪽 잠금 안에서 저장하게. 비우면 그냥 저장한다.</param>
     public async Task<(Room? Room, string? Error)> CreateRoomAsync(string workspace, PermissionLevel level, string model, string? title, string? effort, bool codex,
-        Func<Room, Room>? shape = null)
+        Func<Room, Room>? shape = null, Func<Func<Room>, Room>? save = null)
     {
         var o = options.Value;
         if (state.LoadError is not null) return (null, "워크트리 상태 파일을 읽지 못해 워크트리 방을 만들지 않습니다: " + state.LoadError);
@@ -90,9 +91,9 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
             {
                 try
                 {
-                    lock (_life)
-                        room = store.Create(workspace, level, model, title, effort: effort,
-                            shape: r => (shape?.Invoke(r) ?? r) with { Engine = codex ? RoomEngines.Codex : null, Worktree = wt }, id: id);
+                    Room Create() => store.Create(workspace, level, model, title, effort: effort,
+                        shape: r => (shape?.Invoke(r) ?? r) with { Engine = codex ? RoomEngines.Codex : null, Worktree = wt }, id: id);
+                    lock (_life) room = save is null ? Create() : save(Create);
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { failure = "방을 저장하지 못했습니다: " + ex.Message; }
             }

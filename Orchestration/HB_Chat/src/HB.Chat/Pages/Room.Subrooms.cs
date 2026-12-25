@@ -66,8 +66,8 @@ public sealed partial class RoomModel
         try
         {
             var (room, error) = worktree
-                ? await worktrees.CreateRoomAsync(lead.Workspace, lead.Level, lead.Model, clean, NewSubEffort, codex: false, Shape)
-                : (store.Create(lead.Workspace, lead.Level, lead.Model, clean, effort: NewSubEffort, shape: Shape), null);
+                ? await worktrees.CreateRoomAsync(lead.Workspace, lead.Level, lead.Model, clean, NewSubEffort, codex: false, Shape, create => hub.SaveSub(id, create))
+                : (hub.SaveSub(id, () => store.Create(lead.Workspace, lead.Level, lead.Model, clean, effort: NewSubEffort, shape: Shape)), null);
             if (room is null) return BadRequest(error!);
             hub.Touch(room.Id);
             hub.Touch(id);

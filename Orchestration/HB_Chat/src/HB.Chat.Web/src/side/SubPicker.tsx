@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { SubPickJson } from "../api-types";
+import { RoomsContext } from "../rooms/useRooms";
+import { useJson } from "../shared/useRoomJson";
 
 /** 하위 방으로 고른 것 하나 — id가 있으면 있는 방, 없으면 새로 만들 방. */
 export interface SubChoice { id?: string; title: string; worktree?: boolean; willAsk?: boolean }
@@ -12,8 +14,15 @@ export const emptyDraft: SubDraft = { title: "", worktree: false };
 export const subRequest = (c: SubChoice): [string, Record<string, string>] =>
   c.id ? ["SubLink", { room: c.id }] : ["SubNew", { title: c.title, worktree: String(!!c.worktree) }];
 
+/** 고를 방 목록 (of = 어느 총괄 방 기준인지). 방이 늘거나 줄 때 · 이름 · 딸린 곳 · 일하는지가 바뀔 때만 다시 받는다 — 방 신호마다 받으면 앞 요청이 계속 버려진다. */
+export function usePicks(of: string, active: boolean) {
+  const rooms = useContext(RoomsContext);
+  const now = rooms?.map((r) => [r.id, r.title, r.lead, r.activity !== "Idle" || r.background > 0].join()).sort().join("\n");
+  return useJson<SubPickJson[]>(`/?handler=SubPickJson&${of}`, active, now ?? "");
+}
+
 interface Props {
-  list: { data: SubPickJson[] | null; error: string | null };
+  list: { data: SubPickJson[] | null; error: string | null; reload: () => void };
   /** 이미 담은 방 — 목록에서 뺀다. */
   taken?: readonly string[];
   draft: SubDraft; setDraft: (d: SubDraft) => void;
@@ -38,7 +47,7 @@ export function SubPicker({ list, taken = [], draft, setDraft, busy, newLabel, r
       <label className="check"><input type="checkbox" name="sub-worktree" checked={draft.worktree} onChange={(e) => setDraft({ ...draft, worktree: e.target.checked })} /> 워크트리에서 (새 브랜치) — 여러 방이 코드를 함께 고칠 때 섞이지 않아요</label>
       <p className="muted note">작업 폴더 · 권한 · 모델은 총괄 방과 같고 추론 강도는 medium이에요. {note}</p>
       <h3 className="side-h">있는 방에서 고르기</h3>
-      {list.error && <p className="error-line" role="alert">방 목록을 받지 못했어요 — {list.error}</p>}
+      {list.error && <p className="error-line" role="alert">방 목록을 받지 못했어요 — {list.error} <button type="button" className="link" onClick={list.reload}>다시</button></p>}
       {!all && !list.error && <p className="muted">받는 중…</p>}
       {all && all.length > 6 && <input type="search" className="field" name="sub-find" aria-label="방 찾기" placeholder="방 이름 · 작업 폴더로 찾기" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />}
       {shown && shown.length === 0 && <p className="muted">{find.trim() ? "맞는 방이 없어요." : "고를 방이 없어요."}</p>}

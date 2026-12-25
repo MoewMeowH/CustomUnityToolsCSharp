@@ -6,7 +6,7 @@ namespace HB.Chat;
 /// </summary>
 public sealed partial class RoomHub
 {
-    /// <summary>보고를 모아 보내기와 전함 표시를 한 줄로 세운다 — 같은 보고를 두 번 보내지 않게. 잠금 차례: 이것 → _startGate → 방 Gate.</summary>
+    /// <summary>보고를 모아 보내기와 전함 표시를 한 줄로 세운다 — 같은 보고를 두 번 보내지 않게. 잠금 차례: (워크트리 방을 저장하는 잠금 →) 이것 → _startGate → 방 Gate.</summary>
     private readonly Lock _reportGate = new();
 
     /// <summary>턴 결과를 받은 뒤 보고를 정리하기 바로 앞 (시험이 그 틈에 끼어든다).</summary>
@@ -71,16 +71,19 @@ public sealed partial class RoomHub
     /// <summary>
     /// /clear로 대화를 새로 시작한 방에 총괄 · 하위 관계를 옮긴다: 하위 방이면 새 방이 보고를 잇고, 총괄 방이면 하위 방들(휴지통 포함)이 새 방에 보고한다.
     /// 옮기면서 깨우지는 않는다 — 밀린 보고는 다음에 어느 쪽이든 턴이 끝날 때 간다.
+    /// 새 방은 옛 방의 지금 자리를 잇는다 — 새 방을 만든 뒤 여기까지 오는 사이 옛 방을 넣거나 뺐을 수 있다.
     /// </summary>
     public void MoveRelation(string oldId, string freshId)
     {
         lock (_reportGate)
         {
-            if (store.Get(oldId) is not { } old || old.Lead is null && !store.All().Any(r => r.Lead == oldId)) return;
+            if (store.Get(oldId) is not { } old || store.Get(freshId) is not { } fresh) return;
+            if (old.Lead is null && old.IsSub == fresh.IsSub && !store.All().Any(r => r.Lead == oldId)) return;
             store.UpdateAll(r =>
                 r.Lead == oldId ? r with { Lead = freshId }
+                : r.Id == freshId && old.Lead is null ? r with { IsSub = old.IsSub }
                 : old.Lead is null ? r
-                : r.Id == freshId ? r with { Lead = old.Lead, Report = old.Report }
+                : r.Id == freshId ? r with { IsSub = true, Lead = old.Lead, Report = old.Report, AskRunMode = old.AskRunMode }
                 : r.Id == oldId ? r with { Lead = null, Report = null }
                 : r);
             if (old.Lead is not null) Touch(old.Lead);
@@ -145,6 +148,14 @@ public sealed partial class RoomHub
             lock (live.Gate) if (!live.ReportHold) return; // 쉬던 방이거나, 그사이 다음 턴이 풀었다
             if (store.All().Any(r => r.Lead == live.Id)) SaveStopped(live.Id, true);
         }
+    }
+
+    /// <summary>하위 방이 없던 방에 첫 하위 방이 붙었다 — 그 전에 중지한 것은 보고와 상관없으니, 보고에 깨어나게 멈춤을 푼다. <see cref="_reportGate"/> 안에서.</summary>
+    private void ReleaseReports(string leadId)
+    {
+        if (_rooms.TryGetValue(leadId, out var live))
+            lock (live.Gate) live.ReportHold = false;
+        SaveStopped(leadId, false);
     }
 
     private void SaveStopped(string roomId, bool stopped)
