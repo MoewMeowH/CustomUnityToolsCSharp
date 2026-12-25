@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Markdig;
 using Markdig.Extensions.AutoIdentifiers;
+using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.GenericAttributes;
 using Markdig.Renderers.Html;
 using Markdig.Syntax;
@@ -31,6 +32,8 @@ public static partial class SafeMarkdown
         builder.Extensions.TryRemove<GenericAttributesExtension>();
         // 제목 id는 GitHub처럼 — 기본값은 한글을 빼서 '한글 제목'이 모두 section이 되고 [가기](#한글-제목)이 못 찾는다
         builder.Extensions.Replace<AutoIdentifierExtension>(new AutoIdentifierExtension(AutoIdentifierOptions.AutoLink | AutoIdentifierOptions.GitHub));
+        // ~글~ 아래 첨자는 끈다 — 70~80 · 85~95처럼 범위를 두 번 쓰면 물결표가 사라지고 사이 글이 작아진다
+        builder.Extensions.Replace<EmphasisExtraExtension>(new EmphasisExtraExtension(EmphasisExtraOptions.Default & ~EmphasisExtraOptions.Subscript));
         return builder.UseCjkFriendlyEmphasis(); // 기호로 끝난 굵은 글씨 뒤에 한글이 붙은 것도 굵게: **"이름"**은
     }
 

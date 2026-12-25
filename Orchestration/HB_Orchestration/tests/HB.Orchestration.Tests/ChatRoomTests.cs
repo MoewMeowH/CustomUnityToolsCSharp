@@ -604,6 +604,11 @@ public sealed class ChatRoomTests : IDisposable
     [InlineData("snake_case_이름", "snake_case_이름")]
     public void SafeMarkdown_BoldEndingWithSymbolBeforeKorean(string markdown, string want) => Assert.Equal($"<p>{want}</p>\n", SafeMarkdown.ToHtml(markdown));
 
+    [Theory]
+    [InlineData("녹차는 70~80도, 우롱차는 85~95도", "녹차는 70~80도, 우롱차는 85~95도")]
+    [InlineData("~~지난 값~~ 3~5개, 7~9개", "<del>지난 값</del> 3~5개, 7~9개")]
+    public void SafeMarkdown_RangesKeepTilde(string markdown, string want) => Assert.Equal($"<p>{want}</p>\n", SafeMarkdown.ToHtml(markdown));
+
     [Fact]
     public void SafeMarkdown_KeepLineBreaks_ForUserText()
     {
