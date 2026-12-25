@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
 namespace HB.Chat;
@@ -28,12 +29,13 @@ public sealed record ReposJson(IReadOnlyList<FoundRepoJson> Repos, bool More, st
 /// <param name="HasHooks">이미 있는 설정에 프로젝트 훅이 있는지.</param>
 /// <param name="Target">대상 목록에 이미 있는지.</param>
 /// <param name="Workspace">이미 등록한 작업 폴더 이름.</param>
+/// <param name="Git">.gitignore를 볼 수 있었는지: ok · none(git 저장소가 아님) · unknown(git이 실패함). 작업 폴더만이면 보지 않아 ok.</param>
 /// <param name="Ignore">.gitignore에 빠진 줄 (알리기만).</param>
 /// <param name="NoPushGuard">.claude/push_guard.local.txt가 없는지 (알리기만).</param>
 /// <param name="Seen">이 미리 보기의 표지 — 하기 때 달라졌으면 멈추고 다시 보인다.</param>
 public sealed record RepoPreviewJson(string? Stop, IReadOnlyList<string> New, IReadOnlyList<string> Old, IReadOnlyList<string> Removed, IReadOnlyList<string> Differ,
     string Settings, IReadOnlyList<string> Gaps, string Mcp, string? McpDll, bool NeedPublish, string? McpCommand, bool HasHooks, bool Target, string? Workspace,
-    IReadOnlyList<string> Ignore, bool NoPushGuard, string Seen);
+    string Git, IReadOnlyList<string> Ignore, bool NoPushGuard, string Seen);
 
 /// <param name="Step">rules · settings · mcp · target · workspace.</param>
 /// <param name="State">done · skip(이미 됨 · 그대로 둠) · stop(멈춤 — 뒤 단계는 하지 않음).</param>
@@ -50,7 +52,7 @@ public sealed record RepoAddedJson(bool Ok, IReadOnlyList<RepoStepJson> Steps, R
 /// </summary>
 /// <param name="orchestration">HB_Orchestration 폴더 (tools · project-files).</param>
 /// <param name="targetsFile">대상 목록 파일. 비우면 tools/sync-targets.local.txt.</param>
-public sealed class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, string orchestration, string? targetsFile = null, CliTools.Runner? run = null)
+public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, string orchestration, string? targetsFile = null, CliTools.Runner? run = null)
 {
     public const int MaxRepos = 200, MaxDepth = 4;
     public const string McpDllName = "HB.Orchestration.Mcp.dll", Placeholder = "<publish 폴더>",
@@ -138,10 +140,14 @@ public sealed class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, st
                         continue;
                     }
                     if (depth == MaxDepth) continue;
-                    next.AddRange(new DirectoryInfo(folder).EnumerateDirectories("*", new EnumerationOptions
+                    try
                     {
-                        IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
-                    }).Where(d => !SkipFolders.Contains(d.Name)).Select(d => d.FullName).Order(StringComparer.CurrentCultureIgnoreCase));
+                        next.AddRange(new DirectoryInfo(folder).EnumerateDirectories("*", new EnumerationOptions
+                        {
+                            IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+                        }).Where(d => !SkipFolders.Contains(d.Name)).Select(d => d.FullName).Order(StringComparer.CurrentCultureIgnoreCase));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 찾는 사이 지워진 폴더 등 — 그 아래만 건너뛴다
                 }
                 level = next;
             }
@@ -165,23 +171,28 @@ public sealed class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, st
     /// <param name="rules">규칙 파일까지. 아니면 작업 폴더 등록만.</param>
     public async Task<RepoPreviewJson> PreviewAsync(string? path, string? name, bool rules, CancellationToken ct = default)
     {
-        var none = new RepoPreviewJson(null, [], [], [], [], "same", [], "missing", null, false, null, false, false, null, [], false, "");
+        var none = new RepoPreviewJson(null, [], [], [], [], "same", [], "missing", null, false, null, false, false, null, "ok", [], false, "");
         if (Workspaces.WhyUnusable(path ?? "") is { } unsafePath) return Seal(none with { Stop = unsafePath });
         var folder = WorkspaceStore.Resolve(path!.Trim())!;
         var registered = Workspaces.NameOf(folder);
         var preview = none with
         {
             Workspace = registered, Stop = registered is null ? Workspaces.WhyNotAdd(name, folder, rooms.All()) : rules ? null : $"이미 '{registered}'(으)로 등록한 폴더입니다.",
-            Mcp = McpState(folder), McpCommand = WorkspaceStore.McpCommand(folder, options.Value.McpServer), HasHooks = WorkspaceStore.HasProjectHooks(folder),
+            Mcp = McpState(folder, options.Value.McpServer), McpCommand = WorkspaceStore.McpCommand(folder, options.Value.McpServer), HasHooks = WorkspaceStore.HasProjectHooks(folder),
         };
         if (preview.Stop is not null || !rules) return Seal(preview);
         if (WhyNoRules() is { } noRules) return Seal(preview with { Stop = noRules });
-        if (LinkInside(folder) is { } link) return Seal(preview with { Stop = $"규칙 파일 자리가 링크를 거칩니다 — 다른 폴더에 쓰게 되어 하지 않습니다: {link}" });
+        if (RuleFolders.FirstOrDefault(d => new DirectoryInfo(Path.Combine(folder, d)) is { Exists: true, LinkTarget: not null }) is { } linkFolder) return Seal(preview with { Stop = ThroughLink(linkFolder) });
 
         var compared = CompareAsync(folder, apply: false, ct);
-        var ignore = MissingIgnoreAsync(folder, ct);
+        var ignored = MissingIgnoreAsync(folder, ct);
         var (exit, lines, output) = await compared;
-        if (exit is not (0 or 1)) return Seal(preview with { Stop = "규칙 파일을 비교하지 못했습니다: " + LastLine(output) });
+        var (git, ignore) = await ignored;
+        var pending = lines.Where(l => l.Kind == "pending").ToList();
+        // 0 = 모두 같음, 1 = 맞출 것이 있음 — PowerShell이 스크립트를 돌리지 못해도(실행 정책 · 백신) 1이라, 맞출 것이 같이 와야 비교한 것이다
+        if (exit is not (0 or 1) || (exit == 1) != (pending.Count > 0)) return Seal(preview with { Stop = "규칙 파일을 비교하지 못했습니다: " + LastLine(output) });
+        if (pending.Select(l => l.Name).Append(".claude/settings.json").Append(".mcp.json").FirstOrDefault(f => new FileInfo(Path.Combine(folder, f)).LinkTarget is not null) is { } linkFile)
+            return Seal(preview with { Stop = ThroughLink(linkFile) });
         IReadOnlyList<string> Of(string kind, params string[] codes) => [.. lines.Where(l => l.Kind == kind && codes.Contains(l.Code)).Select(l => l.Name)];
         var differ = Of("pending", "differ");
         var folders = Of("pending", "folder");
@@ -196,7 +207,7 @@ public sealed class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, st
             Settings = !File.Exists(settingsFile) ? "new" : gaps.Any(g => g.Code == "unreadable") ? "unreadable" : gaps.Count > 0 ? "gaps" : "same",
             Gaps = [.. gaps.Where(g => g.Code != "unreadable").Select(g => $"{GapLabel(g.Code)} {g.Name}")],
             Mcp = preview.Mcp == "missing" ? "new" : preview.Mcp, McpDll = preview.Mcp == "missing" ? dll : null, NeedPublish = preview.Mcp == "missing" && dll is null,
-            Target = ReadTargets().Contains(folder), Ignore = await ignore, NoPushGuard = !File.Exists(Path.Combine(folder, ".claude", "push_guard.local.txt")),
+            Target = ReadTargets().Contains(folder), Git = git, Ignore = ignore, NoPushGuard = !File.Exists(Path.Combine(folder, ".claude", "push_guard.local.txt")),
         });
     }
 
@@ -207,30 +218,36 @@ public sealed class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, st
         Seen = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(preview with { Seen = "" })))[..16],
     };
 
-    private string McpState(string folder)
+    /// <summary>그 폴더 .mcp.json에 있는 서버 항목의 상태 (<see cref="RepoPreviewJson"/>의 Mcp — 새로 만들지는 보지 않아 없으면 missing).</summary>
+    public static string McpState(string folder, string server)
     {
         var file = Path.Combine(folder, ".mcp.json");
         if (!File.Exists(file)) return "missing";
         try
         {
             var text = File.ReadAllText(file);
-            return JsonNode.Parse(text)?["mcpServers"]?[options.Value.McpServer] is not JsonObject ? "none" : text.Contains(Placeholder, StringComparison.Ordinal) ? "placeholder" : "same";
+            return JsonNode.Parse(text)?["mcpServers"]?[server] is not JsonObject ? "none" : text.Contains(Placeholder, StringComparison.Ordinal) ? "placeholder" : "same";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return "unreadable"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException) { return "unreadable"; } // ArgumentException = 겹친 키
     }
 
-    /// <summary>쓸 자리 중 링크(정션 · 심볼릭 링크)인 폴더 — 저장소 밖에 쓰게 된다.</summary>
-    private static string? LinkInside(string folder) =>
-        new[] { ".claude", ".claude/commands", ".claude/scripts", ".claude/agents", ".claude/mistakes" }
-            .FirstOrDefault(d => new DirectoryInfo(Path.Combine(folder, d)) is { Exists: true, LinkTarget: not null });
+    /// <summary>규칙 파일이 들어가는 폴더. 여기나 쓸 파일이 링크(정션 · 심볼릭 링크)면 저장소 밖에 쓰게 된다.</summary>
+    private static readonly string[] RuleFolders = [".claude", ".claude/commands", ".claude/scripts", ".claude/agents", ".claude/mistakes"];
 
-    /// <summary>무시되지 않는 줄. git 저장소가 아니거나 git이 실패하면 빈 목록.</summary>
-    private async Task<IReadOnlyList<string>> MissingIgnoreAsync(string folder, CancellationToken ct)
+    private static string ThroughLink(string name) => $"쓸 자리가 링크를 거칩니다 — 다른 폴더에 쓰게 되어 하지 않습니다: {name}";
+
+    /// <summary>무시되지 않는 줄과, git이 답했는지 (<see cref="RepoPreviewJson"/>의 Git — 답하지 못했으면 줄은 비어 있다).</summary>
+    private async Task<(string Git, IReadOnlyList<string> Lines)> MissingIgnoreAsync(string folder, CancellationToken ct)
     {
         var (exit, output) = await _run(new("git", ["-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", folder, "check-ignore", "--no-index", .. IgnoreLines.Select(l => l.Probe)]), ToolTimeout, ct);
-        if (exit is not (0 or 1)) return []; // 1 = 무시되는 것이 하나도 없음
+        if (exit is not (0 or 1)) // 1 = 무시되는 것이 하나도 없음
+        {
+            for (var dir = new DirectoryInfo(folder); dir is not null; dir = dir.Parent)
+                if (Path.Exists(Path.Combine(dir.FullName, ".git"))) return ("unknown", []);
+            return ("none", []);
+        }
         var ignored = output.Split('\n').Select(l => l.Trim()).ToHashSet(StringComparer.Ordinal);
-        return [.. IgnoreLines.Where(l => !ignored.Contains(l.Probe)).Select(l => l.Line)];
+        return ("ok", [.. IgnoreLines.Where(l => !ignored.Contains(l.Probe)).Select(l => l.Line)]);
     }
 
     private async Task<(int? Exit, IReadOnlyList<(string Kind, string Code, string Name)> Lines, string Output)> CompareAsync(string folder, bool apply, CancellationToken ct)
@@ -278,7 +295,12 @@ public sealed class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, st
             }
             async Task<bool> SettingsAsync()
             {
-                if (now.Settings == "new") return Write("settings", Path.Combine(folder, ".claude", "settings.json"), () => File.ReadAllBytes(Example(".claude/settings.example.json")));
+                if (now.Settings == "new") return Write("settings", Path.Combine(folder, ".claude", "settings.json"), () =>
+                {
+                    var example = File.ReadAllBytes(Example(".claude/settings.example.json"));
+                    var missing = HookScript().Matches(Encoding.UTF8.GetString(example)).Select(m => m.Value).Distinct().Where(f => !File.Exists(Path.Combine(folder, f))).ToList();
+                    return missing.Count == 0 ? example : throw new FileNotFoundException("훅이 부르는 스크립트가 없습니다 — " + string.Join(", ", missing));
+                });
                 if (now.Settings != "gaps" || !hooks) return Did("settings", "skip");
                 var (exit, output) = await _run(new("python", ["-I", Path.GetFullPath(HookTool), folder]), ToolTimeout, CancellationToken.None);
                 return exit == 0 && (output.Contains("[맞춤]", StringComparison.Ordinal) || output.Contains("[같음]", StringComparison.Ordinal))
@@ -301,6 +323,10 @@ public sealed class RepoAdder(IOptions<ChatOptions> options, RoomStore rooms, st
         }
         finally { _one.Release(); }
     }
+
+    /// <summary>훅 등록이 부르는 규칙 스크립트 (add_hooks.py와 같은 모양).</summary>
+    [GeneratedRegex(@"\.claude/scripts/[A-Za-z0-9_]+\.py")]
+    private static partial Regex HookScript();
 
     /// <summary>없을 때만 만든다 — 그 사이 생긴 파일은 덮지 않고 예외. 쓰다 끊겨도 반쯤 쓴 파일이 그 자리에 남지 않는다.</summary>
     private static void WriteNew(string path, byte[] content)

@@ -5,7 +5,7 @@ import { More, unityRule } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
 import { AddRepos } from "./AddRepos";
 import { FolderField } from "./FolderPicker";
-import { AddForm, Loading, saveShown, Section, useSave, Warn, type SetData, type TabProps } from "./parts";
+import { AddForm, Loading, mcpText, saveShown, Section, useSave, Warn, type SetData, type TabProps } from "./parts";
 
 export function Work({ active, go }: TabProps & { go: Go }) {
   const { data, error, setData, reload } = useJson<WorkJson>("/Settings?handler=WorkJson", active, 0);
@@ -51,7 +51,7 @@ function Workspaces({ data, reload }: { data: WorkJson; reload: () => void }) {
           <li key={w.name} data-workspace={w.name}>
             <div className="grow">
               <Folder f={w} />
-              <div className="muted note wrap">MCP 서버 <span className="mono">{w.mcpCommand ?? "없음 (새 방은 연결을 끈 채 시작)"}</span> · 훅 {w.hasHooks ? "있음" : "없음"}</div>
+              <div className="muted note wrap">MCP 서버 <span className="mono">{mcpText(w.mcp, w.mcpCommand)}</span> · 훅 {w.hasHooks ? "있음" : "없음"}</div>
             </div>
             {!w.fromConfig && <button type="button" className="btn" disabled={save.busy || w.rooms > 0} title={w.rooms > 0 ? "이 폴더를 쓰는 방(휴지통 포함)이 있어 뺄 수 없어요" : "목록에서 빼기"}
               onClick={() => { if (confirm("목록에서 뺄까요?\n폴더 · 파일은 지우지 않아요.")) void save.run("RemoveWorkspace", { name: w.name }); }}>빼기</button>}

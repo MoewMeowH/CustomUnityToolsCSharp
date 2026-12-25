@@ -130,7 +130,7 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
         : Installs(tool, p) ? InstallCommand(tool!, p)
         : tool switch
         {
-            Codex => !IsUnder(p.Codex!, Path.Combine(p.NpmRoot, "@openai", "codex")) ? (null, "npm 전역 설치가 아닙니다 (설정 Chat:CodexPath) — 설치한 방법으로 올리세요.")
+            Codex => !IsUnder(p.Codex!, Path.Combine(p.NpmRoot, "@openai", "codex")) ? (null, "npm 전역 설치가 아닙니다 (설정 → 연결 → 경로, Chat:CodexPath) — 설치한 방법으로 올리세요.")
                 : Npm(p, "install", "-g", "@openai/codex@latest") is { } npm ? (npm, null)
                 : (null, "node(npm)를 찾지 못했습니다."),
             Claude => (new Command(p.Claude!, ["update"]), null),

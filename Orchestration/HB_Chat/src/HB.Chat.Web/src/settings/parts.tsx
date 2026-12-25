@@ -55,6 +55,12 @@ export async function saveShown<T extends object>(save: Save, setData: SetData<T
   return ok;
 }
 
+/** 그 폴더 .mcp.json의 서버 항목(state는 서버의 McpState): 실행할 명령, 없거나 못 쓰면 새 방이 어떻게 되는지. */
+export const mcpText = (state: string, command: string | null | undefined) =>
+  state === "unreadable" ? ".mcp.json을 읽지 못함 (고치기 전에는 새 방의 첫 말이 막힘)"
+    : state === "placeholder" ? "견본 그대로 (<publish 폴더>를 고치기 전에는 연결 안 됨)"
+      : command ?? "없음 (새 방은 연결을 끈 채 시작)";
+
 /** 주소의 #으로 가리킨 섹션 (/Settings#cli). 옮겨 올 때마다 새 객체. */
 export const SectionTarget = createContext<{ hash: string }>({ hash: "" });
 

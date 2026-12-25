@@ -4,7 +4,7 @@ import type { FoundRepoJson, RepoAddedJson, RepoPreviewJson, ReposJson } from ".
 import { errorText, postTo, type Fields } from "../shared/api";
 import { Icon } from "../shared/Icons";
 import { FolderPicker } from "./FolderPicker";
-import { Warn } from "./parts";
+import { mcpText, Warn } from "./parts";
 
 interface Row {
   repo: FoundRepoJson;
@@ -21,7 +21,7 @@ interface Row {
 
 type Stage = "where" | "choose" | "check" | "run";
 
-const ask = async <T,>(handler: string, fields: Fields) => (await (await postTo(`/Settings?handler=${handler}`, fields)).json()) as T;
+const ask = async <T,>(handler: string, fields: Fields, signal?: AbortSignal) => (await (await postTo(`/Settings?handler=${handler}`, fields, signal)).json()) as T;
 
 /** 고를 수 없는 까닭. 작업 폴더로만 있던 저장소는 규칙 파일을 더할 수 있다. */
 const blocked = (r: FoundRepoJson, noRules: boolean) => r.why ?? (r.workspace && (r.target || noRules) ? `이미 '${r.workspace}'(으)로 있어요` : null);
@@ -39,57 +39,64 @@ export function AddRepos({ mcpServer, confirmText, onClose }: { mcpServer: strin
   const [known, setKnown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [publish, setPublish] = useState(false);
-  const turn = useRef(0); // 단계를 옮기거나 창을 닫으면 앞 단계가 보내던 것을 멈춘다
-  useEffect(() => () => { turn.current++; }, []);
+  const turn = useRef<AbortController | null>(null); // 단계를 옮기거나 창을 닫으면 앞 단계의 남은 일을 멈춘다
+  const next = () => {
+    turn.current?.abort();
+    return (turn.current = new AbortController()).signal;
+  };
+  useEffect(() => () => turn.current?.abort(), []);
   const change = (path: string, to: Partial<Row>) => setRows((all) => all.map((r) => (r.repo.path === path ? { ...r, ...to } : r)));
   const picked = rows.filter((r) => r.on);
 
   /** 저장소마다 차례로 보낸다. 한 저장소가 실패해도 다음 것은 한다. */
-  const each = async (list: Row[], one: (r: Row) => Promise<Partial<Row>>) => {
-    const mine = ++turn.current;
+  const each = async (list: Row[], one: (r: Row, signal: AbortSignal) => Promise<Partial<Row>>) => {
+    const signal = next();
     setBusy(true);
     for (const r of list) {
-      const got = await one(r).catch((e: unknown) => ({ error: errorText(e) }));
-      if (mine !== turn.current) return;
+      const got = await one(r, signal).catch((e: unknown) => ({ error: errorText(e) }));
+      if (signal.aborted) return;
       change(r.repo.path, got);
     }
     setBusy(false);
   };
 
   const find = async (path: string, below: boolean) => {
-    const mine = ++turn.current;
+    const signal = next();
     setRoot(path);
     setStage("choose");
     setFound(null);
     setRows([]);
     setError(null);
     try {
-      const got = await ask<ReposJson>("FindRepos", { path, below: String(below) });
-      if (mine !== turn.current) return;
+      const got = await ask<ReposJson>("FindRepos", { path, below: String(below) }, signal);
+      if (signal.aborted) return;
       setFound(got);
       setRows(got.repos.map((repo) => ({ repo, on: got.repos.length === 1 && !blocked(repo, got.noRules != null), name: repo.workspace ?? repo.name, rules: got.noRules == null, hooks: false })));
-    } catch (e) { if (mine === turn.current) setError(errorText(e)); }
+    } catch (e) { if (!signal.aborted) setError(errorText(e)); }
   };
   const fields = (r: Row): Fields => ({ path: r.repo.path, name: r.name, rules: String(r.rules) });
   const check = (list: Row[]) => {
     setStage("check");
     setKnown(false);
-    setRows((all) => all.map((r) => ({ ...r, on: list.includes(r), preview: undefined, result: undefined, error: undefined })));
-    void each(list, async (r) => ({ preview: await ask<RepoPreviewJson>("PreviewRepo", fields(r)) }));
+    setRows((all) => all.map((r) => ({ ...r, on: list.some((l) => l.repo.path === r.repo.path), preview: undefined, result: undefined, error: undefined })));
+    void each(list, async (r, signal) => ({ preview: await ask<RepoPreviewJson>("PreviewRepo", fields(r), signal) }));
   };
   const ready = picked.filter((r) => r.preview && !r.preview.stop && !r.preview.needPublish);
   const go = () => {
     setStage("run");
     setRows((all) => all.map((r) => ({ ...r, on: ready.includes(r) })));
+    // 보낸 추가는 취소하지 않는다 — 서버가 끝까지 한다
     void each(ready, async (r) => ({ result: await ask<RepoAddedJson>("AddRepo", { ...fields(r), hooks: String(r.hooks), seen: r.preview!.seen, confirm: "true" }) }));
   };
   const savePublish = async (path: string) => {
     setPublish(false);
+    const signal = turn.current!.signal; // 저장하는 사이 뒤로 갔거나 추가를 시작했으면 다시 보지 않는다
     try {
       await postTo("/Settings?handler=SetPath", { key: "publish", path });
+      if (signal.aborted) return;
       setError(null);
       check(picked);
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { if (!signal.aborted) setError(errorText(e)); }
   };
 
   if (stage === "where")
@@ -113,12 +120,12 @@ export function AddRepos({ mcpServer, confirmText, onClose }: { mcpServer: strin
         {stage === "run" && picked.map((r) => <Result key={r.repo.path} row={r} />)}
       </div>
       {stage === "choose" && twice && <Warn>이름이 겹쳐요: {twice}</Warn>}
-      {stage === "check" && ready.length > 0 && <label className="check"><input type="checkbox" checked={known} onChange={(e) => setKnown(e.target.checked)} /> {confirmText}</label>}
+      {stage === "check" && !busy && ready.length > 0 && <label className="check"><input type="checkbox" checked={known} onChange={(e) => setKnown(e.target.checked)} /> {confirmText}</label>}
       <div className="picker-row">
         <span className="grow muted note">{stage === "choose" && found && `${root} · ${picked.length}개 고름`}{stage === "check" && !busy && picked.length > ready.length && `${picked.length}개 중 ${ready.length}개만 할 수 있어요`}</span>
-        {stage === "choose" && <button type="button" className="btn" onClick={() => setStage("where")}>다른 폴더</button>}
+        {stage === "choose" && <button type="button" className="btn" onClick={() => { turn.current?.abort(); setStage("where"); }}>다른 폴더</button>}
         {stage === "choose" && <button type="button" className="btn primary" disabled={picked.length === 0 || twice !== undefined || picked.some((r) => !r.name.trim())} onClick={() => check(picked)}>바뀔 것 보기</button>}
-        {stage === "check" && <button type="button" className="btn" onClick={() => { turn.current++; setBusy(false); setStage("choose"); }}>뒤로</button>}
+        {stage === "check" && <button type="button" className="btn" onClick={() => { turn.current?.abort(); setBusy(false); setStage("choose"); }}>뒤로</button>}
         {stage === "check" && <button type="button" className="btn primary" disabled={busy || !known || ready.length === 0} onClick={go}>{ready.length}개 추가하기</button>}
         {stage === "run" && !busy && left.length > 0 && <button type="button" className="btn" onClick={() => check(left)}>안 된 {left.length}개 다시 보기</button>}
         {stage === "run" && !busy && <button type="button" className="btn primary" data-close>닫기</button>}
@@ -132,6 +139,13 @@ export function AddRepos({ mcpServer, confirmText, onClose }: { mcpServer: strin
 function Box({ title, locked, onClose, children }: { title: string; locked: boolean; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);
   useEffect(() => box.current?.showModal(), []);
+  useEffect(() => {
+    if (!locked) return;
+    // onCancel로 막은 뒤 또 누른 Esc는 브라우저가 막을 틈 없이 닫는다 — 키에서 막는다
+    const stay = (e: KeyboardEvent) => { if (e.key === "Escape") e.preventDefault(); };
+    document.addEventListener("keydown", stay);
+    return () => document.removeEventListener("keydown", stay);
+  }, [locked]);
   return createPortal(
     // React의 close는 안에서 연 창(폴더 고르기)의 것도 올라온다 — 이 창 것만 듣는다
     <dialog ref={box} className="picker repos" aria-label={title} onCancel={(e) => { if (locked && e.target === e.currentTarget) e.preventDefault(); }} onClose={(e) => { if (e.target === e.currentTarget) onClose(); }}
@@ -179,7 +193,6 @@ const Files = ({ label, files }: { label: string; files: string[] }) =>
 
 function Check({ row, mcpServer, onHooks, onPublish }: { row: Row; mcpServer: string; onHooks: (on: boolean) => void; onPublish: () => void }) {
   const { repo, name, rules, preview: p } = row;
-  const off = `새 방은 외부 에이전트 연결(${mcpServer})을 끈 채로 시작해요.`;
   return (
     <section className="repo-box" data-repo={repo.path}>
       <h3>{name} <span className="muted note mono wrap">{repo.path}</span></h3>
@@ -194,7 +207,7 @@ function Check({ row, mcpServer, onHooks, onPublish }: { row: Row; mcpServer: st
       </>}
       {p && !p.stop && !rules && <ul className="note">
         <li>작업 폴더로 등록만 해요. 파일은 건드리지 않아요.</li>
-        <li>{p.mcpCommand ? <>MCP 서버 <span className="mono wrap">{p.mcpCommand}</span></> : off} · 훅 {p.hasHooks ? "있음" : "없음"}</li>
+        <li>외부 연결({mcpServer}) <span className="mono wrap">{mcpText(p.mcp, p.mcpCommand)}</span> · 훅 {p.hasHooks ? "있음" : "없음"}</li>
       </ul>}
       {p && !p.stop && rules && <>
         <Files label="새로 생길 규칙 파일" files={p.new} />
@@ -202,11 +215,11 @@ function Check({ row, mcpServer, onHooks, onPublish }: { row: Row; mcpServer: st
         <Files label="원본에서 없어져 지울 파일" files={p.removed} />
         <ul className="note">
           {p.new.length + p.old.length + p.removed.length === 0 && <li>규칙 파일은 이미 모두 같아요.</li>}
-          <li><span className="mono">.claude/settings.json</span> — {{ new: "없어서 견본으로 만들어요 (훅 등록 · 허용 줄).", same: "그대로 둬요.", gaps: `덮지 않아요. 빠진 것이 ${p.gaps.length}개 있어요.`, unreadable: "읽지 못해 그대로 둬요 — 훅이 등록되지 않으니 파일을 고치세요." }[p.settings]}</li>
+          <li><span className="mono">.claude/settings.json</span> — {{ new: "없어서 견본으로 만들어요 (훅 등록 · 허용 줄).", same: "그대로 둬요.", gaps: `덮지 않아요. 원본과 다른 것이 ${p.gaps.length}개 있어요.`, unreadable: "읽지 못해 그대로 둬요 — 훅이 등록되지 않으니 파일을 고치세요." }[p.settings]}</li>
           <li><span className="mono">.mcp.json</span> — {{
             new: p.mcpDll ? <>없어서 만들어요. 서버 <span className="mono wrap">{p.mcpDll}</span></> : "없어서 만들어야 하는데 publish 폴더를 몰라요.",
             same: <>그대로 둬요. 서버 <span className="mono wrap">{p.mcpCommand}</span></>,
-            none: `덮지 않아요. ${mcpServer} 항목이 없어요 — 직접 더하기 전에는 ${off}`,
+            none: `덮지 않아요. ${mcpServer} 항목이 없어요 — 직접 더하기 전에는 새 방이 외부 에이전트 연결을 끈 채로 시작해요.`,
             placeholder: "덮지 않아요. 견본의 <publish 폴더>가 그대로예요 — 서버 경로를 직접 고치세요.",
             unreadable: "읽지 못해 그대로 둬요 — 고치기 전에는 새 방의 첫 말이 막혀요.",
           }[p.mcp]}</li>
@@ -214,9 +227,11 @@ function Check({ row, mcpServer, onHooks, onPublish }: { row: Row; mcpServer: st
         </ul>
         {p.gaps.length > 0 && <>
           <Files label="settings.json에 빠지거나 다른 것" files={p.gaps} />
-          <label className="check"><input type="checkbox" checked={row.hooks} onChange={(e) => onHooks(e.target.checked)} /> 규칙 파일을 복사한 뒤 settings.json도 맞추기 (있던 설정은 남고, 바꾸기 전 파일을 백업해요)</label>
+          <label className="check"><input type="checkbox" checked={row.hooks} onChange={(e) => onHooks(e.target.checked)} /> 규칙 파일을 복사한 뒤 settings.json도 맞추기 (빠진 훅 · 허용 줄을 더하고, 바뀌거나 남은 훅은 원본대로 고치거나 빼요. 이 저장소만의 설정은 남고, 바꾸기 전 파일을 백업해요)</label>
         </>}
         {p.needPublish && <p className="note"><button type="button" className="btn" onClick={onPublish}>publish 폴더 고르기</button> 한 번 고르면 저장해 두고 다음부터 채워요.</p>}
+        {p.git === "none" && <Warn>git 저장소가 아니에요 — 변경 탭과 워크트리 방은 못 써요.</Warn>}
+        {p.git === "unknown" && <Warn>git이 답하지 않아 .gitignore를 확인하지 못했어요 — <span className="mono">.mcp.json</span> 같은 이 PC 파일이 git에 올라가지 않는지 직접 보세요.</Warn>}
         {p.ignore.length > 0 && <Warn>.gitignore에 없어요: <span className="mono">{p.ignore.join(" · ")}</span> — 이 PC 경로나 임시 파일이 git에 올라갈 수 있으니 직접 더하세요.</Warn>}
         {p.noPushGuard && <p className="muted note">개인 값(이메일 · 사용자 경로 등)이 push되는 것을 막으려면 <span className="mono">.claude/push_guard.local.txt</span>를 만드세요. 없으면 기본 검사만 해요.</p>}
       </>}

@@ -40,6 +40,18 @@ public sealed class WorkspaceStoreTests : IDisposable
         CreatedAt = DateTimeOffset.Now, DeletedAt = DateTimeOffset.Now, // 휴지통에 있어도 쓰는 방으로 센다
     };
 
+    /// <summary>설정 작업 폴더 안의 앱 자리(Orchestration/HB_Chat …)는 그 폴더가 있을 때만 지킨다 — 없는데 지키면 앱과 상관없는 저장소가 막힌다.</summary>
+    [Fact]
+    public void GuardedFolders_ConfiguredWorkspace_OnlyWhenAppFolderExists()
+    {
+        var ws = _configured["ToolWithCS"];
+        string? Why() => new WorkspaceStore(_file, _configured, WorkspaceStore.GuardedFolders(
+            new ChatOptions { DataDir = Path.Combine(_dir, "data"), ClaudeProjectsDir = Path.Combine(_claude, "projects"), Workspaces = _configured }, _app)).WhyUnusable(ws);
+        Assert.Null(Why());
+        Directory.CreateDirectory(Path.Combine(ws, "Orchestration", "HB_Chat"));
+        Assert.Contains("품거나", Why());
+    }
+
     [Fact]
     public void Add_SavesAndReloads_AfterConfigured()
     {

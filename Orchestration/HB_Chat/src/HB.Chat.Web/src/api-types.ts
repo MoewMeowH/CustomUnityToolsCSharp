@@ -746,6 +746,7 @@ export interface RepoPreviewJson {
   hasHooks: boolean;
   target: boolean;
   workspace?: string | null;
+  git: string;
   ignore: string[];
   noPushGuard: boolean;
   seen: string;
@@ -1068,6 +1069,7 @@ export interface WorkspaceRowJson {
   fromConfig: boolean;
   exists: boolean;
   unusable?: string | null;
+  mcp: string;
   mcpCommand?: string | null;
   hasHooks: boolean;
   rooms: number;

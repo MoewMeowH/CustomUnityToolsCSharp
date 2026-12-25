@@ -50,12 +50,12 @@ export const post = (room: string, handler: string, fields: Fields) => postTo(ro
 export const postPage = async (page: "/" | "/Settings", handler: string, fields: Fields = {}) =>
   (await (await postTo(`${page}?handler=${handler}`, fields)).json()) as PostedJson;
 
-export async function postTo(url: string, fields: Fields): Promise<Response> {
+export async function postTo(url: string, fields: Fields, signal?: AbortSignal): Promise<Response> {
   const send = async () => {
     const body = new FormData();
     for (const [k, v] of Object.entries(fields)) for (const one of Array.isArray(v) ? v : [v]) body.append(k, one);
     body.append("__RequestVerificationToken", await getToken());
-    return fetch(url, { method: "POST", body, headers: { Accept: "application/json" } });
+    return fetch(url, { method: "POST", body, headers: { Accept: "application/json" }, signal });
   };
   let res = await send();
   let text = res.ok ? "" : await failText(res);

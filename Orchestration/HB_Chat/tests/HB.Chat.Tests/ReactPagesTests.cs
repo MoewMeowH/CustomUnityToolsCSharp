@@ -107,8 +107,9 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
             Assert.Null(await Why("write", plain));
             Assert.Contains("ProjectVersion", await Why("unity", plain));
             Assert.Contains("홈", await Why("workspace", home));
-            Assert.Contains("너무 넓어", await Why("write", Path.Combine(home, "Documents")));
-            Assert.Null(await Why("workspace", Path.Combine(home, "Documents")));
+            var broad = Path.Combine(home, "AppData", "LocalLow"); // 어느 Windows에나 있다 (Documents는 옮겼거나 없을 수 있다)
+            Assert.Contains("너무 넓어", await Why("write", broad));
+            Assert.Null(await Why("workspace", broad));
             Assert.Contains("품거나", await Why("workspace", Path.Combine(app.Dir, "data")));
         }
         finally { ChatApp.DeleteFolder(plain); }
@@ -609,6 +610,10 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             Assert.True(await page.EvalAsync<bool>($"document.querySelector('{pick}').disabled"));
             await GoAsync(Path.Combine(up, "없음"), "document.querySelector('.picker .error-line')");
             await GoAsync(up, "[...document.querySelectorAll('.picker-list button')].some(b => b.textContent === '게임 (1)')");
+            // 주소를 적기만 하고 누르면 보던 폴더가 골라지므로, 열기 전에는 못 고른다
+            Assert.False(await page.EvalAsync<bool>($"document.querySelector('{pick}').disabled"));
+            await TypeAsync(page, ".picker [aria-label='폴더 주소']", Path.Combine(up, "게임 (1)"));
+            await page.WaitForAsync($"document.querySelector('{pick}').disabled && document.querySelector('.picker').textContent.includes('이동을 누르면')", "적기만 한 주소");
             await ClickAsync(page, ".picker-list button", "게임 (1)");
             await page.WaitForAsync("[...document.querySelectorAll('.picker-list button')].some(b => b.textContent === '안')", "들어감");
             await ClickAsync(page, pick);
@@ -616,17 +621,35 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             const string fields = "[...document.querySelectorAll(\"" + form + " .field\")].map(f => f.value).join('|')";
             Assert.Equal($"게임 1|{Path.Combine(up, "게임 (1)")}", await page.EvalAsync<string>(fields));
 
+            // 다시 고르면 넣어 준 이름은 따라 바뀌고, 직접 적은 이름은 남는다
+            async Task AgainAsync(string path)
+            {
+                await ClickAsync(page, form + " .btn:not(.primary)");
+                await page.WaitForAsync($"document.querySelector('{pick}')?.disabled === false", "칸의 폴더로 열림");
+                await GoAsync(path, $"!document.querySelector('{pick}').disabled && document.querySelector('.picker .picker-row .mono.wrap').textContent === {System.Text.Json.JsonSerializer.Serialize(path)}");
+                await ClickAsync(page, pick);
+                await page.WaitForAsync("!document.querySelector('.picker')", "고르면 닫힘");
+            }
+            await AgainAsync(Path.Combine(up, "게임 (1)", "안"));
+            Assert.Equal($"안|{Path.Combine(up, "게임 (1)", "안")}", await page.EvalAsync<string>(fields));
+            await TypeAsync(page, form + " [name=name]", "내 게임");
+            await AgainAsync(Path.Combine(up, "게임 (1)"));
+            Assert.Equal($"내 게임|{Path.Combine(up, "게임 (1)")}", await page.EvalAsync<string>(fields));
+
             // 주소 칸의 Enter는 더하기 양식까지 올라가지 않는다 · 확인 칸 없이는 더하지 않는다
             Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.set-box .ok, .set-box .error-line')"));
             await ClickAsync(page, form + " .primary");
-            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('[data-workspace=\"게임 1\"]')"));
+            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('[data-workspace=\"내 게임\"]')"));
             await ClickAsync(page, form + " [name=confirm]");
             await ClickAsync(page, form + " .primary");
-            await page.WaitForAsync("document.querySelector('[data-workspace=\"게임 1\"]')", "더함");
+            await page.WaitForAsync("document.querySelector('[data-workspace=\"내 게임\"]')", "더함");
             Assert.All(page.Errors, e => Assert.Contains("handler=Folders", e)); // 없는 폴더를 연 답만
-            Assert.Null(app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value.AppWorkspaces!.Remove("게임 1", []));
         }
-        finally { ChatApp.DeleteFolder(up); }
+        finally
+        {
+            app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value.AppWorkspaces!.Remove("내 게임", []);
+            ChatApp.DeleteFolder(up);
+        }
     }
 
     /// <summary>연결 탭의 경로: .exe를 고르고 확인 칸을 체크해야 저장되고, 되돌리면 자동 값으로. 설정 파일에 적힌 것에는 단추가 없다.</summary>
@@ -652,6 +675,8 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await ClickAsync(page, ".picker [name=agree]");
         Assert.True(await page.EvalAsync<bool>($"document.querySelector('{pick}').disabled")); // 파일을 고르지 않음
         await ClickAsync(page, ".picker [name=agree]");
+        await GoAsync(Path.Combine(Path.GetDirectoryName(PathStoreTests.Dotnet)!, "dotnett.exe"));
+        await page.WaitForAsync("document.querySelector('.picker .error-line')?.textContent.includes('그 파일이 없어요: dotnett.exe')", "없는 파일");
         await GoAsync($"\"{PathStoreTests.Dotnet}\""); // 탐색기의 "경로로 복사" 그대로
         await page.WaitForAsync(files + ".some(b => b.textContent === 'dotnet.exe' && b.getAttribute('aria-pressed') === 'true')", "붙여 넣은 파일이 골라짐");
         Assert.True(await page.EvalAsync<bool>($"document.querySelector('{pick}').disabled")); // 확인 칸 없음
@@ -678,8 +703,10 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         var (fresh, own, plain, known) = (Repo("fresh"), Repo("own"), Repo("plain"), Repo("known"));
         File.WriteAllText(Path.Combine(own, "CLAUDE.md"), "# 이 저장소의 규칙\n");
         File.WriteAllText(Path.Combine(orch.Folder, "tools", "sync-targets.local.txt"), known + "\n");
+        File.WriteAllText(Path.Combine(known, ".mcp.json"), "{ 깨짐");
         Directory.Move(Path.GetDirectoryName(orch.PublishDll)!, Path.Combine(up, "publish")); // 자동 값으로는 못 찾아 골라야 한다
-        var workspaces = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value.AppWorkspaces!;
+        var options = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value;
+        var workspaces = options.AppWorkspaces!;
         Assert.Null(workspaces.Add("known", known, []));
         try
         {
@@ -699,8 +726,26 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
                 await page.WaitForAsync("document.querySelector('.repo-box') && ![...document.querySelectorAll('.repo-box')].some(b => b.textContent.includes('비교하는 중'))", "미리 보기 끝");
             }
 
-            await page.WaitForAsync("document.querySelector('[data-workspace=known]')", "작업 폴더 목록");
+            // hold로 끝나는 주소의 요청을 붙잡아 둔다 — 답이 오기 전 화면을 보려고
+            await page.EvalAsync("""
+                (() => { const real = window.fetch; window.held = []; window.hold = null;
+                  window.fetch = (url, init) => !hold || !String(url).endsWith(hold) ? real(url, init) : new Promise((ok, no) => {
+                    init.signal?.addEventListener('abort', () => no(init.signal.reason));
+                    held.push({ signal: init.signal, go: () => { const sent = real(url, init); ok(sent); return sent.then(() => {}); } }); }); })()
+                """);
+            Task HoldAsync(string handler) => page.EvalAsync($"(() => {{ held = []; hold = 'handler={handler}'; }})()");
+            Task HeldAsync() => page.WaitForAsync("held.length === 1", "보낸 요청");
+            Task ReleaseAsync(bool all = true) => page.EvalAsync($"(() => {{ if ({(all ? "true" : "false")}) hold = null; return held.shift().go(); }})()");
+
+            await page.WaitForAsync("document.querySelector('[data-workspace=known]')?.textContent.includes('.mcp.json을 읽지 못함')", "작업 폴더 목록");
             await ClickAsync(page, "#tab-work .btn", "저장소 추가");
+            await GoAsync(up);
+            await HoldAsync("FindRepos");
+            await ClickAsync(page, ".picker .btn", "아래에서 저장소 찾기");
+            await HeldAsync();
+            await ClickAsync(page, ".repos .btn", "다른 폴더");
+            await page.WaitForAsync("held[0].signal.aborted && document.querySelector('.picker:not(.repos)')", "찾던 것은 취소");
+            await page.EvalAsync("(() => { hold = null; })()");
             await GoAsync(up);
             await ClickAsync(page, ".picker .btn", "아래에서 저장소 찾기");
             await page.WaitForAsync("document.querySelectorAll('.repos li[data-repo]').length === 4", "찾은 저장소 넷");
@@ -715,11 +760,30 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             await PreviewAsync();
             Assert.Contains("PROJECT.md로 옮기고", await page.EvalAsync<string>(Text(own)));
             Assert.Contains("파일은 건드리지 않아요", await page.EvalAsync<string>(Text(plain)));
+            Assert.Contains("새 방은 연결을 끈 채 시작", await page.EvalAsync<string>(Text(plain)));
             Assert.Contains("publish 폴더를 몰라요", await page.EvalAsync<string>(Text(fresh)));
-            await ClickAsync(page, ".repos .repo-box .btn", "publish 폴더 고르기");
-            await GoAsync(Path.Combine(up, "publish"));
-            await ClickAsync(page, ".picker:not(.repos) .btn.primary");
-            await page.WaitForAsync($"{Text(fresh)}.includes('/publish/HB.Orchestration.Mcp.dll')", "고른 publish 폴더로 다시 봄");
+            async Task PublishAsync()
+            {
+                await ClickAsync(page, ".repos .repo-box .btn", "publish 폴더 고르기");
+                await GoAsync(Path.Combine(up, "publish"));
+                await ClickAsync(page, ".picker:not(.repos) .btn.primary");
+            }
+            await HoldAsync("SetPath");
+            await PublishAsync();
+            await HeldAsync();
+            await ClickAsync(page, ".repos .btn", "뒤로");
+            await ReleaseAsync();
+            Assert.NotNull(options.PathSet(PathStore.Publish));
+            Assert.Equal(4, await page.EvalAsync<int>("new Promise(r => setTimeout(() => r(document.querySelectorAll('.repos li[data-repo]').length), 100))")); // 저장하는 사이 뒤로 갔으면 그대로
+            Assert.Null(options.AppPaths!.Set(PathStore.Publish, null));
+            await PreviewAsync();
+            await HoldAsync("PreviewRepo");
+            await PublishAsync();
+            await HeldAsync();
+            await ReleaseAsync(all: false);
+            await page.WaitForAsync($"{Text(fresh)}.includes('/publish/HB.Orchestration.Mcp.dll') && held.length === 1", "고른 publish 폴더로 다시 봄");
+            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.repos > .check')")); // 다 보기 전에는 확인 칸이 없다
+            await ReleaseAsync();
             Assert.Contains("새로 생길 규칙 파일 7개", await page.EvalAsync<string>(Text(fresh)));
 
             // 뒤로 갔다 와도 고른 것은 남고, 확인 칸은 다시 체크해야 한다
@@ -731,7 +795,12 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             Assert.True(await page.EvalAsync<bool>("document.querySelector('.repos .btn.primary').disabled"));
             await ClickAsync(page, ".repos > .check input");
             File.WriteAllText(Path.Combine(fresh, "AGENTS.md"), "# 그 사이 생김\n");
+            await HoldAsync("AddRepo");
             await ClickAsync(page, ".repos .btn.primary", "2개 추가하기");
+            await HeldAsync();
+            for (var i = 0; i < 3; i++) await page.PressEscapeAsync();
+            Assert.True(await page.EvalAsync<bool>("document.querySelector('.repos').open && !held[0].signal")); // 하는 중에는 닫히지 않고, 보낸 추가는 취소할 수 없다
+            await ReleaseAsync();
             await page.WaitForAsync("document.querySelector('.repos .btn.primary')?.textContent === '닫기'", "끝");
             Assert.Contains("달라져서", await page.EvalAsync<string>(Text(fresh)));
             Assert.Contains("추가했어요", await page.EvalAsync<string>(Text(plain)));

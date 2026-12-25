@@ -272,7 +272,60 @@ public sealed class AgyTests : IDisposable
         Assert.Contains("카나리", await relay.WhyNotReadyAsync());
         await PassCanary(relay);
         Assert.NotNull(relay.RunModeGate());
+        Assert.Null(Set(second)); // 지금 쓰는 폴더를 다시 골라도 확인한 판이 남는다
+        Assert.Null(Set(second.ToUpperInvariant()));
+        Assert.NotNull(relay.RunModeGate());
         Assert.Null(Set(first)); // 전에 쓰던 중계 폴더는 current · run_mode만 있어 다시 고를 수 있다
+    }
+
+    /// <summary>이름만 같은 폴더는 전에 쓰던 중계 폴더가 아니다 — 앱이 만드는 것만 있을 때만 받는다 (고르면 안을 비운다).</summary>
+    [Fact]
+    public void WhyNotRelay_SameNamesWithOtherContent_Refused()
+    {
+        var relay = Relay();
+        string Folder(string name, params string[] files)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(_dir, name)).FullName;
+            foreach (var file in files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, file))!);
+                File.WriteAllText(Path.Combine(folder, file), "x");
+            }
+            return folder;
+        }
+        Assert.Null(relay.WhyNotRelay(Folder("left", "current/request.md", "current/files/src/a.cs", "current/output.md", "current/control.md", "current/canary_out.md", "run_mode/request-0a1b.md")));
+        foreach (var (name, file) in new[] { ("mine1", "current/내 글.md"), ("mine2", "run_mode/save.dat"), ("mine3", "current"), ("mine4", "current/files2/a.cs"), ("mine5", "run_mode/request-1.md/a") })
+            Assert.Contains("비어 있지 않은", relay.WhyNotRelay(Folder(name, file)));
+    }
+
+    /// <summary>워크트리 폴더도 deny로 막아야 하니 그 안은 중계 폴더가 될 수 없다.</summary>
+    [Fact]
+    public void WorktreeFolder_IsRequiredDeny()
+    {
+        var o = Options();
+        o.WorktreeRoot = Path.Combine(_dir, "trees");
+        var relay = new AgyRelay(() => o, () => _settings, _ => Task.FromResult(_version), () => _home, () => _temps, runAgy: FakeAgy);
+        Assert.Contains(AgyCheck.RulePath(o.WorktreeRoot), relay.RequiredDeny());
+        Assert.Contains("deny", relay.WhyNotRelay(Directory.CreateDirectory(Path.Combine(o.WorktreeRoot, "in")).FullName));
+    }
+
+    /// <summary>준비 검사도 자리를 잡은 뒤에 한다 — 검사와 실행 사이에 중계 폴더 · 실행 파일이 바뀌면 확인하지 않은 것으로 돌게 된다.</summary>
+    [Fact]
+    public async Task ReadyCheck_RunsWhileHoldingTheSlot()
+    {
+        AgyRelay relay = null!;
+        List<bool> busy = [];
+        relay = new AgyRelay(Options, () => _settings, _ => Task.FromResult(_version), () => _home, () => _temps, guarded: () => { busy.Add(relay.Busy); return []; }, runAgy: FakeAgy);
+        Assert.Null(relay.SetEnabled(true, true));
+        busy.Clear();
+        Assert.True((await relay.RunCanaryAsync()).Passed);
+        Assert.NotEmpty(busy);
+        Assert.DoesNotContain(false, busy);
+        busy.Clear();
+        Assert.Null((await relay.RunAsync(_ws, "x", null)).Error);
+        Assert.NotEmpty(busy);
+        Assert.DoesNotContain(false, busy);
+        Assert.False(relay.Busy);
     }
 
     [Fact]

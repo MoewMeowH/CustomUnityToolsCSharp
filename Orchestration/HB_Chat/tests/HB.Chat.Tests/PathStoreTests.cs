@@ -167,4 +167,33 @@ public sealed class PathApiTests(ChatApp app) : IClassFixture<ChatApp>, IDisposa
         Assert.Equal(before, Options.ResolveUnityCli());
         Assert.Equal("auto", (string)(await RowAsync("unity"))["from"]!);
     }
+
+    /// <summary>워크트리 폴더는 디스크의 최종 이름으로 저장하고(편집 금지 규칙과 비교하는 경로), agy 중계 폴더와 겹치면 받지 않는다.</summary>
+    [Fact]
+    public async Task SetPath_Worktrees_SavesFinalName_NotOverRelay()
+    {
+        var folder = Directory.CreateDirectory(app.Dir + "-Trees2").FullName;
+        var inside = Directory.CreateDirectory(Path.Combine(folder, "안")).FullName;
+        var (root, relay) = (Options.WorktreeRoot, Options.AgyRelayDir);
+        Options.WorktreeRoot = null;
+        try
+        {
+            foreach (var over in new[] { folder, inside, Path.Combine(inside, "더 안") })
+            {
+                Options.AgyRelayDir = over;
+                var (status, text) = await SetAsync("worktrees", inside);
+                Assert.Equal(HttpStatusCode.BadRequest, status);
+                Assert.Contains("중계", text);
+            }
+            Options.AgyRelayDir = relay;
+            Assert.Equal(HttpStatusCode.OK, (await SetAsync("worktrees", folder.ToUpperInvariant())).Status);
+            Assert.Equal(folder, Options.AppPaths!.Get(PathStore.Worktrees));
+        }
+        finally
+        {
+            Options.AppPaths!.Set(PathStore.Worktrees, null);
+            (Options.WorktreeRoot, Options.AgyRelayDir) = (root, relay);
+            ChatApp.DeleteFolder(folder);
+        }
+    }
 }

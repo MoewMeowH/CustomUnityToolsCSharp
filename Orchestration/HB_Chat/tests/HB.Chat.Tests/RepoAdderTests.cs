@@ -243,6 +243,53 @@ public sealed class RepoAdderTests : IClassFixture<OrchestrationCopy>, IDisposab
         Assert.NotNull((await adder.PreviewAsync(null, null, rules: true)).Stop);
     }
 
+    /// <summary>비교 스크립트를 돌리지 못해도 종료 코드는 1이다(실행 정책 · 백신) — 바꿀 것이 없는 것으로 읽지 않고 멈춘다. 복사가 됐다고 해도 훅 스크립트가 없으면 등록하지 않는다.</summary>
+    [Fact]
+    public async Task ScriptDidNotRun_Stops_NoHooksWithoutScripts()
+    {
+        var folder = Repo("blocked");
+        CliTools.Runner Fake(string compare) => (c, t, ct) => !c.FileName.EndsWith("powershell.exe", StringComparison.OrdinalIgnoreCase) ? CliTools.RunProcessAsync(c, t, ct)
+            : Task.FromResult<(int?, string)>(c.Args.Contains("-Apply") ? (0, "") : (1, compare));
+        var adder = Adder(Fake("이 시스템에서 스크립트를 실행할 수 없습니다.\n"));
+        var preview = await adder.PreviewAsync(folder, "blocked", rules: true);
+        Assert.Contains("비교하지 못했습니다: 이 시스템에서", preview.Stop);
+        Assert.False((await adder.AddAsync(folder, "blocked", true, false, preview.Seen)).Added!.Ok);
+
+        var stopped = await AddAsync(Adder(Fake("##SYNC|pending|missing|CLAUDE.md\n")), folder, "blocked");
+        Assert.Equal("rules:done settings:stop", Steps(stopped));
+        Assert.Contains("hook.py", stopped.Steps[1].Note);
+        Assert.Empty(Files(folder));
+        Assert.Empty(_options.AppWorkspaces!.All());
+    }
+
+    /// <summary>쓸 파일 자리가 링크면 저장소 밖에 쓰게 되므로 멈춘다.</summary>
+    [Fact]
+    public async Task LinkedFile_Stops()
+    {
+        var folder = Repo("linked-file");
+        var outside = Directory.CreateDirectory(Path.Combine(_dir, "outside-file")).FullName;
+        await CliTools.RunProcessAsync(new("cmd.exe", ["/c", "mklink", "/J", Path.Combine(folder, ".mcp.json"), outside]), TimeSpan.FromSeconds(20), default); // 파일 심볼릭 링크는 관리자 권한이 필요해 정션으로
+        var stop = (await Adder().PreviewAsync(folder, "linked-file", rules: true)).Stop;
+        Assert.Contains("링크", stop);
+        Assert.Contains(".mcp.json", stop);
+        Directory.Delete(Path.Combine(folder, ".mcp.json")); // 정션만
+    }
+
+    /// <summary>키가 겹친 .mcp.json은 못 읽는 것으로, git 저장소가 아니거나 git이 실패한 폴더는 그렇다고 말한다 — .gitignore를 보지 못했으므로.</summary>
+    [Fact]
+    public async Task BrokenMcpAndGit_AreSaid()
+    {
+        var twice = Repo("twice", (".mcp.json", """{"mcpServers":{},"mcpServers":{}}"""));
+        var preview = await Adder().PreviewAsync(twice, "twice", rules: true);
+        Assert.Equal((null, "unreadable", "ok"), (preview.Stop, preview.Mcp, preview.Git));
+        var plain = Directory.CreateDirectory(Path.Combine(_dir, "repos", "plain")).FullName;
+        preview = await Adder().PreviewAsync(plain, "plain", rules: true);
+        Assert.Equal((null, "none"), (preview.Stop, preview.Git));
+        Assert.Empty(preview.Ignore);
+        Directory.CreateDirectory(Path.Combine(plain, ".git"));
+        Assert.Equal("unknown", (await Adder().PreviewAsync(plain, "plain", rules: true)).Git);
+    }
+
     /// <summary>규칙 폴더가 링크면 저장소 밖에 쓰게 되므로 멈춘다.</summary>
     [Fact]
     public async Task LinkedRuleFolder_Stops()
@@ -303,6 +350,23 @@ public sealed class RepoAdderTests : IClassFixture<OrchestrationCopy>, IDisposab
         var plain = Adder().Find(Path.Combine(_dir, "data"), below: false).Repos!.Repos; // git이 아니어도 그대로
         Assert.NotNull(Assert.Single(plain).Why);
         Assert.NotNull(Adder().Find(Path.Combine(_dir, "없음"), below: true).Error);
+    }
+
+    /// <summary>찾는 사이 지워졌거나 열지 못하는 폴더는 그 아래만 건너뛴다. 여기서는 끝이 점인 이름 — 목록에는 나오지만 그 경로로 열면 없는 폴더다.</summary>
+    [Fact]
+    public void Find_SkipsFolderItCannotOpen()
+    {
+        var tree = Directory.CreateDirectory(Path.Combine(_dir, "broken-tree")).FullName;
+        Directory.CreateDirectory(Path.Combine(tree, "z", ".git"));
+        var bad = @"\\?\" + Path.Combine(tree, "bad.");
+        Directory.CreateDirectory(bad);
+        try
+        {
+            var (found, error) = Adder().Find(tree, below: true);
+            Assert.Null(error);
+            Assert.Equal([Path.Combine(tree, "z")], found!.Repos.Select(r => r.Path));
+        }
+        finally { Directory.Delete(bad); }
     }
 
     [Fact]

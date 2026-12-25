@@ -91,18 +91,21 @@ public sealed class RepoAddApiTests(ChatApp app) : IClassFixture<ChatApp>, IDisp
 
     /// <summary>.mcp.json에 기본 서버가 없는 폴더의 새 방은 그 연결을 끈 채 시작해 첫 말이 돈다. 못 읽는 .mcp.json이면 그대로 두어 까닭을 말하며 막히게 한다.</summary>
     [Theory]
-    [InlineData("bare", null, true)]
-    [InlineData("other", """{"mcpServers":{"mine":{"command":"x"}}}""", true)]
-    [InlineData("has", """{"mcpServers":{"hb-orchestration":{"command":"dotnet"}}}""", false)]
-    [InlineData("broken", "{ 깨짐", false)]
-    public async Task NewRoom_WithoutServerEntry_StartsWithItOff(string name, string? mcp, bool off)
+    [InlineData("bare", null, true, "missing")]
+    [InlineData("other", """{"mcpServers":{"mine":{"command":"x"}}}""", true, "none")]
+    [InlineData("has", """{"mcpServers":{"hb-orchestration":{"command":"dotnet"}}}""", false, "same")]
+    [InlineData("broken", "{ 깨짐", false, "unreadable")]
+    [InlineData("twice", """{"mcpServers":{},"mcpServers":{}}""", false, "unreadable")]
+    public async Task NewRoom_WithoutServerEntry_StartsWithItOff(string name, string? mcp, bool off, string shown)
     {
         var folder = Directory.CreateDirectory(Path.Combine(_beside, name)).FullName;
         if (mcp is not null) File.WriteAllText(Path.Combine(folder, ".mcp.json"), mcp);
         Assert.Null(Options.AppWorkspaces!.Add(name, folder, []));
+        var work = JsonNode.Parse(await _client.GetStringAsync("/Settings?handler=WorkJson"))!;
+        Assert.Equal(shown, (string)work["workspaces"]!.AsArray().Single(w => (string)w!["name"]! == name)!["mcp"]!);
         var room = await NewRoomAsync(name);
         Assert.Equal(off ? [Options.McpServer] : [], room.McpOff);
-        if (name == "broken") return;
+        if (shown == "unreadable") return;
 
         Directory.CreateDirectory(Path.GetDirectoryName(app.TranscriptPath(room.SessionId))!); // 가짜 claude가 여기에 쓴다
         var hub = app.Services.GetRequiredService<RoomHub>();

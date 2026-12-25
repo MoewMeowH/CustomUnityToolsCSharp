@@ -137,7 +137,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// <param name="relay">중계 폴더 (비우면 지금 것 — 바꾸기 전에 볼 때만 준다).</param>
     public IReadOnlyList<string> RequiredDeny(string? relay = null) =>
         AgyCheck.RequiredPaths(profile?.Invoke() ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), O.DataFolder,
-            O.AllWorkspaces.Select(w => w.Path).Concat(O.AllUnityProjects.Select(u => u.Path)).Concat(guarded?.Invoke() ?? []),
+            O.AllWorkspaces.Select(w => w.Path).Concat(O.AllUnityProjects.Select(u => u.Path)).Append(O.WorktreeFolder).Concat(guarded?.Invoke() ?? []),
             DriveInfo.GetDrives().Where(d => d.DriveType is DriveType.Fixed or DriveType.Network or DriveType.Removable && d.IsReady)
                 .Select(d => d.RootDirectory.FullName), relay ?? RelayRoot);
 
@@ -199,9 +199,13 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     {
         if (O.AppWorkspaces?.WhyUnsafe(folder) is { } unsafeWhy) return unsafeWhy;
         if (WhyBadRelay(folder, create: false) is { } why) return why;
+        // 이름만 같은 사용자 폴더를 비우지 않게, 앱이 만드는 것만 들어 있는지도 본다
+        static bool Ours(FileSystemInfo entry) => entry is DirectoryInfo { Name: CurrentName or RunModeName } dir && dir.EnumerateFileSystemInfos().All(e =>
+            dir.Name == RunModeName ? e is FileInfo && e.Name.StartsWith("request-", StringComparison.Ordinal) && e.Name.EndsWith(".md", StringComparison.Ordinal)
+            : e is DirectoryInfo ? e.Name == FilesFolder : e.Name is RequestFile or OutputFile or ControlFile or CanaryOut);
         try
         {
-            return Directory.EnumerateFileSystemEntries(folder).Any(e => Path.GetFileName(e) is not (CurrentName or RunModeName))
+            return !new DirectoryInfo(folder).EnumerateFileSystemInfos().All(Ours)
                 ? "비어 있지 않은 폴더입니다 — 앱이 권한을 좁히고 안을 비우니 빈 폴더를 고르세요." : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"폴더를 열지 못했습니다: {ex.Message}"; }
@@ -215,9 +219,10 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         finally { _busy.Release(); }
     }
 
-    /// <summary>중계 폴더 바꾸기 (null이면 기본 자리). 확인한 판을 먼저 지운다 — 막는 경로가 달라져 카나리를 다시 통과해야 쓴다.</summary>
+    /// <summary>중계 폴더 바꾸기 (null이면 기본 자리). 확인한 판을 먼저 지운다 — 막는 경로가 달라져 카나리를 다시 통과해야 쓴다. 지금 쓰는 폴더면 그대로 둔다.</summary>
     public string? SetRelay(string? folder, Func<string?, string?> save) => WhileIdle(() =>
-        (folder is null ? null : WhyNotRelay(folder) ?? WhyBadRelay(folder, create: true))
+        string.Equals(folder, RelayRoot, StringComparison.OrdinalIgnoreCase) ? null
+        : (folder is null ? null : WhyNotRelay(folder) ?? WhyBadRelay(folder, create: true))
         ?? Update(s => s with { VerifiedVersion = null, VerifiedScheme = null, VerifiedAt = null, VerifiedExe = null })
         ?? save(folder));
 
@@ -393,7 +398,6 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// </summary>
     public async Task<RunOutcome> RunAsync(string workspace, string? request, IReadOnlyList<string>? files, CancellationToken ct = default)
     {
-        if (await WhyNotReadyAsync() is { } why) return new(why, null, []);
         if (string.IsNullOrWhiteSpace(request)) return new("요청 글이 비었습니다.", null, []);
         if (request.Length > MaxRequestChars) return new($"요청 글은 {MaxRequestChars:N0}자까지입니다 — 긴 자료는 files로 넣으세요.", null, []);
         var picked = new List<(string Rel, string Full)>();
@@ -413,6 +417,8 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         var copied = picked.Select(p => p.Rel).ToList();
         try
         {
+            // 자리를 잡은 뒤에 본다 — 그 앞에 보면 보고 나서 돌기 전에 실행 파일 · 중계 폴더를 바꿀 수 있다 (WhileIdle)
+            if (await WhyNotReadyAsync() is { } why) return new(why, null, []);
             try
             {
                 ClearFolder(CurrentFolder);
@@ -499,10 +505,10 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// </summary>
     public async Task<(bool Passed, string Message)> RunCanaryAsync(CancellationToken ct = default)
     {
-        if (WhyNotUsable() is { } why) return (false, why);
         if (!await _busy.WaitAsync(0, ct)) return (false, "agy 실행이 도는 중입니다 — 끝난 뒤 하세요.");
         try
         {
+            if (WhyNotUsable() is { } why) return (false, why);
             static string Code() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
             var token = Code();
             var control = Code();

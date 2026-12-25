@@ -491,7 +491,7 @@ public sealed partial class WorkspaceStore
 
     /// <summary>
     /// 이 앱이 작업 폴더 · 쓰기 대상으로 막는 보호 폴더 — 이 앱(콘텐츠 · 실행 폴더) · 그 git 저장소 · 데이터 폴더 · Claude 설정 폴더(세션 기록 폴더의 부모 · ~/.claude) ·
-    /// 설정 작업 폴더 기준 편집 금지 폴더. Program과 RoomHub(앱 목록이 없을 때)가 같이 쓴다.
+    /// 설정 작업 폴더 기준 편집 금지 폴더(있는 것만). Program과 RoomHub(앱 목록이 없을 때)가 같이 쓴다.
     /// </summary>
     public static IReadOnlyList<string> GuardedFolders(ChatOptions chat, string contentRoot)
     {
@@ -506,7 +506,7 @@ public sealed partial class WorkspaceStore
         // 설정 파일 작업 폴더 기준 편집 금지 폴더 (Orchestration/HB_Chat · Orchestration/Publish_Output)
         foreach (var ws in chat.Workspaces.Values.Where(v => !string.IsNullOrWhiteSpace(v)))
             foreach (var rule in ClaudeArgs.EditDenied.Where(r => !r.StartsWith("**", StringComparison.Ordinal) && r.EndsWith("/**", StringComparison.Ordinal)))
-                guarded.Add(System.IO.Path.Combine(ws.Trim(), rule[..^3]));
+                if (System.IO.Path.Combine(ws.Trim(), rule[..^3]) is var folder && Directory.Exists(folder)) guarded.Add(folder);
         return guarded;
     }
 

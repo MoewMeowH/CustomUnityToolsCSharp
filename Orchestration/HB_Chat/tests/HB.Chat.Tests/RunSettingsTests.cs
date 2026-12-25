@@ -106,6 +106,10 @@ public sealed class RunSettingsTests : IDisposable
         _options.UnityProjects["U"] = @"C:\two";
         Assert.NotEqual(before, Key(room));
         Assert.Equal(otherBefore, Key(other));
+        before = Key(room);
+        _options.UnityCliPath = @"C:\other\unity.exe"; // 띄울 CLI를 바꿔도
+        Assert.NotEqual(before, Key(room));
+        Assert.Equal(otherBefore, Key(other));
     }
 
     /// <summary>앱 서버를 같은 이름으로 다시 등록해 내용이 바뀌면, 그 서버를 쓰는 방만 달라진다. 열쇠에 내용(키 값)은 들어가지 않는다.</summary>
@@ -140,7 +144,7 @@ public sealed class RunSettingsTests : IDisposable
         Assert.NotEqual(onBefore, Key(other));
     }
 
-    /// <summary>agy를 켜고 끄면 명령 이상 방이 달라진다. agy.json을 잠깐 읽지 못하면 앞 값 그대로.</summary>
+    /// <summary>agy를 켜고 끄거나, 켠 채 실행 파일 · 중계 폴더를 바꾸면 명령 이상 방이 달라진다. agy.json을 잠깐 읽지 못하면 앞 값 그대로.</summary>
     [Fact]
     public void AgySwitch_ChangesKey_ButUnreadableFileDoesNot()
     {
@@ -159,6 +163,11 @@ public sealed class RunSettingsTests : IDisposable
         Assert.Equal(readOff, Of(read));
         using (new FileStream(state, FileMode.Open, FileAccess.Read, FileShare.None))
             Assert.Equal(on, Of(command));
+        _options.AgyRelayDir = @"C:\other_relay";
+        var moved = Of(command);
+        _options.AgyPath = @"C:\other\agy.exe";
+        Assert.Equal(3, new[] { on, moved, Of(command) }.Distinct().Count());
+        Assert.Equal(readOff, Of(read));
         Write(false);
         Assert.Equal(off, Of(command));
     }

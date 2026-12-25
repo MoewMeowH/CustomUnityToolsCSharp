@@ -34,7 +34,9 @@ public sealed partial class SettingsModel
     private Func<string, string?>? WhyNotFolder(string? key) => key switch
     {
         PathStore.Worktrees => folder => options.Value.AppWorkspaces!.WhyUnsafe(folder)
-            ?? (ClaudeArgs.IsRuleSafePath(folder) ? null : "경로에 괄호 · * ? [ ] { } 글자가 있어 쓸 수 없습니다 (편집 금지 규칙을 달 수 없음)."),
+            ?? (!ClaudeArgs.IsRuleSafePath(folder) ? "경로에 괄호 · * ? [ ] { } 글자가 있어 쓸 수 없습니다 (편집 금지 규칙을 달 수 없음)."
+                : WorkspaceStore.SameOrInside(WorkspaceStore.Full(folder)!, options.Value.AgyRelayFolder) || WorkspaceStore.SameOrInside(options.Value.AgyRelayFolder, WorkspaceStore.Full(folder)!)
+                    ? $"agy 중계 폴더와 겹칩니다 (agy가 워크트리를 읽거나, 안을 비울 때 지워집니다): {options.Value.AgyRelayFolder}" : null),
         PathStore.AgyRelay => agy.WhyNotRelay,
         PathStore.Publish => RepoAdder.WhyNotPublish,
         _ => null,
@@ -72,8 +74,14 @@ public sealed partial class SettingsModel
                 if (key == PathStore.Agy) await agy.VersionAsync();
             }
         }
-        else if (key == PathStore.AgyRelay) error = agy.SetRelay(chosen is null ? null : WorkspaceStore.Full(chosen), folder => o.AppPaths!.Set(key, folder));
-        else error = (chosen is null ? null : folderCheck(chosen)) ?? o.AppPaths!.Set(key, chosen is null ? null : WorkspaceStore.Full(chosen));
+        else
+        {
+            error = chosen is null ? null : folderCheck(chosen);
+            // 편집 금지 · deny 규칙과 견주는 폴더라 짧은 이름 · subst를 푼 최종 이름으로 다시 보고 저장한다
+            if (error is null && chosen is not null && key != PathStore.Publish) error = folderCheck(chosen = WorkspaceStore.FinalFolder(chosen)!);
+            error ??= key == PathStore.AgyRelay ? agy.SetRelay(chosen, folder => o.AppPaths!.Set(key, folder))
+                : o.AppPaths!.Set(key, chosen is null ? null : WorkspaceStore.Full(chosen));
+        }
         return error is null ? Json(new PostedJson(null, version is null ? null : $"저장했어요 — 판 {version}", false)) : BadRequest(error);
     }
 

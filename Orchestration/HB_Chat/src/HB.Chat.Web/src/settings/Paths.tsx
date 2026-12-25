@@ -6,7 +6,7 @@ import { Section, useSave, Warn } from "./parts";
 /** 서버가 준 줄(key)의 이름과, 바꾸면 언제부터 · 무엇이 달라지는지. use가 없으면 보기만. */
 const Rows: Record<string, { label: string; use?: FolderUse; note?: string; auto?: string }> = {
   claude: { label: "Claude 실행 파일", use: "exe", note: "다음 실행부터 써요. 바꾸면 아래 카드 자가 시험으로 확인하세요." },
-  codex: { label: "Codex 실행 파일", use: "exe", note: "다음 실행부터 써요." },
+  codex: { label: "Codex 실행 파일", use: "exe", note: "이 앱의 Codex 방이 다음 실행부터 써요. 외부 에이전트의 Codex는 오케스트레이션이 따로 찾아요." },
   unity: { label: "Unity CLI 실행 파일", use: "exe", note: "다음 실행부터 써요." },
   agy: { label: "agy 실행 파일", use: "exe", note: "바로 바뀌어요. 바꾸면 아래 agy 절에서 카나리를 다시 통과해야 써요." },
   worktrees: { label: "워크트리 폴더", use: "worktrees", auto: "기본", note: "새 워크트리 방부터 써요. 이미 있는 방은 그 자리에서 계속 되고, 옛 폴더의 워크트리는 방을 지워도 남아 직접 지워야 해요." },

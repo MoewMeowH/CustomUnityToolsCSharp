@@ -192,7 +192,7 @@ public static class McpConfigFile
     {
         var file = Path.Combine(workspaceDir, ".mcp.json");
         try { return !File.Exists(file) || JsonNode.Parse(File.ReadAllText(file))?["mcpServers"]?[server] is not JsonObject; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException) { return false; }
     }
 
     private static bool SameContent(string path, string json)

@@ -59,9 +59,9 @@ builder.Services.AddSingleton(sp =>
 {
     ChatOptions Opts() => sp.GetRequiredService<IOptions<ChatOptions>>().Value;
     var contentRoot = builder.Environment.ContentRootPath;
-    // deny 필수 목록에 앱 · 저장소 · Claude 설정 · Codex 홈 · 호출 기록 폴더도 (회사 PC에서 프로필 밖에 있을 수 있다)
+    // deny 필수 목록에 앱 · 저장소 · Claude 설정 · Codex 홈 · 호출 기록 · 옛 자리에 남은 워크트리 폴더도 (회사 PC에서 프로필 밖에 있을 수 있다)
     return new AgyRelay(Opts, guarded: () => [.. WorkspaceStore.GuardedFolders(Opts(), contentRoot), Opts().CodexHomeDir(),
-        Path.GetDirectoryName(Path.GetFullPath(Opts().CallLogFile)) ?? ""]);
+        Path.GetDirectoryName(Path.GetFullPath(Opts().CallLogFile)) ?? "", .. RoomHub.WorktreeParents(sp.GetRequiredService<RoomStore>().All())]);
 });
 // 방 메모 (지휘자가 이어 갈 것을 적는 한 장) — 같은 앱 MCP의 room_memo_* 도구 · 곁칸
 builder.Services.AddSingleton(sp => new RoomMemos(() => sp.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder));

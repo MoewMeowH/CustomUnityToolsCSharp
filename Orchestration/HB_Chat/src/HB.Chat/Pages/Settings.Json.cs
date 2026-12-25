@@ -13,7 +13,8 @@ public sealed record SnippetJson(string Name, string Text);
 public sealed record GeneralJson(string Theme, IReadOnlyList<OptionJson> Themes, bool NotifyBody, string? ProfilesError, IReadOnlyList<ProfileRowJson> Profiles,
     int MaxProfileName, int MaxImageKb, IReadOnlyList<SnippetJson> Snippets, int MaxSnippetName, int MaxSnippetText, int MaxSnippets);
 
-public sealed record WorkspaceRowJson(string Name, string Path, bool FromConfig, bool Exists, string? Unusable, string? McpCommand, bool HasHooks, int Rooms);
+/// <param name="Mcp">그 폴더 .mcp.json의 서버 항목 (<see cref="RepoAdder.McpState"/>).</param>
+public sealed record WorkspaceRowJson(string Name, string Path, bool FromConfig, bool Exists, string? Unusable, string Mcp, string? McpCommand, bool HasHooks, int Rooms);
 
 /// <summary>앱 단계 폴더 밖 쓰기.</summary>
 public sealed record AppWritesJson(bool Ask, string? LoadError, IReadOnlyList<string> Warnings, IReadOnlyList<string> Folders);
@@ -105,7 +106,7 @@ public sealed partial class SettingsModel
     {
         FillWork();
         return Json(new WorkJson(McpServer, WorkspaceLoadError, WorkspaceWarnings,
-            [.. Workspaces.Select(w => new WorkspaceRowJson(w.Entry.Name, w.Entry.Path, w.Entry.FromConfig, w.Exists, w.Unusable, w.McpCommand, w.HasHooks, w.Rooms))],
+            [.. Workspaces.Select(w => new WorkspaceRowJson(w.Entry.Name, w.Entry.Path, w.Entry.FromConfig, w.Exists, w.Unusable, RepoAdder.McpState(w.Entry.Path, McpServer), w.McpCommand, w.HasHooks, w.Rooms))],
             AppWrites is { } writes ? new(writes.Ask, writes.LoadError, writes.LoadWarnings, writes.SavedFolders()) : null, profiles.Store.ChromeBrowser() ?? "",
             UnityCli, UnityLoadError, UnityWarnings,
             [.. UnityRows.Select(u => new UnityRowJson(u.Entry.Name, u.Entry.Path, u.Entry.FromConfig, u.Exists, u.Unusable, u.Rooms, u.Measure))],

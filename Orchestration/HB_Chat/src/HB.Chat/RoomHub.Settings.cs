@@ -14,6 +14,7 @@ public sealed partial class RoomHub
     /// <item>모델 · 강도 — 쉬는 프로세스에 바로 바꿔 준다.</item>
     /// <item>규칙 글 — 바뀌면 말 앞 안내로 전한다.</item>
     /// <item>방 제목(세션 이름) · 자동 압축 시점 — 바꿨다고 도는 작업을 끝낼 만한 값이 아니다. 다음에 새로 띄울 때 쓴다.</item>
+    /// <item>claude 실행 파일 — 도는 세션이 하던 판으로 이어 가면 된다. 다음에 새로 띄울 때 쓴다.</item>
     /// <item>작업 폴더 .mcp.json 내용 — 읽기가 잠깐 실패해도 작업이 끝나지 않게 재료(<see cref="McpExtra"/> · <see cref="AlwaysOn"/>)만 본다.</item>
     /// <item>"계획 먼저" · + 요청 창 말 — 말마다 바뀐다. <see cref="RoomRun.Plan"/> · <see cref="RoomRun.AskRunMode"/>로 따로 본다.</item>
     /// </list>
@@ -30,6 +31,9 @@ public sealed partial class RoomHub
 
         /// <summary>연결한 Unity 프로젝트의 경로 — 이름이 같아도 설정에서 경로를 바꾸면 다른 에디터에 붙는다. 명령 이상 단계에서만.</summary>
         public required string? UnityPath { get; init; }
+
+        /// <summary>고른 Unity CLI — Unity에 연결한 방만. 파일이 있는지는 보지 않는다 (잠깐 못 봐도 작업이 끝나지 않게).</summary>
+        public required string? UnityCli { get; init; }
         public required IReadOnlyList<string> McpOff { get; init; }
         public required IReadOnlyList<string> McpExtra { get; init; }
 
@@ -41,6 +45,9 @@ public sealed partial class RoomHub
 
         /// <summary>agy 켬 — 명령 이상 단계에서만. 카나리 통과 여부는 넣지 않는다 (여러 파일을 읽어 정하는 값이라 잠깐 실패해도 작업이 끝난다).</summary>
         public required bool Agy { get; init; }
+
+        /// <summary>고른 agy 실행 파일 · 중계 폴더 — agy를 켠 동안만. 외부 요청 서버가 띄울 때 받은 값을 계속 쓴다.</summary>
+        public required string? AgyPaths { get; init; }
         public required bool AskRunMode { get; init; }
 
         /// <summary>Chrome · 다른 세션과 대화 · 폴더 밖 쓰기 묻기 — 앱 단계에서만 켜진다.</summary>
@@ -67,7 +74,7 @@ public sealed partial class RoomHub
         public string Key => string.Join("\n",
             SessionId, Level, Role, Workspace, UnityProject ?? "",
             string.Join(",", McpOff), string.Join(",", McpExtra), string.Join(",", AlwaysOn),
-            UnityPath ?? "", string.Join(",", AppServers), Agy,
+            UnityPath ?? "", UnityCli ?? "", string.Join(",", AppServers), Agy, AgyPaths ?? "",
             AskRunMode, Chrome, Peers, AskWrites, SubagentEffort ?? "",
             HasAttachFolder, string.Join(",", AttachFrom),
             string.Join(",", ProtectedWorkspaces),
@@ -81,6 +88,7 @@ public sealed partial class RoomHub
         var app = room.Level == PermissionLevel.App;
         var commands = ClaudeArgs.RunsCommands(room.Level);
         var alwaysOn = o.AppMcp?.AlwaysOn() ?? [];
+        var agy = commands && AgyKnownOn();
         return new()
         {
             SessionId = room.SessionId,
@@ -89,13 +97,15 @@ public sealed partial class RoomHub
             Workspace = room.Workspace,
             UnityProject = room.UnityProject,
             UnityPath = commands ? o.UnityProjectPath(room.UnityProject) : null,
+            UnityCli = commands && room.UnityProject is not null ? o.PathSet(PathStore.Unity) : null,
             McpOff = [.. room.McpOff.Order(StringComparer.Ordinal)],
             McpExtra = [.. room.McpExtra.Order(StringComparer.Ordinal)],
             AlwaysOn = alwaysOn,
             // 작업 폴더 .mcp.json에 같은 이름이 있으면 그쪽을 쓰지만, 그 파일은 여기서 읽지 않는다 (읽기가 잠깐 실패해도 작업이 끝나지 않게)
             AppServers = [.. room.McpExtra.Concat(alwaysOn.Except(room.McpOff)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
                 .Select(n => o.AppMcp?.Get(n) is { } entry ? n + "=" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(entry.ToJsonString()))) : null).OfType<string>()],
-            Agy = commands && AgyKnownOn(),
+            Agy = agy,
+            AgyPaths = agy ? $"{o.PathSet(PathStore.Agy)}|{o.AgyRelayFolder}" : null,
             AskRunMode = room.AskRunMode,
             Chrome = app && room.Chrome,
             Peers = app && room.Peers,
@@ -127,8 +137,12 @@ public sealed partial class RoomHub
     /// </summary>
     private IReadOnlyList<string> ProtectedWorktreeFolders()
     {
-        var folders = store.All().Select(r => r.Worktree?.Root).OfType<string>().Where(Path.IsPathFullyQualified).Select(Path.GetDirectoryName).OfType<string>();
+        var folders = WorktreeParents(store.All());
         if (options.Value.WorktreeFolder is var now && ClaudeArgs.IsRuleSafePath(now)) folders = folders.Append(now);
         return [.. folders.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>워크트리 방들의 워크트리가 있는 폴더 — 설정을 바꾸기 전 자리에 남은 것도.</summary>
+    internal static IEnumerable<string> WorktreeParents(IEnumerable<Room> rooms) =>
+        rooms.Select(r => r.Worktree?.Root).OfType<string>().Where(Path.IsPathFullyQualified).Select(Path.GetDirectoryName).OfType<string>();
 }

@@ -56,7 +56,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `Chat:CodexPath` · `Chat:CodexHome` | (비움 = npm 전역 설치 → PATH / `CODEX_HOME` → `~/.codex`) | Codex 실행 파일 · 홈 폴더 (Codex 방) |
 | `Chat:UnityCliPath` | (비움 = `%LOCALAPPDATA%\Unity\bin\unity.exe` → PATH) | Unity CLI 실행 파일 |
 | `Chat:AgyPath` | (비움 = `%LOCALAPPDATA%\agy\bin\agy.exe` → PATH) | agy 실행 파일 (절대 경로) |
-| `Chat:AgyRelayDir` | (비움 = `C:\agy_relay`, 시스템 드라이브) | agy에게 줄 파일을 두는 중계 폴더. 사용자 프로필 · 작업 폴더 · 데이터 폴더 밖이어야 한다 |
+| `Chat:AgyRelayDir` | (비움 = `C:\agy_relay`, 시스템 드라이브) | agy에게 줄 파일을 두는 중계 폴더. 사용자 프로필 · 작업 폴더 · 워크트리 폴더 · 데이터 폴더 밖이어야 한다 |
 | `Chat:WorktreeRoot` | (비움 = `%USERPROFILE%\HB_Worktrees`) | 워크트리 방 폴더를 만들 곳 |
 
 ## 데이터 폴더 (`%LOCALAPPDATA%\HB_Chat\`)
