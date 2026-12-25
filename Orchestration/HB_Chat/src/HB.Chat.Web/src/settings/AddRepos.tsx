@@ -104,7 +104,7 @@ export function AddRepos({ mcpServer, confirmText, onClose }: { mcpServer: strin
   const twice = names.find((n, i) => n && names.indexOf(n) !== i);
   const left = picked.filter((r) => r.result && !r.result.ok || r.error);
   return (
-    <Box title={{ choose: "저장소 추가 — 고르기", check: "저장소 추가 — 바뀔 것 확인", run: "저장소 추가 — 하는 중" }[stage] + (stage === "run" && !busy ? " (끝)" : "")} locked={stage === "run" && busy} onClose={onClose}>
+    <Box title={{ choose: "저장소 추가 — 고르기", check: "저장소 추가 — 바뀔 것 확인", run: busy ? "저장소 추가 — 하는 중" : "저장소 추가 — 끝" }[stage]} locked={stage === "run" && busy} onClose={onClose}>
       {error && <p className="error-line" role="alert">{error}</p>}
       <div className="repo-rows">
         {stage === "choose" && !found && !error && <p className="muted note">찾는 중…</p>}

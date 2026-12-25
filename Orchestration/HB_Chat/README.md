@@ -16,6 +16,8 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 - **방 안 찾기**: Ctrl+F로 이 방의 대화 전체에서 찾아 그 말로 간다.
 - **보내지 못한 말**: 답하는 동안 써 둔 말을 보내기 전에 앱이 꺼지면 남겨 두었다가, 다시 켠 뒤 하나씩 보내거나 지울 수 있게 보인다 (저절로 보내지 않는다).
 - **연결**: 방마다 MCP 서버 켜기 · 끄기, 앱에서 MCP 서버 더하기, Unity 프로젝트 연결.
+- **저장소 추가** (새 화면, 설정 → 작업): 폴더를 고르면 그 저장소에 HB_Orchestration 규칙 파일(`project-files`)을 복사하고 `.mcp.json` · 훅 등록 · 작업 폴더 등록까지 차례로 한다. 상위 폴더를 고르면 그 아래 git 저장소를 찾아 여러 개를 한 번에 더하고, 규칙 파일 없이 작업 폴더로만 더할 수도 있다. 바뀔 파일을 먼저 보여 주고 확인을 받으며, 이미 있는 파일이 원본과 다르면 덮지 않고 그 저장소만 멈춘다.
+- **경로 고르기** (새 화면): 경로를 적는 칸마다 폴더 고르기 창이 있고, 실행 파일 · 워크트리 폴더 등 앱이 쓰는 경로는 설정 → 연결 → 경로에서 보고 바꾼다.
 - **Chrome · 다른 세션** (앱 단계 방 스위치, 기본 끔): **Chrome 쓰기**는 `claude --chrome`으로 사용자의 실제 Chrome(Claude in Chrome 확장, 로그인된 상태)을 지휘자가 쓴다 — 설정의 '기본 Chrome 브라우저'(deviceId)가 있으면 그 브라우저를 바로 고른다. **다른 세션과 대화**는 `ListAgents` · `SendMessage`로 이 PC의 다른 Claude 세션(터미널 CLI · 데스크톱 앱 Code 세션)에 말을 보낸다 — 보낼 때마다 카드. 켠 방만 다른 세션의 말을 받고(답하는 중 · 백그라운드 작업이 남은 동안), 그 밖의 방은 `crossSessionInbound: refuse`로 받지 않는다. 받은 말은 '다른 세션(이름)에서 온 말' 줄로 보인다 (사용자 말풍선이 아님). Chrome 쓰기 방도 이 앱 · 대시보드 주소로는 이동하지 않는다(navigate를 앱이 거절).
 - **사용량 한도**: Claude · Codex 구독 한도를 사이드바 아래에. 누르면 방마다 쓴 몫(어림)도 보인다.
 - **데스크톱 앱** (`HB.Chat.Desktop`, WebView2): 채팅 · 대시보드 · 앱(Claude · ChatGPT · Gemini 웹, 따로 된 로그인)을 한 창에, 트레이 · Windows 알림 · 미니 창 · 전역 단축키 · 바탕화면 펫.
@@ -31,11 +33,11 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | 빌드 · 시험 | `dotnet build HB_Chat.slnx` · `dotnet test HB_Chat.slnx` |
 | 화면 (React) | Node 24가 있으면 두 배치 파일이 앱을 빌드할 때 같이 빌드한다 (따로 할 때는 `src/HB.Chat.Web/build.cmd`). Node가 없거나 빌드가 실패하면 10초 알린 뒤 앞서 만든 화면으로, 없으면 옛 화면으로 켜진다. 옛 화면을 쓰려면 `appsettings.local.json`에 `"Chat": { "Screen": "old" }`를 넣고 앱을 다시 켠다. 놀이방은 어느 쪽이든 따로 창으로 열린다. C# 형식을 바꾸면 `HB_WRITE_TS=1`로 `ReactTypes` 시험을 돌려 `api-types.ts`를 다시 만든다 |
 
-설정은 켤 때 한 번만 읽습니다 — 바꾸면 앱을 다시 켭니다.
+설정 파일은 켤 때 한 번만 읽습니다 — 바꾸면 앱을 다시 켭니다. 설정 화면에서 바꾼 것은 바로 쓰입니다.
 
 ## 설정 (`src/HB.Chat/appsettings.json`)
 
-이 PC에만 쓸 값은 같은 폴더의 `appsettings.local.json`(git 제외)에 둡니다.
+이 PC에만 쓸 값은 같은 폴더의 `appsettings.local.json`(git 제외)에 둡니다. `ClaudePath` · `CodexPath` · `UnityCliPath` · `AgyPath` · `AgyRelayDir` · `WorktreeRoot`는 비워 두면 설정 화면(연결 → 경로)에서 고를 수 있고, 여기 적으면 이 값이 먼저라 화면에서는 못 바꿉니다.
 
 | 키 | 기본값 | 뜻 |
 |---|---|---|
@@ -52,6 +54,7 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `Chat:DashboardUrl` | `http://localhost:5280` | 대시보드 주소 (데스크톱 앱 탭 · 링크) |
 | `Chat:StickerSettingsDir` | 대시보드 폴더 | 스티커 설정을 읽을 곳 (상대 경로 = 앱 폴더 기준) |
 | `Chat:CodexPath` · `Chat:CodexHome` | (비움 = npm 전역 설치 → PATH / `CODEX_HOME` → `~/.codex`) | Codex 실행 파일 · 홈 폴더 (Codex 방) |
+| `Chat:UnityCliPath` | (비움 = `%LOCALAPPDATA%\Unity\bin\unity.exe` → PATH) | Unity CLI 실행 파일 |
 | `Chat:AgyPath` | (비움 = `%LOCALAPPDATA%\agy\bin\agy.exe` → PATH) | agy 실행 파일 (절대 경로) |
 | `Chat:AgyRelayDir` | (비움 = `C:\agy_relay`, 시스템 드라이브) | agy에게 줄 파일을 두는 중계 폴더. 사용자 프로필 · 작업 폴더 · 데이터 폴더 밖이어야 한다 |
 | `Chat:WorktreeRoot` | (비움 = `%USERPROFILE%\HB_Worktrees`) | 워크트리 방 폴더를 만들 곳 |
@@ -67,13 +70,13 @@ Claude Code(지휘자)를 **브라우저 · 데스크톱 창**에서 방 단위�
 | `room-queue/` | 방별로 기다리는 말 (앱이 꺼져도 남음) |
 | `codex-chat/` | Codex 방의 대화 기록 |
 | `approvals.jsonl` · `work-approvals/` | 승인 기록 · 작업 모드(`work_main`) 승인 |
-| `app-writes.json` · `codex.json` · `unity-projects.json` · `mcp-servers.json` · `snippets.json` | 설정 화면에서 정한 것 — 폴더 밖 쓰기 · Codex 방 작업 폴더 · Unity 프로젝트 · 앱에서 더한 MCP 서버 · 지시 상용구 |
+| `app-writes.json` · `codex.json` · `unity-projects.json` · `mcp-servers.json` · `snippets.json` · `paths.json` | 설정 화면에서 정한 것 — 폴더 밖 쓰기 · Codex 방 작업 폴더 · Unity 프로젝트 · 앱에서 더한 MCP 서버 · 지시 상용구 · 실행 파일과 폴더 경로 |
 | `cli.json` · `limits.json` · `limit-alerts.json` | 확인한 claude 판 · 구독 한도 · 이미 보낸 한도 알림 |
 | `agy.json` · `agy-*` | agy 켜기 · 격리 확인 · 샌드박스 설정 · 끝난 실행 보관(`agy-runs/`) |
 | `mcp-room-*.json` 등 `mcp-*.json` | 실행 때 만드는 MCP 설정 (실행 토큰이 들어 있음, 다시 만들어짐) |
 | `browser/` · `browser-shots/` | 지휘자 브라우저 프로필 · 스크린샷 |
 | `shown-files/` | 지휘자가 보여 준 파일의 사본. 방마다 500MB를 넘으면 오래된 것부터 지움 (백업 zip에는 안 담김) |
-| `worktrees/` | 워크트리 방 상태(`state.json`). 워크트리 폴더 자체는 `Chat:WorktreeRoot`에 있음 |
+| `worktrees/` | 워크트리 방 상태(`state.json`). 워크트리 폴더 자체는 `Chat:WorktreeRoot`(또는 화면에서 고른 곳)에 있음 |
 | `webview2/` · `webapps/` · `desktop.json` · `desktop-*.json` | 데스크톱 앱 캐시 · 앱 탭의 웹 로그인 · 앱 설정 · 창과 펫 상태 |
 | `toast-images/` | Windows 알림에 쓰는 그림 (다시 만들어짐) |
 | `logs/` | 데스크톱 앱이 띄운 서버 로그 |

@@ -42,14 +42,14 @@
 .picker { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); }
 .picker[open] { display: flex; flex-direction: column; gap: 10px; } .picker::backdrop { background: rgba(0, 0, 0, .5); }
 .picker p, .picker h2 { margin: 0; } .picker h2 { font-size: 14.5px; }
-.picker-top, .picker-row { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; } .picker-row > .grow { flex: 1 1 180px; }
+.picker-top, .picker-row { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; } .picker-row > .grow { flex: 1 1 180px; }
 .picker-list { flex: 0 1 340px; min-height: 120px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-canvas); outline: none; }
 .picker-list > .note { padding: 6px 10px; }
 .picker-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-primary); font-size: 12.5px; text-align: left; cursor: pointer; }
 .picker-list button:hover, .picker-list button:focus-visible { background: var(--bg-hover); } .picker-list .ico { color: var(--text-muted); } .picker-list button[aria-pressed="true"], .picker-list button[aria-pressed="true"] .ico { color: var(--accent); }
 .picker.repos { width: min(820px, calc(100vw - 24px)); }
 .repo-rows { flex: 0 1 auto; min-height: 120px; overflow-y: auto; } .repo-rows .set-rows { margin: 0; } .repo-rows li.off { opacity: .6; }
-.repo-rows li .field { flex: 0 1 170px; }
+.repo-rows li > .grow { flex: 1 1 260px; } .repo-rows li .field { flex: 0 1 170px; } .repo-rows .field:disabled { opacity: .6; }
 .repo-box { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-canvas); font-size: 12.5px; } .repo-box + .repo-box { margin-top: 8px; }
 .repo-box h3 { margin: 0 0 6px; font-size: 13px; } .repo-box ul { margin: 4px 0; padding-left: 18px; } .repo-box > * + p, .repo-box > * + .check { margin-top: 6px; } .repo-box summary { cursor: pointer; }
 .lines { max-height: 200px; margin: 4px 0; overflow-y: auto; white-space: pre-line; }
