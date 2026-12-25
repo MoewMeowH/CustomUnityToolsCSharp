@@ -273,9 +273,11 @@ export class ChatStore {
 
   private cut(line: number) {
     const items = this.state.items.filter((m) => (m.line ?? -1) < line);
+    // 보인 파일은 알림이 다시 오지 않으니 남긴다 — 다음 맞추기가 제자리에 놓는다
+    const trailing = [...this.state.items, ...this.state.trailing].filter((m) => m.kind === "files" && (m.line ?? line) >= line);
     // 멈춘 턴의 글이 가린 말(다음 턴) 아래로 가지 않게
     const kept = this.state.kept.map((k) => (k.after < line ? k : { ...k, after: line - 1 }));
-    this.set({ items, trailing: [], lastLine: line - 1, kept });
+    this.set({ items, trailing, lastLine: line - 1, kept });
   }
 
   // ---- 기록 받기 ----

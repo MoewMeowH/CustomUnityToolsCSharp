@@ -28,7 +28,7 @@ public sealed class FileTools(RunTokens tokens, RoomStore store, RoomHub hub, IO
         if (tokens.RoomFor(http.HttpContext?.Request.Headers[TerminalMcp.TokenHeader]) is not { } roomId || store.Get(roomId) is not { } room)
             return "[거절] 채팅방 실행에서만 쓸 수 있습니다.";
         if (RoomPaths.WorkDir(options.Value, room) is not { } workspace) return "[거절] 이 방의 작업 폴더를 쓸 수 없습니다.";
-        var (files, bad) = ShownFiles.Check(paths, note, workspace, room.SessionId);
+        var (files, bad) = ShownFiles.Check(paths, note, workspace, room.SessionId, options.Value.DataFolder);
         if (bad is not null) return "[거절] " + bad;
         if (files.Any(f => f.Outside) && !TakeApproval(tokens, roomId, files)) return "[거절] 승인 카드에서 허용되지 않은 파일입니다.";
         ShownBatch batch;
@@ -41,6 +41,8 @@ public sealed class FileTools(RunTokens tokens, RoomStore store, RoomHub hub, IO
     internal static void Approve(RunTokens tokens, string roomId, IReadOnlyList<ShownFiles.Source> files) => tokens.Approve(roomId, Ticket, Outside(files));
 
     internal static bool TakeApproval(RunTokens tokens, string roomId, IReadOnlyList<ShownFiles.Source> files) => tokens.TakeApproval(roomId, Ticket, Outside(files));
+
+    internal static void DropApprovals(RunTokens tokens, string roomId) => tokens.DropApprovals(roomId, Ticket);
 
     private static string Outside(IReadOnlyList<ShownFiles.Source> files) => string.Join('\n', files.Where(f => f.Outside).Select(f => f.Path));
 

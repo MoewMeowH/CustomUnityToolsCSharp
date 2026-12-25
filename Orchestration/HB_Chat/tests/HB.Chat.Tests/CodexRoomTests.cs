@@ -340,6 +340,33 @@ public sealed class CodexRoomTests : IDisposable
         Assert.Equal(["accept", "decline", "accept", "decline"], actions);
     }
 
+    /// <summary>카드를 허용했어도 그 사이 권한을 내렸으면 거절하고, 허용한 표도 거둔다 — 남으면 같은 파일을 카드 없이 보일 수 있다.</summary>
+    [Fact]
+    public async Task McpTools_FileShow_LoweredWhileAsking_DropsApproval()
+    {
+        var outside = Path.Combine(_dir, "b.txt");
+        File.WriteAllText(outside, "x");
+        using var terminals = new Terminals();
+        using var hub = NewHub(terminals);
+        var room = CodexRoom();
+        string? action = null;
+        bool? left = null;
+        _setup = s => s.OnTurn = async f =>
+        {
+            var answer = await f.RequestAsync("e1", "mcpServer/elicitation/request", Elicit("hb-chat", "file_show", new JsonObject { ["paths"] = new JsonArray(outside) }));
+            action = (string?)answer["result"]!["action"];
+            left = FileTools.TakeApproval(terminals.Tokens, room.Id, [new ShownFiles.Source(outside, 1, Outside: true)]);
+            await f.CompleteTurnAsync();
+        };
+        var ch = hub.Subscribe(room.Id);
+        Assert.Null(hub.Send(room.Id, "보여 줘"));
+        var card = (await Until(ch, e => e.Kind == "approval")).Last().Approval!;
+        _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
+        Assert.Null(hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        await Until(ch, e => e.Kind == "idle");
+        Assert.Equal(("decline", (bool?)false), (action, left));
+    }
+
     /// <summary>
     /// 같은 명령이 같은 오류로 3번 → 알림 한 번 (방 기록 줄 + 진행 칸). 사이에 앱이 거절한 MCP 호출(실패로 끝남)은 세지도 끊지도 않고,
     /// 파일 고침 성공은 연속을 끊는다.

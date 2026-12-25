@@ -1264,12 +1264,29 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Null(_hub.Decide(room.Id, card.Id, choice, null));
         await Until(ch, e => e.Kind == "idle");
         var answer = JsonNode.Parse(File.ReadAllText(asks + ".out"))!;
-        var files = ShownFiles.Check([inside, outside], null, Path.Combine(_dir, "ws"), room.SessionId).Files;
+        var files = ShownFiles.Check([inside, outside], null, Path.Combine(_dir, "ws"), room.SessionId, _options.DataFolder).Files;
         Assert.Equal(choice == ApprovalChoice.Allow, FileTools.TakeApproval(_terminals.Tokens, room.Id, files));
         Assert.False(FileTools.TakeApproval(_terminals.Tokens, room.Id, files));
         if (choice == ApprovalChoice.Deny) { Assert.Equal("deny", (string?)answer["behavior"]); return; }
         Assert.Equal("allow", (string?)answer["behavior"]);
         Assert.True(JsonNode.DeepEquals(input, answer["updatedInput"]), answer.ToJsonString());
+    }
+
+    /// <summary>보일 수 없는 파일은 카드 없이 거절하고 화면 · 방 기록에 남긴다. 밖 파일이 있는지는 지휘자에게 알려 주지 않는다.</summary>
+    [Fact]
+    public async Task FileShow_Refused_LeavesTrace_WithoutReason()
+    {
+        var room = ModeRoom(PermissionLevel.Read, ask: false);
+        string[] outside = [ShowFile("elsewhere/.env"), Path.Combine(_dir, "elsewhere", "nope.txt")];
+        var asks = Path.Combine(_dir, "asks.txt");
+        File.WriteAllLines(asks, outside.Select(p => FileTools.ShowTool + "\t" + new JsonObject { ["paths"] = new JsonArray(p) }.ToJsonString()));
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "asks " + asks);
+        var seen = await Until(ch, e => e.Kind == "idle");
+        Assert.DoesNotContain(seen, e => e.Kind == "approval");
+        Assert.Equal(outside.Select(p => $"파일 보여주기 {p}: 보여 줄 수 없어 거절"), seen.Where(e => e.Kind == "denied").Select(e => e.Text));
+        Assert.Equal(outside.Select(p => $"승인 거절 (보여 줄 수 없음) — 파일 보여주기: {p}"), new RoomNotes(() => _options.DataFolder).Notes(room.Id).Select(n => n.Text));
+        Assert.All(File.ReadAllLines(asks + ".out"), l => Assert.Equal(ShownFiles.OutsideRefused, (string?)JsonNode.Parse(l)!["message"]));
     }
 
     // ---- 겹침: 카드가 떠 있는 동안의 말 · 중지 · 끼어들기 · '!' 명령 ----

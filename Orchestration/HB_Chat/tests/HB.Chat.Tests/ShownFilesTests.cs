@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using HB.Chat;
 using HB.Orchestration.Shared;
 using Microsoft.AspNetCore.Http;
@@ -55,7 +57,7 @@ public sealed class ShownFilesTests : IDisposable
         return Put(Path.Combine(folder, sessionId, name));
     }
 
-    private (IReadOnlyList<ShownFiles.Source> Files, string? Error) Check(params string[] paths) => ShownFiles.Check(paths, null, _ws, _room.SessionId);
+    private (IReadOnlyList<ShownFiles.Source> Files, string? Error) Check(params string[] paths) => ShownFiles.Check(paths, null, _ws, _room.SessionId, _options.DataFolder);
 
     private bool Outside(string path)
     {
@@ -104,7 +106,7 @@ public sealed class ShownFilesTests : IDisposable
         Put(Path.Combine("ws", name));
         var outside = Put(Path.Combine("other", name));
         Assert.Contains("보여 주지 않습니다", Check(name).Error);
-        Assert.Contains("보여 주지 않습니다", Check(outside).Error);
+        Assert.Equal(ShownFiles.OutsideRefused, Check(outside).Error);
         Assert.Contains("보여 주지 않습니다", Check(PutTemp(_room.SessionId, name)).Error);
     }
 
@@ -119,16 +121,16 @@ public sealed class ShownFilesTests : IDisposable
         Assert.Contains("보이지 않는 글자", Check("a.txt\nC:\\b.txt").Error);
         Assert.Contains("보이지 않는 글자", Check("a\u202Etxt.png").Error);
         Assert.Contains("대체 데이터 스트림", Check(Path.Combine(_ws, "a.txt") + ":x").Error);
-        Assert.Contains("절대 경로", Check(@"\\server\share\a.txt").Error);
-        Assert.Contains("절대 경로", Check("C:a.txt").Error);
         Assert.Contains("1~10개", Check().Error);
         Assert.Contains("1~10개", Check([.. Enumerable.Repeat("a.txt", 11)]).Error);
-        Assert.Contains("300자", ShownFiles.Check(["a.txt"], new string('가', 301), _ws, _room.SessionId).Error);
+        Assert.Contains("300자", ShownFiles.Check(["a.txt"], new string('가', 301), _ws, _room.SessionId, _options.DataFolder).Error);
         // 걸린 것마다 까닭을 주고, 하나라도 걸리면 모두 보이지 않는다
         Put("ws/.env");
         var (files, error) = Check("a.txt", "nope.txt", ".env");
         Assert.Empty(files);
         Assert.Equal(["nope.txt", ".env"], error!.Split('\n').Select(l => l[..l.IndexOf(':')]));
+        // 밖 파일은 몇 개가 걸려도 이름 없이 한 줄
+        Assert.Equal(["nope.txt: 없는 파일입니다.", ShownFiles.OutsideRefused], Check(@"..\x", "nope.txt", @"..\y").Error!.Split('\n'));
         // 같은 파일은 한 번만 (대소문자 · '..')
         Assert.Single(Check("a.txt", "A.TXT", @"folder\..\a.txt", Path.Combine(_ws, "a.txt").Replace('\\', '/')).Files);
     }
@@ -144,12 +146,56 @@ public sealed class ShownFilesTests : IDisposable
     }
 
     [Fact]
-    public void Links_Refused()
+    public void Links_RefusedBeforeFollowing()
     {
         var file = Put("other/a.txt");
         if (!Junction(Path.Combine(_ws, "link"), Path.GetDirectoryName(file)!)) return; // junction을 못 만드는 환경
-        try { Assert.Contains("링크", Check(@"link\a.txt").Error); }
+        try
+        {
+            Assert.Contains("링크", Check(@"link\a.txt").Error);
+            Assert.Contains("링크", Check("link").Error);
+            // 링크 너머에 무엇이 있는지는 보지 않는다 (네트워크로 이어지는 링크면 보는 것만으로 접속한다)
+            Assert.Contains("링크", Check(@"link\sub\nope.txt").Error);
+        }
         finally { Directory.Delete(Path.Combine(_ws, "link")); } // 대상까지 지우지 않게 먼저 뗀다
+    }
+
+    /// <summary>밖 파일은 까닭을 가르지 않는다 — 있는지 · 얼마나 큰지 카드 없이 알아보지 못하게.</summary>
+    [Fact]
+    public void OutsideRefusals_AllTheSame()
+    {
+        var big = Put("other/big.bin");
+        using (var f = File.OpenWrite(big)) f.SetLength(ShownFiles.MaxBytes + 1);
+        foreach (var path in new[] { big, Path.Combine(_dir, "other"), Path.Combine(_dir, "other", "nope.txt"), Path.Combine(_dir, "no-folder", "a.txt"), Put("other/a.pem"),
+                     Put("data/rooms.json"), Put("data/attachments/a.png"), @"\\server\share\a.txt", "C:a.txt", "nul" })
+            Assert.Equal((path, ShownFiles.OutsideRefused), (path, Check(path).Error));
+        if (!Junction(Path.Combine(_dir, "link"), Path.Combine(_dir, "other"))) return;
+        try { Assert.Equal(ShownFiles.OutsideRefused, Check(Path.Combine(_dir, "link", "big.bin")).Error); }
+        finally { Directory.Delete(Path.Combine(_dir, "link")); }
+    }
+
+    /// <summary>앱 데이터 폴더 안에 둔 작업 폴더(자가 시험)는 그 폴더의 파일을 보일 수 있다.</summary>
+    [Fact]
+    public void WorkspaceInsideDataFolder_StillShows()
+    {
+        var file = Put("data/selftest/ws/a.txt");
+        var (files, error) = ShownFiles.Check([file], null, Path.GetDirectoryName(file)!, _room.SessionId, _options.DataFolder);
+        Assert.Null(error);
+        Assert.False(Assert.Single(files).Outside);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint GetShortPathNameW(string path, StringBuilder buffer, uint length);
+
+    /// <summary>보이지 않는 글자가 든 이름을 짧은 이름(8.3)으로 넘겨도 풀린 이름으로 본다 — 카드에 다른 확장자로 보이지 않게.</summary>
+    [Fact]
+    public void HiddenLetters_BehindShortName_Refused()
+    {
+        var file = Put("ws/a\u202Egnp.exe");
+        var buffer = new StringBuilder(1024);
+        GetShortPathNameW(file, buffer, (uint)buffer.Capacity);
+        if (!buffer.ToString().Contains('~') || buffer.ToString().Contains('\u202E')) return; // 짧은 이름을 만들지 않는 드라이브
+        Assert.Contains("보이지 않는 글자", Check(Path.Combine(_ws, Path.GetFileName(buffer.ToString()))).Error);
     }
 
     // ── 카드를 거칠 자리인지 ──
@@ -176,7 +222,7 @@ public sealed class ShownFilesTests : IDisposable
         {
             foreach (var path in new[] { "a.txt", Path.Combine(link, "a.txt") })
             {
-                var (files, error) = ShownFiles.Check([path], null, link, _room.SessionId);
+                var (files, error) = ShownFiles.Check([path], null, link, _room.SessionId, _options.DataFolder);
                 Assert.Null(error);
                 Assert.False(Assert.Single(files).Outside);
             }
@@ -289,6 +335,27 @@ public sealed class ShownFilesTests : IDisposable
         Assert.Throws<IOException>(() => ShownFiles.Save(_options.DataFolder, _room.Id, files, null, DateTimeOffset.Now));
         Assert.Empty(Directory.GetDirectories(ShownFiles.Folder(_options.DataFolder, _room.Id)));
     }
+
+    /// <summary>오래된 사본을 치우지 못해도 방금 보인 것은 남는다.</summary>
+    [Fact]
+    public void RoomLimit_CleanupFailure_KeepsNewCopy()
+    {
+        var file = Put("ws/a.txt");
+        Save(DateTimeOffset.Now, paths: [file]);
+        var gone = Directory.CreateDirectory(Path.Combine(_dir, "gone")).FullName;
+        var broken = Path.Combine(ShownFiles.Folder(_options.DataFolder, _room.Id), "20200101-000000-000");
+        if (!Junction(broken, gone)) return;
+        try
+        {
+            Directory.Delete(gone);
+            var batch = Save(DateTimeOffset.Now.AddSeconds(1), paths: [file]);
+            Assert.NotNull(ShownFiles.Copied(_options.DataFolder, _room.Id, batch.Id, 0));
+        }
+        finally { Directory.Delete(broken); }
+    }
+
+    [Fact]
+    public void Folder_IsAbsolute_EvenWithRelativeData() => Assert.True(Path.IsPathFullyQualified(ShownFiles.Folder("data", _room.Id))); // 내려받기 응답은 절대 경로만 받는다
 
     /// <summary>방 상한을 넘으면 오래된 묶음의 사본만 지운다 — 이름은 남고, 방금 보인 것은 상한보다 커도 남는다.</summary>
     [Fact]

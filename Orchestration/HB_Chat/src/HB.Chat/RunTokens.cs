@@ -71,4 +71,10 @@ public sealed class RunTokens
             return true;
         }
     }
+
+    /// <summary>그 방 · 이름의 표를 모두 버린다 (허용한 뒤 거절로 바뀐 때).</summary>
+    internal void DropApprovals(string roomId, string name)
+    {
+        lock (_gate) _approved.RemoveAll(a => a.Room == roomId && a.Name == name);
+    }
 }

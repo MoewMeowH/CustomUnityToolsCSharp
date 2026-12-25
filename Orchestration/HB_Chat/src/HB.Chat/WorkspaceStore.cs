@@ -480,14 +480,20 @@ public sealed partial class WorkspaceStore
             .Select(f => Environment.GetFolderPath(f)).Where(p => p.Length > 3).Select(p => Resolve(p) ?? Full(p)).OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>경로의 폴더 중 재분석 지점(링크 · 정션)이 있으면 그 폴더. 못 보면 거절 쪽(그 경로).</summary>
+    /// <summary>
+    /// 경로에 재분석 지점(링크 · 정션)이 있으면 그 자리. 못 보면 거절 쪽(그 경로). 없는 자리를 만나면 그 아래는 볼 것이 없다.
+    /// 위에서부터 본다 — 링크 너머를 먼저 보면 네트워크로 이어지는 링크에서는 그것만으로 접속한다.
+    /// </summary>
     private static string? ThroughLink(string full)
     {
-        for (var dir = new DirectoryInfo(full); dir is not null; dir = dir.Parent)
+        var parts = new Stack<DirectoryInfo>();
+        for (var dir = new DirectoryInfo(full); dir.Parent is not null; dir = dir.Parent) parts.Push(dir);
+        foreach (var dir in parts)
         {
             try
             {
-                if (dir.Parent is not null && dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return dir.FullName;
+                if (dir.Attributes == (FileAttributes)(-1)) return null;
+                if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return dir.FullName;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return dir.FullName; }
         }
@@ -536,7 +542,7 @@ public sealed partial class WorkspaceStore
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
 
-    private static string? Full(string path)
+    internal static string? Full(string path)
     {
         try { return System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(path.Trim())); }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException) { return null; }
@@ -565,12 +571,11 @@ public sealed partial class WorkspaceStore
         try
         {
             if (new DriveInfo(full[..1]).DriveType is DriveType.Network or DriveType.NoRootDirectory) return "네트워크 · 없는 드라이브입니다.";
-            if (Directory.Exists(full)) return "폴더입니다 — 파일만 받습니다.";
-            if (!File.Exists(full)) return "없는 파일입니다.";
-            if (File.GetAttributes(full).HasFlag(FileAttributes.ReparsePoint)) return "링크 파일은 받지 않습니다.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "파일 속성을 읽지 못했습니다."; }
-        if (ThroughLink(System.IO.Path.GetDirectoryName(full)!) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로입니다: {link}";
+        catch (ArgumentException) { return "드라이브를 알 수 없습니다."; } // 장치 이름(nul 등)은 \\.\nul로 풀린다
+        if (ThroughLink(full) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로입니다: {link}";
+        if (Directory.Exists(full)) return "폴더입니다 — 파일만 받습니다.";
+        if (!File.Exists(full)) return "없는 파일입니다.";
         if (ResolveFile(full) is not { } final) return "파일의 실제 경로를 확인하지 못했습니다.";
         target = final;
         return null;

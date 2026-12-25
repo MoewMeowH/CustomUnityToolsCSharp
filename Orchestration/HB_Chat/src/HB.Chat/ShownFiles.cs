@@ -32,35 +32,45 @@ public static partial class ShownFiles
 
     private const string ListFile = "list.json";
 
+    /// <summary>작업 폴더 밖 파일을 거절하는 글 — 까닭을 가르면 그 파일이 있는지 · 얼마나 큰지 카드 없이 알아볼 수 있어 하나로 뭉친다.</summary>
+    internal static readonly string OutsideRefused = "작업 폴더 밖 파일 가운데 보여 줄 수 없는 것이 있습니다 — 없는 파일 · 폴더 · 링크 · 네트워크 · 비밀 파일 · 앱 데이터 · " +
+        $"{Size(MaxBytes)}를 넘는 파일 가운데 무엇인지는 알려 주지 않습니다.";
+
     private static readonly Lock Gate = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>보여 줄 파일 하나: 최종 경로 · 크기 · 묻고 보여야 하는 자리인지 (작업 폴더 · 이 방 임시 폴더 밖).</summary>
     public sealed record Source(string Path, long Bytes, bool Outside);
 
-    public static string Folder(string dataFolder, string roomId) => Path.Combine(dataFolder, "shown-files", roomId);
+    /// <summary>그 방의 사본 폴더 (절대 경로 — 데이터 폴더가 상대 경로여도 내려받기 응답이 연다).</summary>
+    public static string Folder(string dataFolder, string roomId) => Path.GetFullPath(Path.Combine(dataFolder, "shown-files", roomId));
 
     /// <summary>
-    /// 보여 줘도 되는 파일들인지 본다. 하나라도 걸리면 모두 보이지 않고, 걸린 파일마다 까닭을 준다.
+    /// 보여 줘도 되는 파일들인지 본다. 하나라도 걸리면 모두 보이지 않고, 걸린 파일마다 까닭을 준다 (밖 파일은 <see cref="OutsideRefused"/> 한 줄).
     /// 상대 경로는 작업 폴더 기준. 안 · 밖과 이름은 링크 · 짧은 이름이 풀린 최종 경로로 본다.
     /// </summary>
-    public static (IReadOnlyList<Source> Files, string? Error) Check(IReadOnlyList<string> paths, string? note, string workspace, string sessionId)
+    public static (IReadOnlyList<Source> Files, string? Error) Check(IReadOnlyList<string> paths, string? note, string workspace, string sessionId, string dataFolder)
     {
         if (paths.Count is 0 or > MaxFiles) return ([], $"파일은 한 번에 1~{MaxFiles}개입니다 ({paths.Count}개).");
         if (note?.Length > MaxNote) return ([], $"설명은 {MaxNote}자까지입니다 ({note.Length}자).");
         if (WorkspaceStore.FinalFolder(workspace) is not { } root) return ([], "작업 폴더의 실제 경로를 확인하지 못했습니다.");
+        var data = WorkspaceStore.FinalFolder(dataFolder);
         var files = new List<Source>();
         var bad = new List<string>();
+        var hidden = false;
         foreach (var path in paths)
         {
-            var (file, why) = CheckOne(path, workspace, root, sessionId);
-            if (file is null) bad.Add($"{path}: {why}");
+            var (file, why) = CheckOne(path, workspace, root, sessionId, data);
+            if (file is null && why is null) hidden = true;
+            else if (file is null) bad.Add($"{path}: {why}");
             else if (!files.Any(f => string.Equals(f.Path, file.Path, StringComparison.OrdinalIgnoreCase))) files.Add(file);
         }
+        if (hidden) bad.Add(OutsideRefused);
         return bad.Count > 0 ? ([], string.Join("\n", bad)) : (files, null);
     }
 
-    private static (Source? File, string? Why) CheckOne(string path, string workspace, string root, string sessionId)
+    /// <summary>걸렸는데 까닭이 null이면 밖 파일이라 말하지 않는 것.</summary>
+    private static (Source? File, string? Why) CheckOne(string path, string workspace, string root, string sessionId, string? data)
     {
         if (string.IsNullOrWhiteSpace(path)) return (null, "빈 경로입니다.");
         if (RoomRelay.Printable(path) != path || path.Contains('\n')) return (null, "보이지 않는 글자가 든 경로는 받지 않습니다.");
@@ -70,17 +80,21 @@ public static partial class ShownFiles
         // 작업 폴더가 링크로 등록돼 있어도 그 경로로 쓴 파일은 작업 폴더 파일이다
         var typed = Path.TrimEndingDirectorySeparator(workspace.Replace('/', '\\'));
         if (WorkspaceStore.SameOrInside(full.Replace('/', '\\'), typed)) full = root + full[typed.Length..];
-        if (WorkspaceStore.FinalReadTarget(full, out var final) is { } bad) return (null, bad);
-        var trusted = WorkspaceStore.SameOrInside(final, root) ? root : TempFolder(final, sessionId);
+        string? Trusted(string at) => WorkspaceStore.SameOrInside(at, root) ? root : TempFolder(at, sessionId);
+        if (WorkspaceStore.FinalReadTarget(full, out var final) is { } bad) return (null, WorkspaceStore.Full(full) is { } asked && Trusted(asked) is not null ? bad : null);
+        var trusted = Trusted(final);
+        (Source?, string?) No(string why) => (null, trusted is null ? null : why);
+        if (RoomRelay.Printable(final) != final) return No("보이지 않는 글자가 든 이름은 받지 않습니다."); // 짧은 이름으로 넘긴 것
+        if (data is not null && WorkspaceStore.SameOrInside(final, data) && !WorkspaceStore.SameOrInside(root, data)) return No("앱 데이터 폴더의 파일은 보여 주지 않습니다.");
         var parts = (trusted is null ? final : final[trusted.Length..]).Split('\\', StringSplitOptions.RemoveEmptyEntries);
         if (parts.SkipLast(1).FirstOrDefault(p => AgyRelay.SecretFolders.Contains(p, StringComparer.OrdinalIgnoreCase)) is { } folder)
-            return (null, $"{folder} 폴더의 파일은 보여 주지 않습니다.");
+            return No($"{folder} 폴더의 파일은 보여 주지 않습니다.");
         if (AgyRelay.LooksSecret(parts[^1]) || AgyRelay.SecretFolders.Contains(parts[^1], StringComparer.OrdinalIgnoreCase))
-            return (null, "비밀이 든 것처럼 보이는 파일(.env · .mcp*.json · *.local.json · 키 · 자격 증명)은 보여 주지 않습니다.");
+            return No("비밀이 든 것처럼 보이는 파일(.env · .mcp*.json · *.local.json · 키 · 자격 증명)은 보여 주지 않습니다.");
         long bytes;
         try { bytes = new FileInfo(final).Length; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, "파일을 읽지 못했습니다."); }
-        return bytes > MaxBytes ? (null, $"너무 큽니다 ({Size(bytes)}, 상한 {Size(MaxBytes)}).") : (new Source(final, bytes, trusted is null), null);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return No("파일을 읽지 못했습니다."); }
+        return bytes > MaxBytes ? No($"너무 큽니다 ({Size(bytes)}, 상한 {Size(MaxBytes)}).") : (new Source(final, bytes, trusted is null), null);
     }
 
     /// <summary>이 방 세션의 임시 폴더(&lt;임시&gt;/claude/&lt;폴더 해시&gt;/&lt;세션&gt;) 안이면 그 폴더. 다른 방 것이면 null.</summary>
@@ -97,26 +111,25 @@ public static partial class ShownFiles
         if (!RoomStore.IsRoomId(roomId)) throw new InvalidOperationException("방 ID 모양이 아닙니다.");
         var room = Folder(dataFolder, roomId);
         var stem = now.ToLocalTime().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
-        string id;
         lock (Gate)
         {
-            id = stem;
+            var id = stem;
             for (var i = 1; Directory.Exists(Path.Combine(room, id)); i++) id = $"{stem}-{i}";
-            Directory.CreateDirectory(Path.Combine(room, id));
-        }
-        var folder = Path.Combine(room, id);
-        try
-        {
-            var saved = files.Select((f, i) => new ShownFile(Path.GetFileName(f.Path), Copy(f.Path, Path.Combine(folder, Number(i))))).ToList();
-            var batch = new ShownBatch(id, now, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), saved);
-            File.WriteAllText(Path.Combine(folder, ListFile), JsonSerializer.Serialize(batch, Json));
-            Trim(room, id, maxRoomBytes);
+            var folder = Directory.CreateDirectory(Path.Combine(room, id)).FullName;
+            ShownBatch batch;
+            try
+            {
+                var saved = files.Select((f, i) => new ShownFile(Path.GetFileName(f.Path), Copy(f.Path, Path.Combine(folder, Number(i))))).ToList();
+                batch = new ShownBatch(id, now, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), saved);
+                File.WriteAllText(Path.Combine(folder, ListFile), JsonSerializer.Serialize(batch, Json));
+            }
+            catch
+            {
+                try { Directory.Delete(folder, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                throw;
+            }
+            try { Trim(room, id, maxRoomBytes); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 못 비운 자리는 다음에 — 방금 뜬 사본은 남긴다
             return batch;
-        }
-        catch
-        {
-            try { Directory.Delete(folder, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            throw;
         }
     }
 
@@ -137,16 +150,13 @@ public static partial class ShownFiles
 
     private static void Trim(string room, string keep, long max)
     {
-        lock (Gate)
+        var batches = new DirectoryInfo(room).GetDirectories().Where(d => IdShape().IsMatch(d.Name)).OrderBy(d => d.Name, StringComparer.Ordinal)
+            .Select(d => (d.Name, Files: d.GetFiles().Where(f => f.Name != ListFile).ToList())).ToList();
+        var total = batches.Sum(b => b.Files.Sum(f => f.Length));
+        foreach (var file in batches.Where(b => b.Name != keep).TakeWhile(_ => total > max).SelectMany(b => b.Files))
         {
-            var batches = new DirectoryInfo(room).GetDirectories().Where(d => IdShape().IsMatch(d.Name)).OrderBy(d => d.Name, StringComparer.Ordinal)
-                .Select(d => (d.Name, Files: d.GetFiles().Where(f => f.Name != ListFile).ToList())).ToList();
-            var total = batches.Sum(b => b.Files.Sum(f => f.Length));
-            foreach (var file in batches.Where(b => b.Name != keep).TakeWhile(_ => total > max).SelectMany(b => b.Files))
-            {
-                var size = file.Length;
-                try { file.Delete(); total -= size; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
+            var size = file.Length;
+            try { file.Delete(); total -= size; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 
@@ -162,13 +172,15 @@ public static partial class ShownFiles
     public static (string Path, string Name)? Copied(string dataFolder, string roomId, string? id, int index)
     {
         if (Find(dataFolder, roomId, id) is not { } batch || index < 0 || index >= batch.Files.Count) return null;
-        var path = Path.Combine(Folder(dataFolder, roomId), batch.Id, Number(index));
+        var path = CopyPath(dataFolder, roomId, batch.Id, index);
         return File.Exists(path) ? (path, batch.Files[index].Name) : null;
     }
 
+    private static string CopyPath(string dataFolder, string roomId, string id, int index) => Path.Combine(Folder(dataFolder, roomId), id, Number(index));
+
     public static ShownView View(string dataFolder, string roomId, ShownBatch batch) => new(batch.Id, batch.At, batch.Note,
         [.. batch.Files.Select((f, i) => new ShownFileView(f.Name, f.Bytes, Attachments.IsImage(f.Name),
-            Copied(dataFolder, roomId, batch.Id, i) is null ? null : $"/Room/{roomId}?handler=Shown&batch={batch.Id}&file={Number(i)}"))]);
+            !File.Exists(CopyPath(dataFolder, roomId, batch.Id, i)) ? null : $"/Room/{roomId}?handler=Shown&batch={batch.Id}&file={Number(i)}"))]);
 
     public static string Size(long bytes) => bytes switch
     {

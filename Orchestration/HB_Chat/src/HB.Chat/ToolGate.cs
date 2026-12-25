@@ -540,14 +540,19 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
     /// <summary>파일 보여주기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 파일 보여주기: …").</summary>
     public const string FileShowCardTool = "파일 보여주기";
 
-    /// <summary>file_show 승인: 보일 수 없는 파일이 있으면 거절, 작업 폴더 · 이 방 임시 폴더 밖 파일이 있으면 그 경로를 카드에 보이고 허용한 목록의 표를 남긴다.</summary>
+    /// <summary>file_show 승인: 보일 수 없는 파일이 있으면 거절하고 무엇을 보이려 했는지 화면 · 방 기록에 남긴다. 작업 폴더 · 이 방 임시 폴더 밖 파일이 있으면 그 경로를 카드에 보이고 허용한 목록의 표를 남긴다.</summary>
     private async Task<string> DecideFileShowAsync(ToolPermission ask, RunTokens tokens, CancellationToken aborted)
     {
         if (FileTools.Parse(ask.InputJson) is not var (paths, note)) return PermissionDecision.Deny("file_show 입력은 paths(글 배열) · note(글)여야 합니다.");
         if (host.Store.Get(room.Id) is not { } current || RoomPaths.WorkDir(host.Options, current) is not { } workspace)
             return PermissionDecision.Deny("이 방의 작업 폴더를 쓸 수 없습니다.");
-        var (files, bad) = ShownFiles.Check(paths, note, workspace, current.SessionId);
-        if (bad is not null) return PermissionDecision.Deny(bad);
+        var (files, bad) = ShownFiles.Check(paths, note, workspace, current.SessionId, host.Options.DataFolder);
+        if (bad is not null)
+        {
+            var asked = RoomRelay.Printable(string.Join('\n', paths));
+            host.Denied(FileShowCardTool, asked, "보여 줄 수 없음", $"{FileShowCardTool} {(asked.Length > 120 ? asked[..120] + "…" : asked)}: 보여 줄 수 없어 거절");
+            return PermissionDecision.Deny(bad);
+        }
         if (files.Where(f => f.Outside).ToList() is { Count: > 0 } outside)
         {
             var card = new ApprovalRequest(FileShowCardTool, string.Join('\n', outside.Select(f => $"{f.Path} ({ShownFiles.Size(f.Bytes)})")),

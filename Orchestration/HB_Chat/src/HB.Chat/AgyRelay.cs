@@ -601,7 +601,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     internal static readonly string[] SecretFolders = [".git", ".claude", ".codex", ".agents", ".ssh"];
 
     /// <summary>
-    /// 비밀이 든 것처럼 보이는 파일 이름: .env* · .mcp*.json(서버 env에 키) · *.local.json · appsettings.*.json · 키 · 인증서 ·
+    /// 비밀이 든 것처럼 보이는 파일 이름: .env* · .mcp*.json(서버 env에 키) · .claude.json*(Claude 사용자 설정과 그 백업) · *.local.json · appsettings.*.json · 키 · 인증서 ·
     /// 확장자 없는 SSH 키 · 패키지 관리자 · git 자격 증명 · credentials* · secrets.json, 그리고 이것들의 백업본(.bak · .old · .orig …). 지휘자가 고르는 경계라 이름만 본다.
     /// </summary>
     internal static bool LooksSecret(string name) =>
@@ -614,6 +614,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         name.StartsWith(".env", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".env", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith(".mcp", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith(".claude.json", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".local.json", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("appsettings.", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
            && !name.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)

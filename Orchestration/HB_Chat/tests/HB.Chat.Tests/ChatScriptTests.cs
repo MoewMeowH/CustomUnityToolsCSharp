@@ -302,6 +302,24 @@ public sealed class ChatScriptTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
+    /// <summary>폴더 밖 파일 보여주기 카드의 안내는 앱이 쓴 글이다 — 지휘자 설명으로 보이지 않게.</summary>
+    [Fact]
+    public async Task FileShowCard_NoteIsAppsOwn()
+    {
+        if (!browser.Available) return;
+        var (outside, asks) = (Path.Combine(app.Dir, "out.txt"), Path.Combine(app.Dir, "asks-show.txt"));
+        File.WriteAllText(outside, "x");
+        File.WriteAllText(asks, FileTools.ShowTool + "\t" + new System.Text.Json.Nodes.JsonObject { ["paths"] = new System.Text.Json.Nodes.JsonArray(outside) }.ToJsonString() + "\n");
+        var room = app.Services.GetRequiredService<RoomStore>().Create("ws", PermissionLevel.Command, "opus", null);
+        await using var page = await browser.OpenAsync(app.RoomUrl(room));
+        await page.SendAsync("asks " + asks);
+        await page.WaitForAsync("!!document.querySelector('#live .approval .desc')", "파일 카드", ChatPage.TurnWait);
+        Assert.StartsWith("작업 폴더 밖 파일을", await page.EvalAsync<string>("document.querySelector('#live .approval .desc').textContent"));
+        await page.EvalAsync("[...document.querySelectorAll('#live .approval button')].find(b => b.textContent === '허용').click()");
+        await page.WaitForAsync("!document.querySelector('#live .approval')", "카드 닫힘", ChatPage.TurnWait);
+        page.AssertNoErrors();
+    }
+
     /// <summary>
     /// 외부 에이전트 말풍선을 턴 도중에 보인다 (사용자 보고 "다른방 다녀왔다가 오면 대답이 노출돼"): run_mode 결과가 오면 진행 칸에 붙고,
     /// 턴이 끝나면 기록 제자리 말풍선 하나만 남는다 (진행 칸 것은 지움 — 두 번 보이지 않게).

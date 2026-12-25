@@ -48,7 +48,7 @@ internal static class ChatLines
         var ws = Path.Combine(app.Dir, "ws");
         foreach (var name in names) File.WriteAllBytes(Path.Combine(ws, name), Png);
         var data = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder;
-        var (files, error) = ShownFiles.Check(names, note, ws, room.SessionId);
+        var (files, error) = ShownFiles.Check(names, note, ws, room.SessionId, data);
         Assert.Null(error);
         var view = ShownFiles.View(data, room.Id, ShownFiles.Save(data, room.Id, files, note, DateTimeOffset.Now));
         app.Services.GetRequiredService<RoomHub>().FilesShown(room.Id, view);
@@ -547,26 +547,34 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.Equal(["q", "say 1", "say-1"], await TextsAsync(again, ".msg .body"));
     }
 
+    /// <summary>SSE를 끊어 볼 수 있게(<see cref="DropAsync"/>) 연 방.</summary>
+    private async Task<ChatPage> OpenDroppableAsync(Room room)
+    {
+        var page = await browser.OpenAsync(app.NewUrl("/"), 1440, 900, $"[data-room=\"{room.Id}\"]");
+        await page.EvalAsync("(() => { const Real = EventSource; window.EventSource = class extends Real { constructor(u) { super(u); window.es = this; } }; })()");
+        await ClickAsync(page, $"[data-room=\"{room.Id}\"]");
+        await page.WaitForAsync("document.querySelector('.history .msg') && window.es?.readyState === 1 && window.es.url.includes('/events/')", "붙음");
+        return page;
+    }
+
+    private static async Task DropAsync(ChatPage page)
+    {
+        await page.EvalAsync("(() => { es.close(); es.onerror(); })()");
+        await page.WaitForAsync("document.querySelector('.hdr-sub.err')", "끊김 표시");
+    }
+
     /// <summary>SSE가 끊긴 사이 끝난 턴 · 새로 시작한 턴이 다시 붙은 뒤 한 번씩만 보인다.</summary>
     [ReactFact]
     public async Task Reconnect_CatchesUpWithoutDuplicates()
     {
         var room = app.Room("다시 붙기", ChatApp.User("q", 0));
-        await using var page = await browser.OpenAsync(app.NewUrl("/"), 1440, 900, $"[data-room=\"{room.Id}\"]");
-        await page.EvalAsync("(() => { const Real = EventSource; window.EventSource = class extends Real { constructor(u) { super(u); window.es = this; } }; })()");
-        await ClickAsync(page, $"[data-room=\"{room.Id}\"]");
-        await page.WaitForAsync("document.querySelector('.history .msg') && window.es?.readyState === 1 && window.es.url.includes('/events/')", "붙음");
-        async Task Drop()
-        {
-            await page.EvalAsync("(() => { es.close(); es.onerror(); })()");
-            await page.WaitForAsync("document.querySelector('.hdr-sub.err')", "끊김 표시");
-        }
-        await Drop();
+        await using var page = await OpenDroppableAsync(room);
+        await DropAsync(page);
         Assert.Null(Hub.Send(room.Id, "say 2"));
         await page.WaitForAsync(Has(Said, "say-2"), "그 사이 끝난 턴", ChatPage.TurnWait);
         Assert.Null(Hub.Send(room.Id, "sleep"));
         await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "도는 턴", ChatPage.TurnWait);
-        await Drop();
+        await DropAsync(page);
         await page.WaitForAsync("!document.querySelector('.hdr-sub.err')", "다시 붙음");
         await page.EvalAsync("new Promise(r => setTimeout(r, 300))");
         Assert.Equal(["q", "say 2", "say-1", "say-2", "sleep", "wait"], await TextsAsync(page, ".msg .body"));
@@ -654,6 +662,11 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("getComputedStyle(document.querySelector('dialog.shot.full img')).maxHeight === 'none'", "원본 크기");
         await ClickAsync(page, ".shot-frame img");
         await page.WaitForAsync("document.querySelector('dialog.shot[open]:not(.full)')", "화면 맞춤");
+        foreach (var (key, shot) in new[] { ("Enter", "dialog.shot.full"), (" ", "dialog.shot[open]:not(.full)") }) // 키보드로도
+        {
+            await page.EvalAsync($"(() => {{ document.querySelector('.shot-frame img').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {{ key: {Js(key)}, bubbles: true, cancelable: true }})); }})()");
+            await page.WaitForAsync($"document.querySelector({Js(shot)})", $"키 '{key}'");
+        }
         await ClickAsync(page, ".shot-x");
         await page.WaitForAsync("!document.querySelector('dialog.shot')", "닫힘");
         Assert.Equal(shown.Files[1].Url + "|표.csv", await page.EvalAsync<string>("(a => a.getAttribute('href') + '|' + a.download)(document.querySelector('.shown-files a'))"));
@@ -666,6 +679,61 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         ChatLines.Show(app, room, null, "둘.png");
         await page.WaitForAsync(Count(".history .msg.files", 2), "턴 밖의 파일");
         Assert.Empty(await TextsAsync(page, ".feed-in > .msg.files"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>답하는 중에 끊겼다 다시 붙음: 흐르는 글이 이미 기록에 있어 그 줄을 가려도, 그 앞뒤에 보인 파일은 남는다 (알림이 다시 오지 않는다).</summary>
+    [ReactFact]
+    public async Task ShownFiles_StayAfterReconnectMidTurn()
+    {
+        var room = app.Room("다시 붙은 파일", ChatApp.User("q", 0));
+        await using var page = await OpenDroppableAsync(room);
+        await SendAsync(page, "sleep");
+        await page.WaitForAsync(Has(".msg.conductor .body", "wait"), "흐르는 글", ChatPage.TurnWait);
+        void Record(string line)
+        {
+            var said = JsonNode.Parse(line)!;
+            said["timestamp"] = DateTimeOffset.UtcNow.ToString("O");
+            File.AppendAllText(app.TranscriptPath(room.SessionId), said.ToJsonString() + "\n");
+        }
+        Record(ChatApp.User("sleep", 0));
+        ChatLines.Show(app, room, "앞 파일", "앞.csv");
+        Record(ChatApp.Conductor("wait", 0));
+        ChatLines.Show(app, room, "뒤 파일", "뒤.csv");
+        await page.WaitForAsync(Count(".msg.files", 2), "보인 파일");
+        await DropAsync(page);
+        await page.WaitForAsync("!document.querySelector('.hdr-sub.err')", "다시 붙음");
+        await page.EvalAsync("new Promise(r => setTimeout(r, 300))");
+        Assert.Equal(["q", "sleep", "앞 파일", "뒤 파일", "wait"], await TextsAsync(page, ".msg .body"));
+        Hub.Stop(room.Id);
+        await OverAsync(page);
+        Assert.Equal(["q", "sleep", "앞 파일", "wait", "뒤 파일"], await TextsAsync(page, ".msg .body"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>열리지 않는 그림은 내려받기 단추로 바뀌고, 긴 이름은 가운데를 줄여 확장자가 늘 보인다.</summary>
+    [ReactFact]
+    public async Task ShownFiles_BrokenPictureAndLongName()
+    {
+        var room = app.Room("깨진 그림", ChatApp.User("q", 0));
+        var name = new string('가', 100) + ".pdf.exe";
+        var shown = ChatLines.Show(app, room, null, "성한.png", "깨진.png", name);
+        File.WriteAllText(Path.Combine(ShownFiles.Folder(Path.Combine(app.Dir, "data"), room.Id), shown.Id, "1"), "그림 아님");
+        await using var page = await OpenAsync(room, ".msg.files");
+        await page.WaitForAsync(Count(".shown-files a", 2), "내려받기 단추로");
+        Assert.Equal(["성한.png"], await TextsAsync(page, ".shown-pic"));
+        Assert.Equal(["깨진.png", name], (await page.EvalAsync("[...document.querySelectorAll('.shown-files a')].map(a => a.download)"))!.AsArray().Select(n => (string)n!));
+        // 잘리는 것은 앞쪽뿐이고 끝의 확장자는 단추 안에 다 보인다
+        Assert.Equal(".exe", await page.EvalAsync<string>("""
+            (() => {
+              const a = [...document.querySelectorAll('.shown-files a')][1], cut = a.querySelector('.cut'), ext = cut.nextSibling, r = document.createRange();
+              if (!ext || cut.scrollWidth <= cut.clientWidth) return '안 잘림';
+              r.selectNodeContents(ext);
+              const at = r.getBoundingClientRect(), box = a.getBoundingClientRect();
+              return at.width > 0 && at.right <= box.right && box.right <= document.querySelector('.msg.files').getBoundingClientRect().right ? ext.textContent : '밖으로 나감';
+            })()
+            """));
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "shown-files.png"));
         page.AssertNoErrors();
     }
 

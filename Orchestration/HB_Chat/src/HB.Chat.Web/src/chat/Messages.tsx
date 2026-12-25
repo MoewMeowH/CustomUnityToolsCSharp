@@ -68,17 +68,25 @@ const Long = ({ m, label }: { m: MessageJson; label: string }) => m.fold
   ? <details className="long"><summary>{label} 펼치기 ({m.chars.toLocaleString()}자)</summary><Html className="body" html={m.html ?? ""} /></details>
   : <Html className="body" html={m.html ?? ""} />;
 
-/** 지휘자가 보여 준 파일: 그림은 바로, 나머지는 내려받기 단추로. 주소가 없으면 자리를 비우려고 사본을 지운 것. */
+/** 긴 이름은 앞쪽만 줄인다 — 확장자는 늘 보이게 (받기 전에 무슨 파일인지 알게). */
+function FileName({ name }: { name: string }) {
+  const [, stem, ext] = /^(.+)(\.[^.\s]{1,16})$/.exec(name) ?? [];
+  return stem ? <span className="shown-name"><span className="cut">{stem}</span>{ext}</span> : <span className="cut">{name}</span>;
+}
+
+/** 지휘자가 보여 준 파일: 그림은 바로, 나머지(열리지 않는 그림도)는 내려받기 단추로. 주소가 없으면 자리를 비우려고 사본을 지운 것. */
 export function Files({ id, who, at, note, files }: { id: string; who: PersonJson; at?: string | null; note?: string | null; files: ShownFileView[] }) {
-  const pics = files.filter((f) => f.image && f.url), rest = files.filter((f) => !f.image || !f.url);
+  const [broken, setBroken] = useState<string[]>([]);
+  const isPic = (f: ShownFileView) => f.image && f.url && !broken.includes(f.url);
+  const pics = files.filter(isPic), rest = files.filter((f) => !isPic(f));
   return (
     <Bubble cls="conductor files" id={id} who={who} at={at}>
       {note && <div className="body stream">{note}</div>}
-      {pics.length > 0 && <div className="shown-pics">{pics.map((f) => <a key={f.url} className="shown-pic" href={f.url!} title={`${f.name} (${fileSize(f.bytes)}) — 크게 보기`}><img src={f.url!} alt={f.name} loading="lazy" /><span className="cut">{f.name}</span></a>)}</div>}
+      {pics.length > 0 && <div className="shown-pics">{pics.map((f) => <a key={f.url} className="shown-pic" href={f.url!} title={`${f.name} (${fileSize(f.bytes)}) — 크게 보기`}><img src={f.url!} alt={f.name} loading="lazy" onError={() => setBroken((b) => [...b, f.url!])} /><span className="cut">{f.name}</span></a>)}</div>}
       {rest.length > 0 && (
         <div className="shown-files">
           {rest.map((f, i) => f.url
-            ? <a key={i} className="btn" href={f.url} download={f.name} title={`${f.name} 내려받기`}><span className="cut">{f.name}</span> <span className="muted">{fileSize(f.bytes)}</span></a>
+            ? <a key={i} className="btn" href={f.url} download={f.name} title={`${f.name} 내려받기`}><FileName name={f.name} /> <span className="muted">{fileSize(f.bytes)}</span></a>
             : <span key={i} className="muted" title="방에 모인 사본이 많아 오래된 것부터 지웠어요">{f.name} — 지워진 파일</span>)}
         </div>
       )}

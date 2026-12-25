@@ -342,6 +342,7 @@ public sealed partial class RoomHub
                 if (!same || CodexLowered(room, out _))
                 {
                     if (name == TerminalMcp.StartTool && TerminalMcp.ParseStart(input) is var (tName, tCommand)) _terminals?.Tokens.TakeApproval(room.Id, tName, tCommand);
+                    if (name == FileTools.ShowTool && _terminals is not null) FileTools.DropApprovals(_terminals.Tokens, room.Id);
                     return allowed is null ? false : Deny(same ? "허용 뒤 권한을 내림" : "입력을 바꿔야 함", same ? "허용한 사이 이 방 권한을 내려 거절" : "허용하려면 입력을 바꿔야 해 거절");
                 }
                 return true;

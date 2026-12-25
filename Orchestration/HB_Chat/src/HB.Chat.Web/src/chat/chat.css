@@ -92,7 +92,7 @@
 .shown-pics, .shown-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 /* 그림이 늦게 와도 말이 밀리지 않게 자리를 미리 잡는다 */
 .shown-pic { display: flex; flex-direction: column; width: min(240px, 100%); height: 184px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-canvas); overflow: hidden; text-decoration: none; } .shown-pic:only-child { width: min(480px, 100%); height: 324px; }
-.shown-pic img { flex: 1; width: 100%; min-height: 0; object-fit: contain; } .shown-pic .cut { padding: 2px 8px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 12px; line-height: 19px; } .shown-files .btn { gap: 6px; max-width: 100%; }
+.shown-pic img { flex: 1; width: 100%; min-height: 0; object-fit: contain; } .shown-pic .cut { padding: 2px 8px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 12px; line-height: 19px; } .shown-files .btn { gap: 6px; max-width: 100%; } .shown-name { display: flex; min-width: 0; white-space: nowrap; }
 .note-shot { display: block; margin: 6px 0 0 !important; } .note-shot img { max-width: min(480px, 100%); max-height: 300px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .bg-wait, .bg-task { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 8px; } .bg-task { width: 100%; flex-wrap: nowrap; }
 .shell-run { align-self: flex-end; max-width: 92%; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface); font-size: 12.5px; }
