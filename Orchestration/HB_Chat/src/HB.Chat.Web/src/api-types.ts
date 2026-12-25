@@ -880,6 +880,7 @@ export interface SubPickJson {
   workspace: string;
   levelName: string;
   why?: string | null;
+  willAsk: boolean;
 }
 
 export interface SubReportJson {

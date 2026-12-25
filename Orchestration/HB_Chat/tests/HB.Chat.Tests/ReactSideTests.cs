@@ -140,13 +140,16 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('[data-tab=browser]')", "명령 방의 브라우저 탭");
         await page.WaitForAsync($"{Calls}.filter(h => h === 'InfoJson').length >= 2", "붙은 뒤 한 번 더 받기"); // 이게 탭을 연 뒤에 오면 그 탭도 두 번 받는다
         await page.EvalAsync("performance.clearResourceTimings()");
-        await KeyAsync(page, "[data-tab=steps]", "ArrowUp"); // 맨 위에서 위는 맨 아래
+        await KeyAsync(page, "[data-tab=steps]", "ArrowUp");
+        Assert.Equal("subs", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
+        await KeyAsync(page, "[data-tab=subs]", "ArrowUp"); // 맨 위에서 위는 맨 아래
         Assert.Equal("info", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
         await KeyAsync(page, "[data-tab=info]", "ArrowDown");
-        await KeyAsync(page, "[data-tab=steps]", "End");
+        await KeyAsync(page, "[data-tab=subs]", "End");
         Assert.Equal("info", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
         await KeyAsync(page, "[data-tab=info]", "Home");
-        Assert.Equal("steps", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
+        Assert.Equal("subs", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
+        await KeyAsync(page, "[data-tab=subs]", "ArrowDown");
         await KeyAsync(page, "[data-tab=steps]", "ArrowRight"); // 세로 줄이라 옆 화살표는 받지 않는다
         Assert.Equal("steps", await page.EvalAsync<string>("document.activeElement.dataset.tab"));
         await ClickAsync(page, "[data-tab=runs]");
@@ -543,7 +546,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
-    /// <summary>현황판: 하위 방이 있을 때만 탭이 생기고, 브랜치 · 커밋 수 · 보고를 보이고, 깨우기를 끈 채 직접 전한 보고는 사용자 말풍선이 아닌 상자로 보인다.</summary>
+    /// <summary>현황판: 하위 방이 없으면 안내만, 생기면 저절로 브랜치 · 커밋 수 · 보고를 보이고, 깨우기를 끈 채 직접 전한 보고는 사용자 말풍선이 아닌 상자로 보인다.</summary>
     [ReactFact]
     public async Task SubRooms_BoardShowsReport_DeliversAsRelayBox()
     {
@@ -555,15 +558,14 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         Commit("third");
         var lead = CommandRoom("총괄 방");
         await using var page = await OpenAsync(lead, "info");
-        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('[data-tab=subs]')"));
+        await ReactScreenTests.TabAsync(page, "subs");
+        await page.WaitForAsync("document.querySelector('#panel-subs').textContent.includes('하위 방이 없어요') && !document.querySelector('#panel-subs .switch')", "하위 방이 없을 때");
 
         var sub = app.Store.Create("ws", PermissionLevel.Command, "opus", "하위 방 가", shape: r => r with
         {
             IsSub = true, Lead = lead.Id, Worktree = new WorktreeRef("w1", repo, null, "hbchat/w1", first, repo, Path.Combine(repo, ".git")),
         });
         Hub.Touch(sub.Id);
-        await page.WaitForAsync("document.querySelector('[data-tab=subs]')", "하위 방이 생기면 탭이 생김");
-        await ReactScreenTests.TabAsync(page, "subs");
         var row = $"document.querySelector('[data-sub=\"{sub.Id}\"]')";
         await page.WaitForAsync($"{row}?.textContent.includes('hbchat/w1 · 커밋 2개') && {row}.textContent.includes('아직 보고 없음')", "브랜치와 커밋 수");
         await ClickAsync(page, "#panel-subs .switch");
@@ -574,14 +576,71 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync($"{row}.textContent.includes('보고 · 막힘') && {row}.textContent.includes('아직 전하지 않음')", "보고가 저절로 보임");
         Assert.Equal("<b>결정</b>이 필요함", await page.EvalAsync<string>($"{row}.querySelector('pre').textContent"));
         if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "subs-board.png"));
-        await ClickAsync(page, "#panel-subs .dock-tools .btn", "지금 전하기");
+        await ClickAsync(page, "#panel-subs .dock-tools .push", "지금 전하기");
         await page.WaitForAsync("document.querySelector('.relay')?.textContent.includes('이 필요함')", "보고 상자", ChatPage.TurnWait);
-        await page.WaitForAsync($"{row}.textContent.includes(' · 전함') && !document.querySelector('#panel-subs .dock-tools .btn')", "전함");
+        await page.WaitForAsync($"{row}.textContent.includes(' · 전함') && !document.querySelector('#panel-subs .dock-tools .push')", "전함");
         Assert.False(await page.EvalAsync<bool>("[...document.querySelectorAll('.msg.user')].some(e => e.textContent.includes('하위 방 보고'))"));
         if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } folder) await page.ScreenshotAsync(Path.Combine(folder, "subs-relay.png"));
         await ClickAsync(page, $"[data-sub=\"{sub.Id}\"] a");
         await page.WaitForAsync($"location.pathname === '/Room/{sub.Id}' && !document.querySelector('[data-tab=subs]')", "하위 방으로");
         page.AssertNoErrors();
+    }
+
+    /// <summary>곁칸에서 하위 방을 새로 만들고, 있는 방을 넣고, 뺀다. 못 넣는 방은 까닭만 보이고, 넣기 · 빼기는 먼저 묻는다. Codex 방 · 하위 방에는 탭이 없다.</summary>
+    [ReactFact]
+    public async Task SubRooms_AddsAndRemoves()
+    {
+        var lead = CommandRoom("손으로 만든 총괄");
+        var (free, high) = (CommandRoom("쓰던 방"), app.Store.Create("ws", PermissionLevel.App, "opus", "센 방"));
+        app.Store.Update(lead.Id, r => r with { AskRunMode = true, WakeOff = true });
+        await using var page = await OpenAsync(lead, "subs");
+        await page.WaitForAsync("document.querySelector('#panel-subs .dock-tools .btn')", "하위 방 탭");
+        await page.EvalAsync("(() => { window.asked = []; window.yes = false; window.confirm = (t) => { asked.push(t); return window.yes; }; })()");
+        string Pick(Room r) => $"document.querySelector('[data-pick=\"{r.Id}\"]')";
+        string Row(Room r) => $"document.querySelector('[data-sub=\"{r.Id}\"]')";
+        const string Closed = "!document.querySelector('.sub-add')";
+
+        await ClickAsync(page, "#panel-subs .dock-tools .btn", "하위 방 더하기");
+        await page.WaitForAsync($"{Pick(free)} && {Pick(high)}", "고를 방");
+        Assert.True(await page.EvalAsync<bool>($"{Pick(high)}.classList.contains('off') && !{Pick(high)}.querySelector('button') && {Pick(high)}.textContent.includes('권한')"));
+        Assert.True(await page.EvalAsync<bool>("[...document.querySelectorAll('.sub-pick .btn')].find(b => b.textContent === '만들기').disabled")); // 제목이 없다
+        if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, "subs-add.png"));
+        await ReactScreenTests.TypeAsync(page, "[name=sub-title]", "새 하위");
+        await ClickAsync(page, "[name=sub-worktree]"); // 시험 폴더는 저장소가 아니다 → 까닭, 쓴 것은 그대로
+        await ClickAsync(page, ".sub-pick .btn", "만들기");
+        await page.WaitForAsync("document.querySelector('.sub-add > .error-line')?.textContent.startsWith('작업 폴더가 git 저장소가') && document.querySelector('[name=sub-title]').value === '새 하위'", "거절한 까닭");
+        await ClickAsync(page, "[name=sub-worktree]");
+        await ClickAsync(page, ".sub-pick .btn", "만들기");
+        await page.WaitForAsync($"{Closed} && document.querySelector('.sub-rooms')?.textContent.includes('새 하위')", "새로 만든 하위 방");
+        var made = Assert.Single(app.Store.All(), r => r.Title == "새 하위");
+        Assert.Equal((lead.Id, true, "medium"), (made.Lead, made.IsSub, made.Effort));
+        Assert.Equal(0, await page.EvalAsync<int>("asked.length"));
+
+        await ClickAsync(page, "#panel-subs .dock-tools .btn", "하위 방 더하기");
+        await page.WaitForAsync($"{Pick(free)} && document.querySelector('[name=sub-title]').value === '' && !document.querySelector('[data-pick=\"{made.Id}\"]')", "딸린 방은 목록에 없음");
+        await page.EvalAsync($"{Pick(free)}.querySelector('button').click()");
+        Assert.Null(app.Store.Get(free.Id)!.Lead);
+        await page.EvalAsync($"(() => {{ window.yes = true; {Pick(free)}.querySelector('button').click(); }})()");
+        await page.WaitForAsync($"{Closed} && {Row(free)}", "넣은 방");
+        Assert.True(app.Store.Get(free.Id)!.AskRunMode);
+        Assert.True(await page.EvalAsync<bool>("asked.length === 2 && asked[1].includes('쓰던 방') && asked[1].includes('외부 요청 전에 묻게')"));
+
+        Assert.Null(Hub.SaveReport(free.Id, RoomReportKind.Blocked, "막힘"));
+        await page.WaitForAsync($"{Row(free)}.textContent.includes('보고 · 막힘')", "보고");
+        await page.EvalAsync($"[...{Row(free)}.querySelectorAll('button')].find(b => b.textContent === '빼기').click()");
+        await page.WaitForAsync($"!{Row(free)} && document.querySelectorAll('.sub-rooms li').length === 1", "뺀 방");
+        Assert.Equal((null, false), (app.Store.Get(free.Id)!.Lead, app.Store.Get(free.Id)!.IsSub));
+        Assert.True(await page.EvalAsync<bool>("asked[2].includes('쓰던 방') && asked[2].includes('전하지 않은 보고')"));
+        Assert.All(page.Errors, e => Assert.Contains("handler=SubNew", e)); // 일부러 거절당한 것만
+
+        await using (var plain = await browser.OpenAsync(app.NewUrl("/Room/" + high.Id), 1440, 900, ".hdr-title"))
+            await plain.WaitForAsync("document.querySelector('[data-tab=subs]') && document.querySelector('[data-tab=steps]').ariaSelected === 'true' && !document.querySelector('#panel-subs')", "하위 방이 없는 방은 진행 단계부터");
+        foreach (var room in new[] { made, app.Store.Create("ws", PermissionLevel.Command, "", "코덱스 방", shape: r => r with { Engine = RoomEngines.Codex }) })
+        {
+            await using var other = await OpenAsync(room, "info");
+            await other.WaitForAsync("document.querySelector('#panel-info .field')", "정보를 받음");
+            Assert.False(await other.EvalAsync<bool>("!!document.querySelector('[data-tab=subs]')"));
+        }
     }
 
     /// <summary>아이콘 줄: 760px보다 넓으면 닫아도 남고, 누르면 그 탭으로 열리고, 열린 탭을 다시 누르면 접힌다. 더 좁으면 곁칸과 함께 뜨고 다시 눌러도 안 닫힌다.</summary>

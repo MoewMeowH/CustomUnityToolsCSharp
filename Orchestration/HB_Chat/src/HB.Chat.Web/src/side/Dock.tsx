@@ -30,8 +30,10 @@ interface DockProps { room: string; open: boolean; railHides: boolean; busy: boo
 export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, onPick, askRest, subscribe, file, onFile, run, onRun, onGo, onSaved, onOpen, onClose }: DockProps) {
   const info = useRoomJson<RoomInfoJson>(room, "InfoJson", open || !railHides, refresh); // 브라우저 아이콘을 보일지도 여기서 온다 — 아이콘 줄이 보이면 받는다
   const [picked, setPicked] = useState(savedTab);
-  const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || subs.length > 0));
-  const tab = tabs.includes(picked) ? picked : "steps";
+  const tabs = allTabs.filter((t) => (t === "browser" ? info.data?.runsCommands : t !== "subs" || info.data?.canLead !== false || subs.length > 0)); // 하위 방 아이콘은 맨 위라, 둘 수 없는 방인 것을 안 뒤에 뺀다 (보통 방에서 아래 아이콘이 밀리지 않게)
+  const [subsHere, setSubsHere] = useState(false); // 기억한 탭이 "하위 방"이어도, 하위 방이 없는 방에서는 여기서 고른 때만 연다
+  if (!subsHere && subs.length > 0) setSubsHere(true);
+  const tab = tabs.includes(picked) && (picked !== "subs" || subsHere) ? picked : "steps";
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set());
   if (open && !visited.has(tab)) setVisited(new Set(visited).add(tab));
   const [diff, setDiff] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, 
   const [shownRun, setShownRun] = useState(run); // 실행 줄을 누르면 외부 실행 탭으로
   if (run !== shownRun) { setShownRun(run); if (run) setPicked("runs"); }
 
-  const pick = (t: Tab) => { setPicked(t); localStorage.setItem(tabKey, t); };
+  const pick = (t: Tab) => { setPicked(t); if (t === "subs") setSubsHere(true); localStorage.setItem(tabKey, t); };
   // 닫혀 있으면 그 탭으로 열고, 열린 탭을 다시 누르면 접는다 (아이콘 줄까지 사라지는 좁은 창은 빼고)
   const press = (t: Tab) => {
     const same = open && t === tab;
@@ -75,7 +77,7 @@ export function Dock({ room, open, railHides, busy, refresh, live, peers, subs, 
     const props = { room, shown, refresh };
     switch (t) {
       case "steps": return <Steps live={live} />;
-      case "subs": return <SubRooms {...props} rows={subs} subscribe={subscribe} onPick={onPick} />;
+      case "subs": return <SubRooms {...props} rows={subs} inWorktree={!!info.data?.branch} subscribe={subscribe} onPick={onPick} />;
       case "info": return <Info room={room} info={{ ...info, reload: onSaved }} askRest={askRest} />;
       case "runs": return <Runs {...props} open={run} onOpen={onRun} onGo={onGo} />;
       case "files": return <Attachments {...props} />;

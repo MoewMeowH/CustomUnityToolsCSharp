@@ -172,6 +172,42 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await page.WaitForAsync("location.pathname === '/' && document.querySelector('.card-form')", "뒤로 가면 첫 화면");
     }
 
+    /// <summary>총괄 방으로 시작: 담은 것(새로 · 있는 방)을 함께 만든다. 권한을 낮춰 못 넣게 된 방이 있으면 만들지 못하고, 하나가 안 되면 나머지만 넣고 까닭을 보인다.</summary>
+    [ReactFact]
+    public async Task NewRoom_StartsAsLead()
+    {
+        var old = app.Store.Create("ws", PermissionLevel.Command, "opus", "담을 방");
+        await using var page = await OpenAsync("/");
+        await page.WaitForAsync("document.querySelector('.card-form')", "새 방 양식");
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.sub-pick')"));
+        await TypeAsync(page, "[name=title]", "처음부터 총괄");
+        await ClickAsync(page, "[name=lead]");
+        var pick = $"document.querySelector('[data-pick=\"{old.Id}\"]')";
+        await page.WaitForAsync(pick, "고를 방");
+        await page.EvalAsync($"{pick}.querySelector('button').click()");
+        await TypeAsync(page, "[name=sub-title]", "담은 새 방");
+        await ClickAsync(page, ".sub-pick .btn", "담기");
+        await page.WaitForAsync($"!{pick} && document.querySelectorAll('[data-chosen]').length === 2 && document.querySelector('[name=sub-title]').value === ''", "담은 둘");
+        await ClickAsync(page, "[name=level][value=Read]");
+        await page.WaitForAsync("document.querySelector('[data-chosen=\"담을 방\"] .err') && document.querySelector('.card-form .primary').disabled", "권한이 낮아 못 넣음");
+        await ClickAsync(page, "[name=level][value=Command]");
+        await page.WaitForAsync("!document.querySelector('[data-chosen] .err') && !document.querySelector('.card-form .primary').disabled", "되돌리면 됨");
+        await TypeAsync(page, "[name=sub-title]", "담지 않은 새 방");
+        await ClickAsync(page, "[name=sub-worktree]"); // 시험 폴더는 저장소가 아니다 → 이것만 안 된다
+        await page.EvalAsync("document.querySelector('.lead-box').scrollIntoView({ block: 'center' })");
+        var shots = Environment.GetEnvironmentVariable("HB_SHOTS");
+        if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, "lead-new.png"));
+        Assert.DoesNotContain(app.Store.All(), r => r.Title == "처음부터 총괄"); // 고르는 동안에는 만들지 않는다
+        await ClickAsync(page, ".card-form .primary");
+        await page.WaitForAsync("document.querySelector('.card-form[role=alert]')?.textContent.includes('담지 않은 새 방')", "못 넣은 방과 까닭");
+        if (shots is not null) await page.ScreenshotAsync(Path.Combine(shots, "lead-missed.png"));
+        var lead = Assert.Single(app.Store.All(), r => r.Title == "처음부터 총괄");
+        Assert.Equal(["담은 새 방", "담을 방"], app.Store.All().Where(r => r.Lead == lead.Id).Select(r => r.Title!).Order(StringComparer.Ordinal));
+        await ClickAsync(page, ".card-form .primary", "총괄 방 열기");
+        await page.WaitForAsync($"location.pathname === '/Room/{lead.Id}' && document.querySelector('.hdr-title').textContent === '처음부터 총괄'", "총괄 방");
+        Assert.All(page.Errors, e => Assert.Contains("handler=SubNew", e)); // 일부러 거절당한 것만
+    }
+
     [ReactFact]
     public async Task List_GroupsFolders_KeepsWaitingAndCurrent_TrashesSeveral()
     {

@@ -34,8 +34,8 @@ public sealed record TrashRoomJson(string Id, string Title, DateTimeOffset Delet
 
 public sealed record TrashJson(IReadOnlyList<TrashRoomJson> Rooms);
 
-/// <summary>하위 방으로 고를 방 하나. Why는 넣을 수 없는 까닭 (null이면 넣을 수 있다).</summary>
-public sealed record SubPickJson(string Id, string Title, string Workspace, string LevelName, string? Why);
+/// <summary>하위 방으로 고를 방 하나. Why는 넣을 수 없는 까닭 (null이면 넣을 수 있다), WillAsk는 넣으면 그 방도 외부 요청 전에 묻게 바뀌는지.</summary>
+public sealed record SubPickJson(string Id, string Title, string Workspace, string LevelName, string? Why, bool WillAsk);
 
 /// <summary>React 첫 화면 · 방 목록 · 휴지통의 JSON. 계산은 옛 화면(Index · _RoomList · _Limits)과 같은 것을 쓴다.</summary>
 public sealed partial class IndexModel
@@ -95,7 +95,7 @@ public sealed partial class IndexModel
         return Json(store.All().Where(r => r.DeletedAt is null && r.Id != from.Id && r.Lead != from.Id)
             .Select(r => (Room: r, Why: hub.WhyNotLink(from, r)))
             .OrderBy(x => x.Why is not null).ThenByDescending(x => x.Room.LastRunAt ?? x.Room.CreatedAt)
-            .Select(x => new SubPickJson(x.Room.Id, TitleOf(x.Room), x.Room.Workspace, RoomRules.LevelName(x.Room.Level), x.Why)).ToList());
+            .Select(x => new SubPickJson(x.Room.Id, TitleOf(x.Room), x.Room.Workspace, RoomRules.LevelName(x.Room.Level), x.Why, from.AskRunMode && !x.Room.AskRunMode)).ToList());
     }
 
     public IActionResult OnGetTrashJson()
