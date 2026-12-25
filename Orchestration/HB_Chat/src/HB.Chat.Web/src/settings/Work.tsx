@@ -3,6 +3,7 @@ import type { AppWritesJson, RoomTitleJson, UnityRowJson, WorkJson, WorkspaceRow
 import { inApp, roomPage, type Go } from "../shared/nav";
 import { More, unityRule } from "../shared/rules";
 import { useJson } from "../shared/useRoomJson";
+import { FolderField } from "./FolderPicker";
 import { AddForm, Loading, saveShown, Section, useSave, Warn, type SetData, type TabProps } from "./parts";
 
 export function Work({ active, go }: TabProps & { go: Go }) {
@@ -55,7 +56,7 @@ function Workspaces({ data, reload }: { data: WorkJson; reload: () => void }) {
       </ul>
       <AddForm save={save} handler="AddWorkspace" confirmText="이 폴더에서 지휘자가 편집 · 명령 실행을 하고, 그 폴더의 MCP 서버 명령 · 프로젝트 훅이 돈다는 것을 알아요">
         <input className="field" name="name" aria-label="작업 폴더 이름" placeholder="이름 (예: MyProject)" maxLength={40} required />
-        <input className="field mono grow" name="path" aria-label="작업 폴더 경로" placeholder="절대 경로 (예: F:/AI/MyProject)" maxLength={400} required />
+        <FolderField use="workspace" label="작업 폴더 경로" placeholder="절대 경로 (예: F:/AI/MyProject)" />
       </AddForm>
     </Section>
   );
@@ -85,7 +86,7 @@ function AppWrites({ writes, setData, reload }: { writes: AppWritesJson | null; 
           <ul className="set-rows">
             {writes.folders.map((f) => <li key={f}><span className="mono wrap grow">{f}</span><button type="button" className="btn" disabled={save.busy} onClick={() => void save.run("RemoveAppWriteFolder", { folder: f })}>빼기</button></li>)}
           </ul>
-          <AddForm save={save} handler="AddAppWriteFolder"><input className="field mono grow" name="path" aria-label="늘 허용 폴더 경로" placeholder="절대 경로 (예: D:/Exports)" maxLength={400} required /></AddForm>
+          <AddForm save={save} handler="AddAppWriteFolder"><FolderField use="write" label="늘 허용 폴더 경로" placeholder="절대 경로 (예: D:/Exports)" /></AddForm>
           <p className="muted note">늘 허용 폴더의 파일은 어느 방에서든 대화에 보여 줄 때도 묻지 않아요. 지시 · 설정 · 실행으로 이어지는 파일은 이 안이어도 쓰지 않아요.</p>
           <More>{pathRule}</More>
         </>
@@ -137,7 +138,7 @@ function Unity({ data, setData, reload }: PartProps) {
       </ul>
       <AddForm save={save} handler="AddUnity" confirmText="연결한 방의 지휘자가 이 프로젝트 에디터를 묻지 않고 조작한다는 것을 알아요">
         <input className="field" name="name" aria-label="Unity 프로젝트 이름" placeholder="이름 (예: ToolCreate)" maxLength={40} required />
-        <input className="field mono grow" name="path" aria-label="Unity 프로젝트 경로" placeholder="프로젝트 폴더 (예: F:/AI/ToolCreate)" maxLength={400} required />
+        <FolderField use="unity" label="Unity 프로젝트 경로" placeholder="프로젝트 폴더 (예: F:/AI/ToolCreate)" />
         <label className="check muted"><input type="checkbox" name="measure" value="true" /> 실측 전용</label>
       </AddForm>
     </Section>

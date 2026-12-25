@@ -372,6 +372,15 @@ export interface FindJson {
   max: number;
 }
 
+export interface FoldersJson {
+  path: string;
+  parent?: string | null;
+  name: string;
+  folders: string[];
+  more: boolean;
+  why?: string | null;
+}
+
 export interface GeneralJson {
   theme: string;
   themes: OptionJson[];

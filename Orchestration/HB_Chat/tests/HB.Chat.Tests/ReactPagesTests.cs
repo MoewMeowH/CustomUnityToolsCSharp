@@ -83,6 +83,38 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.DoesNotContain("hidden-2", text);
     }
 
+    /// <summary>폴더 목록은 저장과 같은 토큰을 거치고, 고를 수 없는 까닭은 쓸 곳마다 다르다.</summary>
+    [Fact]
+    public async Task Folders_NeedToken_WhyDependsOnUse()
+    {
+        using (var bare = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=Folders") { Content = new FormUrlEncodedContent([KeyValuePair.Create("use", "workspace")]) })
+        {
+            bare.Headers.Add("Origin", app.BaseAddress.GetLeftPart(UriPartial.Authority));
+            Assert.Equal(HttpStatusCode.BadRequest, (await _client.SendAsync(bare)).StatusCode);
+        }
+        async Task<string?> Why(string use, string path)
+        {
+            var res = await PostAsync("/Settings?handler=Folders", true, ("use", use), ("path", path));
+            var text = await res.Content.ReadAsStringAsync();
+            Assert.True(res.IsSuccessStatusCode, text);
+            return (string?)JsonNode.Parse(text)!["why"];
+        }
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var plain = Directory.CreateDirectory(app.Dir + "-plain").FullName;
+        try
+        {
+            Assert.Null(await Why("workspace", plain));
+            Assert.Null(await Why("write", plain));
+            Assert.Contains("ProjectVersion", await Why("unity", plain));
+            Assert.Contains("홈", await Why("workspace", home));
+            Assert.Contains("너무 넓어", await Why("write", Path.Combine(home, "Documents")));
+            Assert.Null(await Why("workspace", Path.Combine(home, "Documents")));
+            Assert.Contains("품거나", await Why("workspace", Path.Combine(app.Dir, "data")));
+        }
+        finally { ChatApp.DeleteFolder(plain); }
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Folders", true, ("use", "딴것"))).StatusCode);
+    }
+
     /// <summary>옛 화면이 보이는 값이 JSON에도 같다 — 두 화면이 같은 계산을 쓴다.</summary>
     [Fact]
     public async Task SettingsJson_ValuesAreOnOldPage()
@@ -549,6 +581,52 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await page.EvalAsync("(() => { history.pushState(null, '', '/Settings#agy'); dispatchEvent(new PopStateEvent('popstate')); })()");
         await page.WaitForAsync("(() => { const top = document.querySelector('#agy')?.getBoundingClientRect().top; return top > 0 && top < 300; })()", "가리킨 섹션으로");
         page.AssertNoErrors();
+    }
+
+    /// <summary>찾아보기는 경로 칸과 빈 이름 칸만 채운다 — 더하기는 확인 칸과 서버 검사를 그대로 거친다. 고를 수 없는 폴더는 단추가 꺼지고 까닭이 보인다.</summary>
+    [ReactFact]
+    public async Task Settings_FolderPicker_FillsFields_StillNeedsConfirm()
+    {
+        var up = Directory.CreateDirectory(app.Dir + "-pick").FullName;
+        Directory.CreateDirectory(Path.Combine(up, "게임 (1)", "안"));
+        try
+        {
+            await using var page = await OpenAsync("/Settings#tab-work");
+            const string form = "form.add-form:has([aria-label='작업 폴더 경로'])";
+            const string pick = ".picker .btn.primary";
+            await page.WaitForAsync($"document.querySelector(\"{form}\")", "작업 폴더 더하기");
+            await ClickAsync(page, form + " .btn:not(.primary)");
+            await page.WaitForAsync($"document.querySelector('.picker-list button') && document.querySelector('{pick}').disabled", "드라이브 목록 — 고를 수 없음");
+
+            async Task GoAsync(string path, string ready)
+            {
+                await TypeAsync(page, ".picker [aria-label='폴더 주소']", path);
+                await page.EvalAsync("document.querySelector('.picker form').requestSubmit()");
+                await page.WaitForAsync(ready, path);
+            }
+            await GoAsync(app.Dir, "document.querySelector('.picker .warn-text')"); // 이 앱의 데이터 폴더를 품은 폴더
+            Assert.Contains("품거나", await page.EvalAsync<string>("document.querySelector('.picker .warn-text').textContent"));
+            Assert.True(await page.EvalAsync<bool>($"document.querySelector('{pick}').disabled"));
+            await GoAsync(Path.Combine(up, "없음"), "document.querySelector('.picker .error-line')");
+            await GoAsync(up, "[...document.querySelectorAll('.picker-list button')].some(b => b.textContent === '게임 (1)')");
+            await ClickAsync(page, ".picker-list button", "게임 (1)");
+            await page.WaitForAsync("[...document.querySelectorAll('.picker-list button')].some(b => b.textContent === '안')", "들어감");
+            await ClickAsync(page, pick);
+            await page.WaitForAsync("!document.querySelector('.picker')", "고르면 닫힘");
+            const string fields = "[...document.querySelectorAll(\"" + form + " .field\")].map(f => f.value).join('|')";
+            Assert.Equal($"게임 1|{Path.Combine(up, "게임 (1)")}", await page.EvalAsync<string>(fields));
+
+            // 주소 칸의 Enter는 더하기 양식까지 올라가지 않는다 · 확인 칸 없이는 더하지 않는다
+            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.set-box .ok, .set-box .error-line')"));
+            await ClickAsync(page, form + " .primary");
+            Assert.False(await page.EvalAsync<bool>("!!document.querySelector('[data-workspace=\"게임 1\"]')"));
+            await ClickAsync(page, form + " [name=confirm]");
+            await ClickAsync(page, form + " .primary");
+            await page.WaitForAsync("document.querySelector('[data-workspace=\"게임 1\"]')", "더함");
+            Assert.All(page.Errors, e => Assert.Contains("handler=Folders", e)); // 없는 폴더를 연 답만
+            Assert.Null(app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value.AppWorkspaces!.Remove("게임 1", []));
+        }
+        finally { ChatApp.DeleteFolder(up); }
     }
 
     [ReactFact]

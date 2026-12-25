@@ -222,16 +222,7 @@ public sealed partial class WorkspaceStore
     /// </summary>
     public string? WhyUnsafe(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !DriveLetterPath().IsMatch(path.Trim()))
-            return "경로는 드라이브 문자부터 쓴 절대 경로여야 합니다 (예: F:/AI/MyProject — \\\\?\\ · UNC는 받지 않음).";
-        if (Full(path) is not { } full) return "경로 모양이 올바르지 않습니다.";
-        try
-        {
-            if (new DriveInfo(full[..1]).DriveType is DriveType.Network or DriveType.NoRootDirectory) return "네트워크 · 없는 드라이브는 작업 폴더로 쓸 수 없습니다.";
-        }
-        catch (ArgumentException) { return "드라이브를 알 수 없습니다."; }
-        if (!Directory.Exists(full)) return "없는 폴더입니다.";
-        if (ThroughLink(full) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로는 받지 않습니다: {link}";
+        if (WhyNotLocal(path, out var full) is { } why) return why;
         if (Resolve(full) is not { } final) return "폴더의 실제 경로를 확인하지 못했습니다.";
         if (string.Equals(System.IO.Path.GetPathRoot(final)?.TrimEnd('\\', '/'), final.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
             return "드라이브 루트는 작업 폴더로 쓸 수 없습니다.";
@@ -244,6 +235,32 @@ public sealed partial class WorkspaceStore
             if (Same(final, guarded) || Inside(final, guarded) || Inside(guarded, final))
                 return $"이 앱 · 그 저장소 · 데이터 · Claude 설정 폴더를 품거나 그 안인 폴더는 쓸 수 없습니다 (지휘자가 앱 · 설정을 고칠 수 있게 됨): {guarded}";
         return null;
+    }
+
+    /// <summary>이 PC의 있는 폴더가 아니거나 링크를 거치면 그 이유 (null이면 <paramref name="full"/>이 그 폴더). 어디인지는 보지 않는다.</summary>
+    internal static string? WhyNotLocal(string? path, out string full)
+    {
+        full = "";
+        if (string.IsNullOrWhiteSpace(path) || !DriveLetterPath().IsMatch(path.Trim()))
+            return "경로는 드라이브 문자부터 쓴 절대 경로여야 합니다 (예: F:/AI/MyProject — \\\\?\\ · UNC는 받지 않음).";
+        if (Full(path) is not { } shaped) return "경로 모양이 올바르지 않습니다.";
+        try
+        {
+            if (new DriveInfo(shaped[..1]).DriveType is DriveType.Network or DriveType.NoRootDirectory) return "네트워크 · 없는 드라이브는 쓸 수 없습니다.";
+        }
+        catch (ArgumentException) { return "드라이브를 알 수 없습니다."; }
+        if (!Directory.Exists(shaped)) return "없는 폴더입니다.";
+        if (ThroughLink(shaped) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로는 받지 않습니다: {link}";
+        full = shaped;
+        return null;
+    }
+
+    /// <summary>폴더 이름을 이 목록의 이름 모양(<see cref="NameShape"/>)으로 — 못 쓰는 글자는 빈칸으로. 남는 글자가 없으면 빈 글.</summary>
+    public static string SuggestName(string folder)
+    {
+        var name = Regex.Replace(System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(folder)), @"[^\p{L}\p{N}._-]+", " ");
+        name = Regex.Replace(name, @"^[^\p{L}\p{N}]+", "");
+        return (name.Length > 40 ? name[..40] : name).TrimEnd();
     }
 
     /// <summary>지금 쓸 수 없는 이유 — <see cref="WhyUnsafe"/>에 더해 그 목록의 검사(Unity 프로젝트 모양)까지. 실행 전 · 화면 표시에 쓴다.</summary>
