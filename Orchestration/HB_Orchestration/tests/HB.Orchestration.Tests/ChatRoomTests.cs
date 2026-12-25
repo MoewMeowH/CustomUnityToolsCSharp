@@ -596,6 +596,14 @@ public sealed class ChatRoomTests : IDisposable
         Assert.DoesNotContain("<b>raw</b>", html);
     }
 
+    [Theory]
+    [InlineData("**\"이름\"**은", "<strong>&quot;이름&quot;</strong>은")]
+    [InlineData("**값(기본)**을 고침", "<strong>값(기본)</strong>을 고침")]
+    [InlineData("뒤에**`a.cs`**를", "뒤에<strong><code>a.cs</code></strong>를")]
+    [InlineData("3**4 곱하기", "3**4 곱하기")]
+    [InlineData("snake_case_이름", "snake_case_이름")]
+    public void SafeMarkdown_BoldEndingWithSymbolBeforeKorean(string markdown, string want) => Assert.Equal($"<p>{want}</p>\n", SafeMarkdown.ToHtml(markdown));
+
     [Fact]
     public void SafeMarkdown_KeepLineBreaks_ForUserText()
     {
