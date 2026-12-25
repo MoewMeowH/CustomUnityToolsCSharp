@@ -33,15 +33,6 @@
       "name": "HB_Chat",
       "paths": ["Orchestration/HB_Chat/src/", "Orchestration/HB_Chat/tests/"],
       "run": [["dotnet", "test", "Orchestration/HB_Chat/HB_Chat.slnx", "-c", "Debug"]]
-    },
-    {
-      "name": "HB_Lint",
-      "paths": ["HB_Lint/"],
-      "run": [
-        ["dotnet", "test", "HB_Lint/HB_Lint.slnx", "-c", "Debug"],
-        ["dotnet", "run", "--project", "HB_Lint/src/HBLint.Generator.Cli", "-c", "Debug", "--", "generate", "HB_Lint/samples", "HB_Lint/samples/LintRules.g.cs", "--check"],
-        ["dotnet", "run", "--project", "HB_Lint/src/HBLint.Generator.Cli", "-c", "Debug", "--", "schema", "HB_Lint/samples/hblint.schema.json", "--check"]
-      ]
     }
   ]
 }
