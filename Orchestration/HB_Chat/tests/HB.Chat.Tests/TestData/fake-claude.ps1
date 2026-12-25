@@ -56,6 +56,8 @@ $prompt = [string]$user.message.content
 # app may prepend system-reminder blocks (e.g. the rules-changed note - one or more): strip them to read the mode, keep the full prompt for 'echo'
 $body = [regex]::Replace($prompt, '(?s)^(?:<system-reminder>.*?</system-reminder>\s*)+', '')
 $mode = ($body.Trim() -split '\s+')[0]
+# text the app relays from another room starts with a [head] line, so its first word is no mode: a last line 'sleep' keeps that turn running
+if ($body -match '(?s)^\[.*\nsleep\s*$') { $mode = 'sleep' }
 
 # resumed session whose background task died with the previous CLI (real check 2026-10-29, same in 2.1.316): before the user turn the CLI emits
 # task_notification stopped, init and an EMPTY result (no user line back). 'ghostfail': that early result is an error without text.

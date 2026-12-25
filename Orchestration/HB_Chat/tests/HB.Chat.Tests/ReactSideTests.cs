@@ -444,7 +444,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await ClickAsync(page, ".history .relay .reply");
         await page.WaitForAsync("document.querySelector('.tag')", "인용 칩");
         Assert.Matches(@"^하위 방 보고 \d\d-\d\d \d\d:\d\d: .*다 했습니다", await page.EvalAsync<string>("document.querySelector('.tag').textContent"));
-        Assert.Null(Hub.Send(room.Id, RoomRelay.SendHead + " 자료입니다.\n\nhang"));
+        Assert.Null(Hub.Send(room.Id, RoomRelay.SendHead + " 자료입니다.\n\nsleep"));
         await page.WaitForAsync("[...document.querySelectorAll('.relay')].some(e => e.ariaLabel === '총괄 방 전달')", "진행 중인 턴", ChatPage.TurnWait);
         Assert.Equal(1, await page.EvalAsync<int>("document.querySelectorAll('.msg.user').length"));
         Hub.Stop(room.Id);
