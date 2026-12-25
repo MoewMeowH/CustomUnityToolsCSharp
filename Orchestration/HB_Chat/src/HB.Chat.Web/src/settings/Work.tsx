@@ -86,7 +86,7 @@ function AppWrites({ writes, setData, reload }: { writes: AppWritesJson | null; 
             {writes.folders.map((f) => <li key={f}><span className="mono wrap grow">{f}</span><button type="button" className="btn" disabled={save.busy} onClick={() => void save.run("RemoveAppWriteFolder", { folder: f })}>빼기</button></li>)}
           </ul>
           <AddForm save={save} handler="AddAppWriteFolder"><input className="field mono grow" name="path" aria-label="늘 허용 폴더 경로" placeholder="절대 경로 (예: D:/Exports)" maxLength={400} required /></AddForm>
-          <p className="muted note">늘 허용 폴더 안이어도 지시 · 설정 · 실행으로 이어지는 파일은 쓰지 않아요.</p>
+          <p className="muted note">늘 허용 폴더의 파일은 어느 방에서든 대화에 보여 줄 때도 묻지 않아요. 지시 · 설정 · 실행으로 이어지는 파일은 이 안이어도 쓰지 않아요.</p>
           <More>{pathRule}</More>
         </>
       )}

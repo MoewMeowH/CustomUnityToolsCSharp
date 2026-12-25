@@ -39,8 +39,8 @@ public static partial class ShownFiles
     private static readonly Lock Gate = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>보여 줄 파일 하나: 최종 경로 · 크기 · 묻고 보여야 하는 자리인지 (작업 폴더 · 이 방 임시 폴더 밖).</summary>
-    public sealed record Source(string Path, long Bytes, bool Outside);
+    /// <summary>보여 줄 파일 하나: 최종 경로 · 크기 · 카드로 묻고 보일지 (작업 폴더 · 이 방 임시 폴더 · 늘 허용 폴더 밖이고 그림도 아닌 것).</summary>
+    public sealed record Source(string Path, long Bytes, bool Ask);
 
     /// <summary>그 방의 사본 폴더 (절대 경로 — 데이터 폴더가 상대 경로여도 내려받기 응답이 연다).</summary>
     public static string Folder(string dataFolder, string roomId) => Path.GetFullPath(Path.Combine(dataFolder, "shown-files", roomId));
@@ -49,7 +49,9 @@ public static partial class ShownFiles
     /// 보여 줘도 되는 파일들인지 본다. 하나라도 걸리면 모두 보이지 않고, 걸린 파일마다 까닭을 준다 (밖 파일은 <see cref="OutsideRefused"/> 한 줄).
     /// 상대 경로는 작업 폴더 기준. 안 · 밖과 이름은 링크 · 짧은 이름이 풀린 최종 경로로 본다.
     /// </summary>
-    public static (IReadOnlyList<Source> Files, string? Error) Check(IReadOnlyList<string> paths, string? note, string workspace, string sessionId, string dataFolder)
+    /// <param name="allowed">늘 허용 폴더의 최종 경로 (<see cref="AppWriteStore.Folders"/>) — 그 안의 파일은 묻지 않는다. 거절 규칙은 다른 밖 파일과 같다.</param>
+    public static (IReadOnlyList<Source> Files, string? Error) Check(IReadOnlyList<string> paths, string? note, string workspace, string sessionId, string dataFolder,
+        IReadOnlyList<string>? allowed = null)
     {
         if (paths.Count is 0 or > MaxFiles) return ([], $"파일은 한 번에 1~{MaxFiles}개입니다 ({paths.Count}개).");
         if (note?.Length > MaxNote) return ([], $"설명은 {MaxNote}자까지입니다 ({note.Length}자).");
@@ -60,7 +62,7 @@ public static partial class ShownFiles
         var hidden = false;
         foreach (var path in paths)
         {
-            var (file, why) = CheckOne(path, workspace, root, sessionId, data);
+            var (file, why) = CheckOne(path, workspace, root, sessionId, data, allowed ?? []);
             if (file is null && why is null) hidden = true;
             else if (file is null) bad.Add($"{path}: {why}");
             else if (!files.Any(f => string.Equals(f.Path, file.Path, StringComparison.OrdinalIgnoreCase))) files.Add(file);
@@ -70,7 +72,7 @@ public static partial class ShownFiles
     }
 
     /// <summary>걸렸는데 까닭이 null이면 밖 파일이라 말하지 않는 것.</summary>
-    private static (Source? File, string? Why) CheckOne(string path, string workspace, string root, string sessionId, string? data)
+    private static (Source? File, string? Why) CheckOne(string path, string workspace, string root, string sessionId, string? data, IReadOnlyList<string> allowed)
     {
         if (string.IsNullOrWhiteSpace(path)) return (null, "빈 경로입니다.");
         if (RoomRelay.Printable(path) != path || path.Contains('\n')) return (null, "보이지 않는 글자가 든 경로는 받지 않습니다.");
@@ -94,7 +96,8 @@ public static partial class ShownFiles
         long bytes;
         try { bytes = new FileInfo(final).Length; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return No("파일을 읽지 못했습니다."); }
-        return bytes > MaxBytes ? No($"너무 큽니다 ({Size(bytes)}, 상한 {Size(MaxBytes)}).") : (new Source(final, bytes, trusted is null), null);
+        if (bytes > MaxBytes) return No($"너무 큽니다 ({Size(bytes)}, 상한 {Size(MaxBytes)}).");
+        return (new Source(final, bytes, trusted is null && !Attachments.IsImage(final) && !allowed.Any(f => WorkspaceStore.SameOrInside(final, f))), null);
     }
 
     /// <summary>이 방 세션의 임시 폴더(&lt;임시&gt;/claude/&lt;폴더 해시&gt;/&lt;세션&gt;) 안이면 그 폴더. 다른 방 것이면 null.</summary>

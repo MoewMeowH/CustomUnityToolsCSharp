@@ -143,7 +143,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (ask.Tool == RoomRelay.SendToolFull && host.Terminals is { } relay) return await DecideRoomSendAsync(ask, relay.Tokens, aborted);
         // 있는 방을 하위 방으로 넣고 빼기: 모든 단계에서 늘 카드
         if (ask.Tool == RoomRelay.LinkToolFull && host.Terminals is { } links) return await DecideRoomLinkAsync(ask, links.Tokens, aborted);
-        // 파일 보여주기: 모든 단계에서. 작업 폴더 · 이 방 임시 폴더 밖 파일만 카드
+        // 파일 보여주기: 모든 단계에서. 그림이 아니고 작업 폴더 · 이 방 임시 폴더 · 늘 허용 폴더 밖인 파일만 카드
         if (ask.Tool == FileTools.ShowTool && host.Terminals is { } shown) return await DecideFileShowAsync(ask, shown.Tokens, aborted);
         // 웹 도구: 검색은 카드 없이 — 검색어만, 받는 곳은 이미 대화를 보는 Anthropic. 가져오기도 공개 사이트면 카드 없이 (사용자 결정, 모든 단계)
         if (ask.Tool == ClaudeArgs.WebSearchTool) return PermissionDecision.Allow(ask.InputJson);
@@ -581,20 +581,20 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
     /// <summary>파일 보여주기 카드의 도구 이름 (방 기록 줄: "승인 허용 — 파일 보여주기: …").</summary>
     public const string FileShowCardTool = "파일 보여주기";
 
-    /// <summary>file_show 승인: 보일 수 없는 파일이 있으면 거절하고 무엇을 보이려 했는지 화면 · 방 기록에 남긴다. 작업 폴더 · 이 방 임시 폴더 밖 파일이 있으면 그 경로를 카드에 보이고 허용한 목록의 표를 남긴다.</summary>
+    /// <summary>file_show 승인: 보일 수 없는 파일이 있으면 거절하고 무엇을 보이려 했는지 화면 · 방 기록에 남긴다. 물을 파일(<see cref="ShownFiles.Source"/>의 Ask)이 있으면 그 경로를 카드에 보이고 허용한 목록의 표를 남긴다.</summary>
     private async Task<string> DecideFileShowAsync(ToolPermission ask, RunTokens tokens, CancellationToken aborted)
     {
         if (FileTools.Parse(ask.InputJson) is not var (paths, note)) return PermissionDecision.Deny("file_show 입력은 paths(글 배열) · note(글)여야 합니다.");
         if (host.Store.Get(room.Id) is not { } current || RoomPaths.WorkDir(host.Options, current) is not { } workspace)
             return PermissionDecision.Deny("이 방의 작업 폴더를 쓸 수 없습니다.");
-        var (files, bad) = ShownFiles.Check(paths, note, workspace, current.SessionId, host.Options.DataFolder);
+        var (files, bad) = ShownFiles.Check(paths, note, workspace, current.SessionId, host.Options.DataFolder, host.Options.AppWrites?.Folders());
         if (bad is not null)
         {
             var asked = RoomRelay.Printable(string.Join('\n', paths));
             host.Denied(FileShowCardTool, asked, "보여 줄 수 없음", $"{FileShowCardTool} {(asked.Length > 120 ? asked[..120] + "…" : asked)}: 보여 줄 수 없어 거절");
             return PermissionDecision.Deny(bad);
         }
-        if (files.Where(f => f.Outside).ToList() is { Count: > 0 } outside)
+        if (files.Where(f => f.Ask).ToList() is { Count: > 0 } outside)
         {
             var card = new ApprovalRequest(FileShowCardTool, string.Join('\n', outside.Select(f => $"{f.Path} ({ShownFiles.Size(f.Bytes)})")),
                 "작업 폴더 밖 파일을 이 대화에 보여요. 지금 내용의 사본이 이 방에 남아요.") { AppAction = true };

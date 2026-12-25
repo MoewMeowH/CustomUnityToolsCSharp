@@ -355,7 +355,7 @@ public sealed class CodexRoomTests : IDisposable
         {
             var answer = await f.RequestAsync("e1", "mcpServer/elicitation/request", Elicit("hb-chat", "file_show", new JsonObject { ["paths"] = new JsonArray(outside) }));
             action = (string?)answer["result"]!["action"];
-            left = FileTools.TakeApproval(terminals.Tokens, room.Id, [new ShownFiles.Source(outside, 1, Outside: true)]);
+            left = FileTools.TakeApproval(terminals.Tokens, room.Id, [new ShownFiles.Source(outside, 1, Ask: true)]);
             await f.CompleteTurnAsync();
         };
         var ch = hub.Subscribe(room.Id);

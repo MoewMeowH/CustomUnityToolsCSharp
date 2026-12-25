@@ -63,7 +63,7 @@ public sealed class ShownFilesTests : IDisposable
     {
         var (files, error) = Check(path);
         Assert.Null(error);
-        return Assert.Single(files).Outside;
+        return Assert.Single(files).Ask;
     }
 
     private FileTools Tools(string? token = null)
@@ -181,7 +181,7 @@ public sealed class ShownFilesTests : IDisposable
         var file = Put("data/selftest/ws/a.txt");
         var (files, error) = ShownFiles.Check([file], null, Path.GetDirectoryName(file)!, _room.SessionId, _options.DataFolder);
         Assert.Null(error);
-        Assert.False(Assert.Single(files).Outside);
+        Assert.False(Assert.Single(files).Ask);
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
@@ -212,6 +212,29 @@ public sealed class ShownFilesTests : IDisposable
         Assert.True(Outside(@"..\loose.txt"));
     }
 
+    /// <summary>그림과 늘 허용 폴더의 파일은 밖에 있어도 묻지 않는다. 보일 수 없는 파일은 거기서도 까닭 없이 거절한다.</summary>
+    [Fact]
+    public void ImagesAndAllowedFolders_NoCard()
+    {
+        Assert.False(Outside(Put("other/a.PNG")));
+        Assert.False(Outside(PutTemp(Guid.NewGuid().ToString("D"), "a.webp"))); // 다른 방 임시 폴더
+        Assert.True(Outside(Put("other/a.svg"))); // 화면에 그리지 않는 그림은 파일로
+        Assert.Equal(ShownFiles.OutsideRefused, Check(Put("other/.ssh/a.png")).Error);
+
+        var allowed = WorkspaceStore.FinalFolder(Path.GetDirectoryName(Put("always/a.txt"))!)!;
+        (IReadOnlyList<ShownFiles.Source> Files, string? Error) With(string path) =>
+            ShownFiles.Check([path], null, _ws, _room.SessionId, _options.DataFolder, [allowed]);
+        Assert.False(Assert.Single(With(Put("always/sub/a.md")).Files).Ask);
+        Assert.True(Assert.Single(With(Put("always2/a.txt")).Files).Ask); // 앞부분만 같은 옆 폴더
+        Assert.Equal(ShownFiles.OutsideRefused, With(Put("always/.env")).Error);
+
+        // 도구도 같은 목록을 본다 (승인 표 없이)
+        Assert.StartsWith("[거절]", Tools().Show([Path.Combine(allowed, "a.txt")]));
+        _options.AppWrites = new AppWriteStore(Path.Combine(_dir, "data", "app-writes.json"), _ => null);
+        Assert.Null(_options.AppWrites.AddFolder(allowed));
+        Assert.StartsWith("사용자 화면에", Tools().Show([Path.Combine(allowed, "a.txt"), Path.Combine(_dir, "other", "a.PNG")]));
+    }
+
     [Fact]
     public void WorkspaceThroughLink_IsInside()
     {
@@ -224,7 +247,7 @@ public sealed class ShownFilesTests : IDisposable
             {
                 var (files, error) = ShownFiles.Check([path], null, link, _room.SessionId, _options.DataFolder);
                 Assert.Null(error);
-                Assert.False(Assert.Single(files).Outside);
+                Assert.False(Assert.Single(files).Ask);
             }
         }
         finally { Directory.Delete(link); }
