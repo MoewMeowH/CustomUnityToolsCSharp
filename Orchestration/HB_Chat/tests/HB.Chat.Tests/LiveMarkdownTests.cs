@@ -29,6 +29,11 @@ public sealed class LiveMarkdownTests
     [InlineData("볼게요!", "볼게요!")]
     [InlineData("좋아요~", "좋아요~")]
     [InlineData("\\*별 그대로", "\\*별 그대로")]
+    // 기호 하나는 짝이 안 올 때가 많다 — 굵은 글 안에서만 닫는다
+    [InlineData("_player 값", "_player 값")]
+    [InlineData("src/_foo.cs 봐요", "src/_foo.cs 봐요")]
+    [InlineData("int *p", "int *p")]
+    [InlineData("*참고: 이건 **중요", "*참고: 이건 **중요**")]
     // 링크 · 그림 · 스티커는 다 올 때까지 뺀다
     [InlineData("여기 [글", "여기")]
     [InlineData("여기 [글]", "여기")]
@@ -38,6 +43,7 @@ public sealed class LiveMarkdownTests
     [InlineData("끝 [[icon:완", "끝")]
     [InlineData("**굵게 [글", "**굵게**")]
     [InlineData("배열 a[0] 값", "배열 a[0] 값")]
+    [InlineData("근거 [1][2][3]", "근거 [1][2]")]
     // 줄 처음 표시뿐이면 무엇이 될지 모른다
     [InlineData("- 하나\n- ", "- 하나")]
     [InlineData("- 하나\n- **둘", "- 하나\n- **둘**")]
@@ -45,6 +51,11 @@ public sealed class LiveMarkdownTests
     [InlineData("글\n--", "글")]
     [InlineData("##", "")]
     [InlineData("**굵은\n- ", "**굵은**")]
+    // 링크를 빼고 표시만 남아도 같다 — 남은 -가 윗줄을 제목으로 만든다
+    [InlineData("- 하나\n  - [글", "- 하나")]
+    [InlineData("- 하나\n  - **[글", "- 하나")]
+    [InlineData("1. 하나\n   - [ ]", "1. 하나")]
+    [InlineData("> 인용\n> - [글", "> 인용")]
     // 표: 머리줄 + 구분줄이 와야 보이고, 줄은 닫힌 칸까지
     [InlineData("| 가 | 나 |", "")]
     [InlineData("| 가 | 나 |\n|---|--", "")]
@@ -64,6 +75,8 @@ public sealed class LiveMarkdownTests
         var text = "글 [" + new string('가', 500);
         Assert.Equal(text, LiveMarkdown.Tidy(text));
         Assert.Equal("글 [열고\n다음 줄", LiveMarkdown.Tidy("글 [열고\n다음 줄"));
+        var many = string.Concat(Enumerable.Repeat("[a]", 30_000)); // 괄호마다 되풀이해 들어가면 스택이 넘친다
+        Assert.Equal(many[..^3], LiveMarkdown.Tidy(many));
     }
 
     [Fact]
@@ -93,18 +106,34 @@ public sealed class LiveMarkdownTests
         foreach (var path in new[] { "README.md", "../HB_Orchestration/README.md", "../HB_Orchestration/project-files/.claude/commands/mode.md" })
         {
             var text = File.ReadAllText(Path.Combine(root, path)).Replace("\r\n", "\n");
-            var done = new StringBuilder();
-            var from = 0;
-            for (var end = 90; end < text.Length; end += 90)
-            {
-                var part = LiveMarkdown.Render(text[from..end], true);
-                done.Append(part.Done);
-                from += part.Cut;
-            }
-            var last = LiveMarkdown.Render(text[from..], false);
-            Assert.True(from > text.Length / 2, path);
-            Assert.Equal(NoIds(StickerRenderer.Remove(SafeMarkdown.ToHtml(text, SafeMarkdown.Default))), NoIds(done + last.Done + last.Tail));
+            Assert.True(AssertGrows(text, 90) > text.Length / 2, path);
         }
+    }
+
+    /// <summary>표시만 온 줄은 앞줄에 이어질 수 있다 — 무엇인지 알기 전에 앞을 끝난 것으로 치면 안 된다.</summary>
+    [Theory]
+    [InlineData("1. 하나\n\n2. 둘\n\n10. 셋")]
+    [InlineData("- 하나\n\n- 둘\n\n문단")]
+    [InlineData("문단\n#123 번")]
+    [InlineData("문단\n***강조*** 뒤")]
+    [InlineData("문단\n```x``` 뒤")]
+    [InlineData("문단\n---x")]
+    public void Render_LetterByLetterEndsUpSameAsWhole(string text) => AssertGrows(text, 1);
+
+    /// <summary>step글자씩 늘려 그린다. 끝난 덩어리로 잘린 글자 수를 준다.</summary>
+    private static int AssertGrows(string text, int step)
+    {
+        var done = new StringBuilder();
+        var from = 0;
+        for (var end = step; end < text.Length; end += step)
+        {
+            var part = LiveMarkdown.Render(text[from..end], true);
+            done.Append(part.Done);
+            from += part.Cut;
+        }
+        var last = LiveMarkdown.Render(text[from..], false);
+        Assert.Equal(NoIds(StickerRenderer.Remove(SafeMarkdown.ToHtml(text, SafeMarkdown.Default))), NoIds(done + last.Done + last.Tail));
+        return from;
 
         // 같은 제목이 여럿이면 뒤에 붙는 번호(-1)는 통째로 그릴 때만 맞다 — 흐르는 동안의 제목 주소는 쓰지 않는다
         static string NoIds(string html) => System.Text.RegularExpressions.Regex.Replace(html, "(?:id=\"|href=\"#)md-[^\"]*\"", "");

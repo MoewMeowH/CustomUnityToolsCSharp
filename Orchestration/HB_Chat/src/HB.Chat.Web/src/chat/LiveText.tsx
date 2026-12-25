@@ -59,7 +59,7 @@ class Flow {
   private at = 0; // 다음에 풀 칸
   private part = 0; // 그 칸에서 이미 보인 글자 수
   private rate = 0; // 1ms에 풀 글자 수
-  private due = 0; // 풀어야 하는데 아직 한 글자가 안 된 나머지
+  private due = 0; // 풀어야 하는데 아직 한 글자가 안 된 나머지. 표 줄처럼 넘치게 보였으면 그만큼 음수
   private frameId = 0;
   private lastFrame = 0;
   private lastDraw = performance.now();
@@ -144,7 +144,7 @@ class Flow {
     this.gap = this.gap * 0.7 + Math.min(now - this.lastDraw, MaxSpan) * 0.3;
     this.lastDraw = now;
     // 다음 것이 올 때까지 끊기지 않게 오는 간격보다 조금 길게 잡는다
-    this.rate = (sizeOf(this.steps.slice(this.at)) - this.part) / Math.min(Math.max(this.gap * 1.5, MinSpan), MaxSpan);
+    this.rate = (sizeOf(this.steps.slice(this.at)) - this.part - this.due) / Math.min(Math.max(this.gap * 1.5, MinSpan), MaxSpan);
     if (!this.drawn || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) this.reveal(Infinity); // 이미 보던 글 · 볼 사람이 없거나 움직임을 줄인 화면
     this.drawn = true;
     if (!this.frameId && this.at < this.steps.length) {

@@ -32,19 +32,24 @@ public static partial class LiveMarkdown
     /// <summary>스티커는 끝난 답에서 그림이 된다 — 흐르는 동안에는 감춘다.</summary>
     private static string Html(string text) => StickerRenderer.Remove(SafeMarkdown.ToHtml(text, SafeMarkdown.Default));
 
-    /// <summary>마지막 덩어리가 시작하는 줄의 자리. 덩어리가 하나뿐이면 0.</summary>
+    /// <summary>마지막 덩어리가 시작하는 줄의 자리. 덩어리가 하나뿐이면 0. 끝줄이 표시뿐이면 앞줄에 이어질 수 있어 빼고 본다.</summary>
     private static int LastBlock(string text)
     {
+        var line = text.LastIndexOf('\n') + 1;
+        if (Undecided(text[line..])) text = text[..line];
         var blocks = Markdown.Parse(text, SafeMarkdown.Default).Where(b => b is not LinkReferenceDefinitionGroup).ToList();
         return blocks.Count < 2 ? 0 : text.LastIndexOf('\n', blocks[^1].Span.Start) + 1;
     }
+
+    /// <summary>표시뿐이라 무엇이 될지 다음 글자를 봐야 아는 줄.</summary>
+    private static bool Undecided(string line) => Fence().IsMatch(line) || Marker().IsMatch(line);
 
     /// <summary>마지막 덩어리의 반쯤 온 표시를 닫거나 뺀다.</summary>
     internal static string Tidy(string text)
     {
         var lines = text.Split('\n');
         if (InFence(lines[..^1])) return FenceEnd().IsMatch(lines[^1]) ? text[..^lines[^1].Length] : text;
-        if (Fence().IsMatch(lines[^1]) || Marker().IsMatch(lines[^1])) lines[^1] = ""; // 무엇이 될지 다음 글자를 봐야 안다
+        if (Undecided(lines[^1]) || Marker().IsMatch(TidyInline(lines[^1]))) lines[^1] = ""; // 반쯤 온 링크를 빼면 표시만 남는 줄도 (- [글)
         if (TidyTable(lines) is { } table) return table;
 
         // 꾸밈은 한 문단 안에서만 이어진다 — 마지막 문단 · 목록 줄만 본다
@@ -82,16 +87,16 @@ public static partial class LiveMarkdown
         return string.Join('\n', lines);
     }
 
-    /// <summary>문단 끝까지 안 닫힌 꾸밈을 닫는다. 링크 · 그림은 주소까지 다 와야 보인다.</summary>
-    private static string TidyInline(string s)
+    /// <summary>문단 끝까지 안 닫힌 꾸밈을 닫는다. 링크 · 그림은 주소까지 다 와야 보인다 (hold — 마지막 하나만 기다린다).</summary>
+    private static string TidyInline(string s, bool hold = true)
     {
         // 여는 것인지 닫는 것인지 다음 글자를 봐야 안다. 말끝에 흔한 ! · ~ 하나는 둔다 — 이 뒤로 글이 한참 안 올 수도 있다
         s = s.TrimEnd('*', '_', '`', '\\');
         if (s.Contains("~~")) s = s.TrimEnd('~');
         var open = new Stack<string>();
         int depth = 0, bracket = 0;
-        bool Held() => depth > 0 && s.Length - bracket < MaxHeld && s.IndexOf('\n', bracket) < 0;
-        string BeforeBracket() => TidyInline(s[..bracket]);
+        bool Held() => hold && depth > 0 && s.Length - bracket < MaxHeld && s.IndexOf('\n', bracket) < 0;
+        string BeforeBracket() => TidyInline(s[..bracket], hold: false);
 
         for (var i = ListMark().Match(s).Length; i < s.Length;)
         {
@@ -114,8 +119,8 @@ public static partial class LiveMarkdown
                     var mark = new string(c, n);
                     if (c == '~' && n == 1 || c == '_' && char.IsLetterOrDigit(prev) && char.IsLetterOrDigit(next)) break;
                     if (open.TryPeek(out var top) && top == mark && !char.IsWhiteSpace(prev)) open.Pop();
-                    // 기호 하나는 곱하기 · 파일 모양(*.cs)일 때가 많다 — 낱말을 감쌀 때만
-                    else if (n > 1 ? !char.IsWhiteSpace(next) : char.IsLetterOrDigit(next) && !char.IsLetterOrDigit(prev)) open.Push(mark);
+                    // 기호 하나는 짝이 안 올 때가 많다 (_player · *참고 · *.cs) — 두면 바깥 꾸밈까지 깨지는 굵은 글 안에서만 닫는다
+                    else if (n > 1 ? !char.IsWhiteSpace(next) : open.Count > 0 && char.IsLetterOrDigit(next) && !char.IsLetterOrDigit(prev)) open.Push(mark);
                     break;
                 case '[':
                     if (depth++ == 0) bracket = i > 0 && s[i - 1] == '!' ? i - 1 : i;

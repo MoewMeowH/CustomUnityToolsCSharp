@@ -9,6 +9,7 @@ import { LiveText } from "./LiveText";
 import { Answers, Bubble, Chips, Files, Message, NarrationNote, OpenRoom, Relay } from "./Messages";
 
 const nobody = (name: string, letter: string): PersonJson => ({ name, letter });
+const dots = <span className="typing" role="img" aria-label="입력 중"><i /><i /><i /></span>;
 export type People = Pick<ChatJson, "user" | "conductor" | "subagents"> | null;
 
 interface Props { room: string; items: LiveItem[]; cards: Card[]; people: People; busy: boolean; typing: boolean; onClose: (id: string) => void }
@@ -31,12 +32,12 @@ export function LiveItems({ room, items, cards, people, busy, typing, onClose }:
             </Bubble>
           : <CardView key={i.key} room={room} card={card} onClose={onClose} />;
       })}
-      {typing && <Bubble cls="conductor" who={conductor}><span className="typing" role="img" aria-label="입력 중"><i /><i /><i /></span></Bubble>}
+      {typing && <Bubble cls="conductor" who={conductor}>{dots}</Bubble>}
     </>
   );
 }
 
-/** open은 글이 더 이어질 수 있는 칸. */
+/** open은 답하는 중인 턴의 마지막 칸. */
 export const Item = memo(function Item({ i, room, people, open = false }: { i: LiveItem; room: string; people: People; open?: boolean }) {
   switch (i.kind) {
     case "user": {
@@ -49,15 +50,18 @@ export const Item = memo(function Item({ i, room, people, open = false }: { i: L
         </Bubble>
       );
     }
-    case "talk":
+    case "talk": {
+      const more = open && !i.narration; // 중간 설명은 한 번에 다 온다
       return (
         <Bubble cls={`conductor${i.narration ? " narration" : ""}${i.unsaved ? " unsaved" : ""}`} who={people?.conductor ?? nobody("지휘자", "C")} note={
           i.narration ? <NarrationNote /> : i.unsaved && <span className="detail" title="멈춘 턴의 글이라 새로 열면 사라져요">기록에 없음</span>
         }>
           {i.chips.length > 0 && <div className="chips"><Chips chips={i.chips} /></div>}
-          {i.text && <LiveText room={room} text={i.text} open={open} />}
+          {i.text && <LiveText room={room} text={i.text} open={more} />}
+          {i.text && more && dots}
         </Bubble>
       );
+    }
     case "run": return <Message m={i.run} room={room} />;
     case "files": return <Files id={i.key} who={people?.conductor ?? nobody("지휘자", "C")} at={i.shown.at} note={i.shown.note} files={i.shown.files} />;
     case "line": return <div className={i.warn ? "live-line denied" : "live-line"}>{i.text}{i.room && <> <OpenRoom id={i.room} /></>}</div>;

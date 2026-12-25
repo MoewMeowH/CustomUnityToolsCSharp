@@ -646,6 +646,30 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         }
     }
 
+    /// <summary>글이 왔는데 아직 그려진 것이 없으면 빈 말풍선 대신 입력 중 점이 남고, 첫 글자가 보이면 사라진다. 중간 설명은 끝까지 보인다.</summary>
+    [ReactFact]
+    public async Task Flow_DotsUntilFirstWord_NarrationShownWhole()
+    {
+        const string Dots = "[...document.querySelectorAll('.feed-in .typing')].filter(e => e.checkVisibility()).length";
+        var room = app.Room("첫 글자", ChatApp.User("q", 0));
+        await using var page = await OpenAsync(room);
+        await page.EvalAsync("(() => { const real = fetch; const held = new Promise((go) => { window.letGo = go; }); window.fetch = (url, init) => (String(url).includes('LiveHtml') ? held.then(() => real(url, init)) : real(url, init)); })()");
+        await SendAsync(page, "flow");
+        Feed(room, "첫 글자");
+        await page.WaitForAsync($"document.querySelector({Js(Live)})", "빈 말풍선", ChatPage.TurnWait);
+        Assert.Equal(1, await page.EvalAsync<int>(Dots));
+        await page.EvalAsync("letGo(); 0");
+        await page.WaitForAsync(Has(Live + " > p", "첫 글자"), "첫 글자");
+        Assert.Equal(0, await page.EvalAsync<int>(Dots));
+
+        // 중간 설명은 한 번에 다 온다 — 맨 끝 칸이어도 끝의 [ ]를 링크로 기다리지 않는다
+        File.AppendAllText(app.TranscriptPath(room.SessionId) + ".flow", """{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"다 봤어요 [확정]\n\n","signature":"CAQSDQoLQgluYXJyYXRpb24="}]}}""" + "\n");
+        await page.WaitForAsync(Has(Live, "다 봤어요 [확정]"), "끝까지 보이는 중간 설명");
+        Hub.Stop(room.Id);
+        await OverAsync(page);
+        page.AssertNoErrors();
+    }
+
     /// <summary>한꺼번에 온 글도 조금씩 늘고 줄지 않으며 맨 아래를 따라간다. 앞 덩어리에서 끌어 고른 글은 풀리지 않는다. 움직임을 줄인 화면은 바로 다 보인다.</summary>
     [ReactFact]
     public async Task Flow_GrowsSmoothly_KeepsSelection_AtOnceWithReducedMotion()

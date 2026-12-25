@@ -100,6 +100,7 @@
 .shell-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .shell-cmd { font: 600 12px var(--mono); overflow-wrap: anywhere; } .shell-state { color: var(--text-muted); } .failed-run .shell-state { color: var(--ochre); }
 .shell-out { margin: 6px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.5 var(--mono); }
 .typing { display: inline-flex; gap: 4px; padding: 6px 0; }
+.live-text:not(:empty) + .typing { display: none; }
 .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); animation: typing 1.2s infinite ease-in-out; }
 .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
 @keyframes typing { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }

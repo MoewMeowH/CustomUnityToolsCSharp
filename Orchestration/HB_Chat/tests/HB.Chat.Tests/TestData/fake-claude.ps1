@@ -169,7 +169,7 @@ switch ($mode) {
         Start-Sleep -Seconds 60
     }
     'flow' {
-        # the test feeds the words while the turn runs: each line of <transcript>.flow is a JSON string sent on as one text delta.
+        # the test feeds the words while the turn runs: each line of <transcript>.flow is a JSON string sent on as one text delta, or a whole event ({...}).
         # The line 'end' writes the user line and the whole text to the transcript and ends the turn.
         $utf8 = New-Object Text.UTF8Encoding $false
         $feed = "$Transcript.flow"
@@ -185,6 +185,7 @@ switch ($mode) {
                 $lines = @($read.Substring(0, $read.LastIndexOf("`n") + 1) -split "`n" | Where-Object { $_ })
             }
             while ($sent -lt $lines.Count -and $lines[$sent] -ne 'end') {
+                if ($lines[$sent][0] -eq '{') { Emit $lines[$sent++]; continue }
                 Emit ('{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":' + $lines[$sent] + '}}}')
                 $all += ($lines[$sent] | ConvertFrom-Json)
                 $sent++
