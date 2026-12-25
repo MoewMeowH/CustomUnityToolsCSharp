@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { RoomRow, SubRoomJson, SubRoomsJson } from "../api-types";
-import { stateText } from "../rooms/RoomList";
+import { stateText, stateTone } from "../rooms/RoomList";
 import { shortTime } from "../shared/format";
 import { inApp, roomPage } from "../shared/nav";
 import { useAction } from "../shared/useAction";
@@ -88,11 +88,10 @@ function Sub({ r, row, busy, onPick, onRemove }: { r: SubRoomJson; row: RoomRow 
     const lost = r.report && !r.report.delivered ? "\n아직 전하지 않은 보고가 있어요. 빼면 전해지지 않아요." : "";
     if (confirm(`"${title}" 방을 하위 방에서 뺄까요?\n방과 대화는 그대로 남아요.${lost}`)) onRemove();
   };
-  const state = (row && stateText(row)) || "쉼";
-  const tone = row?.activity === "Approval" ? "warn-text" : state === "실패" ? "err" : row?.activity === "Busy" ? "ok" : "muted";
+  const state = row && stateText(row);
   return (
     <li data-sub={r.id}>
-      <div className="sub-top"><b className="cut" title={title}>{title}</b><span className={tone}>{state}</span><a className="btn push" href={roomPage(r.id)} onClick={inApp(() => onPick(r.id))}>열기</a><button type="button" className="btn" disabled={busy || working} title={working ? "하던 일이 끝나면 뺄 수 있어요" : "하위 방에서 빼기 — 방과 대화는 남아요"} onClick={remove}>빼기</button></div>
+      <div className="sub-top"><b className="cut" title={title}>{title}</b>{state ? <span className={`r-state ${stateTone(row)}`}>{state}</span> : <span className="muted">쉼</span>}<a className="btn push" href={roomPage(r.id)} onClick={inApp(() => onPick(r.id))}>열기</a><button type="button" className="btn" disabled={busy || working} title={working ? "하던 일이 끝나면 뺄 수 있어요" : "하위 방에서 빼기 — 방과 대화는 남아요"} onClick={remove}>빼기</button></div>
       <div className="muted">
         {r.levelName}
         {r.branch && <> · <span className="mono">{r.branch}</span> · {r.ahead == null ? "커밋 수를 읽지 못함" : r.ahead ? `커밋 ${r.ahead}개` : "커밋 없음"}</>}

@@ -391,7 +391,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     }
 
     [ReactFact]
-    public async Task List_MarksRunningAndWaitingRooms()
+    public async Task List_MarksRunningWaitingAndBackgroundRooms()
     {
         var hub = app.Services.GetRequiredService<RoomHub>();
         Room Make(string title, string ws = "ws") => app.Store.Create(ws, PermissionLevel.Command, "opus", title);
@@ -399,6 +399,8 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         var run = Make("도는 방");
         var runOn = Make("보고 있는 도는 방");
         var wait = Make("기다리는 방");
+        var rest = Make("작업이 남은 방");
+        var fail = Make("실패한 방");
         var other = Make("다른 폴더의 방", "ToolWithCS");
         await using var page = await OpenAsync("/Room/" + runOn.Id);
         string Row(Room r) => $"document.querySelector('[data-room=\"{r.Id}\"]')";
@@ -407,15 +409,20 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             hub.Send(run.Id, "sleep");
             hub.Send(runOn.Id, "sleep");
             hub.Send(wait.Id, "approve please");
-            await page.WaitForAsync($"{Row(run)}?.matches('.runs') && {Row(runOn)}?.matches('.runs.on') && {Row(wait)}?.matches('.waits')", "표시", ChatPage.TurnWait);
+            hub.Send(rest.Id, "bghang");
+            hub.Send(fail.Id, "fail");
+            await page.WaitForAsync($"{Row(run)}?.matches('.runs') && {Row(runOn)}?.matches('.runs.on') && {Row(wait)}?.matches('.waits') && {Row(rest)}?.matches('.rests') && {Row(fail)}?.querySelector('.r-state.err')", "표시", ChatPage.TurnWait);
             Assert.Equal("실행 중", await page.EvalAsync<string>($"{Row(run)}.querySelector('.r-state.run').textContent"));
             Assert.Equal("승인 기다림", await page.EvalAsync<string>($"{Row(wait)}.querySelector('.r-state.warn').textContent"));
-            Assert.False(await page.EvalAsync<bool>($"{Row(idle)}.matches('.runs, .waits') || !!{Row(idle)}.querySelector('.r-state')"));
+            Assert.Equal("백그라운드 1", await page.EvalAsync<string>($"{Row(rest)}.querySelector('.r-state.rest').textContent"));
+            Assert.False(await page.EvalAsync<bool>($"{Row(idle)}.matches('.runs, .waits, .rests') || !!{Row(idle)}.querySelector('.r-state')"));
             foreach (var theme in new[] { "dark", "light" })
             {
                 await page.EvalAsync($"document.documentElement.dataset.theme = '{theme}'");
                 // 색은 겹쳐 그리므로 보고 있는 방의 바탕 · 왼쪽 띠가 남는다
                 Assert.True(await page.EvalAsync<bool>($"(() => {{ const s = e => getComputedStyle(e), a = s({Row(run)}), b = s({Row(runOn)}), w = s({Row(wait)}), i = s({Row(idle)}); return i.backgroundImage === 'none' && a.backgroundImage !== 'none' && a.backgroundImage === b.backgroundImage && w.backgroundImage !== a.backgroundImage && b.backgroundColor !== a.backgroundColor && b.boxShadow.includes('inset') && a.boxShadow === 'none'; }})()"), theme);
+                // 백그라운드도 실행 중처럼 줄 바탕과 배지에 색이 있고, 상태마다 색이 다르다
+                Assert.True(await page.EvalAsync<bool>($"(() => {{ const s = e => getComputedStyle(e), rows = [{Row(run)}, {Row(wait)}, {Row(rest)}], tags = [...rows, {Row(fail)}].map(e => s(e.querySelector('.r-state')).backgroundColor); return new Set(rows.map(e => s(e).backgroundImage)).size === 3 && new Set(tags).size === 4 && !tags.includes('rgba(0, 0, 0, 0)'); }})()"), theme);
                 if (Environment.GetEnvironmentVariable("HB_SHOTS") is { } shots) await page.ScreenshotAsync(Path.Combine(shots, $"rooms-{theme}.png"));
             }
             var waiting = await page.EvalAsync<int>("document.querySelectorAll('[data-ws=ws] .waits').length"); // 앞 시험이 남긴 방이 있을 수 있다
@@ -426,7 +433,12 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
             Assert.DoesNotContain("실행 중", await page.EvalAsync<string>("document.querySelector('[data-ws=toolwithcs] .ws-head').textContent"));
             Assert.True(await page.EvalAsync<bool>("(() => { const h = document.querySelector('[data-ws=ws] .ws-head'); return h.scrollWidth <= h.clientWidth; })()"));
         }
-        finally { foreach (var r in new[] { run, runOn, wait }) hub.Stop(r.Id); foreach (var r in new[] { idle, run, runOn, wait, other }) app.Store.Update(r.Id, x => x with { DeletedAt = DateTimeOffset.Now }); }
+        finally
+        {
+            await page.EvalAsync("localStorage.removeItem('hbchat.wsClosed')"); // 접은 것이 다음 시험에 남지 않게
+            foreach (var r in new[] { run, runOn, wait, rest }) hub.Stop(r.Id);
+            foreach (var r in new[] { idle, run, runOn, wait, rest, fail, other }) app.Store.Update(r.Id, x => x with { DeletedAt = DateTimeOffset.Now });
+        }
     }
 
     [ReactFact]

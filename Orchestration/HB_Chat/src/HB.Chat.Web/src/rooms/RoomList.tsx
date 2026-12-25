@@ -14,9 +14,11 @@ export const stateText = (r: RoomRow) =>
   : r.background > 0 ? `백그라운드 ${r.background}` // 답은 끝났고 작업이 돈다
   : r.failed ? "실패" : "";
 
-const dotOf = (r: RoomRow) => (r.activity === "Approval" ? "warn" : r.activity === "Busy" ? "ok" : r.background > 0 ? "rest" : "err");
 const isWaiting = (r: RoomRow) => r.activity === "Approval";
 const isRunning = (r: RoomRow) => r.activity === "Busy";
+/** 상태 글의 색 이름 (글이 있을 때만). */
+export const stateTone = (r: RoomRow) => (isWaiting(r) ? "warn" : isRunning(r) ? "run" : r.background > 0 ? "rest" : "err");
+const rowTone = { warn: " waits", run: " runs", rest: " rests", err: "" };
 const count = (n: number) => (n > 99 ? "99+" : String(n));
 
 interface ListProps {
@@ -137,17 +139,17 @@ function Room({ r, sub, current, picked, locked, onPick }: { r: RoomRow; sub?: b
     <>
       <span className="av">
         {r.faceUrl ? <img src={r.faceUrl} alt="" /> : [...r.title][0]}
-        {state && <i className={`dot ${dotOf(r)}`} />}
+        {state && <i className={`dot ${stateTone(r)}`} />}
       </span>
       <span className="r-meta">
         <span className="r-top"><span className="r-name">{r.title}</span>{r.unread > 0 && <span className="r-badge" title="안 읽은 지휘자 말">{count(r.unread)}</span>}<time className="r-time" dateTime={r.lastAt}>{listTime(r.lastAt)}</time></span>
-        <span className="r-sub">{state && <><span className={isWaiting(r) ? "r-state warn" : isRunning(r) ? "r-state run" : "r-state"}>{state}</span> </>}{r.preview || (!state && "아직 대화 없음")}</span>
+        <span className="r-sub">{state && <><span className={`r-state ${stateTone(r)}`}>{state}</span> </>}{r.preview || (!state && "아직 대화 없음")}</span>
         {r.statusLine && <span className={r.needsYou ? "r-line warn-text" : "r-line"} title={r.statusLine}>{r.needsYou && "할 일: "}{r.statusLine}</span>}
       </span>
     </>
   );
   const on = r.id === current;
-  const cls = `room${sub ? " sub" : ""}${on ? " on" : ""}${isWaiting(r) ? " waits" : isRunning(r) ? " runs" : ""}`;
+  const cls = `room${sub ? " sub" : ""}${on ? " on" : ""}${state && rowTone[stateTone(r)]}`;
   if (picked) return <label className={cls} data-room={r.id}><input type="checkbox" aria-label={`${r.title} 고르기`} checked={picked.has(r.id)} disabled={locked} onChange={() => onPick(r.id)} />{inner}</label>;
   return <a href={roomPage(r.id)} className={cls} aria-current={on ? "page" : undefined} data-room={r.id} onClick={inApp(() => onPick(r.id))}>{inner}</a>;
 }

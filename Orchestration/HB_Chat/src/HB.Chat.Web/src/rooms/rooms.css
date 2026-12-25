@@ -8,19 +8,20 @@
 /* 옅은 색을 그림으로 겹쳐, 보고 있는 방 · 마우스를 올린 방의 바탕이 비쳐 보이게 */
 .room.runs { background-image: linear-gradient(var(--sage-soft), var(--sage-soft)); }
 .room.waits { background-image: linear-gradient(var(--ochre-soft), var(--ochre-soft)); }
+.room.rests { background-image: linear-gradient(var(--sky-soft), var(--sky-soft)); }
 .room.sub { margin-left: 22px; }
 .sub-head { display: flex; align-items: center; gap: 6px; margin-left: 22px; padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; }
 .sub-head:hover { background: var(--bg-hover); }
 .av { position: relative; width: 32px; height: 32px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--bg-elevated); color: var(--text-secondary); font-weight: 700; }
 .av img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
 .dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg-sidebar); }
-.dot.warn { background: var(--ochre); } .dot.ok { background: var(--sage); } .dot.err { background: var(--rose); }
+.dot.warn { background: var(--ochre); } .dot.run { background: var(--sage); } .dot.rest { background: var(--sky); } .dot.err { background: var(--rose); }
 .r-meta { flex: 1; min-width: 0; }
 .r-top { display: flex; align-items: center; gap: 6px; }
 .r-name { flex: 1; min-width: 0; font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-sub { display: block; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.r-state { color: var(--text-secondary); font-weight: 600; } .r-state:is(.run, .warn) { padding: 0 6px; border-radius: var(--radius-pill); color: var(--bg-canvas); font-size: 10.5px; font-weight: 700; }
-.r-state.run { background: var(--sage); } .r-state.warn { background: var(--ochre); }
+.r-state:is(.warn, .run, .rest, .err) { padding: 0 6px; border-radius: var(--radius-pill); color: var(--bg-canvas); font-size: 10.5px; font-weight: 700; }
+.r-state.warn { background: var(--ochre); } .r-state.run { background: var(--sage); } .r-state.rest { background: var(--sky); } .r-state.err { background: var(--rose); }
 .r-badge, .badge { flex: none; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: var(--radius-pill); }
 .r-badge { background: var(--ochre-soft); color: var(--ochre); }
 .badge { background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border); }
@@ -48,7 +49,6 @@
 .r-time { flex: none; font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .r-line { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-line.warn-text { color: var(--ochre); }
-.dot.rest { background: var(--text-muted); }
 label.room { cursor: pointer; }
 .side-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .side-foot a { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); }

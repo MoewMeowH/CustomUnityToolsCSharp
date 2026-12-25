@@ -757,6 +757,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
         await ClickAsync(page, ".acts .btn", "허용");
         await page.WaitForAsync("document.querySelector('.bg-wait')?.textContent.includes('Run job')", "도는 작업 줄", ChatPage.TurnWait);
+        Assert.NotEqual("rgba(0, 0, 0, 0)", await page.EvalAsync<string>("getComputedStyle(document.querySelector('.bg-wait')).backgroundColor"));
         await page.WaitForAsync("!document.querySelector('.bg-wait')", "끝난 뒤 줄 사라짐", ChatPage.TurnWait);
         await OverAsync(page);
         page.AssertNoErrors();
@@ -936,7 +937,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         ]);
         await using var page = await OpenAsync(room);
         await page.ResizeAsync(1000, 800);
-        await page.WaitForAsync("innerWidth === 1000 && document.querySelector('.dock-btn')", "좁은 창");
+        await page.WaitForAsync("innerWidth === 1000 && document.querySelector('.dock-btn')?.getAttribute('aria-expanded') === 'false'", "좁은 창에서 저절로 닫힌 곁칸"); // 닫히기 전에 누르면 여는 것이 아니라 닫는다
         await ClickAsync(page, ".dock-btn");
         await page.WaitForAsync("document.querySelector('.shade.dock')", "덮은 곁칸");
         await CtrlFAsync(page);
