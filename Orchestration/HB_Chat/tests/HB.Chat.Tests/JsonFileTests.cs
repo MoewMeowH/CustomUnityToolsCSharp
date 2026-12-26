@@ -115,7 +115,7 @@ public sealed class JsonFileTests : IDisposable
     {
         Assert.Null(Open().TryWrite(new Data()));
         using (Lock(Target))
-            Assert.StartsWith("저장하지 못했습니다: ", Open().TryWrite(new Data()));
-        Assert.Equal("a.json을 읽지 못해 쓰지 않습니다: 까닭", Open().Refusal("까닭"));
+            Assert.StartsWith("저장하지 못했어요: ", Open().TryWrite(new Data()));
+        Assert.Equal("a.json을 읽지 못해 쓰지 않아요: 까닭", Open().Refusal("까닭"));
     }
 }

@@ -659,7 +659,7 @@ public sealed class RoomRestTests : IDisposable
         using (new FileStream(Path.Combine(_dir, "data", "rooms.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             Assert.Null(_hub.Send(room.Id, "say hi"));
-            await UntilAll(ch, e => e.Kind == "notice" && e.Text!.Contains("저장하지 못했습니다"), e => e.Kind == "end" && e.Ok == true);
+            await UntilAll(ch, e => e.Kind == "notice" && e.Text!.Contains("저장하지 못했어요"), e => e.Kind == "end" && e.Ok == true);
         }
         Assert.Null(_store.Get(room.Id)!.LastRunAt);
     }

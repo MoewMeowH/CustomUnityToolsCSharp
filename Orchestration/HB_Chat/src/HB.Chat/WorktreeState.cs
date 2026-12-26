@@ -71,7 +71,7 @@ public sealed class WorktreeStateStore
     {
         lock (_lock)
         {
-            if (LoadError is not null) throw new InvalidOperationException($"워크트리 상태 파일을 읽지 못해 쓰지 않습니다 ({_path}): {LoadError}");
+            if (LoadError is not null) throw new InvalidOperationException($"워크트리 상태 파일을 읽지 못해 쓰지 않아요 ({_path}): {LoadError}");
             var before = JsonSerializer.Serialize(_state, Json);
             change(_state);
             try

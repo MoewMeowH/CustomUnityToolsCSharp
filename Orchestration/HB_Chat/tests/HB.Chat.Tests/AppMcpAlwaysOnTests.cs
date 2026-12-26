@@ -25,7 +25,7 @@ public sealed class AppMcpAlwaysOnTests(ChatApp app) : IClassFixture<ChatApp>
         var rider = await Rider();
         Assert.Equal((false, false), (rider.On, rider.AlwaysOn));
 
-        Assert.StartsWith("모든 방에 기본으로 켰습니다", (await client.DoneAsync("/Settings?handler=McpAlwaysOn", ("name", "Rider"), ("on", "true"))).Text);
+        Assert.StartsWith("모든 방에 기본으로 켰어요", (await client.DoneAsync("/Settings?handler=McpAlwaysOn", ("name", "Rider"), ("on", "true"))).Text);
         rider = await Rider();
         Assert.Equal((true, true), (rider.On, rider.AlwaysOn));
         Assert.Empty(app.Store.Get(room.Id)!.McpExtra); // 방 기록은 그대로 — 실행 때 계산
@@ -39,7 +39,7 @@ public sealed class AppMcpAlwaysOnTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Empty(app.Store.Get(room.Id)!.McpExtra);
         Assert.True((await Rider()).On);
 
-        Assert.StartsWith("모든 방 기본 켬을 껐습니다", (await client.DoneAsync("/Settings?handler=McpAlwaysOn", ("name", "Rider"), ("on", "false"))).Text);
+        Assert.StartsWith("모든 방 기본 켬을 껐어요", (await client.DoneAsync("/Settings?handler=McpAlwaysOn", ("name", "Rider"), ("on", "false"))).Text);
         rider = await Rider();
         Assert.Equal((false, false), (rider.On, rider.AlwaysOn));
     }

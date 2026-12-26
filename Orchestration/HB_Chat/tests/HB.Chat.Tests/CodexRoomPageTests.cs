@@ -34,8 +34,8 @@ public sealed class CodexRoomPageTests(ChatApp app) : IClassFixture<ChatApp>
             Assert.Contains(why, text);
         }
         await Refused("알 수 없는 엔진", "ws", "opus", "gemini");
-        await Refused("Codex를 켜지 않았습니다", "ToolWithCS", "", "codex"); // 같은 경로라도 이름마다 켠다 — ToolWithCS 이름은 켜지 않았다
-        await Refused("목록에 없습니다", "ws", "no-such-model-x", "codex");   // 모르는 Codex 모델
+        await Refused("Codex를 켜지 않았어요", "ToolWithCS", "", "codex"); // 같은 경로라도 이름마다 켠다 — ToolWithCS 이름은 켜지 않았다
+        await Refused("목록에 없어요", "ws", "no-such-model-x", "codex");   // 모르는 Codex 모델
         Assert.Equal(before + 1, app.Store.All().Count);
     }
 

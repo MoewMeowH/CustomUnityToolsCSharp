@@ -64,12 +64,12 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         if (!RoomStore.IsRoomId(id)) return NotFound();
         try
         {
-            if (store.Update(id, r => r with { DeletedAt = null }) is null) Error = "이미 지워진 방입니다.";
+            if (store.Update(id, r => r with { DeletedAt = null }) is null) Error = "이미 지워진 방이에요.";
             else hub.DeliverFor(id);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            Error = $"되살리지 못했습니다: {ex.Message}";
+            Error = $"되살리지 못했어요: {ex.Message}";
         }
         if (Error is not null) return Page();
         hub.Touch(id);
@@ -82,7 +82,7 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         try { worktrees.State.DismissNotice(id); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            Error = $"알림을 닫지 못했습니다: {ex.Message}";
+            Error = $"알림을 닫지 못했어요: {ex.Message}";
             return Page();
         }
         return Redirect("/");
@@ -102,7 +102,7 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            Error = $"휴지통에서 지우지 못했습니다: {ex.Message}";
+            Error = $"휴지통에서 지우지 못했어요: {ex.Message}";
             return Page();
         }
         return Redirect("/?trash=1");
@@ -119,15 +119,15 @@ public sealed partial class IndexModel(RoomStore store, RoomHub hub, RoomList li
         var codex = engine == RoomEngines.Codex;
         var (cleanEffort, effortError) = codex ? (string.IsNullOrWhiteSpace(effort) ? null : effort.Trim(), null) : RoomEffort.Clean(effort);
         var cleanModel = codex ? (model ?? "").Trim() : model;
-        Error = engine is not (null or "" or "claude" or RoomEngines.Codex) ? "알 수 없는 엔진입니다."
-            : o.WorkspacePath(workspace) is null ? "허용 목록에 없는 작업 폴더입니다."
-            : codex && !codexSettings.Allowed(workspace) ? $"작업 폴더 '{workspace}'에서는 Codex를 켜지 않았습니다 — 설정 화면의 'Codex'에서 고르세요."
+        Error = engine is not (null or "" or "claude" or RoomEngines.Codex) ? "알 수 없는 엔진이에요."
+            : o.WorkspacePath(workspace) is null ? "허용 목록에 없는 작업 폴더예요."
+            : codex && !codexSettings.Allowed(workspace) ? $"작업 폴더 '{workspace}'에서는 Codex를 켜지 않았어요 — 설정 화면의 'Codex'에서 고르세요."
             : codex ? CodexModels.Check(cleanModel, cleanEffort, CodexModels.Available())
-            : !o.ModelList.Contains(model, StringComparer.Ordinal) ? "허용 목록에 없는 모델입니다."
+            : !o.ModelList.Contains(model, StringComparer.Ordinal) ? "허용 목록에 없는 모델이에요."
             : null;
-        Error ??= !Enum.IsDefined(level) ? "알 수 없는 권한 단계입니다."
+        Error ??= !Enum.IsDefined(level) ? "알 수 없는 권한 단계예요."
             : effortError
-            ?? (title is { Length: > 200 } ? "제목이 너무 깁니다." : null);
+            ?? (title is { Length: > 200 } ? "제목이 너무 길어요." : null);
         if (Error is null)
         {
             try

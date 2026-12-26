@@ -43,13 +43,13 @@ public sealed partial class RoomHub
     {
         lock (_reportGate)
         {
-            if (_disposed || store.Get(leadId) is not { DeletedAt: null, IsSub: false, IsCodexConductor: false } lead) return "총괄 방이 없거나 휴지통에 있습니다.";
+            if (_disposed || store.Get(leadId) is not { DeletedAt: null, IsSub: false, IsCodexConductor: false } lead) return "총괄 방이 없거나 휴지통에 있어요.";
             _rooms.TryGetValue(leadId, out var live);
             if (!force && (lead.WakeOff || lead.ReportsStopped)) return null;
             if (!force && live is not null)
                 lock (live.Gate) if (live.Busy || live.ReportHold) return null;
             var waiting = SubRooms(leadId).Where(r => r.Report is { DeliveredAt: null } && (force || !InTurn(r.Id))).OrderBy(r => r.Report!.At).ToList();
-            if (waiting.Count == 0) return force ? "전할 보고가 없습니다." : null;
+            if (waiting.Count == 0) return force ? "전할 보고가 없어요." : null;
             var (text, used) = RoomRelay.Reports(waiting);
             return Enqueue(leadId, text, interrupt: false, reports: used);
         }
@@ -136,7 +136,7 @@ public sealed partial class RoomHub
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {
                 lock (live.Gate) live.ReportHold = true;
-                Notice(live, $"하위 방 보고를 전함으로 적지 못했습니다 — 같은 보고가 다시 올 수 있습니다: {ex.Message}");
+                Notice(live, $"하위 방 보고를 전함으로 적지 못했어요 — 같은 보고가 다시 올 수 있어요: {ex.Message}");
             }
     }
 

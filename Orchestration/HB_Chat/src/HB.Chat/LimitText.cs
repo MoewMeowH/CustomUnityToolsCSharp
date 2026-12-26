@@ -27,9 +27,9 @@ public static class LimitText
     /// <summary>받은 값이 없을 때의 안내.</summary>
     public static string Missing(string source) => source switch
     {
-        "Claude" => "아직 받은 값이 없습니다 — HB_Chat에서 Claude를 한 번 돌리면 보입니다.",
-        "Codex" => "Codex 계정 조회 · 세션 기록에서 한도 값을 받지 못했습니다.",
-        _ => "agy에서 받은 값이 없습니다 — 설정 'agy' 칸의 넣을 JSON(statusLine)을 agy 설정에 넣고 agy를 띄우면 보입니다.",
+        "Claude" => "아직 받은 값이 없어요 — HB_Chat에서 Claude를 한 번 돌리면 보여요.",
+        "Codex" => "Codex 계정 조회 · 세션 기록에서 한도 값을 받지 못했어요.",
+        _ => "agy에서 받은 값이 없어요 — 설정 'agy' 칸의 넣을 JSON(statusLine)을 agy 설정에 넣고 agy를 띄우면 보여요.",
     };
 
     /// <summary>요약 줄에 보일 창 — AGY는 창이 4개라 쓴 창만.</summary>

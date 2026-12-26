@@ -142,7 +142,7 @@ public sealed class LimitAlertsTests : IDisposable
         var missing = Inspect(GoodSettings, script);
         Assert.True(missing.Ok); // 막지 않는다
         Assert.True(missing.OpenSuggestion); // 넣을 JSON을 펼쳐 보임
-        Assert.Contains(missing.Warnings, w => w.Contains("statusLine이 없습니다"));
+        Assert.Contains(missing.Warnings, w => w.Contains("statusLine이 없어요"));
         var suggested = JsonNode.Parse(missing.SuggestedJson)!["statusLine"]!;
         Assert.Equal((command, true, "command"), (suggested["command"]!.GetValue<string>(), suggested["stack_with_default"]!.GetValue<bool>(), suggested["type"]!.GetValue<string>()));
         // 스크립트는 agy가 샌드박스 밖에서 돌린다 — 쓰기는 중계 설정 파일의 데이터 폴더 write_file deny가 막는다 (전역에는 넣지 않음)

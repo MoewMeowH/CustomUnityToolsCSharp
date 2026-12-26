@@ -153,8 +153,8 @@ public sealed partial class RoomList(RoomStore store, RoomHub hub, ChatTranscrip
     {
         var t = title?.Trim();
         if (string.IsNullOrEmpty(t)) return (null, null);
-        if (t.Length > 200) return (null, "제목이 너무 깁니다 (200자까지).");
-        if (t.Any(char.IsControl)) return (null, "제목에 줄바꿈 · 제어 문자를 넣을 수 없습니다.");
+        if (t.Length > 200) return (null, "제목이 너무 길어요 (200자까지).");
+        if (t.Any(char.IsControl)) return (null, "제목에 줄바꿈 · 제어 문자를 넣을 수 없어요.");
         return (t, null);
     }
 

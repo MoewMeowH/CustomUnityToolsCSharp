@@ -104,8 +104,8 @@ public sealed class ClaudeArgsTests
     [InlineData("  ", null, null)]
     [InlineData("max", "max", null)]
     [InlineData(" low ", "low", null)]
-    [InlineData("HIGH", null, "알 수 없는 추론 강도입니다.")] // 대소문자도 CLI 값 그대로만
-    [InlineData("auto", null, "알 수 없는 추론 강도입니다.")]
+    [InlineData("HIGH", null, "알 수 없는 추론 강도예요.")] // 대소문자도 CLI 값 그대로만
+    [InlineData("auto", null, "알 수 없는 추론 강도예요.")]
     public void RoomEffort_Clean(string? input, string? value, string? error) => Assert.Equal((value, error), RoomEffort.Clean(input));
 
     [Fact]

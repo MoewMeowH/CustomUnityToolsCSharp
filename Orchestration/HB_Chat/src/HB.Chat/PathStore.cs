@@ -45,12 +45,12 @@ public sealed class PathStore
     /// <summary>적힌 경로를 쓰지 않는 까닭 (손으로 고친 파일). 없으면 null.</summary>
     public string? Problem(string key)
     {
-        lock (_lock) return _paths.GetValueOrDefault(key) is { } path && WhyNotShape(key, path) is { } why ? $"paths.json에 적힌 경로를 쓰지 않습니다 — {why}: {path}" : null;
+        lock (_lock) return _paths.GetValueOrDefault(key) is { } path && WhyNotShape(key, path) is { } why ? $"paths.json에 적힌 경로를 쓰지 않아요 — {why}: {path}" : null;
     }
 
     private static string? WhyNotShape(string key, string path) =>
-        !WorkspaceStore.HasDriveLetter(path) ? "드라이브 문자부터 쓴 절대 경로가 아닙니다"
-        : IsExe(key) && !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? ".exe 파일이 아닙니다"
+        !WorkspaceStore.HasDriveLetter(path) ? "드라이브 문자부터 쓴 절대 경로가 아니에요"
+        : IsExe(key) && !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? ".exe 파일이 아니에요"
         : null;
 
     /// <summary>고른 실행 파일을 쓸 수 없는 까닭 (null이면 <paramref name="full"/>이 그 파일). 파일 링크는 받는다 — winget이 PATH에 두는 것이 링크다.</summary>
@@ -58,10 +58,10 @@ public sealed class PathStore
     {
         full = "";
         var file = Path.GetFileName(path?.Trim()) ?? "";
-        if (!file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || file.Contains(':')) return ".exe 파일만 고를 수 있습니다.";
+        if (!file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || file.Contains(':')) return ".exe 파일만 고를 수 있어요.";
         if (WorkspaceStore.WhyNotLocal(Path.GetDirectoryName(path!.Trim()), out var folder) is { } why) return why;
         full = Path.Combine(folder, file);
-        return File.Exists(full) ? null : "없는 파일입니다.";
+        return File.Exists(full) ? null : "없는 파일이에요.";
     }
 
     /// <summary>바꾸기 (null이면 자동으로 되돌리기). 오류 문구(null이면 저장).</summary>

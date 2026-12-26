@@ -230,8 +230,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (host.Store.Get(room.Id) is not { Level: PermissionLevel.Command or PermissionLevel.App })
             return PermissionDecision.Deny("사용자가 이 방 권한을 명령 단계 아래로 내렸습니다 — 브라우저를 열지 않습니다.");
         var card = new ApprovalRequest(BrowserTool, url.AbsoluteUri,
-            $"지휘자 브라우저(사용자 브라우저와 따로)에서 {url.Host}를 엽니다. 허용하면 이 방 브라우저가 닫힐 때까지 같은 사이트는 다시 묻지 않습니다. " +
-            "지휘자는 그 사이트에서 클릭 · 입력을 카드 없이 할 수 있습니다. 막는 것은 다른 사이트로의 페이지 이동뿐이고, 페이지 스크립트의 요청(fetch · 그림)은 막지 않습니다.");
+            $"지휘자 브라우저(사용자 브라우저와 따로)에서 {url.Host}를 열어요. 허용하면 이 방 브라우저가 닫힐 때까지 같은 사이트는 다시 묻지 않아요. " +
+            "지휘자는 그 사이트에서 클릭 · 입력을 카드 없이 할 수 있어요. 막는 것은 다른 사이트로의 페이지 이동뿐이고, 페이지 스크립트의 요청(fetch · 그림)은 막지 않아요.");
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
         browser.ApproveHost(room.Id, url.Host);
@@ -252,8 +252,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         }
         // 감시형 명령(dev 서버 · watch)이면 이후 지휘자가 묻지 않고 고친 파일을 그대로 다시 실행한다 — 카드에 적는다
         var card = new ApprovalRequest(TerminalTool, command,
-            $"터미널 '{name}' — 턴이 끝나도 계속 돌고, 곁칸 터미널 탭에서 보고 중지합니다. 파일을 감시해 다시 실행하는 명령이면 " +
-            "이후 지휘자가 고친 파일(명령 방은 작업 폴더 편집을 묻지 않음)이 카드 없이 다시 실행됩니다.");
+            $"터미널 '{name}' — 턴이 끝나도 계속 돌고, 곁칸 터미널 탭에서 보고 중지해요. 파일을 감시해 다시 실행하는 명령이면 " +
+            "이후 지휘자가 고친 파일(명령 방은 작업 폴더 편집을 묻지 않음)이 카드 없이 다시 실행돼요.");
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
         terminals.Tokens.Approve(room.Id, name, command);
@@ -272,8 +272,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
             return PermissionDecision.Deny("사용자가 이 방 권한을 명령 단계 아래로 내렸습니다 — agy를 띄우지 않습니다.");
         }
         var card = new ApprovalRequest(AgyCardTool, AgyCardSummary(request, files),
-            "agy(Antigravity CLI)에게 요청 글과 작업 폴더 파일 사본을 보내고 agy -p를 띄웁니다 — 보내는 글 · 코드는 Google로 갑니다. " +
-            "끝날 때까지(최대 15분) 이 턴이 기다리고, 답은 외부 에이전트 글로 돌아옵니다.");
+            "agy(Antigravity CLI)에게 요청 글과 작업 폴더 파일 사본을 보내고 agy -p를 띄워요 — 보내는 글 · 코드는 Google로 가요. " +
+            "끝날 때까지(최대 15분) 이 턴이 기다리고, 답은 외부 에이전트 글로 돌아와요.");
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
         return PermissionDecision.Allow(AgyTools.RunInput(request, files));
@@ -307,8 +307,8 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var text = $"받는 이: {to}\n\n{message}";
         var cut = text.Length > ApprovalRequest.MaxSummaryChars;
         var card = new ApprovalRequest(PeerCardTool, cut ? text[..ApprovalRequest.MaxSummaryChars] : text,
-            "이 PC의 다른 Claude 세션에 이 글을 보냅니다 — 받은 세션은 자기 권한으로 처리합니다(그 세션이 묻지 않고 명령을 돌리는 모드면 그대로 돌 수 있음). " +
-            "보낸 뒤에는 되돌릴 수 없고, 답장은 이 방이 도는 동안(답하는 중 · 백그라운드 작업이 남은 동안)에만 받습니다.", Truncated: cut);
+            "이 PC의 다른 Claude 세션에 이 글을 보내요 — 받은 세션은 자기 권한으로 처리해요(그 세션이 묻지 않고 명령을 돌리는 모드면 그대로 돌 수 있음). " +
+            "보낸 뒤에는 되돌릴 수 없고, 답장은 이 방이 도는 동안(답하는 중 · 백그라운드 작업이 남은 동안)에만 받아요.", Truncated: cut);
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
         // 카드에 답한 사이 스위치를 끄거나 단계를 내렸으면 거절 (계획 카드와 같음 — /cross-review d0d314549e 1-F2)
@@ -334,7 +334,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
     private async Task<string> DecideQuestionAsync(ToolPermission ask, CancellationToken aborted)
     {
         if (QuestionRequest.Parse(ask.InputJson) is not { } question)
-            return PermissionDecision.Deny("질문 카드로 보일 수 없는 모양이라 거절했습니다 — 같은 질문을 채팅 글로 물어 주세요.");
+            return PermissionDecision.Deny("질문 카드로 보일 수 없는 모양이라 거절했어요 — 같은 질문을 채팅 글로 물어 주세요.");
         var answers = await host.Cards.RequestQuestionAsync(run.Generation, question, aborted);
         return answers.Answers is { } given
             ? PermissionDecision.Allow(question.WithAnswers(given))
@@ -364,7 +364,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var o = host.Options;
         var path = ApprovalRequest.WritePath(ask.Tool, ask.InputJson);
         // 앱 보호 목록이 없을 때(시험)도 Program과 같은 보호 폴더로
-        string? Why() => path is null ? "쓸 파일 경로를 읽지 못했습니다 (경로 키가 없거나 둘 이상)."
+        string? Why() => path is null ? "쓸 파일 경로를 읽지 못했어요 (경로 키가 없거나 둘 이상)."
             : o.AppWorkspaces is { } guard ? guard.WhyNoWrite(path, workspace)
             : WorkspaceStore.WhyNoWrite(path, WorkspaceStore.GuardedFolders(o, AppContext.BaseDirectory), workspace);
         var why = Why();
@@ -379,7 +379,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
             }
             return Reply(answer, ask);
         }
-        why ??= "쓰기 입력을 읽지 못했습니다.";
+        why ??= "쓰기 입력을 읽지 못했어요.";
         host.Denied(ask.Tool, summary, "쓰지 않는 곳", $"{ask.Tool}{target}: {why} — 카드 없이 거절");
         return PermissionDecision.Deny($"{why} 이 파일은 쓰지 않습니다. 같은 쓰기를 다시 시도하지 말고, 무엇이 필요한지 사용자에게 말하세요.");
     }
@@ -399,7 +399,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var memory = Path.Combine(o.ProjectsRoot,
             HB.Orchestration.Shared.ClaudeTranscriptReader.EncodeProjectDir(Path.TrimEndingDirectorySeparator(Path.GetFullPath(RoomPaths.MemoryBase(room, workspace)))), "memory");
         (WorkspaceStore.AppWriteRoute Route, string? Why) RouteWith(IEnumerable<string> allowed) =>
-            path is null ? (WorkspaceStore.AppWriteRoute.Deny, "쓸 파일 경로를 읽지 못했습니다 (경로 키가 없거나 둘 이상).")
+            path is null ? (WorkspaceStore.AppWriteRoute.Deny, "쓸 파일 경로를 읽지 못했어요 (경로 키가 없거나 둘 이상).")
             : o.AppWorkspaces is { } guard ? guard.AppWrite(path, workspace, memory, allowed)
             : WorkspaceStore.AppWrite(path, WorkspaceStore.GuardedFolders(o, AppContext.BaseDirectory), workspace, memory, allowed);
         (WorkspaceStore.AppWriteRoute Route, string? Why) Route() => RouteWith(o.AppWrites?.Folders() ?? []);
@@ -422,13 +422,13 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
                 host.Log?.Write(room.Id, new ApprovalRequest(ask.Tool, summary, null), "허용 (늘 허용 폴더)");
                 return PermissionDecision.Allow(ask.InputJson);
             case WorkspaceStore.AppWriteRoute.Deny:
-                why ??= "쓰지 않는 곳입니다.";
+                why ??= "쓰지 않는 곳이에요.";
                 host.Denied(ask.Tool, summary, "쓰지 않는 곳", $"{ask.Tool}{target}: {why} — 카드 없이 거절");
                 return PermissionDecision.Deny($"{why} 이 파일은 쓰지 않습니다. 같은 쓰기를 다시 시도하거나 명령으로 우회하지 말고, 무엇이 필요한지 사용자에게 말하세요.");
         }
         if (ApprovalRequest.ForWrite(ask.Tool, ask.InputJson, path!) is not { } card)
         {
-            host.Denied(ask.Tool, summary, "쓰지 않는 곳", $"{ask.Tool}{target}: 쓰기 입력을 읽지 못했습니다 — 카드 없이 거절");
+            host.Denied(ask.Tool, summary, "쓰지 않는 곳", $"{ask.Tool}{target}: 쓰기 입력을 읽지 못했어요 — 카드 없이 거절");
             return PermissionDecision.Deny("쓰기 입력을 읽지 못했습니다. 같은 쓰기를 다시 시도하지 말고, 무엇이 필요한지 사용자에게 말하세요.");
         }
         // 늘 허용 대상: 쓸 파일의 바로 위 폴더가 이미 있고 늘 허용할 수 있을 때만, 그 최종 경로 (보인 것 = 저장되는 것).
@@ -439,12 +439,12 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         var answer = await AskAsync(card with { AlwaysFolder = folder }, aborted);
         if (answer is { Allow: true } && Route() is { Route: WorkspaceStore.AppWriteRoute.Deny } again)
         {
-            var changed = again.Why ?? "쓰지 않는 곳입니다.";
+            var changed = again.Why ?? "쓰지 않는 곳이에요.";
             host.Denied(ask.Tool, summary, "허용 뒤 경로 바뀜", $"{ask.Tool}{target}: 허용 뒤 다시 보니 {changed} — 거절");
             return PermissionDecision.Deny($"허용한 뒤 다시 확인해 보니 쓰지 않는 곳입니다: {changed} 같은 쓰기를 다시 시도하지 말고 사용자에게 말하세요.");
         }
         if (answer is { Allow: true, RememberFolder: true } && folder is not null && o.AppWrites?.AddFolder(folder) is { } addError)
-            host.Notice($"'{folder}'를 늘 허용 목록에 넣지 못했습니다 ({addError}) — 이번 쓰기만 허용합니다.");
+            host.Notice($"'{folder}'를 늘 허용 목록에 넣지 못했어요 ({addError}) — 이번 쓰기만 허용해요.");
         return Reply(answer, ask);
     }
 
@@ -535,7 +535,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (bad is not null) return PermissionDecision.Deny(bad);
         var target = host.Store.Get(to)!;
         var card = new ApprovalRequest(RoomSendCardTool, $"받는 하위 방: {RoomRelay.OneLine(target.Title ?? "제목 없음")} ({to})\n\n{text}",
-            "이 글이 하위 방에 말로 들어가고, 그 방 지휘자가 그 방의 권한으로 이어서 일합니다. 그 방의 승인 카드는 여전히 사용자가 답합니다."
+            "이 글이 하위 방에 말로 들어가고, 그 방 지휘자가 그 방의 권한으로 이어서 일해요. 그 방의 승인 카드는 여전히 사용자가 답해요."
             + (RoomRelay.OnlyIn(target, host.Store.Get(room.Id)!) is { } more ? $" 이 방에는 없고 그 방에만 켜진 것: {more}." : "")) { AppAction = true };
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
@@ -564,11 +564,11 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         }
         var (to, lead) = (target.Room, host.Store.Get(room.Id)!);
         var about = add
-            ? "이 방의 하위 방으로 넣습니다. 방과 대화는 그대로이고, 그 방이 끝나거나 막히면 이 방에 보고가 옵니다. 뺄 때까지 그 방은 새 방을 열거나 하위 방을 둘 수 없습니다."
-              + (lead.AskRunMode && !to.AskRunMode ? " 이 방처럼 그 방도 외부 요청 전에 묻게 되고, 빼도 그대로입니다." : "")
+            ? "이 방의 하위 방으로 넣어요. 방과 대화는 그대로이고, 그 방이 끝나거나 막히면 이 방에 보고가 와요. 뺄 때까지 그 방은 새 방을 열거나 하위 방을 둘 수 없어요."
+              + (lead.AskRunMode && !to.AskRunMode ? " 이 방처럼 그 방도 외부 요청 전에 묻게 되고, 빼도 그대로예요." : "")
               + (RoomRelay.OnlyIn(to, lead) is { } more ? $" 이 방에는 없고 그 방에만 켜진 것: {more}." : "")
-            : "이 방에서 빼서 보통 방으로 되돌립니다. 방과 대화는 그대로 남고, 더는 이 방에 보고하지 않습니다."
-              + (to.Report is { DeliveredAt: null } ? " 아직 전하지 않은 보고가 있습니다 — 빼면 전해지지 않습니다." : "");
+            : "이 방에서 빼서 보통 방으로 되돌려요. 방과 대화는 그대로 남고, 더는 이 방에 보고하지 않아요."
+              + (to.Report is { DeliveredAt: null } ? " 아직 전하지 않은 보고가 있어요 — 빼면 전해지지 않아요." : "");
         var card = new ApprovalRequest(add ? RoomLinkCardTool : RoomUnlinkCardTool,
             $"{target.Title} ({to.Id})\n작업 폴더 {to.Workspace} · 권한 {RoomRules.LevelName(to.Level)}" + (to.Worktree is { } wt ? $" · 브랜치 {wt.Branch}" : ""), about) { AppAction = true };
         var answer = await AskAsync(card, aborted);

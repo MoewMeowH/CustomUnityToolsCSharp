@@ -189,12 +189,12 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
     /// </summary>
     public static string? WhyBadCommand(string? command)
     {
-        if (string.IsNullOrWhiteSpace(command)) return "명령이 비었습니다.";
-        if (command.Length > MaxCommandChars) return $"명령은 {MaxCommandChars}자까지입니다.";
-        if (command.IndexOfAny(['\r', '\n', '\0']) >= 0) return "명령에 줄바꿈을 넣을 수 없습니다 — 한 줄로 쓰세요 (여러 명령은 && 로 잇기).";
+        if (string.IsNullOrWhiteSpace(command)) return "명령이 비었어요.";
+        if (command.Length > MaxCommandChars) return $"명령은 {MaxCommandChars}자까지예요.";
+        if (command.IndexOfAny(['\r', '\n', '\0']) >= 0) return "명령에 줄바꿈을 넣을 수 없어요 — 한 줄로 쓰세요 (여러 명령은 && 로 잇기).";
         foreach (var ch in command.EnumerateRunes()) // char로 보면 대리쌍으로 된 서식 문자를 놓친다
             if (Rune.IsControl(ch) || Rune.GetUnicodeCategory(ch) == UnicodeCategory.Format || LooksBlank(ch.Value))
-                return $"명령에 보이지 않는 제어 · 서식 문자(U+{ch.Value:X4})가 있습니다 — 카드에 보이는 글과 실행되는 글이 달라질 수 있어 받지 않습니다.";
+                return $"명령에 보이지 않는 제어 · 서식 문자(U+{ch.Value:X4})가 있어요 — 카드에 보이는 글과 실행되는 글이 달라질 수 있어 받지 않아요.";
         return null;
     }
 
@@ -235,7 +235,7 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
     public string? Start(string roomId, string name, string command, string workingDirectory, out TerminalSession? session)
     {
         session = null;
-        if (!IsValidName(name)) return "이름은 글자 · 숫자 · . _ - 만 32자까지입니다.";
+        if (!IsValidName(name)) return "이름은 글자 · 숫자 · . _ - 만 32자까지예요.";
         if (WhyBadCommand(command) is { } bad) return bad;
         return Launch(roomId, TerminalKind.Agent, _ => name, command, workingDirectory, () => PipedProcess.Start(command, workingDirectory), out session);
     }
@@ -244,7 +244,7 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
     public string? OpenShell(string roomId, string shell, string workingDirectory, out TerminalSession? session)
     {
         session = null;
-        if (!Shells.TryGetValue(shell, out var label)) return "모르는 셸입니다.";
+        if (!Shells.TryGetValue(shell, out var label)) return "모르는 셸이에요.";
         var commandLine = ShellCommandLine(shell, Environment.GetFolderPath(Environment.SpecialFolder.System));
         // 목록의 셸이 쓰지 않는 가장 작은 번호 — 개수로 세면 앞의 것을 닫은 뒤 이름이 겹쳐 열리지 않았다.
         // 끝났지만 닫지 않은 셸의 이름도 피한다 (Launch가 같은 이름의 끝난 것을 새것으로 바꿔 그 탭의 출력이 사라진다)
@@ -265,18 +265,18 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
         Func<ITerminalProcess> start, out TerminalSession? session)
     {
         session = null;
-        if (!Directory.Exists(workingDirectory)) return "작업 폴더가 없습니다.";
+        if (!Directory.Exists(workingDirectory)) return "작업 폴더가 없어요.";
         TerminalSession created;
         lock (_gate)
         {
-            if (_disposed) return "앱이 끝나는 중입니다.";
+            if (_disposed) return "앱이 끝나는 중이에요.";
             var list = _byRoom.TryGetValue(roomId, out var l) ? l : _byRoom[roomId] = [];
             var name = pickName(list);
-            if (list.Any(s => s.Running && s.Kind == kind && s.Name == name)) return $"'{name}' 터미널이 이미 돌고 있습니다 — 다른 이름을 쓰거나 먼저 중지하세요.";
+            if (list.Any(s => s.Running && s.Kind == kind && s.Name == name)) return $"'{name}' 터미널이 이미 돌고 있어요 — 다른 이름을 쓰거나 먼저 중지하세요.";
             if (list.Count(s => s.Running && s.Kind == kind) >= MaxPerRoom)
                 return kind == TerminalKind.Agent
-                    ? $"이 방 지휘자 터미널은 동시에 {MaxPerRoom}개까지입니다 — 쓰지 않는 것을 먼저 중지하세요."
-                    : $"내 셸은 방마다 {MaxPerRoom}개까지입니다.";
+                    ? $"이 방 지휘자 터미널은 동시에 {MaxPerRoom}개까지예요 — 쓰지 않는 것을 먼저 중지하세요."
+                    : $"내 셸은 방마다 {MaxPerRoom}개까지예요.";
             list.RemoveAll(s => !s.Running && s.Kind == kind && s.Name == name); // 같은 이름의 끝난 것은 새것으로 바꾼다
             // 끝난 것은 출력(최대 1MB씩)을 들고 남는다 — 오래된 것부터 버려 방마다 상한 안으로
             while (list.Count >= MaxPerRoom * 4 && list.FirstOrDefault(s => !s.Running) is { } old) list.Remove(old);
@@ -289,7 +289,7 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or PlatformNotSupportedException or InvalidOperationException)
         {
             lock (_gate) _byRoom[roomId].Remove(created);
-            return "띄우지 못했습니다: " + ex.Message;
+            return "띄우지 못했어요: " + ex.Message;
         }
         // 띄우는 사이에 중지 · 방 삭제가 왔으면 표시만 남고 끝내지 못했다 — 지금 끝낸다 (/self-review 57b59ef134 C6 · 지휘자 K1)
         if (created.StopRequested) created.Process.Kill();
@@ -348,8 +348,8 @@ public sealed partial class Terminals(RunTokens tokens) : IDisposable
 
     private static string? Stop(TerminalSession? s, string by)
     {
-        if (s is null) return "그런 터미널이 없습니다.";
-        if (!s.MarkStopping(by)) return "이미 끝난 터미널입니다.";
+        if (s is null) return "그런 터미널이 없어요.";
+        if (!s.MarkStopping(by)) return "이미 끝난 터미널이에요.";
         s.Process?.Kill(); // 아직 띄우는 중이면 Launch가 표시를 보고 끝낸다
         return null;
     }

@@ -119,9 +119,9 @@ public sealed class GitChanges
     /// <summary>폴더가 든 저장소 전체의 변경 (미추적 포함, 줄 전부 — 화면 상한은 부르는 쪽이) · HEAD 커밋 시각.</summary>
     public async Task<GitStatus> StatusAsync(string folder, CancellationToken ct = default)
     {
-        if (!Directory.Exists(folder)) return new(null, [], "작업 폴더가 없습니다.");
+        if (!Directory.Exists(folder)) return new(null, [], "작업 폴더가 없어요.");
         var root = await RootAsync(folder, ct);
-        if (root is null) return new(null, [], _missing ? "git을 찾지 못했습니다." : "git 저장소가 아니거나 git이 답하지 않았습니다.");
+        if (root is null) return new(null, [], _missing ? "git을 찾지 못했어요." : "git 저장소가 아니거나 git이 답하지 않았어요.");
         var filters = await FiltersAsync(root, ct);
         if (filters.Error is not null) return new(root, [], filters.Error);
         // ignore-submodules=dirty: 서브모듈 안에서 따로 도는 git은 그 서브모듈 설정의 필터를 돌린다 (가리키는 커밋이 바뀐 것은 나온다)
@@ -162,18 +162,18 @@ public sealed class GitChanges
         if (entry.Untracked)
         {
             var full = Path.GetFullPath(Path.Combine(root, entry.Path));
-            if (!full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return (null, "저장소 밖 경로입니다.");
-            if (Directory.Exists(full)) return (null, "폴더입니다.");
+            if (!full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return (null, "저장소 밖 경로예요.");
+            if (Directory.Exists(full)) return (null, "폴더예요.");
             try
             {
                 using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var buffer = new byte[Math.Min(fs.Length, MaxDiffChars)];
                 var read = await fs.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct);
-                if (buffer.AsSpan(0, Math.Min(read, 8000)).Contains((byte)0)) return (null, "이진 파일입니다.");
+                if (buffer.AsSpan(0, Math.Min(read, 8000)).Contains((byte)0)) return (null, "이진 파일이에요.");
                 var text = Encoding.UTF8.GetString(buffer, 0, read);
-                return (string.Join('\n', text.Split('\n').Select(l => "+" + l.TrimEnd('\r'))), fs.Length > MaxDiffChars ? "앞부분만 보입니다 (새 파일이 큽니다)." : "새 파일 (git이 아직 모름)");
+                return (string.Join('\n', text.Split('\n').Select(l => "+" + l.TrimEnd('\r'))), fs.Length > MaxDiffChars ? "앞부분만 보여요 (새 파일이 커요)." : "새 파일 (git이 아직 모름)");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, "읽지 못했습니다: " + ex.Message); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, "읽지 못했어요: " + ex.Message); }
         }
         string[] paths = entry.OldPath is { } old ? [old, entry.Path] : [entry.Path];
         var filters = await FiltersAsync(root, ct);
@@ -187,15 +187,15 @@ public sealed class GitChanges
             (exit, output, error, cut) = await RunAsync(root, ["diff", "--cached", .. options], ct, MaxDiffChars, filters.Config);
         if (exit != 0) return (null, "git diff 실패: " + FirstLine(error));
         if (output.Length == 0 && headError is not null) return (null, "git diff 실패: " + headError); // 개체가 빠진 부분 복제 등 — 차이가 없는 것이 아니다
-        if (output.Length == 0) return (null, "보일 차이가 없습니다 (모드만 바뀜 등).");
-        return (output, cut ? "앞부분만 보입니다 (차이가 큽니다)." : null);
+        if (output.Length == 0) return (null, "보일 차이가 없어요 (모드만 바뀜 등).");
+        return (output, cut ? "앞부분만 보여요 (차이가 커요)." : null);
     }
 
     /// <summary>status · diff에 덮어쓸 필터 설정 (<see cref="FilterOverrides"/>). 읽지 못하면 Error — 그때는 status · diff를 돌리지 않는다.</summary>
     private async Task<(IReadOnlyList<(string Key, string Value)> Config, IReadOnlyList<string> Off, string? Error)> FiltersAsync(string root, CancellationToken ct)
     {
         var (exit, output, error, _) = await RunAsync(root, ["config", "--show-scope", "-z", "--get-regexp", @"^filter\."], ct);
-        if (exit is not (0 or 1)) return ([], [], "git 설정을 읽지 못했습니다: " + FirstLine(error)); // 1 = 맞는 설정이 없음
+        if (exit is not (0 or 1)) return ([], [], "git 설정을 읽지 못했어요: " + FirstLine(error)); // 1 = 맞는 설정이 없음
         var (config, off) = FilterOverrides(output);
         return (config, off, null);
     }
@@ -317,7 +317,7 @@ public sealed class GitChanges
         catch (Win32Exception)
         {
             _missing = true;
-            return (-1, "", "git을 찾지 못했습니다.", false);
+            return (-1, "", "git을 찾지 못했어요.", false);
         }
         using (process)
         {
@@ -339,7 +339,7 @@ public sealed class GitChanges
             {
                 Kill(process);
                 ct.ThrowIfCancellationRequested();
-                return (-1, "", "git이 시간 안에 끝나지 않았습니다.", false);
+                return (-1, "", "git이 시간 안에 끝나지 않았어요.", false);
             }
         }
     }

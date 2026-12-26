@@ -132,7 +132,7 @@ public sealed class CliToolsTests
         Assert.False(CliTools.Installs(CliTools.Codex, bad));
         var (command, why) = CliTools.UpdateCommand(CliTools.Agy, bad);
         Assert.Null(command);
-        Assert.Equal("설정 Chat:AgyPath의 파일이 없습니다 — 경로를 고치거나 비우세요.", why);
+        Assert.Equal("설정 Chat:AgyPath의 파일이 없어요 — 경로를 고치거나 비우세요.", why);
         Assert.Contains("Chat:CodexPath", CliTools.UpdateCommand(CliTools.Codex, bad).WhyNot);
     }
 
@@ -183,7 +183,7 @@ public sealed class CliToolsTests
     {
         var (command, why) = CliTools.UpdateCommand(tool, P);
         Assert.Null(command);
-        Assert.Equal("알 수 없는 도구입니다.", why);
+        Assert.Equal("알 수 없는 도구예요.", why);
     }
 
     [Fact]
@@ -191,9 +191,9 @@ public sealed class CliToolsTests
     {
         // npm 전역 설치 폴더 밖의 codex (Chat:CodexPath) — npm으로 올리지 않는다
         var elsewhere = P with { Codex = @"D:\tools\codex.exe" };
-        Assert.Contains("npm 전역 설치가 아닙니다", CliTools.UpdateCommand(CliTools.Codex, elsewhere).WhyNot);
+        Assert.Contains("npm 전역 설치가 아니에요", CliTools.UpdateCommand(CliTools.Codex, elsewhere).WhyNot);
         // 이름만 비슷한 폴더는 그 아래가 아니다
-        Assert.Contains("npm 전역 설치가 아닙니다", CliTools.UpdateCommand(CliTools.Codex, P with { Codex = @"C:\npm\node_modules\@openai\codex-other\codex.exe" }).WhyNot);
+        Assert.Contains("npm 전역 설치가 아니에요", CliTools.UpdateCommand(CliTools.Codex, P with { Codex = @"C:\npm\node_modules\@openai\codex-other\codex.exe" }).WhyNot);
         Assert.Contains("node", CliTools.UpdateCommand(CliTools.Codex, P with { Node = null }).WhyNot);
         Assert.Contains("node", CliTools.UpdateCommand(CliTools.Codex, P with { NpmCli = null }).WhyNot);
         // 없으면 설치 — 설치할 수 없을 때만 까닭
@@ -300,8 +300,8 @@ public sealed class CliToolsTests
     {
         var fake = new FakeCli();
         var tools = fake.Tools(FakeCli.Paths with { Codex = @"D:\tools\codex.exe" });
-        Assert.Equal("알 수 없는 도구입니다.", await tools.UpdateAsync("npm"));
-        Assert.Contains("npm 전역 설치가 아닙니다", await tools.UpdateAsync(CliTools.Codex));
+        Assert.Equal("알 수 없는 도구예요.", await tools.UpdateAsync("npm"));
+        Assert.Contains("npm 전역 설치가 아니에요", await tools.UpdateAsync(CliTools.Codex));
         Assert.Empty(fake.Commands);
         Assert.Null(tools.LastUpdate);
     }
@@ -345,7 +345,7 @@ public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
         Assert.All(before.Tools, t => Assert.Null(t.Installed));
         Assert.Empty(app.Cli.Commands); // 화면을 여는 것만으로는 아무것도 돌리지 않는다
 
-        Assert.Equal("CLI 버전을 확인했습니다.", (await _client.DoneAsync("/Settings?handler=CliCheck")).Text);
+        Assert.Equal("CLI 버전을 확인했어요.", (await _client.DoneAsync("/Settings?handler=CliCheck")).Text);
         var tools = (await ConnectAsync()).Tools;
         Assert.Contains(tools, t => t.Installed == "0.165.0" && t.Latest == "0.170.0");
         Assert.Contains(tools, t => t.Installed == "2.1.325" && t.Latest == "2.1.327");
@@ -353,7 +353,7 @@ public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
         // claude 올리기 — 본 판이 새 버전으로 바뀐다 (확인 필요 띠로 이어짐)
         var versions = app.Services.GetRequiredService<CliVersions>();
         versions.Note("2.1.325");
-        Assert.Equal("claude CLI: 2.1.325 → 2.1.327로 올렸습니다.", (await _client.DoneAsync("/Settings?handler=CliUpdate", ("tool", CliTools.Claude))).Text);
+        Assert.Equal("claude CLI: 2.1.325 → 2.1.327로 올렸어요.", (await _client.DoneAsync("/Settings?handler=CliUpdate", ("tool", CliTools.Claude))).Text);
         Assert.Equal("2.1.327", versions.Read().Seen);
         Assert.True(versions.Read().NeedsCheck);
         var last = (await ConnectAsync()).LastUpdate!;
@@ -361,7 +361,7 @@ public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
 
         // 알 수 없는 도구 이름은 아무것도 돌리지 않는다
         var ran = app.Cli.Commands.Count;
-        Assert.Equal((HttpStatusCode.BadRequest, "알 수 없는 도구입니다."), await UpdateAsync("npm"));
+        Assert.Equal((HttpStatusCode.BadRequest, "알 수 없는 도구예요."), await UpdateAsync("npm"));
         Assert.Equal(ran, app.Cli.Commands.Count);
     }
 
@@ -380,7 +380,7 @@ public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
         {
             var (_, text) = await UpdateAsync(CliTools.Unity);
             // 요청이 닿기 전에 가짜 실행이 끝났으면 올리기가 돌았을 수 있다 — 그때는 거절 문구를 볼 수 없다
-            if (app.Cli.Commands.Count == ran) Assert.Contains("방 1개가 도는 중입니다 (백그라운드 작업 포함) — 끝난 뒤 올리세요.", text);
+            if (app.Cli.Commands.Count == ran) Assert.Contains("방 1개가 도는 중이에요 (백그라운드 작업 포함) — 끝난 뒤 올리세요.", text);
         }
         for (var i = 0; i < 200 && hub.IsBusy(room.Id); i++) await Task.Delay(50);
     }
@@ -441,6 +441,6 @@ public sealed class CliToolsProcessTests
         Assert.Contains("시간 제한", output);
         var (exit2, output2) = await CliTools.RunProcessAsync(new CliTools.Command(@"C:\no-such-dir\no-such.exe", []), TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Null(exit2);
-        Assert.Contains("실행하지 못했습니다", output2);
+        Assert.Contains("실행하지 못했어요", output2);
     }
 }

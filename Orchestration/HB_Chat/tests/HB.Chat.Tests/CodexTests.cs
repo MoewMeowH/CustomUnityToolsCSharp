@@ -69,11 +69,11 @@ public sealed class CodexTests : IDisposable
     [Theory]
     [InlineData("gpt-test", "low", null)]
     [InlineData("gpt-test", null, null)]
-    [InlineData("gpt-test", "high", "gpt-test이 받지 않습니다")] // 값은 맞지만 이 모델은 low · medium만
+    [InlineData("gpt-test", "high", "gpt-test이 받지 않아요")] // 값은 맞지만 이 모델은 low · medium만
     [InlineData("gpt-test", "huge", "추론 강도 'huge'")]
     [InlineData("", "high", null)] // 모델을 모르면 전체 강도
-    [InlineData("", "huge", "Codex 기본 모델이 받지 않습니다")]
-    [InlineData("nope", "low", "목록에 없습니다")]
+    [InlineData("", "huge", "Codex 기본 모델이 받지 않아요")]
+    [InlineData("nope", "low", "목록에 없어요")]
     public void Models_Check_KnownModelAndItsEfforts(string model, string? effort, string? expected)
     {
         var error = CodexModels.Check(model, effort, [new("gpt-test", "GPT Test", "medium", ["low", "medium"])]);

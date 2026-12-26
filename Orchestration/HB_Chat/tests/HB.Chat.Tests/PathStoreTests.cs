@@ -58,7 +58,7 @@ public sealed class PathStoreTests : IDisposable
         {
             Assert.Null(paths.Exe(tool));
             Assert.False(CliTools.Installs(tool, paths));
-            Assert.Equal("설정 → 연결 → 경로의 파일이 없습니다 — 경로를 고치거나 비우세요.", CliTools.UpdateCommand(tool, paths).WhyNot);
+            Assert.Equal("설정 → 연결 → 경로의 파일이 없어요 — 경로를 고치거나 비우세요.", CliTools.UpdateCommand(tool, paths).WhyNot);
         }
     }
 
@@ -81,7 +81,7 @@ public sealed class PathStoreTests : IDisposable
         Assert.All([PathStore.Codex, PathStore.Agy, PathStore.Worktrees], key =>
         {
             Assert.Null(store.Get(key));
-            Assert.Contains("쓰지 않습니다", store.Problem(key));
+            Assert.Contains("쓰지 않아요", store.Problem(key));
         });
         Assert.Equal((@"C:\u\unity.exe", null), (store.Get(PathStore.Unity), store.Problem(PathStore.Unity)));
         Assert.Null(store.Set(PathStore.Publish, @"C:\p"));

@@ -547,7 +547,7 @@ public sealed class ReactScreenTests(ChatApp app, ChatBrowser browser) : IClassF
         try
         {
             await using var page = await OpenChangesAsync(app.Room("필터"));
-            await page.WaitForAsync("document.querySelector('.changes-list')?.textContent.includes('이 저장소의 필터(mine)를 끄고 봅니다.')", "필터 안내");
+            await page.WaitForAsync("document.querySelector('.changes-list')?.textContent.includes('이 저장소의 필터(mine)를 끄고 봐요.')", "필터 안내");
             page.AssertNoErrors();
         }
         finally { TestGit.Run(_ws, "config", "--unset", "filter.mine.clean"); }

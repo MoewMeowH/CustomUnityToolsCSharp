@@ -52,54 +52,54 @@ internal sealed partial class ToolGate
         }
 
         if (host.Store.Get(room.Id) is not { } before || !WorkRoom(host.Options, before))
-            return Refuse("작업 모드는 명령 이상 · 기본 서버를 켠 방에서만 됩니다");
+            return Refuse("작업 모드는 명령 이상 · 기본 서버를 켠 방에서만 돼요");
         JsonObject input;
         try
         {
-            if (JsonNode.Parse(ask.InputJson) is not JsonObject o) return Refuse("run_mode 입력을 읽지 못했습니다");
+            if (JsonNode.Parse(ask.InputJson) is not JsonObject o) return Refuse("run_mode 입력을 읽지 못했어요");
             input = o;
         }
-        catch (System.Text.Json.JsonException) { return Refuse("run_mode 입력을 읽지 못했습니다"); }
-        if (input["followUp"] is not null) return Refuse("work_main에는 followUp을 쓸 수 없습니다 (더 시킬 일은 새 work_main으로)");
+        catch (System.Text.Json.JsonException) { return Refuse("run_mode 입력을 읽지 못했어요"); }
+        if (input["followUp"] is not null) return Refuse("work_main에는 followUp을 쓸 수 없어요 (더 시킬 일은 새 work_main으로)");
         if (input["agents"] is JsonArray { Count: > 0 } || input["reasoning"] is JsonArray { Count: > 0 })
-            return Refuse("work_main은 에이전트 · 추론 강도를 바꾸지 않습니다 (agents · reasoning 없이 다시)");
+            return Refuse("work_main은 에이전트 · 추론 강도를 바꾸지 않아요 (agents · reasoning 없이 다시)");
         var approvalPath = McpConfigFile.WorkApprovalPath(WorkApprovalsDir(host.Options), room.Id);
-        if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았습니다 — 한 번에 하나씩");
+        if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았어요 — 한 번에 하나씩");
 
         // work 인자 (없으면 빈 서버 목록 · 방 루트)
         var names = new List<string>();
         string? workdir = null;
         if (input["work"] is { } workNode)
         {
-            if (workNode is not JsonObject work) return Refuse("work는 { mcpServers, workdir } 객체여야 합니다");
+            if (workNode is not JsonObject work) return Refuse("work는 { mcpServers, workdir } 객체여야 해요");
             if (work["mcpServers"] is { } serversNode)
             {
-                if (serversNode is not JsonArray array) return Refuse("work.mcpServers는 서버 이름 배열이어야 합니다");
+                if (serversNode is not JsonArray array) return Refuse("work.mcpServers는 서버 이름 배열이어야 해요");
                 foreach (var item in array)
                 {
-                    if (item is not JsonValue v || !v.TryGetValue<string>(out var name)) return Refuse("work.mcpServers는 서버 이름 배열이어야 합니다");
+                    if (item is not JsonValue v || !v.TryGetValue<string>(out var name)) return Refuse("work.mcpServers는 서버 이름 배열이어야 해요");
                     name = name.Trim();
                     if (name.Length == 0) continue;
-                    if (!WorkServerRules.IsValidName(name)) return Refuse($"서버 이름 '{name}' 형식이 올바르지 않습니다");
+                    if (!WorkServerRules.IsValidName(name)) return Refuse($"서버 이름 '{name}' 형식이 올바르지 않아요");
                     if (WorkServerRules.IsExcluded(name) || string.Equals(name, host.Options.McpServer, StringComparison.OrdinalIgnoreCase))
-                        return Refuse($"'{name}'는 작업 모드에 붙이지 않는 서버입니다");
-                    if (!RoomServers(host.Options, before).Contains(name)) return Refuse($"'{name}'는 이 방에서 켠 서버가 아닙니다");
+                        return Refuse($"'{name}'는 작업 모드에 붙이지 않는 서버예요");
+                    if (!RoomServers(host.Options, before).Contains(name)) return Refuse($"'{name}'는 이 방에서 켠 서버가 아니에요");
                     if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
                 }
             }
             if (work["workdir"] is { } dirNode)
             {
-                if (dirNode is not JsonValue dv || !dv.TryGetValue<string>(out var dir)) return Refuse("work.workdir는 문자열이어야 합니다");
+                if (dirNode is not JsonValue dv || !dv.TryGetValue<string>(out var dir)) return Refuse("work.workdir는 문자열이어야 해요");
                 workdir = dir;
             }
         }
-        if ((workdir ?? "").Trim() is ['/' or '\\', ..]) return Refuse($"workdir '{workdir}'는 방 작업 폴더 기준 상대 경로여야 합니다");
+        if ((workdir ?? "").Trim() is ['/' or '\\', ..]) return Refuse($"workdir '{workdir}'는 방 작업 폴더 기준 상대 경로여야 해요");
         var rel = NormalizeWorkdir(workdir);
         if (rel.Length > 0)
         {
-            if (Path.IsPathRooted(rel) || rel.Contains(':')) return Refuse($"workdir '{workdir}'는 방 작업 폴더 기준 상대 경로여야 합니다");
-            if (rel.Split('/').Any(p => p == "..")) return Refuse($"workdir '{workdir}'에 '..'을 쓸 수 없습니다");
-            if (!Directory.Exists(Path.Combine(workspace, rel))) return Refuse($"workdir '{workdir}' 폴더가 없습니다");
+            if (Path.IsPathRooted(rel) || rel.Contains(':')) return Refuse($"workdir '{workdir}'는 방 작업 폴더 기준 상대 경로여야 해요");
+            if (rel.Split('/').Any(p => p == "..")) return Refuse($"workdir '{workdir}'에 '..'을 쓸 수 없어요");
+            if (!Directory.Exists(Path.Combine(workspace, rel))) return Refuse($"workdir '{workdir}' 폴더가 없어요");
         }
 
         // 서버 정의 검사는 카드 전에 (hb-orchestration과 같은 규칙) — 걸리면 카드 없이 거절
@@ -120,7 +120,7 @@ internal sealed partial class ToolGate
             .Append('\n').Append(text.Length > WorkInputHeadChars ? text[..WorkInputHeadChars] + $"… ({text.Length:N0}자 중 앞 {WorkInputHeadChars:N0}자)" : text)
             .ToString();
         var card = new ApprovalRequest(WorkCardTool, summary,
-            "외부 에이전트(Codex)가 이 방의 실제 작업 폴더에 씁니다. 셸 허용 (Codex 샌드박스: 쓰기는 작업 폴더 안만 · 네트워크 막힘, 단 %TEMP% 쓰기는 허용 — 스냅샷 · 되돌리기 밖. " +
+            "외부 에이전트(Codex)가 이 방의 실제 작업 폴더에 써요. 셸 허용 (Codex 샌드박스: 쓰기는 작업 폴더 안만 · 네트워크 막힘, 단 %TEMP% 쓰기는 허용 — 스냅샷 · 되돌리기 밖. " +
             "스냅샷 · diff는 방 루트 전체). MCP 서버는 샌드박스 밖, 서버 도구는 묻지 않고 허용. git 밖 폴더면 diff · 되돌리기 없음. 실행 중 그 폴더를 고치지 마세요.");
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
@@ -132,7 +132,7 @@ internal sealed partial class ToolGate
             return Refuse(Changed);
         var (again, againError) = ResolveWorkServers(workspace, names);
         if (againError is not null || WorkPlanHash(again!, rel, now.Level) != planHash) return Refuse(Changed);
-        if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았습니다 — 한 번에 하나씩");
+        if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았어요 — 한 번에 하나씩");
         try
         {
             McpConfigFile.WriteWorkApproval(approvalPath,
@@ -140,7 +140,7 @@ internal sealed partial class ToolGate
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Refuse($"승인 파일을 쓰지 못했습니다 ({ex.Message})");
+            return Refuse($"승인 파일을 쓰지 못했어요 ({ex.Message})");
         }
         return PermissionDecision.Allow(ask.InputJson);
     }
@@ -155,17 +155,17 @@ internal sealed partial class ToolGate
             return PermissionDecision.Deny($"{why} — 되돌리지 않습니다.");
         }
 
-        if (host.Store.Get(room.Id) is not { } before || !WorkRoom(host.Options, before)) return Refuse("작업 되돌리기는 명령 이상 · 기본 서버를 켠 방에서만 됩니다");
-        if (!IsWorkRunId(runId)) return Refuse("runId는 work_main 결과 첫 줄의 10자 16진수입니다");
+        if (host.Store.Get(room.Id) is not { } before || !WorkRoom(host.Options, before)) return Refuse("작업 되돌리기는 명령 이상 · 기본 서버를 켠 방에서만 돼요");
+        if (!IsWorkRunId(runId)) return Refuse("runId는 work_main 결과 첫 줄의 10자 16진수예요");
         var approvalPath = McpConfigFile.WorkApprovalPath(WorkApprovalsDir(host.Options), room.Id);
-        if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았습니다 — 한 번에 하나씩");
+        if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았어요 — 한 번에 하나씩");
         var card = new ApprovalRequest(WorkRevertCardTool, $"runId {runId}",
-            "그 work_main 실행이 바꾼 파일을 실행 전으로 되돌립니다. 그 뒤 고친 파일 · 확인할 수 없는 파일은 덮거나 지우지 않고 건너뜁니다. 사용자 인덱스(staged)는 그대로.");
+            "그 work_main 실행이 바꾼 파일을 실행 전으로 되돌려요. 그 뒤 고친 파일 · 확인할 수 없는 파일은 덮거나 지우지 않고 건너뛰어요. 사용자 인덱스(staged)는 그대로.");
         var answer = await AskAsync(card, aborted);
         if (answer is not { Allow: true }) return Reply(answer, ask);
         if (host.Store.Get(room.Id) is not { } now || !WorkRoom(host.Options, now) || now.Workspace != before.Workspace)
             return Refuse("승인 대기 중 방 설정이 바뀌어 거절 — 다시 요청하세요");
-        if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았습니다 — 한 번에 하나씩");
+        if (File.Exists(approvalPath)) return Refuse("앞 작업 승인이 아직 쓰이지 않았어요 — 한 번에 하나씩");
         try
         {
             McpConfigFile.WriteWorkApproval(approvalPath,
@@ -173,7 +173,7 @@ internal sealed partial class ToolGate
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Refuse($"승인 파일을 쓰지 못했습니다 ({ex.Message})");
+            return Refuse($"승인 파일을 쓰지 못했어요 ({ex.Message})");
         }
         return PermissionDecision.Allow(ask.InputJson);
     }
@@ -185,7 +185,7 @@ internal sealed partial class ToolGate
         IReadOnlyList<string> missing;
         try { (picked, missing) = McpConfigFile.ResolveServers(workspace, names, host.Options.AppMcp is { } app ? app.Get : null); }
         catch (InvalidOperationException ex) { return (null, ex.Message); }
-        if (missing.Count > 0) return (null, $"서버 정의를 찾지 못했습니다: {string.Join(", ", missing)}");
+        if (missing.Count > 0) return (null, $"서버 정의를 찾지 못했어요: {string.Join(", ", missing)}");
         var (_, error) = WorkServerRules.Validate(picked);
         return error is null ? (picked, null) : (null, error);
     }

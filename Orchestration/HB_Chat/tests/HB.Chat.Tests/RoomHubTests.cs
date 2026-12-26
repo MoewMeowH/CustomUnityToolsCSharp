@@ -636,7 +636,7 @@ public sealed class RoomHubTests : IDisposable
         _hub.Send(room.Id, "hello");
         var seen = await Until(ch, e => e.Kind == "idle");
         var notice = seen.Single(e => e.Kind == "notice");
-        Assert.Contains("앱 종료로 끊겼습니다", notice.Text);
+        Assert.Contains("앱 종료로 끊겼어요", notice.Text);
         Assert.DoesNotContain("이 앱 밖에서", notice.Text);
         Assert.Null(_store.Get(room.Id)!.RunStartedAt); // 이번 실행은 끝을 남겼다
     }
@@ -986,7 +986,7 @@ public sealed class RoomHubTests : IDisposable
         _hub.Send(room.Id, "echo " + new string('가', 50_000)); // UTF-8 약 150KB
         var end = (await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end");
         Assert.False(end.Ok);
-        Assert.Contains("말이 너무 깁니다", end.Text);
+        Assert.Contains("말이 너무 길어요", end.Text);
         Assert.Empty(_specs); // claude를 띄우지 않았다
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(new string('가', 30_000), "u")) < ClaudeRunner.MaxStdinLineBytes); // 한글 그대로 — 약 90KB
         Assert.Contains("가", ClaudeRunner.UserLine("가", "u"));

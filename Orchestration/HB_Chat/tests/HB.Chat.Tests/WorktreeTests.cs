@@ -252,7 +252,7 @@ public sealed class WorktreeTests : IDisposable
             await service.RecoverCreatesAsync(default);
             var (done, errors) = await service.ProcessDeletesAsync(default);
             Assert.Equal(0, done);
-            Assert.Contains("되살렸습니다", Assert.Single(errors));
+            Assert.Contains("되살렸어요", Assert.Single(errors));
             Assert.True(Directory.Exists(wt.Root));
             Assert.Single(_state.Creates());
             Assert.Single(_state.Deletes());

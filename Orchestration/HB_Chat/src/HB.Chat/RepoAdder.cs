@@ -56,7 +56,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
 {
     public const int MaxRepos = 200, MaxDepth = 4;
     public const string McpDllName = "HB.Orchestration.Mcp.dll", Placeholder = "<publish 폴더>",
-        BusyError = "다른 저장소를 추가하는 중입니다 — 끝난 뒤 다시 하세요.";
+        BusyError = "다른 저장소를 추가하는 중이에요 — 끝난 뒤 다시 하세요.";
 
     /// <summary>git에 올라가면 안 되는 것 (이 PC 경로 · 개인 값 · 임시 폴더) — 줄마다 무시되는지 볼 경로.</summary>
     private static readonly (string Line, string Probe)[] IgnoreLines =
@@ -81,7 +81,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
 
     /// <summary>규칙 파일까지 더할 수 없는 까닭 (원본이 없는 곳에서 켠 앱).</summary>
     private string? WhyNoRules() => new[] { Script, HookTool, Example(".mcp.example.json"), Example(".claude/settings.example.json") }.FirstOrDefault(f => !File.Exists(f)) is { } missing
-        ? $"규칙 파일 원본을 찾지 못했습니다: {missing}" : null;
+        ? $"규칙 파일 원본을 찾지 못했어요: {missing}" : null;
 
     // ---- publish 폴더 ----
 
@@ -102,7 +102,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
     /// <summary>그 폴더를 publish 폴더로 쓸 수 없는 까닭.</summary>
     public static string? WhyNotPublish(string? folder) =>
         WorkspaceStore.WhyNotLocal(folder, out var full) is { } why ? why
-        : File.Exists(Path.Combine(full, McpDllName)) ? null : $"{McpDllName}이 없는 폴더입니다 — 오케스트레이션을 publish한 폴더를 고르세요.";
+        : File.Exists(Path.Combine(full, McpDllName)) ? null : $"{McpDllName}이 없는 폴더예요 — 오케스트레이션을 publish한 폴더를 고르세요.";
 
     /// <summary>화면에서 고른 publish 폴더, 없으면 자동.</summary>
     public string PublishDir() => options.Value.AppPaths?.Get(PathStore.Publish) ?? AutoPublishDir();
@@ -177,7 +177,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
         var registered = Workspaces.NameOf(folder);
         var preview = none with
         {
-            Workspace = registered, Stop = registered is null ? Workspaces.WhyNotAdd(name, folder, rooms.All()) : rules ? null : $"이미 '{registered}'(으)로 등록한 폴더입니다.",
+            Workspace = registered, Stop = registered is null ? Workspaces.WhyNotAdd(name, folder, rooms.All()) : rules ? null : $"이미 '{registered}'(으)로 등록한 폴더예요.",
             Mcp = McpState(folder, options.Value.McpServer), McpCommand = WorkspaceStore.McpCommand(folder, options.Value.McpServer), HasHooks = WorkspaceStore.HasProjectHooks(folder),
         };
         if (preview.Stop is not null || !rules) return Seal(preview);
@@ -190,7 +190,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
         var (git, ignore) = await ignored;
         var pending = lines.Where(l => l.Kind == "pending").ToList();
         // 0 = 모두 같음, 1 = 맞출 것이 있음 — PowerShell이 스크립트를 돌리지 못해도(실행 정책 · 백신) 1이라, 맞출 것이 같이 와야 비교한 것이다
-        if (exit is not (0 or 1) || (exit == 1) != (pending.Count > 0)) return Seal(preview with { Stop = "규칙 파일을 비교하지 못했습니다: " + LastLine(output) });
+        if (exit is not (0 or 1) || (exit == 1) != (pending.Count > 0)) return Seal(preview with { Stop = "규칙 파일을 비교하지 못했어요: " + LastLine(output) });
         if (pending.Select(l => l.Name).Append(".claude/settings.json").Append(".mcp.json").FirstOrDefault(f => new FileInfo(Path.Combine(folder, f)).LinkTarget is not null) is { } linkFile)
             return Seal(preview with { Stop = ThroughLink(linkFile) });
         IReadOnlyList<string> Of(string kind, params string[] codes) => [.. lines.Where(l => l.Kind == kind && codes.Contains(l.Code)).Select(l => l.Name)];
@@ -201,8 +201,8 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
         var dll = PublishDll();
         return Seal(preview with
         {
-            Stop = folders.Count > 0 ? $"파일이어야 할 자리에 폴더가 있습니다: {string.Join(", ", folders)}"
-                : differ.Count > 0 ? "원본과 다른 파일이 있어 덮지 않습니다." : null,
+            Stop = folders.Count > 0 ? $"파일이어야 할 자리에 폴더가 있어요: {string.Join(", ", folders)}"
+                : differ.Count > 0 ? "원본과 다른 파일이 있어 덮지 않아요." : null,
             New = Of("pending", "missing"), Old = Of("pending", "old", "old-default"), Removed = Of("pending", "removed"), Differ = differ,
             Settings = !File.Exists(settingsFile) ? "new" : gaps.Any(g => g.Code == "unreadable") ? "unreadable" : gaps.Count > 0 ? "gaps" : "same",
             Gaps = [.. gaps.Where(g => g.Code != "unreadable").Select(g => $"{GapLabel(g.Code)} {g.Name}")],
@@ -234,7 +234,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
     /// <summary>규칙 파일이 들어가는 폴더. 여기나 쓸 파일이 링크(정션 · 심볼릭 링크)면 저장소 밖에 쓰게 된다.</summary>
     private static readonly string[] RuleFolders = [".claude", ".claude/commands", ".claude/scripts", ".claude/agents", ".claude/mistakes"];
 
-    private static string ThroughLink(string name) => $"쓸 자리가 링크를 거칩니다 — 다른 폴더에 쓰게 되어 하지 않습니다: {name}";
+    private static string ThroughLink(string name) => $"쓸 자리가 링크를 거쳐요 — 다른 폴더에 쓰게 되어 하지 않아요: {name}";
 
     /// <summary>무시되지 않는 줄과, git이 답했는지 (<see cref="RepoPreviewJson"/>의 Git — 답하지 못했으면 줄은 비어 있다).</summary>
     private async Task<(string Git, IReadOnlyList<string> Lines)> MissingIgnoreAsync(string folder, CancellationToken ct)
@@ -264,7 +264,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
     private static string LastLine(string output)
     {
         var lines = output.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("##SYNC|", StringComparison.Ordinal)).ToList();
-        return lines.LastOrDefault(l => l.StartsWith("[오류]", StringComparison.Ordinal) || l.StartsWith("멈춤:", StringComparison.Ordinal)) ?? lines.LastOrDefault() ?? "출력이 없습니다";
+        return lines.LastOrDefault(l => l.StartsWith("[오류]", StringComparison.Ordinal) || l.StartsWith("멈춤:", StringComparison.Ordinal)) ?? lines.LastOrDefault() ?? "출력이 없어요";
     }
 
     // ---- 하기 ----
@@ -299,7 +299,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
                 {
                     var example = File.ReadAllBytes(Example(".claude/settings.example.json"));
                     var missing = HookScript().Matches(Encoding.UTF8.GetString(example)).Select(m => m.Value).Distinct().Where(f => !File.Exists(Path.Combine(folder, f))).ToList();
-                    return missing.Count == 0 ? example : throw new FileNotFoundException("훅이 부르는 스크립트가 없습니다 — " + string.Join(", ", missing));
+                    return missing.Count == 0 ? example : throw new FileNotFoundException("훅이 부르는 스크립트가 없어요 — " + string.Join(", ", missing));
                 });
                 if (now.Settings != "gaps" || !hooks) return Did("settings", "skip");
                 var (exit, output) = await _run(new("python", ["-I", Path.GetFullPath(HookTool), folder]), ToolTimeout, CancellationToken.None);
@@ -311,7 +311,7 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
             bool Write(string step, string file, Func<byte[]> content)
             {
                 try { WriteNew(file, content()); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Did(step, "stop", $"{Path.GetFileName(file)}을 만들지 못했습니다: {ex.Message}"); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Did(step, "stop", $"{Path.GetFileName(file)}을 만들지 못했어요: {ex.Message}"); }
                 return Did(step, "done");
             }
             bool Target() => now.Target ? Did("target", "skip") : AddTarget(folder) is { } error ? Did("target", "stop", error) : Did("target", "done");
@@ -365,6 +365,6 @@ public sealed partial class RepoAdder(IOptions<ChatOptions> options, RoomStore r
             AtomicFile.WriteAllText(Targets, text + (text.Length == 0 || text.EndsWith('\n') ? "" : newLine) + folder + newLine);
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"대상 목록({Targets})에 쓰지 못했습니다: {ex.Message}"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"대상 목록({Targets})에 쓰지 못했어요: {ex.Message}"; }
     }
 }

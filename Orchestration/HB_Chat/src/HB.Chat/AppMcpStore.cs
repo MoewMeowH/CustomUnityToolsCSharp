@@ -49,15 +49,15 @@ public sealed partial class AppMcpStore
             {
                 // JSON이어도 모양이 다르면(객체가 아님 · servers가 객체가 아님) 깨진 것으로 — 빈 목록으로 읽으면 다음 저장이 원래 파일을 덮었다
                 if (node is not JsonObject root || root["servers"] is { } s && s is not JsonObject)
-                    LoadError = "mcp-servers.json 모양이 아닙니다 ({\"servers\": {…}} 객체여야 함)";
+                    LoadError = "mcp-servers.json 모양이 아니에요 ({\"servers\": {…}} 객체여야 함)";
                 else if (root["alwaysOn"] is { } a && (a is not JsonArray list || list.Any(n => Text(n) is null)))
-                    LoadError = "mcp-servers.json의 alwaysOn이 이름(글자) 배열이 아닙니다";
+                    LoadError = "mcp-servers.json의 alwaysOn이 이름(글자) 배열이 아니에요";
                 else
                 {
                     if (root["servers"] is JsonObject saved)
                         foreach (var (name, item) in saved)
                         {
-                            if (item is not JsonObject entry) { warnings.Add($"{name}: 항목 모양이 아닙니다"); continue; }
+                            if (item is not JsonObject entry) { warnings.Add($"{name}: 항목 모양이 아니에요"); continue; }
                             if (Validate(name, entry, _reserved) is { } why) { warnings.Add($"{name}: {why}"); continue; }
                             _servers[name] = (JsonObject)entry.DeepClone();
                         }
@@ -66,7 +66,7 @@ public sealed partial class AppMcpStore
                         {
                             // 정식 이름으로 — 쓰지 않는 항목 · 없는 이름은 다음 저장 때 빠진다
                             if (_servers.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)) is { } canonical) _alwaysOn.Add(canonical);
-                            else warnings.Add($"alwaysOn {name}: 서버 목록에 없는 이름입니다");
+                            else warnings.Add($"alwaysOn {name}: 서버 목록에 없는 이름이에요");
                         }
                 }
             }
@@ -111,7 +111,7 @@ public sealed partial class AppMcpStore
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
-            if (_servers.ContainsKey(n)) return "이미 있는 이름입니다.";
+            if (_servers.ContainsKey(n)) return "이미 있는 이름이에요.";
             _servers[n] = saved;
             if (Save() is { } error)
             {
@@ -129,7 +129,7 @@ public sealed partial class AppMcpStore
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
-            if (!_servers.Remove(n, out var before)) return "없는 서버입니다.";
+            if (!_servers.Remove(n, out var before)) return "없는 서버예요.";
             var wasOn = _alwaysOn.TryGetValue(n, out var onName) && _alwaysOn.Remove(onName);
             if (Save() is { } error)
             {
@@ -160,7 +160,7 @@ public sealed partial class AppMcpStore
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
-            if (_servers.Keys.FirstOrDefault(k => string.Equals(k, n, StringComparison.OrdinalIgnoreCase)) is not { } canonical) return "없는 서버입니다.";
+            if (_servers.Keys.FirstOrDefault(k => string.Equals(k, n, StringComparison.OrdinalIgnoreCase)) is not { } canonical) return "없는 서버예요.";
             if (_alwaysOn.Contains(canonical) == on) return null;
             if (on) _alwaysOn.Add(canonical); else _alwaysOn.Remove(canonical);
             if (Save() is { } error)
@@ -199,32 +199,32 @@ public sealed partial class AppMcpStore
     /// </summary>
     public static string? Validate(string name, JsonObject entry, IReadOnlyCollection<string> reserved)
     {
-        if (!ClaudeArgs.IsServerName(name)) return "이름은 영문 · 숫자로 시작하고 영문 · 숫자 · _ - 만 64자까지입니다.";
-        if (reserved.Contains(name, StringComparer.OrdinalIgnoreCase)) return $"'{name}'은 앱이 쓰는 이름이라 쓸 수 없습니다.";
-        if (entry.ToJsonString().Length > MaxEntryChars) return $"항목이 너무 큽니다 ({MaxEntryChars / 1024}KB까지).";
-        if (entry.Select(p => p.Key).FirstOrDefault(k => !Keys.Contains(k)) is { } unknown) return $"모르는 칸입니다: {unknown} (받는 칸: {string.Join(", ", Keys)})";
+        if (!ClaudeArgs.IsServerName(name)) return "이름은 영문 · 숫자로 시작하고 영문 · 숫자 · _ - 만 64자까지예요.";
+        if (reserved.Contains(name, StringComparer.OrdinalIgnoreCase)) return $"'{name}'은 앱이 쓰는 이름이라 쓸 수 없어요.";
+        if (entry.ToJsonString().Length > MaxEntryChars) return $"항목이 너무 커요 ({MaxEntryChars / 1024}KB까지).";
+        if (entry.Select(p => p.Key).FirstOrDefault(k => !Keys.Contains(k)) is { } unknown) return $"모르는 칸이에요: {unknown} (받는 칸: {string.Join(", ", Keys)})";
         var type = Text(entry["type"]);
-        if (entry["type"] is not null && type is not ("stdio" or "http" or "sse")) return "type은 stdio · http · sse 중 하나입니다.";
+        if (entry["type"] is not null && type is not ("stdio" or "http" or "sse")) return "type은 stdio · http · sse 중 하나예요.";
         if (entry["url"] is not null)
         {
-            if (entry["command"] is not null || entry["args"] is not null || entry["env"] is not null) return "url 항목에는 command · args · env를 같이 쓰지 않습니다.";
-            if (type == "stdio") return "url 항목의 type은 http 또는 sse입니다.";
+            if (entry["command"] is not null || entry["args"] is not null || entry["env"] is not null) return "url 항목에는 command · args · env를 같이 쓰지 않아요.";
+            if (type == "stdio") return "url 항목의 type은 http 또는 sse예요.";
             if (Text(entry["url"]) is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-                return "url은 http · https 절대 주소여야 합니다.";
+                return "url은 http · https 절대 주소여야 해요.";
             return StringMap(entry["headers"], "headers");
         }
-        if (entry["headers"] is not null) return "headers는 url 항목에만 씁니다.";
-        if (type is "http" or "sse") return "http · sse 항목에는 url이 있어야 합니다.";
-        if (Text(entry["command"]) is not { Length: > 0 }) return "command(실행할 프로그램) 또는 url이 있어야 합니다.";
-        if (entry["args"] is { } args && (args is not JsonArray list || list.Any(a => Text(a) is null))) return "args는 글자 배열이어야 합니다.";
+        if (entry["headers"] is not null) return "headers는 url 항목에만 써요.";
+        if (type is "http" or "sse") return "http · sse 항목에는 url이 있어야 해요.";
+        if (Text(entry["command"]) is not { Length: > 0 }) return "command(실행할 프로그램) 또는 url이 있어야 해요.";
+        if (entry["args"] is { } args && (args is not JsonArray list || list.Any(a => Text(a) is null))) return "args는 글자 배열이어야 해요.";
         return StringMap(entry["env"], "env");
     }
 
     private static string? StringMap(JsonNode? node, string key) =>
         node is null ? null
-        : node is not JsonObject map || map.Any(p => Text(p.Value) is null) ? $"{key}는 이름 → 글자 값 모양이어야 합니다."
+        : node is not JsonObject map || map.Any(p => Text(p.Value) is null) ? $"{key}는 이름 → 글자 값 모양이어야 해요."
         // 줄바꿈 등 제어 문자는 헤더 · 환경 변수에서 뜻이 달라진다 (지휘자 검토 K6)
-        : map.Any(p => p.Key.Any(char.IsControl) || Text(p.Value)!.Any(char.IsControl)) ? $"{key}의 이름 · 값에 줄바꿈 같은 제어 문자가 있습니다."
+        : map.Any(p => p.Key.Any(char.IsControl) || Text(p.Value)!.Any(char.IsControl)) ? $"{key}의 이름 · 값에 줄바꿈 같은 제어 문자가 있어요."
         : null;
 
     private static string? Text(JsonNode? node) =>
@@ -307,7 +307,7 @@ public sealed partial class AppMcpStore
         }
         catch (JsonException ex)
         {
-            return ([], $"JSON을 읽지 못했습니다: {ex.Message}");
+            return ([], $"JSON을 읽지 못했어요: {ex.Message}");
         }
         if (root is null) return ([], "JSON 객체({ … })를 붙여 넣으세요.");
         if (root["command"] is not null || root["url"] is not null || root["type"] is not null)
@@ -316,10 +316,10 @@ public sealed partial class AppMcpStore
         var items = new List<(string, JsonObject)>();
         foreach (var (name, node) in map)
         {
-            if (node is not JsonObject entry) return ([], $"{name}: 항목 모양이 아닙니다.");
+            if (node is not JsonObject entry) return ([], $"{name}: 항목 모양이 아니에요.");
             items.Add((name, entry));
         }
-        return items.Count == 0 ? ([], "서버 항목이 없습니다.") : (items, null);
+        return items.Count == 0 ? ([], "서버 항목이 없어요.") : (items, null);
     }
 
     /// <summary>칸 채우기 → 항목. stdio는 명령 줄을 따옴표를 지켜 나눈다(첫 낱말 = command), http · sse는 url.</summary>

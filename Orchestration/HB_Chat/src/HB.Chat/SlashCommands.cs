@@ -43,11 +43,11 @@ public static class SlashCommands
 
     /// <summary>인자 없는 /model 안내 · 목록에 없는 이름 거절 글.</summary>
     public static string ModelHelp(string current, IReadOnlyList<string> allowed, string? bad = null) =>
-        (bad is null ? "" : $"'{bad}'는 고를 수 있는 모델이 아닙니다. ") + $"지금 모델: {current} · 고를 수 있는 것: {string.Join(", ", allowed)} — /model 이름";
+        (bad is null ? "" : $"'{bad}'는 고를 수 있는 모델이 아니에요. ") + $"지금 모델: {current} · 고를 수 있는 것: {string.Join(", ", allowed)} — /model 이름";
 
     /// <summary>인자 없는 /effort 안내 · 목록에 없는 값 거절 글. "default"는 기본(인자 없음)으로 돌린다.</summary>
     public static string EffortHelp(string? current, string? bad = null) =>
-        (bad is null ? "" : $"'{bad}'는 추론 강도가 아닙니다. ") + $"지금 강도: {RoomEffort.Name(current)} · 고를 수 있는 것: {string.Join(", ", RoomEffort.Levels)}, default — /effort 값";
+        (bad is null ? "" : $"'{bad}'는 추론 강도가 아니에요. ") + $"지금 강도: {RoomEffort.Name(current)} · 고를 수 있는 것: {string.Join(", ", RoomEffort.Levels)}, default — /effort 값";
 
     /// <summary>/effort 인자를 방 값으로: "default"는 null(CLI 기본), 목록 값은 그대로. 그 밖은 Error.</summary>
     public static (string? Value, string? Error) CleanEffort(string arg) =>

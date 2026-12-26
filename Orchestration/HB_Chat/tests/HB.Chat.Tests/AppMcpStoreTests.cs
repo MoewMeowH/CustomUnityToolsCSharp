@@ -30,12 +30,12 @@ public sealed class AppMcpStoreTests : IDisposable
         var store = New();
         Assert.Null(store.Add("memory", J("""{"command":"npx","args":["-y","@modelcontextprotocol/server-memory"]}""")));
         Assert.Null(store.Add("notion", J("""{"type":"http","url":"https://mcp.notion.com/mcp"}""")));
-        Assert.Equal("이미 있는 이름입니다.", store.Add("Memory", J("""{"command":"x"}""")));
+        Assert.Equal("이미 있는 이름이에요.", store.Add("Memory", J("""{"command":"x"}""")));
         var again = New();
         Assert.Equal(["memory", "notion"], again.All().Select(s => s.Name));
         Assert.Equal("npx", again.Get("memory")!["command"]!.GetValue<string>());
         Assert.Null(again.Remove("memory"));
-        Assert.Equal("없는 서버입니다.", again.Remove("memory"));
+        Assert.Equal("없는 서버예요.", again.Remove("memory"));
         Assert.Equal(["notion"], New().All().Select(s => s.Name));
     }
 
@@ -49,7 +49,7 @@ public sealed class AppMcpStoreTests : IDisposable
     [InlineData("a", """{"command":"x","args":"y"}""", "args")]
     [InlineData("a", """{"command":"x","env":{"K":1}}""", "env")]
     [InlineData("a", """{"url":"file:///c:/x"}""", "http")]
-    [InlineData("a", """{"url":"https://x","command":"y"}""", "같이 쓰지 않습니다")]
+    [InlineData("a", """{"url":"https://x","command":"y"}""", "같이 쓰지 않아요")]
     [InlineData("a", """{"type":"http"}""", "url")]
     [InlineData("a", """{"command":"x","headers":{"A":"b"}}""", "headers")]
     [InlineData("a", """{"type":"ws","url":"https://x"}""", "type")]
@@ -223,7 +223,7 @@ public sealed class AppMcpStoreTests : IDisposable
         var store = New();
         store.Add("Rider", J("""{"type":"http","url":"http://127.0.0.1:1/stream"}"""));
         store.Add("memory", J("""{"command":"x"}"""));
-        Assert.Equal("없는 서버입니다.", store.SetAlwaysOn("gone", true));
+        Assert.Equal("없는 서버예요.", store.SetAlwaysOn("gone", true));
         Assert.Null(store.SetAlwaysOn("rider", true)); // 대소문자 무시 — 정식 이름으로 저장
         Assert.Equal(["Rider"], New().AlwaysOn());
         Assert.True(New().IsAlwaysOn("RIDER"));

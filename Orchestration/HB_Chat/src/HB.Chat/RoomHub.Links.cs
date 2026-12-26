@@ -11,30 +11,30 @@ public sealed partial class RoomHub
 
     /// <summary>이 방이 하위 방을 둘 수 없는 까닭 (되면 null).</summary>
     public static string? WhyNotLead(Room? lead) =>
-        lead is null || lead.DeletedAt is not null ? "총괄 방이 없거나 휴지통에 있습니다."
-        : lead.IsCodexConductor ? "Codex 방에는 하위 방을 둘 수 없습니다."
-        : lead.IsSub ? "하위 방에는 하위 방을 둘 수 없습니다."
+        lead is null || lead.DeletedAt is not null ? "총괄 방이 없거나 휴지통에 있어요."
+        : lead.IsCodexConductor ? "Codex 방에는 하위 방을 둘 수 없어요."
+        : lead.IsSub ? "하위 방에는 하위 방을 둘 수 없어요."
         : null;
 
     /// <summary>그 방을 이 총괄 방의 하위 방으로 넣을 수 없는 까닭 (되면 null). lead는 아직 만들지 않은 방이어도 된다 — 권한 단계만 본다.</summary>
     public string? WhyNotLink(Room? lead, Room? room) =>
         WhyNotLead(lead)
-        ?? (room is null || room.DeletedAt is not null ? "넣을 방이 없거나 휴지통에 있습니다."
-        : room.Id == lead!.Id ? "자기 자신은 하위 방으로 넣을 수 없습니다."
-        : room.IsCodexConductor ? "Codex 방은 하위 방이 될 수 없습니다."
-        : room.Lead == lead.Id ? "이미 이 방에 딸린 하위 방입니다."
-        : room.Lead is { } other && store.Get(other) is { DeletedAt: null } ? "다른 총괄 방에 딸린 방입니다 — 먼저 그 방에서 빼야 합니다."
-        : store.All().Any(r => r.Lead == room.Id) ? "하위 방을 둔 방입니다 (휴지통에 있는 것도 셉니다) — 먼저 그 하위 방을 빼거나 지워야 합니다."
-        : room.Level > lead.Level ? $"그 방의 권한({RoomRules.LevelName(room.Level)})이 총괄 방({RoomRules.LevelName(lead.Level)})보다 높습니다."
+        ?? (room is null || room.DeletedAt is not null ? "넣을 방이 없거나 휴지통에 있어요."
+        : room.Id == lead!.Id ? "자기 자신은 하위 방으로 넣을 수 없어요."
+        : room.IsCodexConductor ? "Codex 방은 하위 방이 될 수 없어요."
+        : room.Lead == lead.Id ? "이미 이 방에 딸린 하위 방이에요."
+        : room.Lead is { } other && store.Get(other) is { DeletedAt: null } ? "다른 총괄 방에 딸린 방이에요 — 먼저 그 방에서 빼야 해요."
+        : store.All().Any(r => r.Lead == room.Id) ? "하위 방을 둔 방이에요 (휴지통에 있는 것도 포함해요) — 먼저 그 하위 방을 빼거나 지워야 해요."
+        : room.Level > lead.Level ? $"그 방의 권한({RoomRules.LevelName(room.Level)})이 총괄 방({RoomRules.LevelName(lead.Level)})보다 높아요."
         : WhyNotNow(room.Id));
 
     /// <summary>그 방을 이 총괄 방에서 뺄 수 없는 까닭 (되면 null).</summary>
     public string? WhyNotUnlink(string leadId, Room? room) =>
-        room is null || room.Lead != leadId || room.DeletedAt is not null ? "이 방에 딸린 하위 방이 아닙니다." : WhyNotNow(room.Id);
+        room is null || room.Lead != leadId || room.DeletedAt is not null ? "이 방에 딸린 하위 방이 아니에요." : WhyNotNow(room.Id);
 
     private string? WhyNotNow(string roomId) =>
-        IsBusy(roomId) ? "답하는 중입니다 — 끝난 뒤에 할 수 있습니다."
-        : HasRestingTasks(roomId) ? "백그라운드 작업이 도는 중입니다 — 끝난 뒤에 할 수 있습니다."
+        IsBusy(roomId) ? "답하는 중이에요 — 끝난 뒤에 할 수 있어요."
+        : HasRestingTasks(roomId) ? "백그라운드 작업이 도는 중이에요 — 끝난 뒤에 할 수 있어요."
         : null;
 
     /// <summary>
@@ -78,7 +78,7 @@ public sealed partial class RoomHub
     /// <summary>검사와 저장을 한 잠금 안에서 — 두 방이 동시에 서로를 넣거나, 보고가 끼어들거나, 그 방의 턴이 그사이 시작하지 않게.</summary>
     private string? Relate(string leadId, string roomId, Func<string?> change)
     {
-        if (store.Get(roomId) is null) return "없는 방입니다.";
+        if (store.Get(roomId) is null) return "없는 방이에요.";
         var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
         try
         {
@@ -92,7 +92,7 @@ public sealed partial class RoomHub
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return "저장하지 못했습니다: " + ex.Message;
+            return "저장하지 못했어요: " + ex.Message;
         }
         Touch(roomId);
         Touch(leadId);

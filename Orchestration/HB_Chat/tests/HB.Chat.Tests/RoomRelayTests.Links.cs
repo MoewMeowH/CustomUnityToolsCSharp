@@ -28,7 +28,7 @@ public sealed partial class RoomRelayTests
         var back = new RoomStore(RoomsFile).Get(room.Id)!;
         Assert.Equal((false, null, null, true, null), (back.IsSub, back.Lead, back.Report, back.AskRunMode, back.Title));
         Assert.NotNull(_hub.DeliverReports(lead.Id, force: true));
-        Assert.Contains("딸린 하위 방이 아닙니다", _hub.Unlink(lead.Id, room.Id));
+        Assert.Contains("딸린 하위 방이 아니에요", _hub.Unlink(lead.Id, room.Id));
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed partial class RoomRelayTests
         var room = Plain("쓰던 방");
         string? Not(Room to) => _hub.Link(lead.Id, to.Id);
         Assert.Contains("자기 자신", Not(lead));
-        Assert.Contains("높습니다", Not(Plain("앱 방", PermissionLevel.App)));
+        Assert.Contains("높아요", Not(Plain("앱 방", PermissionLevel.App)));
         Assert.Contains("Codex", Not(_store.Create("ws", PermissionLevel.Command, "", "코덱스", shape: r => r with { Engine = RoomEngines.Codex })));
         _store.Update(room.Id, r => r with { DeletedAt = DateTimeOffset.Now });
         Assert.Contains("휴지통", Not(room));
@@ -242,7 +242,7 @@ public sealed partial class RoomRelayTests
         var card = await Ask("roomlink add 비밀 계획");
         Assert.Equal(ToolGate.RoomLinkCardTool, card.Tool);
         Assert.StartsWith($"비밀 계획 방 ({room.Id})\n작업 폴더 ws · 권한 ", card.Summary);
-        Assert.Contains("외부 요청 전에 묻게 되고, 빼도 그대로입니다", card.Description);
+        Assert.Contains("외부 요청 전에 묻게 되고, 빼도 그대로예요", card.Description);
         Assert.Contains("그 방에만 켜진 것: aimem", card.Description);
         Assert.False(card.TurnAllow);
         _hub.Decide(lead.Id, card.Id, ApprovalChoice.Deny, "나중에");
@@ -260,7 +260,7 @@ public sealed partial class RoomRelayTests
         _hub.SaveReport(room.Id, RoomReportKind.Done, "보고");
         card = await Ask("roomlink remove 계획");
         Assert.Equal(ToolGate.RoomUnlinkCardTool, card.Tool);
-        Assert.Contains("빼면 전해지지 않습니다", card.Description);
+        Assert.Contains("빼면 전해지지 않아요", card.Description);
         _hub.Decide(lead.Id, card.Id, ApprovalChoice.Allow, null);
         await Until(ch, e => e.Kind == "end");
         // 답한 뒤 관계가 바뀌면 도구가 다시 보고 멈춘다

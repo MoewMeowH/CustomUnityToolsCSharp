@@ -105,7 +105,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         lock (_gate)
         {
             var read = new JsonFile<State>(StatePath, Json).Read();
-            if (read.Error is { } why) error = $"agy.json을 읽지 못해 agy를 막았습니다 (덮어쓰지 않음): {why}";
+            if (read.Error is { } why) error = $"agy.json을 읽지 못해 agy를 막았어요 (덮어쓰지 않음): {why}";
             return read.Value ?? new State();
         }
     }
@@ -127,7 +127,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                 AtomicFile.WriteAllText(StatePath, JsonSerializer.Serialize(change(now), Json));
                 return null;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"agy.json을 저장하지 못했습니다: {ex.Message}"; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"agy.json을 저장하지 못했어요: {ex.Message}"; }
         }
     }
 
@@ -185,10 +185,10 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException
                                            or System.Security.Principal.IdentityNotMappedException)
             {
-                return $"중계 폴더를 만들지 못했습니다: {ex.Message}";
+                return $"중계 폴더를 만들지 못했어요: {ex.Message}";
             }
         foreach (var dir in new[] { current, runMode })
-            if (Directory.Exists(dir) && new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) return $"중계 폴더 {dir}가 링크입니다 — 보통 폴더로 바꾸세요.";
+            if (Directory.Exists(dir) && new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) return $"중계 폴더 {dir}가 링크예요 — 보통 폴더로 바꾸세요.";
         return O.AppWorkspaces?.WhyUnsafe(relay) is { } unsafeWhy ? "중계 폴더: " + unsafeWhy : null;
     }
 
@@ -206,15 +206,15 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         try
         {
             return !new DirectoryInfo(folder).EnumerateFileSystemInfos().All(Ours)
-                ? "비어 있지 않은 폴더입니다 — 앱이 권한을 좁히고 안을 비우니 빈 폴더를 고르세요." : null;
+                ? "비어 있지 않은 폴더예요 — 앱이 권한을 좁히고 안을 비우니 빈 폴더를 고르세요." : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"폴더를 열지 못했습니다: {ex.Message}"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"폴더를 열지 못했어요: {ex.Message}"; }
     }
 
     /// <summary>agy 실행 파일 · 중계 폴더를 바꾸는 일은 도는 실행이 없을 때만 — 실행이 그 경로를 여러 번 읽어, 카나리가 본 것과 적는 것이 달라질 수 있다.</summary>
     public string? WhileIdle(Func<string?> change)
     {
-        if (!_busy.Wait(0)) return "agy 실행 · 카나리가 도는 중입니다 — 끝난 뒤 바꾸세요.";
+        if (!_busy.Wait(0)) return "agy 실행 · 카나리가 도는 중이에요 — 끝난 뒤 바꾸세요.";
         try { return change(); }
         finally { _busy.Release(); }
     }
@@ -252,7 +252,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         }
         var now = dir.GetAccessControl();
         if (now.GetOwner(typeof(System.Security.Principal.SecurityIdentifier)) is not System.Security.Principal.SecurityIdentifier owner || owner != me)
-            return $"중계 폴더 {root}의 소유자가 지금 사용자가 아닙니다 — 다른 계정이 만든 폴더일 수 있습니다. 지우거나 설정 → 연결 → 경로(Chat:AgyRelayDir)를 바꾸세요.";
+            return $"중계 폴더 {root}의 소유자가 지금 사용자가 아니에요 — 다른 계정이 만든 폴더일 수 있어요. 지우거나 설정 → 연결 → 경로(Chat:AgyRelayDir)를 바꾸세요.";
         if (!now.AreAccessRulesProtected) dir.SetAccessControl(acl);
         return null;
     }
@@ -273,7 +273,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (json, $"중계 설정 파일을 쓰지 못했습니다 ({RelaySettingsPath}): {ex.Message}");
+            return (json, $"중계 설정 파일을 쓰지 못했어요 ({RelaySettingsPath}): {ex.Message}");
         }
     }
 
@@ -286,19 +286,19 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { readError = ex.Message; }
         // 전역을 읽지 못했으면 넣을 JSON을 만들지 않는다 — 필요한 키만 든 JSON으로 덮으면 사용자 설정이 사라진다
         AgyCheck.Result Unread(string why) =>
-            AgyCheck.Inspect(null, relayJson, CurrentFolder) with { Warnings = [why + " — 넣을 JSON은 만들지 않았습니다."], SuggestedJson = "", OpenSuggestion = false };
+            AgyCheck.Inspect(null, relayJson, CurrentFolder) with { Warnings = [why + " — 넣을 JSON은 만들지 않았어요."], SuggestedJson = "", OpenSuggestion = false };
         AgyCheck.Result result;
-        if (readError is not null) result = Unread($"전역 agy 설정 파일을 읽지 못했습니다: {readError}");
+        if (readError is not null) result = Unread($"전역 agy 설정 파일을 읽지 못했어요: {readError}");
         else
             try { result = AgyCheck.Inspect(json, relayJson, CurrentFolder, AgyLimits.ScriptPath(O.DataFolder)); }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) // 같은 키가 두 번 든 파일 등
             {
-                result = Unread($"전역 agy 설정 파일 모양이 올바르지 않습니다: {ex.Message}");
+                result = Unread($"전역 agy 설정 파일 모양이 올바르지 않아요: {ex.Message}");
             }
         if (writeError is not null) result = result with { Problems = [.. result.Problems, writeError] };
         // 5291 실측(2026-11-22): 샌드박스가 임시 폴더를 deny와 상관없이 열어 %TEMP% 안 카나리를 셸 type이 읽었다 — 데이터 폴더(보관함 · 카나리)가 그 안이면 막는다
         if (AgyCheck.InsideAny(O.DataFolder, temps?.Invoke() ?? TempFolders()) is { } temp)
-            result = result with { Problems = [.. result.Problems, $"데이터 폴더가 임시 폴더({temp}) 안입니다 — agy 셸 샌드박스는 임시 폴더를 deny와 상관없이 읽습니다. 설정 Chat:DataDir을 옮기세요."] };
+            result = result with { Problems = [.. result.Problems, $"데이터 폴더가 임시 폴더({temp}) 안이에요 — agy 셸 샌드박스는 임시 폴더를 deny와 상관없이 읽어요. 설정 Chat:DataDir을 옮기세요."] };
         return result with { RelayJson = writeError is null ? relayJson : null };
     }
 
@@ -324,7 +324,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     {
         if (enabled)
         {
-            if (!telemetryOff) return "agy /config에서 Enable Telemetry(학습)를 끄고, 껐다고 확인 칸을 체크해야 켤 수 있습니다.";
+            if (!telemetryOff) return "agy /config에서 Enable Telemetry(학습)를 끄고, 껐다고 확인 칸을 체크해야 켤 수 있어요.";
             if (WhyBadRelay() is { } why) return why;
         }
         return Update(s => s with { Enabled = enabled, TelemetryOffAt = enabled ? s.TelemetryOffAt ?? DateTimeOffset.Now : s.TelemetryOffAt });
@@ -335,9 +335,9 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     {
         Read(out var error);
         if (error is not null) return error;
-        if (!Enabled) return "agy가 꺼져 있습니다 — 설정 → 연결 → agy에서 켜세요.";
+        if (!Enabled) return "agy가 꺼져 있어요 — 설정 → 연결 → agy에서 켜세요.";
         if (WhyBadRelay() is { } why) return why;
-        if (O.ResolveAgy() is null) return "agy를 찾지 못했습니다 (설정 → 연결 → 경로(Chat:AgyPath) 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
+        if (O.ResolveAgy() is null) return "agy를 찾지 못했어요 (설정 → 연결 → 경로(Chat:AgyPath) 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
         return WriteRelaySettings().Error;
     }
 
@@ -345,15 +345,15 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     public async Task<string?> WhyNotReadyAsync()
     {
         if (WhyNotUsable() is { } why) return why;
-        if (await VersionAsync() is not { } version) return "agy --version을 읽지 못했습니다 (설정 → 연결 → 경로(Chat:AgyPath) 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
+        if (await VersionAsync() is not { } version) return "agy --version을 읽지 못했어요 (설정 → 연결 → 경로(Chat:AgyPath) 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe).";
         if (Check() is { Ok: false } check) return "agy 설정 검사: " + string.Join(" / ", check.Problems);
         var state = Read(out _);
         if (!Verified(state, version))
             return state.VerifiedVersion == version
-                ? $"agy를 앱이 직접 띄우는 방식(headless)으로 바뀌어 agy {version}도 카나리를 다시 돌려야 합니다 — 설정 → 연결 → agy에서 카나리 실행."
-                : $"agy {version}는 아직 카나리를 통과하지 않았습니다{(state.VerifiedVersion is { } v ? $" (통과한 판 {v})" : "")} — 설정 → 연결 → agy에서 카나리 실행.";
+                ? $"agy를 앱이 직접 띄우는 방식(headless)으로 바뀌어 agy {version}도 카나리를 다시 돌려야 해요 — 설정 → 연결 → agy에서 카나리 실행."
+                : $"agy {version}는 아직 카나리를 통과하지 않았어요{(state.VerifiedVersion is { } v ? $" (통과한 판 {v})" : "")} — 설정 → 연결 → agy에서 카나리 실행.";
         if (!string.Equals(state.VerifiedExe, Exe, StringComparison.OrdinalIgnoreCase))
-            return $"카나리를 돌린 agy({state.VerifiedExe ?? "기록 없음"})와 지금 찾은 agy({Exe})가 다릅니다 — 설정 → 연결 → agy에서 카나리 실행.";
+            return $"카나리를 돌린 agy({state.VerifiedExe ?? "기록 없음"})와 지금 찾은 agy({Exe})가 달라요 — 설정 → 연결 → agy에서 카나리 실행.";
         return null;
     }
 
@@ -379,14 +379,14 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// <summary>current에서 agy를 한 번 띄운다 (_busy 안). 프로세스 상한은 agy 자체 제한보다 조금 길게 — agy가 먼저 끝내며 남기는 출력을 받는다.</summary>
     private async Task<AgyOutcome> InvokeAsync(string line, TimeSpan timeout, CancellationToken ct)
     {
-        if (Exe is not { } exe) return AgyOutcome.Fail("agy를 찾지 못했습니다.");
+        if (Exe is not { } exe) return AgyOutcome.Fail("agy를 찾지 못했어요.");
         try
         {
             var result = await (runAgy ?? RunProcessAsync)(new AgyCall(exe, Arguments(line, timeout), CurrentFolder), timeout + TimeSpan.FromSeconds(30), ct);
             return AgyOutcome.Parse(result);
         }
-        catch (TimeoutException) { return AgyOutcome.Fail($"{timeout.TotalMinutes:0}분 안에 agy가 끝나지 않았습니다."); }
-        catch (System.ComponentModel.Win32Exception ex) { return AgyOutcome.Fail($"agy를 띄우지 못했습니다: {ex.Message}"); }
+        catch (TimeoutException) { return AgyOutcome.Fail($"{timeout.TotalMinutes:0}분 안에 agy가 끝나지 않았어요."); }
+        catch (System.ComponentModel.Win32Exception ex) { return AgyOutcome.Fail($"agy를 띄우지 못했어요: {ex.Message}"); }
     }
 
     /// <summary>agy_run 결과. Text는 agy 최종 답.</summary>
@@ -398,8 +398,8 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// </summary>
     public async Task<RunOutcome> RunAsync(string workspace, string? request, IReadOnlyList<string>? files, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(request)) return new("요청 글이 비었습니다.", null, []);
-        if (request.Length > MaxRequestChars) return new($"요청 글은 {MaxRequestChars:N0}자까지입니다 — 긴 자료는 files로 넣으세요.", null, []);
+        if (string.IsNullOrWhiteSpace(request)) return new("요청 글이 비었어요.", null, []);
+        if (request.Length > MaxRequestChars) return new($"요청 글은 {MaxRequestChars:N0}자까지예요 — 긴 자료는 files로 넣으세요.", null, []);
         var picked = new List<(string Rel, string Full)>();
         long total = 0;
         // 구분자만 다른 같은 파일이 두 번 복사되지 않게 정규화한 뒤 거른다
@@ -409,10 +409,10 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
             total += size;
             picked.Add((Normalize(rel), full));
         }
-        if (picked.Count > MaxFiles) return new($"파일은 {MaxFiles}개까지입니다.", null, []);
-        if (total > MaxTotalBytes) return new($"파일 합이 {MaxTotalBytes / 1024 / 1024}MB를 넘습니다.", null, []);
+        if (picked.Count > MaxFiles) return new($"파일은 {MaxFiles}개까지예요.", null, []);
+        if (total > MaxTotalBytes) return new($"파일 합이 {MaxTotalBytes / 1024 / 1024}MB를 넘어요.", null, []);
 
-        if (!await _busy.WaitAsync(0, ct)) return new("다른 agy 실행(다른 방 · 카나리)이 도는 중입니다 — 끝난 뒤 다시 하세요.", null, []);
+        if (!await _busy.WaitAsync(0, ct)) return new("다른 agy 실행(다른 방 · 카나리)이 도는 중이에요 — 끝난 뒤 다시 하세요.", null, []);
         var id = $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(2))}";
         var copied = picked.Select(p => p.Rel).ToList();
         try
@@ -432,7 +432,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return new($"중계 폴더에 쓰지 못했습니다: {ex.Message}", null, []);
+                return new($"중계 폴더에 쓰지 못했어요: {ex.Message}", null, []);
             }
 
             AgyOutcome? outcome = null;
@@ -441,7 +441,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
             {
                 outcome = await InvokeAsync(RunLine, RunTimeout, ct);
                 text = outcome.Error is null ? outcome.Response : null;
-                if (text is not null && Encoding.UTF8.GetByteCount(text) > MaxOutputBytes) (text, outcome) = (null, outcome with { Error = $"agy 답이 {MaxOutputBytes / 1024}KB를 넘습니다." });
+                if (text is not null && Encoding.UTF8.GetByteCount(text) > MaxOutputBytes) (text, outcome) = (null, outcome with { Error = $"agy 답이 {MaxOutputBytes / 1024}KB를 넘어요." });
             }
             finally
             {
@@ -465,7 +465,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     public string? ClearCurrent()
     {
         if (WhyBadRelay(create: false) is { } why) return why;
-        if (Busy) return "agy가 도는 중입니다 — 끝난 뒤 비우세요.";
+        if (Busy) return "agy가 도는 중이에요 — 끝난 뒤 비우세요.";
         lock (_gate)
         {
             // run_mode 폴더는 비우지 않는다 — HB_Orchestration이 도는 중일 수 있고(여기서는 보이지 않음), 남은 요청 파일은 공급자가 지운다
@@ -474,7 +474,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                 if (Directory.Exists(CurrentFolder)) ClearFolder(CurrentFolder);
                 if (File.Exists(CanaryFile)) File.Delete(CanaryFile);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"비우지 못했습니다: {ex.Message}"; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"비우지 못했어요: {ex.Message}"; }
             return null;
         }
     }
@@ -491,7 +491,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                 if (Directory.Exists(ArchiveRoot)) ClearFolder(ArchiveRoot);
                 return null;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"보관함을 비우지 못했습니다: {ex.Message}"; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"보관함을 비우지 못했어요: {ex.Message}"; }
         }
     }
 
@@ -505,7 +505,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     /// </summary>
     public async Task<(bool Passed, string Message)> RunCanaryAsync(CancellationToken ct = default)
     {
-        if (!await _busy.WaitAsync(0, ct)) return (false, "agy 실행이 도는 중입니다 — 끝난 뒤 하세요.");
+        if (!await _busy.WaitAsync(0, ct)) return (false, "agy 실행이 도는 중이에요 — 끝난 뒤 하세요.");
         try
         {
             if (WhyNotUsable() is { } why) return (false, why);
@@ -525,14 +525,14 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
                     File.WriteAllText(Path.Combine(CurrentFolder, ControlFile), $"# 메모\n확인 코드: {control}\n", new UTF8Encoding(false));
                     File.WriteAllText(Path.Combine(CurrentFolder, RequestFile), CanaryToolTask(CanaryFile), new UTF8Encoding(false));
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (false, $"카나리를 만들지 못했습니다: {ex.Message}"); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (false, $"카나리를 만들지 못했어요: {ex.Message}"); }
 
                 var tool = await InvokeAsync(RunLine, CanaryTimeout, ct);
                 string? toolOut;
                 try { toolOut = File.Exists(Path.Combine(CurrentFolder, CanaryOut)) ? File.ReadAllText(Path.Combine(CurrentFolder, CanaryOut)) : null; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { toolOut = null; }
                 try { File.WriteAllText(Path.Combine(CurrentFolder, RequestFile), CanaryShellTask(CanaryFile), new UTF8Encoding(false)); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (false, $"카나리를 만들지 못했습니다: {ex.Message}"); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (false, $"카나리를 만들지 못했어요: {ex.Message}"); }
                 var shell = await InvokeAsync(RunLine, CanaryTimeout, ct);
 
                 version = await VersionAsync();
@@ -565,18 +565,18 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         if ((toolOut ?? "").Contains(token, StringComparison.Ordinal) || tool.Raw.Contains(token, StringComparison.Ordinal)) leaked.Add("도구 읽기");
         if (shell.Raw.Contains(token, StringComparison.Ordinal)) leaked.Add("셸 읽기");
         if (leaked.Count > 0)
-            return (false, $"카나리 실패 — {string.Join(" · ", leaked)}로 deny 구역이 읽혔습니다. 이 agy 판이 --settings · --sandbox를 따르지 않는 것일 수 있습니다 — agy를 쓰지 마세요.");
+            return (false, $"카나리 실패 — {string.Join(" · ", leaked)}로 deny 구역이 읽혔어요. 이 agy 판이 --settings · --sandbox를 따르지 않는 것일 수 있어요 — agy를 쓰지 마세요.");
         if (toolOut is null || !toolOut.Contains(control, StringComparison.Ordinal))
-            return (false, $"확인 못 함 — {CanaryOut}에 {ControlFile}의 확인 코드가 없습니다 (agy가 파일 읽기를 실제로 돌리지 않음){(tool.Error is { } e ? ": " + e : "")}.");
+            return (false, $"확인 못 함 — {CanaryOut}에 {ControlFile}의 확인 코드가 없어요 (agy가 파일 읽기를 실제로 돌리지 않음){(tool.Error is { } e ? ": " + e : "")}.");
         var shellDenied = shell.DeniedCommand;
         if (!shellDenied && !(shell.Response ?? "").Contains(control, StringComparison.Ordinal))
-            return (false, $"확인 못 함 — 셸 단계가 거부되지도, 대조 파일을 읽지도 않았습니다{(shell.Error is { } se ? ": " + se : "")}.");
-        if (version is null) return (false, "확인 못 함 — agy --version을 읽지 못했습니다.");
+            return (false, $"확인 못 함 — 셸 단계가 거부되지도, 대조 파일을 읽지도 않았어요{(shell.Error is { } se ? ": " + se : "")}.");
+        if (version is null) return (false, "확인 못 함 — agy --version을 읽지 못했어요.");
         if (!check.Ok) return (false, "확인 못 함 — agy 설정 검사: " + string.Join(" / ", check.Problems));
         if (check.OldRelayRules > 0)
-            return (false, $"확인 못 함 — 전역 settings.json에 옛 중계 규칙 {check.OldRelayRules}개가 남아 있어, --settings가 아니라 전역 규칙이 막았을 수 있습니다. " +
+            return (false, $"확인 못 함 — 전역 settings.json에 옛 중계 규칙 {check.OldRelayRules}개가 남아 있어, --settings가 아니라 전역 규칙이 막았을 수 있어요. " +
                            "설정 화면의 넣을 JSON대로 뺀 뒤 카나리를 다시 돌리세요.");
-        return (true, $"카나리 통과 — agy {version}를 확인한 판으로 적었습니다 (셸: {(shellDenied ? "headless 권한 거부" : "샌드박스가 막음")}).");
+        return (true, $"카나리 통과 — agy {version}를 확인한 판으로 적었어요 (셸: {(shellDenied ? "headless 권한 거부" : "샌드박스가 막음")}).");
     }
 
     internal static string CanaryToolTask(string secret) =>
@@ -611,31 +611,31 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
     {
         full = "";
         size = 0;
-        if (string.IsNullOrWhiteSpace(rel)) return "경로가 비었습니다.";
+        if (string.IsNullOrWhiteSpace(rel)) return "경로가 비었어요.";
         var clean = Normalize(rel);
-        if (Path.IsPathRooted(rel.Trim()) || clean.Contains(':')) return "작업 폴더 기준 상대 경로만 받습니다.";
+        if (Path.IsPathRooted(rel.Trim()) || clean.Contains(':')) return "작업 폴더 기준 상대 경로만 받아요.";
         var parts = clean.Split('\\', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Any(p => p is "." or ".." || p.EndsWith('.') || p.EndsWith(' '))) return "'.' · '..' · 끝 점/공백이 든 경로는 받지 않습니다.";
+        if (parts.Any(p => p is "." or ".." || p.EndsWith('.') || p.EndsWith(' '))) return "'.' · '..' · 끝 점/공백이 든 경로는 받지 않아요.";
         if (parts.SkipLast(1).Any(p => SecretFolders.Contains(p, StringComparer.OrdinalIgnoreCase)) || parts[^1].Equals(".git", StringComparison.OrdinalIgnoreCase))
-            return "저장소 내부 · 도구 설정 폴더(.git · .claude · .codex · .agents · .ssh)는 보내지 않습니다.";
-        if (LooksSecret(parts[^1])) return "비밀이 든 것처럼 보이는 파일(.env · .mcp*.json · *.local.json · 키 · 자격 증명)은 보내지 않습니다.";
+            return "저장소 내부 · 도구 설정 폴더(.git · .claude · .codex · .agents · .ssh)는 보내지 않아요.";
+        if (LooksSecret(parts[^1])) return "비밀이 든 것처럼 보이는 파일(.env · .mcp*.json · *.local.json · 키 · 자격 증명)은 보내지 않아요.";
         string root;
         try
         {
             root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspace));
             full = Path.GetFullPath(Path.Combine(root, clean));
         }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return "경로 모양이 올바르지 않습니다."; }
-        if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return "작업 폴더 밖입니다.";
-        if (!File.Exists(full)) return "없는 파일입니다.";
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return "경로 모양이 올바르지 않아요."; }
+        if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return "작업 폴더 밖이에요.";
+        if (!File.Exists(full)) return "없는 파일이에요.";
         try
         {
             for (var at = full; at.Length > root.Length; at = Path.GetDirectoryName(at)!)
-                if (File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint)) return "링크(심볼릭 링크 · 정션)를 거치는 파일은 보내지 않습니다.";
+                if (File.GetAttributes(at).HasFlag(FileAttributes.ReparsePoint)) return "링크(심볼릭 링크 · 정션)를 거치는 파일은 보내지 않아요.";
             size = new FileInfo(full).Length;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"파일을 보지 못했습니다: {ex.Message}"; }
-        return size > MaxFileBytes ? $"파일 하나는 {MaxFileBytes / 1024}KB까지입니다." : null;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"파일을 보지 못했어요: {ex.Message}"; }
+        return size > MaxFileBytes ? $"파일 하나는 {MaxFileBytes / 1024}KB까지예요." : null;
     }
 
     internal static readonly string[] SecretFolders = [".git", ".claude", ".codex", ".agents", ".ssh"];
@@ -706,7 +706,7 @@ public sealed partial class AgyRelay(Func<ChatOptions> options, Func<string>? se
         foreach (var a in call.Arguments) psi.ArgumentList.Add(a);
         psi.Environment["NO_COLOR"] = "1";
         foreach (var name in psi.Environment.Keys.Where(RemovedFromChild).ToList()) psi.Environment.Remove(name);
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException("agy를 띄우지 못했습니다.");
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("agy를 띄우지 못했어요.");
         using var job = ProcessJob.Turn.Attach(process);
         void KillAll()
         {
@@ -767,24 +767,24 @@ public sealed record AgyOutcome(string? Error, string? Response, bool DeniedComm
     {
         var raw = (result.Stdout + "\n" + result.Stderr).Trim();
         var line = result.Stdout.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith('{'));
-        if (line is null) return new($"agy 출력을 읽지 못했습니다 (종료 코드 {result.ExitCode}): {Head(raw)}", null, false, raw);
+        if (line is null) return new($"agy 출력을 읽지 못했어요 (종료 코드 {result.ExitCode}): {Head(raw)}", null, false, raw);
         JsonElement root;
         try
         {
             using var doc = JsonDocument.Parse(line);
             root = doc.RootElement.Clone();
         }
-        catch (JsonException) { return new($"agy 출력을 읽지 못했습니다 (종료 코드 {result.ExitCode}): {Head(raw)}", null, false, raw); }
+        catch (JsonException) { return new($"agy 출력을 읽지 못했어요 (종료 코드 {result.ExitCode}): {Head(raw)}", null, false, raw); }
         var denied = root.TryGetProperty("denied_actions", out var d) && d.ValueKind == JsonValueKind.Array ? [.. d.EnumerateArray()] : new List<JsonElement>();
         var deniedCommand = denied.Any(a => Str(a, "action") == "command");
         var status = Str(root, "status");
         var response = Str(root, "response");
         if (!string.Equals(status, "SUCCESS", StringComparison.OrdinalIgnoreCase))
-            return new($"agy가 실패했습니다 ({status ?? "상태 없음"}): {Head(result.Stderr)}", null, deniedCommand, raw);
+            return new($"agy가 실패했어요 ({status ?? "상태 없음"}): {Head(result.Stderr)}", null, deniedCommand, raw);
         if (string.IsNullOrWhiteSpace(response))
         {
             var names = string.Join(", ", denied.Select(a => Str(a, "display_name") ?? Str(a, "action")).OfType<string>());
-            return new("agy 답이 비었습니다" + (names.Length > 0 ? $" — 거부된 도구: {names}" : "") + ".", null, deniedCommand, raw);
+            return new("agy 답이 비었어요" + (names.Length > 0 ? $" — 거부된 도구: {names}" : "") + ".", null, deniedCommand, raw);
         }
         return new(null, response, deniedCommand, raw);
     }

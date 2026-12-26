@@ -44,9 +44,9 @@ internal static class RedirectedFolder
 
     /// <summary>켜지 않을 때 보일 글.</summary>
     public static string Message(string folder, string redirected) =>
-        $"데이터 폴더 쓰기가 다른 곳으로 옮겨집니다: {folder} → {redirected}. " +
-        "Claude 데스크톱 앱 안의 셸에서 띄운 것 같습니다 — 그대로 쓰면 탐색기 · 시작 메뉴에서 띄운 앱과 방 목록 · 기록이 두 벌로 갈립니다. " +
-        "탐색기나 시작 메뉴에서 띄우세요 (시험용이면 데이터 폴더를 직접 주면 됩니다).";
+        $"데이터 폴더 쓰기가 다른 곳으로 옮겨져요: {folder} → {redirected}. " +
+        "Claude 데스크톱 앱 안의 셸에서 띄운 것 같아요 — 그대로 쓰면 탐색기 · 시작 메뉴에서 띄운 앱과 방 목록 · 기록이 두 벌로 갈려요. " +
+        "탐색기나 시작 메뉴에서 띄우세요 (시험용이면 데이터 폴더를 직접 주면 돼요).";
 
     private static bool IsPackageCache(string path) =>
         path.Contains(@"\Packages\", StringComparison.OrdinalIgnoreCase) && path.Contains(@"\LocalCache\", StringComparison.OrdinalIgnoreCase);

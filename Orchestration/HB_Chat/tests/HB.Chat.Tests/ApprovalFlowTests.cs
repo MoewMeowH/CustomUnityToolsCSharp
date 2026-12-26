@@ -1938,7 +1938,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.True(card.Mode!.Prefilled);
         Assert.Equal(("gpt_main_sol", "xhigh"), (card.Mode.Rows[1].Pick, card.Mode.Rows[1].Effort));
         // gpt_main_sol 줄은 '*=low', 교체로 gpt_main_sol이 된 줄은 xhigh — 서버는 이름마다 강도 하나라 맞추라고 돌려준다 (C4)
-        Assert.Contains("강도가 다릅니다", _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
+        Assert.Contains("강도가 달라요", _hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null, new Dictionary<string, ModeRowPick>
         {
             ["gpt_main_sol"] = new("gpt_main_sol", "xhigh"),
@@ -2192,13 +2192,13 @@ public sealed class ApprovalFlowTests : IDisposable
         await Refused(",\"work\":{\"mcpServers\":[\"web1\"]}", "stdio 서버만");
         await Refused(",\"work\":{\"mcpServers\":[\"unity\"]}", "작업 모드에 붙이지 않는 서버");
         await Refused(",\"work\":{\"mcpServers\":[\"hb-orchestration\"]}", "작업 모드에 붙이지 않는 서버");
-        await Refused(",\"work\":{\"mcpServers\":[\"other\"]}", "이 방에서 켠 서버가 아닙니다");
-        await Refused(",\"work\":{\"workdir\":\"../x\"}", "'..'을 쓸 수 없습니다");
-        await Refused(",\"work\":{\"workdir\":\"nope\"}", "폴더가 없습니다");
+        await Refused(",\"work\":{\"mcpServers\":[\"other\"]}", "이 방에서 켠 서버가 아니에요");
+        await Refused(",\"work\":{\"workdir\":\"../x\"}", "'..'을 쓸 수 없어요");
+        await Refused(",\"work\":{\"workdir\":\"nope\"}", "폴더가 없어요");
         await Refused(",\"work\":{\"workdir\":\"/\"}", "상대 경로여야");                    // 정규형이 방 루트가 되는 "/"
         await Refused(",\"followUp\":{\"runId\":\"r\",\"step\":1,\"requests\":[\"1-N1\"]}", "followUp");
-        await Refused(",\"agents\":[\"codex_cli_work=gpt_main_sol\"]", "에이전트 · 추론 강도를 바꾸지 않습니다");
-        await Refused(",\"reasoning\":[\"*=low\"]", "에이전트 · 추론 강도를 바꾸지 않습니다");
+        await Refused(",\"agents\":[\"codex_cli_work=gpt_main_sol\"]", "에이전트 · 추론 강도를 바꾸지 않아요");
+        await Refused(",\"reasoning\":[\"*=low\"]", "에이전트 · 추론 강도를 바꾸지 않아요");
 
         // 읽기 방 · 기본 서버를 끈 방은 작업 모드를 쓸 수 없다
         _store.Update(room.Id, r => r with { Level = PermissionLevel.Read });
@@ -2227,7 +2227,7 @@ public sealed class ApprovalFlowTests : IDisposable
         _hub.Send(room.Id, "mcpask run_mode " + input);
         var seen = await Until(ch, e => e.Kind == "idle");
         Assert.DoesNotContain(seen, e => e.Kind == "approval");
-        Assert.Contains("이 방에서 켠 서버가 아닙니다", seen.Single(e => e.Kind == "end").Text);
+        Assert.Contains("이 방에서 켠 서버가 아니에요", seen.Single(e => e.Kind == "end").Text);
     }
 
     /// <summary>카드를 기다리는 사이 방 설정(켠 서버 · 서버 정의)이 바뀌면 허가해도 거절, 승인 파일 없음.</summary>

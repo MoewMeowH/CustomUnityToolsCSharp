@@ -15,7 +15,7 @@ public static class McpConfigFile
     public static string Write(string workspaceDir, string server, string dataDir)
     {
         // 이름이 파일 이름에 들어가므로 쓰기 전에 검사한다 (설정 값에 ..\ 가 있으면 데이터 폴더 밖에 쓰게 된다 — b19234c862 C4).
-        if (!ClaudeArgs.IsServerName(server)) throw new InvalidOperationException($"MCP 서버 이름 형식이 올바르지 않습니다: {server}");
+        if (!ClaudeArgs.IsServerName(server)) throw new InvalidOperationException($"MCP 서버 이름 형식이 올바르지 않아요: {server}");
         var source = Path.Combine(workspaceDir, ".mcp.json");
         JsonNode? entry;
         try
@@ -24,10 +24,10 @@ public static class McpConfigFile
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            throw new InvalidOperationException($"{source}를 읽지 못했습니다: {ex.Message}", ex);
+            throw new InvalidOperationException($"{source}를 읽지 못했어요: {ex.Message}", ex);
         }
         if (entry is not JsonObject)
-            throw new InvalidOperationException($"{source}에 mcpServers.{server} 항목이 없습니다.");
+            throw new InvalidOperationException($"{source}에 mcpServers.{server} 항목이 없어요.");
 
         var copy = (JsonObject)entry.DeepClone();
         WithoutAgyEnv(copy);
@@ -84,7 +84,7 @@ public static class McpConfigFile
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
             {
-                throw new InvalidOperationException($"{source}를 읽지 못했습니다: {ex.Message}", ex);
+                throw new InvalidOperationException($"{source}를 읽지 못했어요: {ex.Message}", ex);
             }
         }
         var picked = new JsonObject();
@@ -99,7 +99,7 @@ public static class McpConfigFile
     /// <summary>작업 승인 파일 자리: <c>&lt;승인 폴더&gt;\&lt;방 ID&gt;.json</c> (<see cref="ChatContract.WorkApprovalPath"/>). 방 id 모양이 아니면 예외.</summary>
     public static string WorkApprovalPath(string approvalsDir, string roomId)
     {
-        if (!RoomStore.IsRoomId(roomId)) throw new InvalidOperationException($"방 ID 모양이 아닙니다: {roomId}");
+        if (!RoomStore.IsRoomId(roomId)) throw new InvalidOperationException($"방 ID 모양이 아니에요: {roomId}");
         return ChatContract.WorkApprovalPath(approvalsDir, roomId);
     }
 
@@ -124,11 +124,11 @@ public static class McpConfigFile
         (string Cli, string Project)? unity, string dataDir, string roomId, Func<string, JsonObject?>? appServer = null,
         (string Server, IReadOnlyDictionary<string, string> Env)? serverEnv = null)
     {
-        if (!RoomStore.IsRoomId(roomId)) throw new InvalidOperationException($"방 ID 모양이 아닙니다: {roomId}");
+        if (!RoomStore.IsRoomId(roomId)) throw new InvalidOperationException($"방 ID 모양이 아니에요: {roomId}");
         var names = servers.Distinct(StringComparer.Ordinal).ToList();
         foreach (var name in names)
             if (!ClaudeArgs.IsServerName(name) || name == UnityServer || name == TerminalMcp.Server)
-                throw new InvalidOperationException($"MCP 서버 이름 형식이 올바르지 않습니다: {name}");
+                throw new InvalidOperationException($"MCP 서버 이름 형식이 올바르지 않아요: {name}");
         var (picked, missing) = ResolveServers(workspaceDir, names, appServer);
         if (unity is { } u) picked[UnityServer] = UnityEntry(u.Cli, u.Project);
         foreach (var (_, entry) in picked)

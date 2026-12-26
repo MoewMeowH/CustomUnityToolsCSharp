@@ -119,12 +119,12 @@ public static partial class WorkspaceFiles
     /// <summary>파일 글 (UTF-8 · BOM · 아니면 이 PC의 ANSI). 글이 아니거나 너무 크거나 못 읽으면 Why.</summary>
     public static (string? Text, string? Why) Read(FileInfo file)
     {
-        if (file.Length > MaxBytes) return (null, $"파일이 {MaxBytes / 1024 / 1024}MB를 넘어 여기서 열지 않습니다.");
+        if (file.Length > MaxBytes) return (null, $"파일이 {MaxBytes / 1024 / 1024}MB를 넘어 여기서 열지 않아요.");
         byte[] bytes;
         try { bytes = File.ReadAllBytes(file.FullName); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"파일을 읽지 못했습니다: {ex.Message}"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"파일을 읽지 못했어요: {ex.Message}"); }
         var utf16 = bytes is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..];
-        if (!utf16 && bytes.AsSpan().Contains((byte)0)) return (null, "글 파일이 아니라 여기서 열지 않습니다.");
+        if (!utf16 && bytes.AsSpan().Contains((byte)0)) return (null, "글 파일이 아니라 여기서 열지 않아요.");
         try { return (Decode(bytes, new UTF8Encoding(false, throwOnInvalidBytes: true)), null); }
         catch (DecoderFallbackException) { return (Decode(bytes, Terminals.AnsiEncoding), null); }
     }

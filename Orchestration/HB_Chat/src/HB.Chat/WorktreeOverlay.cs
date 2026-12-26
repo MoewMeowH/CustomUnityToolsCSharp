@@ -82,28 +82,28 @@ public sealed class WorktreeOverlay(string dataFolder)
                 seen.Add(key);
                 if (++count > MaxFiles)
                 {
-                    notices.Add($"복사할 지시 · 설정 파일이 {MaxFiles}개를 넘어 나머지는 복사하지 않았습니다.");
+                    notices.Add($"복사할 지시 · 설정 파일이 {MaxFiles}개를 넘어 나머지는 복사하지 않았어요.");
                     scan.Complete = false;
                     break;
                 }
                 var target = Path.Combine(wt.Root, key.Replace('/', Path.DirectorySeparatorChar));
                 if (WhyNotTarget(wt.Root, target) is { } bad)
                 {
-                    notices.Add($"{key}: {bad} — 복사하지 않았습니다.");
+                    notices.Add($"{key}: {bad} — 복사하지 않았어요.");
                     continue;
                 }
                 string sourceHash;
                 try
                 {
-                    if (new FileInfo(file).Length > MaxFileBytes) { notices.Add($"{key}: {MaxFileBytes / 1024 / 1024}MB가 넘어 복사하지 않았습니다."); continue; }
+                    if (new FileInfo(file).Length > MaxFileBytes) { notices.Add($"{key}: {MaxFileBytes / 1024 / 1024}MB가 넘어 복사하지 않았어요."); continue; }
                     sourceHash = CachedHash(file);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notices.Add($"{key}: 원래 파일을 읽지 못했습니다 ({ex.Message})."); continue; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notices.Add($"{key}: 원래 파일을 읽지 못했어요 ({ex.Message})."); continue; }
                 if (manifest.TryGetValue(key, out var copied))
                 {
                     if (File.Exists(target))
                     {
-                        if (TryCachedHash(target) != copied) { notices.Add($"{key}: 워크트리에서 고친 사본이라 원래 파일로 덮지 않았습니다."); continue; }
+                        if (TryCachedHash(target) != copied) { notices.Add($"{key}: 워크트리에서 고친 사본이라 원래 파일로 덮지 않았어요."); continue; }
                         if (sourceHash == copied) continue;
                     }
                 }
@@ -111,7 +111,7 @@ public sealed class WorktreeOverlay(string dataFolder)
                 writes.Add((key, file, target, sourceHash));
             }
         }
-        if (scan.Folders > MaxFolders) notices.Add($"복사할 폴더가 {MaxFolders}개를 넘어 나머지는 보지 않았습니다.");
+        if (scan.Folders > MaxFolders) notices.Add($"복사할 폴더가 {MaxFolders}개를 넘어 나머지는 보지 않았어요.");
         // 원래 폴더에서 없어진 사본: 복사한 그대로면 지운다, 고쳤으면 남기고 기록에서 뺀다 (이제 사용자 파일)
         var gone = scan.Complete ? manifest.Keys.Where(k => !seen.Contains(k)).ToList() : [];
         if (writes.Count > 0 || gone.Count > 0)
@@ -119,7 +119,7 @@ public sealed class WorktreeOverlay(string dataFolder)
             var tracked = await trackedOf([.. pairs.SelectMany(p => Files.Concat(Folders).Select(n => p.Prefix + n))]);
             if (tracked is null)
             {
-                notices.Add("브랜치에 커밋된 파일인지 확인하지 못해 이번에는 사본을 맞추지 않았습니다.");
+                notices.Add("브랜치에 커밋된 파일인지 확인하지 못해 이번에는 사본을 맞추지 않았어요.");
                 return new SyncResult(before, notices);
             }
             foreach (var (key, file, target, hash) in writes)
@@ -127,7 +127,7 @@ public sealed class WorktreeOverlay(string dataFolder)
                 ct.ThrowIfCancellationRequested();
                 if (tracked.Contains(key))
                 {
-                    if (manifest.Remove(key)) notices.Add($"{key}: 브랜치에 커밋된 파일이라 이제 사본으로 다루지 않습니다.");
+                    if (manifest.Remove(key)) notices.Add($"{key}: 브랜치에 커밋된 파일이라 이제 사본으로 다루지 않아요.");
                     continue;
                 }
                 if (Copy(file, target, notices, key)) manifest[key] = hash;
@@ -135,11 +135,11 @@ public sealed class WorktreeOverlay(string dataFolder)
             foreach (var key in gone)
             {
                 var target = Path.Combine(wt.Root, key.Replace('/', Path.DirectorySeparatorChar));
-                if (tracked.Contains(key)) notices.Add($"{key}: 브랜치에 커밋된 파일이라 이제 사본으로 다루지 않습니다.");
+                if (tracked.Contains(key)) notices.Add($"{key}: 브랜치에 커밋된 파일이라 이제 사본으로 다루지 않아요.");
                 else if (File.Exists(target) && WhyNotTarget(wt.Root, target) is null && TryHash(target) == manifest[key])
                     try { File.Delete(target); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notices.Add($"{key}: 원래 파일이 없어져 사본을 지우려 했지만 못 했습니다 ({ex.Message})."); continue; }
-                else if (File.Exists(target)) notices.Add($"{key}: 원래 파일이 없어졌지만 워크트리에서 고친 사본이라 남겼습니다.");
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notices.Add($"{key}: 원래 파일이 없어져 사본을 지우려 했지만 못 했어요 ({ex.Message})."); continue; }
+                else if (File.Exists(target)) notices.Add($"{key}: 원래 파일이 없어졌지만 워크트리에서 고친 사본이라 남겼어요.");
                 manifest.Remove(key);
             }
         }
@@ -175,12 +175,12 @@ public sealed class WorktreeOverlay(string dataFolder)
             else other.Add(e.Path);
         }
         if (other.Count > 0)
-            return ($"커밋 안 한 변경이 있습니다 ({other.Count}개 — {string.Join(", ", other.Take(3))}{(other.Count > 3 ? " …" : "")}).", []);
+            return ($"커밋 안 한 변경이 있어요 ({other.Count}개 — {string.Join(", ", other.Take(3))}{(other.Count > 3 ? " …" : "")}).", []);
         // git 무시 파일로 복사한 사본(settings.local.json 등)은 상태에 안 나온다 — 고쳤으면 남긴다
         foreach (var (key, copied) in manifest)
         {
             var full = Path.Combine(root, key.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(full) && TryHash(full) != copied) return ($"워크트리에서 고친 지시 · 설정 사본이 있습니다 ({key}).", []);
+            if (File.Exists(full) && TryHash(full) != copied) return ($"워크트리에서 고친 지시 · 설정 사본이 있어요 ({key}).", []);
         }
         return (null, untouched);
     }
@@ -197,7 +197,7 @@ public sealed class WorktreeOverlay(string dataFolder)
             {
                 var from = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
                 if (!manifest.TryGetValue(rel, out var copied) || WhyNotTarget(root, from) is not null || TryHash(from) != copied)
-                    throw new IOException($"걷어 내려던 사본이 그사이 바뀌었습니다: {rel}");
+                    throw new IOException($"걷어 내려던 사본이 그사이 바뀌었어요: {rel}");
                 var to = Path.Combine(folder, rel.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                 File.Move(from, to, overwrite: true);
@@ -245,7 +245,7 @@ public sealed class WorktreeOverlay(string dataFolder)
         var paths = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/')).ToList();
         if (!Restore(new Staged(worktreeId, root, folder, paths)))
-            throw new IOException($"걷어 낸 사본을 워크트리로 되돌리지 못했습니다 ({folder}).");
+            throw new IOException($"걷어 낸 사본을 워크트리로 되돌리지 못했어요 ({folder}).");
     }
 
     /// <summary>워크트리가 없어진 뒤: 걷어 낸 사본 · 기록을 지운다.</summary>
@@ -332,7 +332,7 @@ public sealed class WorktreeOverlay(string dataFolder)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            notices.Add($"{key}: 복사하지 못했습니다 ({ex.Message}).");
+            notices.Add($"{key}: 복사하지 못했어요 ({ex.Message}).");
             return false;
         }
     }
@@ -382,9 +382,9 @@ public sealed class WorktreeOverlay(string dataFolder)
         var read = new JsonFile<Dictionary<string, string>>(ManifestPath(id), JsonSerializerOptions.Default).Read();
         if (read.Error is not null)
         {
-            var why = $"사본 기록을 읽지 못했습니다 ({ManifestPath(id)}): {read.Error}";
+            var why = $"사본 기록을 읽지 못했어요 ({ManifestPath(id)}): {read.Error}";
             throw read.State == JsonState.Broken
-                ? new BrokenManifestException(why + " — 이 파일을 다른 곳으로 옮기면 지금 워크트리의 사본은 그대로 두고 이어 갑니다.")
+                ? new BrokenManifestException(why + " — 이 파일을 다른 곳으로 옮기면 지금 워크트리의 사본은 그대로 두고 이어 가요.")
                 : new IOException(why);
         }
         return new(read.Value ?? [], StringComparer.OrdinalIgnoreCase);

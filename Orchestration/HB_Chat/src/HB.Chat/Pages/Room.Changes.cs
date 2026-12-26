@@ -94,10 +94,10 @@ public sealed partial class RoomModel
         var (_, peers) = await RepoPeers.FindAsync(room, store.All(), git, r => RoomPaths.WorkDir(options.Value, r), hub.PeerActivity, ct);
         var working = peers.Where(p => p.Working).ToList();
         if (WorkspacePath is not { } folder)
-            return new(null, "작업 폴더를 찾지 못했습니다.", [], edits.For(id).Take(50).ToList(), working);
+            return new(null, "작업 폴더를 찾지 못했어요.", [], edits.For(id).Take(50).ToList(), working);
         var status = await git.StatusAsync(folder, ct);
         if (status.Error is not null || status.Root is null)
-            return new(status.Root, status.Error ?? "git 저장소가 아닙니다.", [], edits.For(id).Take(50).ToList(), working);
+            return new(status.Root, status.Error ?? "git 저장소가 아니에요.", [], edits.For(id).Take(50).ToList(), working);
         var names = peers.ToDictionary(p => p.RoomId, p => p.Name, StringComparer.Ordinal);
         var byPath = edits.ByPath(names.Keys.Append(id));
         var rows = status.Entries.Select(e => Origin(id, status.Root, status.HeadAt, e, byPath, names))
@@ -106,7 +106,7 @@ public sealed partial class RoomModel
         return new(status.Root, null, rows, [], working) 
         {
             Hidden = status.Hidden,
-            FilterNote = status.FiltersOff.Count > 0 ? $"이 저장소의 필터({string.Join(", ", status.FiltersOff)})를 끄고 봅니다. 실제와 다르게 보일 수 있습니다." : null,
+            FilterNote = status.FiltersOff.Count > 0 ? $"이 저장소의 필터({string.Join(", ", status.FiltersOff)})를 끄고 봐요. 실제와 다르게 보일 수 있어요." : null,
             Orphans = [.. comments.All(id).Where(c => !listed.Contains(c.Path))],
         };
     }
@@ -145,7 +145,7 @@ public sealed partial class RoomModel
     /// <summary>diff 줄에 코멘트 달기 — diff를 다시 계산해 화면의 token과 맞을 때만 (<see cref="DiffComments.Add"/>). 단 코멘트를 JSON으로.</summary>
     public async Task<IActionResult> OnPostDiffComment(string id, string? path, string? token, int row, string? text)
     {
-        if (await ChangeDiffAsync(id, path) is not { Text: { } diff } found) return Refused("변경 목록에서 빠졌거나 diff가 없습니다 — ↻ 다시 받기.");
+        if (await ChangeDiffAsync(id, path) is not { Text: { } diff } found) return Refused("변경 목록에서 빠졌거나 diff가 없어요 — ↻ 다시 받기.");
         var (error, comment) = comments.Add(id, found.Entry.Path, diff, found.Entry.Untracked, token ?? "", row, text);
         return error is not null ? Refused(error) : new JsonResult(comment, JsonSerializerOptions.Web);
     }

@@ -62,10 +62,10 @@ public sealed record QuestionRequest(IReadOnlyList<QuestionItem> Items, string I
         foreach (var item in Items)
         {
             if (!answers.TryGetValue(item.Question, out var answer) || string.IsNullOrWhiteSpace(answer))
-                return $"답하지 않은 질문이 있습니다: {item.Question}";
-            if (answer.Length > MaxAnswerChars) return $"답이 너무 깁니다 ({answer.Length:N0}자, 상한 {MaxAnswerChars:N0}자).";
+                return $"답하지 않은 질문이 있어요: {item.Question}";
+            if (answer.Length > MaxAnswerChars) return $"답이 너무 길어요 ({answer.Length:N0}자, 상한 {MaxAnswerChars:N0}자).";
         }
-        return answers.Keys.All(k => Items.Any(i => i.Question == k)) ? null : "없는 질문에 대한 답이 있습니다.";
+        return answers.Keys.All(k => Items.Any(i => i.Question == k)) ? null : "없는 질문에 대한 답이 있어요.";
     }
 
     /// <summary>허용 답에 넣을 입력: 원래 입력 + answers.</summary>

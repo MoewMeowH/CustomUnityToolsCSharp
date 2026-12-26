@@ -114,7 +114,7 @@ public sealed class RestartTests(ITestOutputHelper output) : IDisposable
             var seen = await Until(ch2, e => e.Kind == "idle");
             Assert.True(seen.Single(e => e.Kind == "end").Ok);
             foreach (var n in seen.Where(e => e.Kind == "notice")) output.WriteLine($"다음 말의 안내: {n.Text}");
-            Assert.Contains(seen, e => e.Kind == "notice" && e.Text!.Contains("앱 종료로 끊겼습니다"));
+            Assert.Contains(seen, e => e.Kind == "notice" && e.Text!.Contains("앱 종료로 끊겼어요"));
             output.WriteLine($"다음 말 뒤: LastError={store2.Get(roomId)!.LastError ?? "null"} · RunStartedAt={store2.Get(roomId)!.RunStartedAt?.ToString() ?? "null"}");
             Assert.Null(store2.Get(roomId)!.RunStartedAt);
         }

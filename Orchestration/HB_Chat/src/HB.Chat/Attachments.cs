@@ -60,7 +60,7 @@ public static partial class Attachments
     public static async Task<string> SaveAsync(string folder, string originalName, Stream content, DateTimeOffset now, CancellationToken ct)
     {
         Directory.CreateDirectory(folder);
-        if (IsReparse(folder)) throw new IOException("첨부 폴더가 링크(재분석 지점)라 쓰지 않습니다.");
+        if (IsReparse(folder)) throw new IOException("첨부 폴더가 링크(재분석 지점)라 쓰지 않아요.");
         var safe = SafeName(originalName);
         var stem = $"{now:yyyyMMdd-HHmmss}_{Path.GetFileNameWithoutExtension(safe)}";
         var ext = Path.GetExtension(safe);
@@ -215,9 +215,9 @@ public static partial class Attachments
     public static string? WhyNotOpen(string folder)
     {
         if (!Directory.Exists(folder)) return "없음";
-        if (IsReparse(folder)) return "첨부 폴더가 링크(재분석 지점)라 이번 실행에서는 첨부를 열지 않습니다.";
+        if (IsReparse(folder)) return "첨부 폴더가 링크(재분석 지점)라 이번 실행에서는 첨부를 열지 않아요.";
         if (Directory.Exists(Path.Combine(folder, ".claude")))
-            return "첨부 폴더에 .claude 폴더가 있어 이번 실행에서는 첨부를 열지 않습니다 (CLI가 그 안의 스킬을 불러옴) — 그 폴더를 확인해 지우세요.";
+            return "첨부 폴더에 .claude 폴더가 있어 이번 실행에서는 첨부를 열지 않아요 (CLI가 그 안의 스킬을 불러옴) — 그 폴더를 확인해 지우세요.";
         return null;
     }
 

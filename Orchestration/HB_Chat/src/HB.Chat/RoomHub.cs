@@ -285,7 +285,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
     // ---- 새 실행 막기 (설정 화면 CLI 올리기 — 실행 중인 CLI를 바꾸지 않게) ----
 
-    public const string StartsHeldError = "CLI 도구를 올리는 중입니다 — 끝난 뒤 다시 보내세요.";
+    public const string StartsHeldError = "CLI 도구를 올리는 중이에요 — 끝난 뒤 다시 보내세요.";
 
     private readonly Lock _startGate = new();
     private bool _startsHeld;
@@ -469,7 +469,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     public bool StopShell(string roomId) => Shell.Stop(roomId);
 
     string? IShellRooms.WhyNoShell(string roomId) =>
-        store.Get(roomId) is not { } room ? "없는 방입니다." : room.DeletedAt is not null ? "휴지통에 있는 방입니다." : null;
+        store.Get(roomId) is not { } room ? "없는 방이에요." : room.DeletedAt is not null ? "휴지통에 있는 방이에요." : null;
 
     void IShellRooms.InRoom(string roomId, Func<LiveEvent> change)
     {
@@ -601,11 +601,11 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// </summary>
     public string? SendNow(string roomId, string queuedId)
     {
-        if (!_rooms.TryGetValue(roomId, out var live)) return "없는 방입니다.";
+        if (!_rooms.TryGetValue(roomId, out var live)) return "없는 방이에요.";
         lock (live.Gate)
         {
             var i = live.Pending.FindIndex(p => p.Id == queuedId);
-            if (i < 0) return "이미 보냈거나 없는 말입니다.";
+            if (i < 0) return "이미 보냈거나 없는 말이에요.";
             var message = live.Pending[i];
             live.Pending.RemoveAt(i);
             live.Pending.Insert(0, message);
@@ -619,11 +619,11 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <summary>기다리는 말 하나 취소. 이미 보냈거나 없는 말이면 오류 문구.</summary>
     public string? CancelQueued(string roomId, string queuedId)
     {
-        if (!_rooms.TryGetValue(roomId, out var live)) return "없는 방입니다.";
+        if (!_rooms.TryGetValue(roomId, out var live)) return "없는 방이에요.";
         lock (live.Gate)
         {
             var i = live.Pending.FindIndex(p => p.Id == queuedId);
-            if (i < 0) return "이미 보냈거나 없는 말입니다.";
+            if (i < 0) return "이미 보냈거나 없는 말이에요.";
             live.Pending.RemoveAt(i);
             SaveQueue(live, removing: true);
             Broadcast(live, QueueEvent("queued", live));
@@ -635,18 +635,18 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     /// <param name="fromLead">총괄 방이 보낸 글 (<see cref="Relay"/>).</param>
     private string? Enqueue(string roomId, string text, bool interrupt, ModePick? pick = null, IReadOnlyList<string>? reports = null, bool fromLead = false)
     {
-        if (string.IsNullOrWhiteSpace(text)) return "빈 글은 보내지 않습니다.";
-        if (text.Length > MaxPromptChars) return $"글이 너무 깁니다 ({text.Length:N0}자, 상한 {MaxPromptChars:N0}자).";
-        if (store.Get(roomId) is not { } room) return "없는 방입니다.";
-        if (room.DeletedAt is not null) return "휴지통에 있는 방입니다 — 되살린 뒤 보내세요.";
-        if (store.LoadError is not null) return "방 색인을 읽지 못해 보내지 않습니다.";
+        if (string.IsNullOrWhiteSpace(text)) return "빈 글은 보내지 않아요.";
+        if (text.Length > MaxPromptChars) return $"글이 너무 길어요 ({text.Length:N0}자, 상한 {MaxPromptChars:N0}자).";
+        if (store.Get(roomId) is not { } room) return "없는 방이에요.";
+        if (room.DeletedAt is not null) return "휴지통에 있는 방이에요 — 되살린 뒤 보내세요.";
+        if (store.LoadError is not null) return "방 색인을 읽지 못해 보내지 않아요.";
 
         var live = _rooms.GetOrAdd(roomId, id => new Live(id, this));
         lock (_startGate) // 잠금 차례: _startGate → 방 Gate (TryHoldStarts와 같다)
         lock (live.Gate)
         {
             if (_startsHeld) return StartsHeldError;
-            if (reports is not null && live.Busy) return "총괄 방이 답하는 중입니다 — 끝난 뒤에 전합니다.";
+            if (reports is not null && live.Busy) return "총괄 방이 답하는 중이에요 — 끝난 뒤에 전해요.";
             var message = new QueuedMessage(Guid.NewGuid().ToString("N")[..10], text) { Pick = pick, Reports = reports, FromLead = fromLead };
             if (live.Busy)
             {
@@ -869,7 +869,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             {
                 result = auto is { } a ? await AutoTurnAsync(roomId, live, a.Run, a.Wait, generation, cts.Token)
                     : fromLead && store.Get(roomId) is { } sub && RoomRelay.WhyNotSend(store.Get(sub.Lead ?? ""), sub) is { } why
-                        ? NotSent(sub, "총괄 방 글을 넘기지 않았습니다 — " + why)
+                        ? NotSent(sub, "총괄 방 글을 넘기지 않았어요 — " + why)
                     : await RunOneAsync(roomId, live, await WithRepoNoteAsync(roomId, text!, cts.Token), generation, cts.Token);
             }
             catch (Exception ex)
@@ -933,7 +933,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
 
     private async Task<RunResult> RunOneAsync(string roomId, Live live, string text, int generation, CancellationToken ct)
     {
-        if (store.Get(roomId) is not { } room) return new RunResult(false, false, "없는 방입니다.", null, null, null, 0, 0, null);
+        if (store.Get(roomId) is not { } room) return new RunResult(false, false, "없는 방이에요.", null, null, null, 0, 0, null);
         if (room.IsCodexConductor)
         {
             // Codex 지휘자 방: codex app-server — 승인 카드 · MCP · 단계 셋
@@ -1016,7 +1016,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return "워크트리 지시 · 설정 사본을 맞추지 못했습니다: " + ex.Message;
+            return "워크트리 지시 · 설정 사본을 맞추지 못했어요: " + ex.Message;
         }
     }
 
@@ -1038,14 +1038,14 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (!resume && room.ForkOf is { } source
             && store.All().FirstOrDefault(r => string.Equals(r.SessionId, source, StringComparison.OrdinalIgnoreCase)) is { } sourceRoom
             && (IsBusy(sourceRoom.Id) || HasRestingTasks(sourceRoom.Id)))
-            return Record(room, Blocked("원래 방이 실행 중입니다 — 그 턴이 끝난 뒤 다시 보내세요 (갈래는 그때까지의 대화를 이어받습니다)."));
+            return Record(room, Blocked("원래 방이 실행 중이에요 — 그 턴이 끝난 뒤 다시 보내세요 (갈래는 그때까지의 대화를 이어받아요)."));
         if (resume && room.KnownSize is { } known && known != size)
         {
             // 앞 실행이 끝을 남기지 못했으면(앱 종료) 그 실행이 쓴 것이다. 아니면 다른 곳(Claude 앱 · CLI)에서
             // 같은 세션을 이어 쓴 것으로 보인다 — 갈래가 생겼을 수 있다.
             Notice(live, room.RunStartedAt is not null
-                ? "앞 실행이 앱 종료로 끊겼습니다 — 그 턴의 답은 없거나 일부만 남았을 수 있습니다."
-                : $"세션 기록이 이 앱 밖에서 바뀌었습니다 ({known:N0} → {size:N0}바이트). 다른 곳에서 이 세션을 이어 쓰면 대화가 갈라질 수 있습니다.");
+                ? "앞 실행이 앱 종료로 끊겼어요 — 그 턴의 답은 없거나 일부만 남았을 수 있어요."
+                : $"세션 기록이 이 앱 밖에서 바뀌었어요 ({known:N0} → {size:N0}바이트). 다른 곳에서 이 세션을 이어 쓰면 대화가 갈라질 수 있어요.");
         }
 
         // 쉬는 실행: 첨부 폴더를 미리 만든다 — 쉬는 동안 첫 첨부로 폴더가 생기면 인자(--add-dir)가 달라져 작업을 끝내야 했다
@@ -1060,16 +1060,16 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         (string Cli, string Project)? unity = null;
         if (ClaudeArgs.RunsCommands(room.Level) && room.UnityProject is { } unityProject)
         {
-            var why = o.UnityProjectPath(unityProject) is not { } projectPath ? $"Unity 프로젝트 '{unityProject}'가 설정에 없습니다"
-                : !o.UnityProjects.ContainsKey(unityProject) && o.AppUnityProjects?.WhyUnusable(projectPath) is { } unsafeUnity ? $"Unity 프로젝트 '{unityProject}'를 지금은 쓸 수 없습니다: {unsafeUnity}"
-                : o.ResolveUnityCli() is not { } cli ? "Unity CLI(unity.exe)를 찾지 못했습니다 — 설정 → 연결 → 경로(Chat:UnityCliPath)"
+            var why = o.UnityProjectPath(unityProject) is not { } projectPath ? $"Unity 프로젝트 '{unityProject}'가 설정에 없어요"
+                : !o.UnityProjects.ContainsKey(unityProject) && o.AppUnityProjects?.WhyUnusable(projectPath) is { } unsafeUnity ? $"Unity 프로젝트 '{unityProject}'를 지금은 쓸 수 없어요: {unsafeUnity}"
+                : o.ResolveUnityCli() is not { } cli ? "Unity CLI(unity.exe)를 찾지 못했어요 — 설정 → 연결 → 경로(Chat:UnityCliPath)"
                 : null;
             if (why is null)
             {
                 unity = (o.ResolveUnityCli()!, o.UnityProjectPath(unityProject)!);
                 unityName = unityProject;
             }
-            else Notice(live, why + " — 이번 실행은 Unity 연결 없이 돕니다.");
+            else Notice(live, why + " — 이번 실행은 Unity 연결 없이 돌아요.");
         }
         var baseOn = !room.McpOff.Contains(o.McpServer);
         // agy를 켜고 카나리를 통과한 방: 기본 서버에 agy 설정 파일 · run_mode 폴더 · 카나리로 확인한 실행 파일 · 판을 env로 —
@@ -1103,8 +1103,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 var (path, missing) = McpConfigFile.WriteRoom(configDir, servers, unity, o.DataFolder, room.Id, o.AppMcp is { } app ? app.Get : null, serverEnv);
                 mcpConfig = roomConfig = resources.RoomConfig = path;
                 if (baseOn && missing.Contains(o.McpServer))
-                    throw new InvalidOperationException($"{Path.Combine(configDir, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없습니다.");
-                if (missing.Count > 0) Notice(live, $"작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 연결은 빼고 돕니다: {string.Join(", ", missing)}");
+                    throw new InvalidOperationException($"{Path.Combine(configDir, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없어요.");
+                if (missing.Count > 0) Notice(live, $"작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 연결은 빼고 돌아요: {string.Join(", ", missing)}");
                 var allowed = servers.Where(s => s != o.McpServer && !missing.Contains(s)).ToList();
                 if (unity is not null) allowed.Add(McpConfigFile.UnityServer);
                 extraServers = allowed;
@@ -1246,7 +1246,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         {
             attachDir = attachDir is not null && ClaudeArgs.IsRuleSafePath(attachDir) ? attachDir : null;
             inheritedDirs = [.. inheritedDirs.Where(ClaudeArgs.IsRuleSafePath)];
-            Notice(live, "데이터 폴더 경로에 괄호 · * ? [ ] { } 글자가 있어 이번 실행에서는 첨부를 열지 않습니다 (편집 금지 규칙에 쓸 수 없음) — 설정 Chat:DataDir을 바꾸세요.");
+            Notice(live, "데이터 폴더 경로에 괄호 · * ? [ ] { } 글자가 있어 이번 실행에서는 첨부를 열지 않아요 (편집 금지 규칙에 쓸 수 없음) — 설정 Chat:DataDir을 바꾸세요.");
         }
 
         // 규칙 재료는 쉬는 실행이 이어 쓰는 턴에서도 같은 규칙을 만들게 남긴다 (RulesFor — 기본 서버 · 스티커 포함)
@@ -1344,7 +1344,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         // 실제로 쓰는 줄처럼 uuid를 붙여 잰다
         var bytes = System.Text.Encoding.UTF8.GetByteCount(ClaudeRunner.UserLine(prompt, Guid.Empty.ToString("D")));
         var tooLong = bytes > ClaudeRunner.MaxStdinLineBytes
-            ? $"말이 너무 깁니다 ({bytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요." : null;
+            ? $"말이 너무 길어요 ({bytes / 1024:N0}KB, {ClaudeRunner.MaxStdinLineBytes / 1024}KB까지) — 긴 글은 파일로 첨부해 주세요." : null;
         return (prompt, !continued || noted ? hash : null, tooLong);
     }
 
@@ -1397,7 +1397,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (ev is InitEvent init && init.SessionId is { } sid && !string.Equals(sid, room.SessionId, StringComparison.OrdinalIgnoreCase))
         {
             // CLI가 다른 세션으로 이어 갔다 — 이 방의 세션이 아니므로 멈춘다 (CodePet NativeSessionLink.observe와 같음).
-            view.Mismatch = $"CLI가 다른 세션({sid})으로 시작해 멈췄습니다. 이 방의 세션은 {room.SessionId}입니다.";
+            view.Mismatch = $"CLI가 다른 세션({sid})으로 시작해 멈췄어요 (이 방의 세션: {room.SessionId}).";
             try { view.StopOnMismatch.Cancel(); } catch (ObjectDisposedException) { } // 쉬는 실행의 다음 턴이면 이 턴의 토큰은 이미 없다
             if (view.StartedRun is { } sr)
             {
@@ -1562,7 +1562,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // 방 색인이 깨졌거나 저장하지 못했다 — 결과는 화면에 그대로 보낸다 (RoomStore는 저장 실패 때 메모리도 되돌린다).
-            if (_rooms.TryGetValue(room.Id, out var live)) Notice(live, $"이번 실행의 비용 · 상태를 방 목록에 저장하지 못했습니다 (답은 그대로 있습니다): {ex.Message}");
+            if (_rooms.TryGetValue(room.Id, out var live)) Notice(live, $"이번 실행의 비용 · 상태를 방 목록에 저장하지 못했어요 (답은 그대로 있어요): {ex.Message}");
         }
         return result;
     }

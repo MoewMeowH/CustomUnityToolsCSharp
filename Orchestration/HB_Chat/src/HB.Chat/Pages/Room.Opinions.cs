@@ -25,9 +25,9 @@ public sealed partial class RoomModel
     {
         Response.Headers.CacheControl = "no-store";
         if (!Load(id)) return NotFound();
-        if (Transcript?.FormatError is { } error) return StatusCode(StatusCodes.Status503ServiceUnavailable, $"세션 기록을 읽지 못했습니다: {error}");
+        if (Transcript?.FormatError is { } error) return StatusCode(StatusCodes.Status503ServiceUnavailable, $"세션 기록을 읽지 못했어요: {error}");
         var bubbles = Runs.All.Where(b => b.RunId == run).ToList();
-        if (bubbles.Find(b => b.Kind == RunBubbleKind.Start) is not { } start) return NotFound("이 방에서 부른 실행이 아닙니다.");
+        if (bubbles.Find(b => b.Kind == RunBubbleKind.Start) is not { } start) return NotFound("이 방에서 부른 실행이 아니에요.");
         Dictionary<string, CallRecord> calls;
         List<VerdictRecord> verdicts;
         try
@@ -35,7 +35,7 @@ public sealed partial class RoomModel
             calls = runs.Calls(start.RunId).ToDictionary(c => c.Id);
             verdicts = VerdictLog.Latest(VerdictLog.ReadAll(VerdictLog.PathFor(options.Value.CallLogFile)).Where(v => v.RunId == run));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, "호출 · 판정 기록을 읽지 못했습니다."); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, "호출 · 판정 기록을 읽지 못했어요."); }
         return Json(new OpinionsJson(start.RunId, ModeOf(start), calls[start.CallId].Reason, start.At, RunLink(start.RunId), Runs.Before.FirstOrDefault(p => p.Value.Contains(start)).Key?.Line, RunKey(start),
             [.. bubbles.Where(b => b != start).Select(b => Opinion(b, calls[b.CallId], profiles)).OrderBy(o => o.Step)],
             [.. verdicts.Select(v => new OpinionVerdictJson(v.FindingKey, v.Verdict, Verdicts.Label(v.Verdict), v.Steps, v.FindingIds ?? [], v.Summary, v.Reason, v.Severity, v.File, v.IsRequest))]));

@@ -115,13 +115,13 @@ public sealed class DiffComments(Func<string> dataFolder)
     /// </summary>
     public (string? Error, DiffComment? Comment) Add(string roomId, string path, string diffText, bool untracked, string token, int row, string? text)
     {
-        if (PathOf(roomId) is not { } file) return ("방 ID 모양이 아닙니다.", null);
+        if (PathOf(roomId) is not { } file) return ("방 ID 모양이 아니에요.", null);
         var body = (text ?? "").Trim();
-        if (body.Length == 0) return ("코멘트가 비었습니다.", null);
-        if (body.Length > MaxText) return ($"코멘트가 너무 깁니다 ({body.Length:N0}자, {MaxText:N0}자까지).", null);
-        if (DiffLines.Token(diffText) != token) return ("변경이 바뀌었습니다 — ↻ 다시 받기 뒤에 달아 주세요.", null);
+        if (body.Length == 0) return ("코멘트가 비었어요.", null);
+        if (body.Length > MaxText) return ($"코멘트가 너무 길어요 ({body.Length:N0}자, {MaxText:N0}자까지).", null);
+        if (DiffLines.Token(diffText) != token) return ("변경이 바뀌었어요 — ↻ 다시 받기 뒤에 달아 주세요.", null);
         var lines = DiffLines.Parse(diffText, untracked);
-        if (row < 0 || row >= lines.Count || !lines[row].Anchored) return ("코멘트를 달 수 없는 줄입니다.", null);
+        if (row < 0 || row >= lines.Count || !lines[row].Anchored) return ("코멘트를 달 수 없는 줄이에요.", null);
         var target = lines[row];
         var comment = new DiffComment(Guid.NewGuid().ToString("N")[..12], path, token, row, target.Old, target.New, target.Kind,
             target.Text.Length > MaxLine ? target.Text[..MaxLine] : target.Text, body, DateTimeOffset.Now);
@@ -130,7 +130,7 @@ public sealed class DiffComments(Func<string> dataFolder)
             var (saved, unreadable) = Load(roomId);
             if (unreadable is not null) return (unreadable, null);
             var list = saved.ToList();
-            if (list.Count >= MaxPerRoom) return ($"코멘트가 {MaxPerRoom}개 찼습니다 — 지운 뒤 다시 달아 주세요.", null);
+            if (list.Count >= MaxPerRoom) return ($"코멘트가 {MaxPerRoom}개 찼어요 — 지운 뒤 다시 달아 주세요.", null);
             list.Add(comment);
             return Save(file, list) is { } error ? (error, null) : (null, comment);
         }
@@ -139,7 +139,7 @@ public sealed class DiffComments(Func<string> dataFolder)
     /// <summary>코멘트 하나를 지운다. 오류 문구 — null이면 지움(없던 것도).</summary>
     public string? Remove(string roomId, string commentId)
     {
-        if (PathOf(roomId) is not { } file) return "방 ID 모양이 아닙니다.";
+        if (PathOf(roomId) is not { } file) return "방 ID 모양이 아니에요.";
         lock (_gate)
         {
             var (saved, unreadable) = Load(roomId);
@@ -154,7 +154,7 @@ public sealed class DiffComments(Func<string> dataFolder)
     {
         if (PathOf(roomId) is not { } file) return ([], null);
         var read = new JsonFile<List<DiffComment?>>(file, Json).Read();
-        if (read.Error is { } why) return ([], $"코멘트 파일을 읽지 못해 바꾸지 않았습니다 ({why}) — 잠시 뒤 다시 해 주세요.");
+        if (read.Error is { } why) return ([], $"코멘트 파일을 읽지 못해 바꾸지 않았어요 ({why}) — 잠시 뒤 다시 해 주세요.");
         return ([.. (read.Value ?? []).Where(c => c is { Id: not null, Path: not null, Token: not null, Line: not null, Text: not null }).Select(c => c!)], null);
     }
 
@@ -168,7 +168,7 @@ public sealed class DiffComments(Func<string> dataFolder)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"저장하지 못했습니다: {ex.Message}";
+            return $"저장하지 못했어요: {ex.Message}";
         }
     }
 }

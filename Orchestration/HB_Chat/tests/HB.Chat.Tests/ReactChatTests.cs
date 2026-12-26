@@ -232,7 +232,7 @@ public sealed class ReactChatApiTests(ChatApp app) : IClassFixture<ChatApp>
         {
             var res = await client.GetAsync($"/Room/{room.Id}?handler=MessagesJson");
             Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
-            Assert.StartsWith("세션 기록을 읽지 못했습니다", await res.Content.ReadAsStringAsync());
+            Assert.StartsWith("세션 기록을 읽지 못했어요", await res.Content.ReadAsStringAsync());
         }
         Assert.Equal(["user"], Kinds((await MessagesAsync(room))["items"]!));
     }
@@ -1077,7 +1077,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         Assert.Equal([false, true], (await TextsAsync(page, ".msg.subagent .who")).Select(t => t.Contains("중간 보고")));
         Assert.Equal(["찾은 파일 둘", "계획 & 메모"], await TextsAsync(page, ".msg.subagent .body")); // 도구가 붙인 머리 · 꼬리는 걷고, 백그라운드는 알림의 결과로
         Assert.True(await page.EvalAsync<bool>("document.querySelector('.history').textContent.includes('빌드 끝') && !/hand-back|Async agent/.test(document.querySelector('.history').textContent)"));
-        Assert.Contains("새 방 '열린 방'을 열었습니다", await page.EvalAsync<string>("document.querySelector('.system.note').textContent"));
+        Assert.Contains("새 방 '열린 방'을 열었어요", await page.EvalAsync<string>("document.querySelector('.system.note').textContent"));
         await ClickAsync(page, ".note-room");
         await page.WaitForAsync($"location.pathname === '/Room/{opened.Id}' && document.querySelector('.hdr-title').textContent === '열린 방'", "열린 방으로");
         page.AssertNoErrors();

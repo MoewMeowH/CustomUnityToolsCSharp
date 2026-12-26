@@ -18,27 +18,27 @@ public static class WebFetchSites
     public static string? WhyNot(string? text, out Uri? url)
     {
         url = null;
-        if (string.IsNullOrWhiteSpace(text) || !Uri.TryCreate(text.Trim(), UriKind.Absolute, out var u)) return "주소를 읽지 못했습니다.";
-        if (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps) return "http · https 주소만 가져옵니다.";
+        if (string.IsNullOrWhiteSpace(text) || !Uri.TryCreate(text.Trim(), UriKind.Absolute, out var u)) return "주소를 읽지 못했어요.";
+        if (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps) return "http · https 주소만 가져와요.";
         var host = u.Host.TrimEnd('.');
-        if (host.Length == 0) return "주소를 읽지 못했습니다.";
+        if (host.Length == 0) return "주소를 읽지 못했어요.";
         switch (u.HostNameType)
         {
             case UriHostNameType.Dns:
                 if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
                     || host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase))
-                    return "이 PC 주소는 가져오지 않습니다 (이 앱 · 대시보드 · 로컬 서버).";
-                if (!host.Contains('.')) return "점 없는 이름(사내 · 로컬 이름)은 가져오지 않습니다.";
+                    return "이 PC 주소는 가져오지 않아요 (이 앱 · 대시보드 · 로컬 서버).";
+                if (!host.Contains('.')) return "점 없는 이름(사내 · 로컬 이름)은 가져오지 않아요.";
                 // 마지막 조각이 숫자 · 16진 꼴이면 IPv4 다른 표기일 수 있다 (0x7f.1 · 127.0.1) — 이름으로 보내면 OS가 IP로 읽는다 (지휘자 K1)
-                if (NumericLabel(host[(host.LastIndexOf('.') + 1)..])) return "숫자로 된 주소(IPv4 다른 표기일 수 있음)는 가져오지 않습니다.";
+                if (NumericLabel(host[(host.LastIndexOf('.') + 1)..])) return "숫자로 된 주소(IPv4 다른 표기일 수 있음)는 가져오지 않아요.";
                 break;
             case UriHostNameType.IPv4:
             case UriHostNameType.IPv6:
-                if (!IPAddress.TryParse(u.DnsSafeHost, out var ip) || Private(ip)) return "로컬 · 사설망 주소는 가져오지 않습니다.";
+                if (!IPAddress.TryParse(u.DnsSafeHost, out var ip) || Private(ip)) return "로컬 · 사설망 주소는 가져오지 않아요.";
                 break;
             default:
                 // 밑줄 든 이름 등 일반 도메인도 IP도 아닌 모양 — 사내 이름일 수 있다
-                return "일반 도메인 이름이 아닌 주소는 가져오지 않습니다.";
+                return "일반 도메인 이름이 아닌 주소는 가져오지 않아요.";
         }
         url = u;
         return null;
@@ -56,13 +56,13 @@ public static class WebFetchSites
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             var addresses = await Dns.GetHostAddressesAsync(url.IdnHost.TrimEnd('.'), timeout.Token);
-            return addresses.Length == 0 ? "이름을 풀지 못해 가져오지 않습니다."
-                : addresses.Any(Private) ? "이 이름은 로컬 · 사설망 주소로 풀려 가져오지 않습니다."
+            return addresses.Length == 0 ? "이름을 풀지 못해 가져오지 않아요."
+                : addresses.Any(Private) ? "이 이름은 로컬 · 사설망 주소로 풀려 가져오지 않아요."
                 : null;
         }
         catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException)
         {
-            return "이름을 풀지 못해 가져오지 않습니다.";
+            return "이름을 풀지 못해 가져오지 않아요.";
         }
     }
 

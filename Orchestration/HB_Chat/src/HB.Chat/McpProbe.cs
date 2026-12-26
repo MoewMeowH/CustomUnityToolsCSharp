@@ -61,11 +61,11 @@ public sealed class McpProbe
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            result = new ProbeResult(false, [], started, $"{Timeout.TotalSeconds:0}초 안에 답이 없었습니다", watch.ElapsedMilliseconds);
+            result = new ProbeResult(false, [], started, $"{Timeout.TotalSeconds:0}초 안에 답이 없었어요", watch.ElapsedMilliseconds);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && IsUnauthorized(ex))
         {
-            result = new ProbeResult(false, [], started, "OAuth 로그인 서버라 앱이 직접 확인할 수 없습니다 — 실제 연결 상태는 마지막 실행 상태를 보세요",
+            result = new ProbeResult(false, [], started, "OAuth 로그인 서버라 앱이 직접 확인할 수 없어요 — 실제 연결 상태는 마지막 실행 상태를 보세요",
                 watch.ElapsedMilliseconds) { NeedsLogin = true };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -107,7 +107,7 @@ public sealed class McpProbe
             });
         }
         if (entry["command"]?.GetValue<string>() is not { Length: > 0 } command)
-            throw new InvalidOperationException("command · url이 없는 항목입니다.");
+            throw new InvalidOperationException("command · url이 없는 항목이에요.");
         var env = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         if (entry["env"] is JsonObject e)
             foreach (var (name, value) in e)

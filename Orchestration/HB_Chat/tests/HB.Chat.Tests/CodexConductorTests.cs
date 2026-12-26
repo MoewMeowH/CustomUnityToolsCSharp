@@ -305,7 +305,7 @@ public sealed class CodexConductorTests
             Assert.False(outcome.Result.Ok);
             Assert.False(outcome.Result.Cancelled);
             Assert.True(outcome.Result.NotStarted);
-            Assert.Contains("응답하지 않았습니다", outcome.Result.Error);
+            Assert.Contains("응답하지 않았어요", outcome.Result.Error);
         }
         finally { CodexConductor.StartupLimit = before; }
     }
@@ -329,7 +329,7 @@ public sealed class CodexConductorTests
         Assert.False(outcome.Result.Ok);
         Assert.False(outcome.Result.Cancelled);
         Assert.True(outcome.Delivered);
-        Assert.Contains(kind switch { "eof" => "끝났습니다", "broken" => "읽을 수 없는", _ => "너무 긴" }, outcome.Result.Error);
+        Assert.Contains(kind switch { "eof" => "끝났어요", "broken" => "읽을 수 없는", _ => "너무 긴" }, outcome.Result.Error);
     }
 
     [Fact]
@@ -363,7 +363,7 @@ public sealed class CodexConductorTests
         var outcome = await CodexConductor.RunAsync(Spec(), new Host(), start, CancellationToken.None).WaitAsync(Wait);
         Assert.False(outcome.Result.Ok);
         Assert.True(outcome.Result.NotStarted);
-        Assert.Contains("모양을 읽지 못했습니다", outcome.Result.Error);
+        Assert.Contains("모양을 읽지 못했어요", outcome.Result.Error);
         Assert.Empty(server().Requests("turn/start"));
     }
 

@@ -140,10 +140,10 @@ public sealed class ChangesTests : IDisposable
         // 큰 diff는 상한까지만 읽고 끊는다 (/self-review sub C7)
         File.WriteAllText(Path.Combine(repo, "a.txt"), string.Concat(Enumerable.Repeat("0123456789abcdef\n", GitChanges.MaxDiffChars / 8)));
         var (big, bigNote) = await git.DiffAsync(status.Root!, byPath["a.txt"]);
-        Assert.Equal((GitChanges.MaxDiffChars, "앞부분만 보입니다 (차이가 큽니다)."), (big!.Length, bigNote));
+        Assert.Equal((GitChanges.MaxDiffChars, "앞부분만 보여요 (차이가 커요)."), (big!.Length, bigNote));
 
-        Assert.Equal("git 저장소가 아니거나 git이 답하지 않았습니다.", (await git.StatusAsync(Directory.CreateDirectory(Path.Combine(_dir, "plain")).FullName)).Error);
-        Assert.Equal("git을 찾지 못했습니다.", (await new GitChanges(Path.Combine(_dir, "no-git.exe")).StatusAsync(repo)).Error);
+        Assert.Equal("git 저장소가 아니거나 git이 답하지 않았어요.", (await git.StatusAsync(Directory.CreateDirectory(Path.Combine(_dir, "plain")).FullName)).Error);
+        Assert.Equal("git을 찾지 못했어요.", (await new GitChanges(Path.Combine(_dir, "no-git.exe")).StatusAsync(repo)).Error);
     }
 
     /// <summary>변경 탭은 저절로 도니, 저장소 설정에 적힌 프로그램이 돌면 안 된다. 막지 않은 git으로는 정말 도는지도 본다.</summary>
@@ -397,7 +397,7 @@ public sealed class ChangesPageTests(ChatApp app) : IClassFixture<ChatApp>
 
         Assert.Null(changes.FilterNote);
         TestGit.Run(ws, "config", "filter.mine.clean", "cat");
-        Assert.Contains("이 저장소의 필터(mine)를 끄고 봅니다.", (await Changes()).FilterNote);
+        Assert.Contains("이 저장소의 필터(mine)를 끄고 봐요.", (await Changes()).FilterNote);
     }
 }
 

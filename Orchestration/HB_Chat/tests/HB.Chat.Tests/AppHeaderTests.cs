@@ -90,7 +90,7 @@ public sealed class AppHeaderTests(ChatApp app) : IClassFixture<ChatApp>
         using var res = await client.SendAsync(req);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, res.StatusCode);
         Assert.Equal("text/plain; charset=utf-8", res.Content.Headers.ContentType?.ToString());
-        Assert.Equal($"파일 하나는 {Attachments.MaxBytes / 1024 / 1024}MB까지입니다.", await res.Content.ReadAsStringAsync());
+        Assert.Equal($"파일 하나는 {Attachments.MaxBytes / 1024 / 1024}MB까지예요.", await res.Content.ReadAsStringAsync());
     }
 
     [Fact]

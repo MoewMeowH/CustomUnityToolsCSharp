@@ -176,7 +176,7 @@ public sealed partial class RoomModel(
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return BadRequest($"읽음 표시를 저장하지 못했습니다: {ex.Message}");
+            return BadRequest($"읽음 표시를 저장하지 못했어요: {ex.Message}");
         }
         hub.Touch(id);
         return new JsonResult(new { ok = true });
@@ -192,7 +192,7 @@ public sealed partial class RoomModel(
         if (!RoomStore.IsRoomId(id)) return NotFound();
         var (clean, error) = RoomList.CleanTitle(title);
         if (error is not null) return BadRequest(error);
-        return Change(id, r => r with { Title = clean }, "이름을 바꾸지 못했습니다");
+        return Change(id, r => r with { Title = clean }, "이름을 바꾸지 못했어요");
     }
 
     /// <summary>
@@ -204,8 +204,8 @@ public sealed partial class RoomModel(
         if (!RoomStore.IsRoomId(id)) return NotFound();
         var p = string.IsNullOrWhiteSpace(pack) ? null : pack.Trim();
         // 폴더가 사라진 팩이라도 지금 고른 값 그대로는 받는다 (지휘자 검토 K3)
-        if (p is not null && !packs.Exists(p) && p != store.Get(id)?.StickerPack) return BadRequest("없는 스티커 팩입니다.");
-        var result = Change(id, r => r with { StickerPack = p }, "스티커 팩을 바꾸지 못했습니다");
+        if (p is not null && !packs.Exists(p) && p != store.Get(id)?.StickerPack) return BadRequest("없는 스티커 팩이에요.");
+        var result = Change(id, r => r with { StickerPack = p }, "스티커 팩을 바꾸지 못했어요");
         if (result is JsonResult) hub.ProfilesChanged([id]);
         return result;
     }
@@ -231,11 +231,11 @@ public sealed partial class RoomModel(
         else
         {
             if (model is null || !options.Value.ModelList.Contains(model, StringComparer.Ordinal) || !ClaudeArgs.IsSafeName(model))
-                return BadRequest("허용 목록에 없는 모델입니다.");
+                return BadRequest("허용 목록에 없는 모델이에요.");
             (cleanEffort, var effortError) = RoomEffort.Clean(effort);
             if (effortError is not null) return BadRequest(effortError);
         }
-        if (level is not { } lv || !Enum.IsDefined(lv)) return BadRequest("알 수 없는 권한 단계입니다.");
+        if (level is not { } lv || !Enum.IsDefined(lv)) return BadRequest("알 수 없는 권한 단계예요.");
         // 폼을 그릴 때의 단계와 지금 단계가 다르면 거절 — 다른 탭 · 옛 곁칸이 방금 내린 단계를 다시 올리지 않게.
         // 비교는 잠금 안(Update)에서 한다
         var stale = false;
@@ -255,9 +255,9 @@ public sealed partial class RoomModel(
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return BadRequest($"방 설정을 바꾸지 못했습니다: {ex.Message}");
+            return BadRequest($"방 설정을 바꾸지 못했어요: {ex.Message}");
         }
-        if (stale) return new ConflictObjectResult("다른 곳에서 이 방 권한이 바뀌었습니다 — 곁칸을 닫았다 다시 열어 지금 값을 본 뒤 바꾸세요.");
+        if (stale) return new ConflictObjectResult("다른 곳에서 이 방 권한이 바뀌었어요 — 곁칸을 닫았다 다시 열어 지금 값을 본 뒤 바꾸세요.");
         hub.Touch(id);
         hub.ForgetCommands(id); // 단계 · 모델이 바뀌면 다음 실행의 init이 새 목록
         // 명령 아래로 내리면 지휘자가 띄운 프로세스도 끝낸다 — "명령 실행 없음" 단계에서 돌던 서버가 남지 않게. 내 셸은 그대로
@@ -283,8 +283,8 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (CodexRefusal(room) is { } codexRefusal) return BadRequest(codexRefusal);
-        if (on && ClaudeArgs.PlanMode(room.Level) is null) return BadRequest("계획 모드는 명령 방에서만 쓸 수 있습니다.");
-        return Change(id, r => r with { PlanNext = on }, "계획 먼저를 바꾸지 못했습니다");
+        if (on && ClaudeArgs.PlanMode(room.Level) is null) return BadRequest("계획 모드는 명령 방에서만 쓸 수 있어요.");
+        return Change(id, r => r with { PlanNext = on }, "계획 먼저를 바꾸지 못했어요");
     }
 
     /// <summary>"외부 요청 전에 묻기" 켜기 · 끄기: 다음 실행부터 run_mode를 모델 선택 카드로 묻는다.</summary>
@@ -292,7 +292,7 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
-        return Change(id, r => r with { AskRunMode = on }, "외부 요청 전에 묻기를 바꾸지 못했습니다");
+        return Change(id, r => r with { AskRunMode = on }, "외부 요청 전에 묻기를 바꾸지 못했어요");
     }
 
     /// <summary>"Chrome 쓰기" 켜기 · 끄기 (결정 "앱 단계만"): 다음 실행부터 claude --chrome. 켜기는 앱 단계에서만, 끄기는 늘.</summary>
@@ -300,8 +300,8 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
-        if (on && room.Level != PermissionLevel.App) return BadRequest("Chrome은 앱 단계 방에서만 쓸 수 있습니다.");
-        var result = Change(id, r => r with { Chrome = on }, "Chrome 쓰기를 바꾸지 못했습니다");
+        if (on && room.Level != PermissionLevel.App) return BadRequest("Chrome은 앱 단계 방에서만 쓸 수 있어요.");
+        var result = Change(id, r => r with { Chrome = on }, "Chrome 쓰기를 바꾸지 못했어요");
         // 끄면 지금 턴을 멈춘다 (결정 "끄면 턴 멈춤") — Chrome 도구는 auto 판정이라 앱이 중간에 막을 자리가 없다. 단계 내리기와 같음
         if (!on && room.Chrome && room.Level == PermissionLevel.App && result is JsonResult) hub.StopTurn(id);
         return result;
@@ -312,8 +312,8 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (CodexRefusal(room) is { } refusal) return BadRequest(refusal);
-        if (on && room.Level != PermissionLevel.App) return BadRequest("다른 세션과 대화는 앱 단계 방에서만 쓸 수 있습니다.");
-        return Change(id, r => r with { Peers = on }, "다른 세션과 대화를 바꾸지 못했습니다");
+        if (on && room.Level != PermissionLevel.App) return BadRequest("다른 세션과 대화는 앱 단계 방에서만 쓸 수 있어요.");
+        return Change(id, r => r with { Peers = on }, "다른 세션과 대화를 바꾸지 못했어요");
     }
 
     /// <summary>+ 요청 창의 모드 · 에이전트 목록. 읽지 못하면 빈 목록과 error.</summary>
@@ -332,7 +332,7 @@ public sealed partial class RoomModel(
     }
 
     private ModeList ModesFor(Room room) =>
-        RoomPaths.ConfigDir(options.Value, room) is { } ws ? ModeCatalog.Read(ws, options.Value.McpServer) : ModeList.Empty with { Error = "작업 폴더를 찾지 못했습니다." };
+        RoomPaths.ConfigDir(options.Value, room) is { } ws ? ModeCatalog.Read(ws, options.Value.McpServer) : ModeList.Empty with { Error = "작업 폴더를 찾지 못했어요." };
 
     /// <summary>
     /// + 요청 창 보내기: 머리 줄을 붙인 말을 지휘자에게 보내고, 고른 값은 그 말에 붙인다 — 그 말의 실행만 run_mode를 카드로 묻고 미리 채운다
@@ -342,14 +342,14 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         if (CodexRefusal(room) is { } codexRefusal) return BadRequest(codexRefusal);
-        if (room.McpOff.Contains(options.Value.McpServer)) return BadRequest($"이 방은 {options.Value.McpServer} 연결을 꺼 두었습니다 — 곁칸에서 켜 주세요.");
+        if (room.McpOff.Contains(options.Value.McpServer)) return BadRequest($"이 방은 {options.Value.McpServer} 연결을 꺼 두었어요 — 곁칸에서 켜 주세요.");
         if (string.IsNullOrWhiteSpace(text)) return BadRequest("요청 글을 써 주세요.");
         var list = ModesFor(room);
-        if (list.Find(mode) is not { } info) return BadRequest(list.Error ?? $"모드 '{mode}'가 목록에 없습니다.");
-        if (ModeCard.ParsePicks(picks) is not { } rows) return BadRequest("고른 값을 읽지 못했습니다.");
+        if (list.Find(mode) is not { } info) return BadRequest(list.Error ?? $"모드 '{mode}'가 목록에 없어요.");
+        if (ModeCard.ParsePicks(picks) is not { } rows) return BadRequest("고른 값을 읽지 못했어요.");
         var call = ModeCall.From(kind, second) ?? ModeCall.Default;
         if (ModeCard.CheckPick(info, list, rows, call) is { } bad) return BadRequest(bad);
-        if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지입니다.");
+        if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지예요.");
         return hub.Send(id, ModeCard.Header(info, rows, call) + "\n" + text, new ModePick(info.Name, rows) { Call = call }, interrupt) is { } error
             ? BadRequest(error)
             : new JsonResult(new { ok = true });
@@ -359,20 +359,20 @@ public sealed partial class RoomModel(
     public IActionResult OnPostTrash(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        if (hub.IsBusy(id)) return BadRequest("실행 중인 방입니다 — 중지한 뒤 휴지통에 넣으세요.");
+        if (hub.IsBusy(id)) return BadRequest("실행 중인 방이에요 — 중지한 뒤 휴지통에 넣으세요.");
         hub.EndRest(id); // 답 뒤 쉬던 백그라운드 작업도 끝낸다 — 휴지통 방에서 프로세스 · 자동 답이 남지 않게
         hub.ForgetCommands(id);
         terminals.StopRoom(id, "방 삭제"); // 그 방 터미널도 끝낸다
         hub.StopShell(id); // 도는 '!' 명령도 (결과는 휴지통 방이라 지휘자에게 가지 않는다)
         browser.Close(id, "방 삭제");
         probe.Forget(id); // 연결 탭 확인 결과
-        return Change(id, r => r with { DeletedAt = DateTimeOffset.Now }, "휴지통에 넣지 못했습니다");
+        return Change(id, r => r with { DeletedAt = DateTimeOffset.Now }, "휴지통에 넣지 못했어요");
     }
 
     public IActionResult OnPostRestore(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        var result = Change(id, r => r with { DeletedAt = null }, "되살리지 못했습니다");
+        var result = Change(id, r => r with { DeletedAt = null }, "되살리지 못했어요");
         if (result is JsonResult) hub.DeliverFor(id);
         return result;
     }
@@ -385,11 +385,11 @@ public sealed partial class RoomModel(
     {
         if (!Load(id)) return NotFound();
         if (CodexRefusal(Room) is { } codexRefusal) return BadRequest(codexRefusal);
-        if (Room.DeletedAt is not null) return BadRequest("휴지통에 있는 방입니다.");
-        if (hub.IsBusy(id)) return BadRequest("실행 중인 방은 복제하지 않습니다 — 턴이 끝난 뒤 다시 하세요.");
+        if (Room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
+        if (hub.IsBusy(id)) return BadRequest("실행 중인 방은 복제하지 않아요 — 턴이 끝난 뒤 다시 하세요.");
         // 쉬는 실행은 작업이 끝나면 스스로 이어 답해 기록을 쓴다 — 갈래가 쓰는 중인 기록을 읽지 않게 (self C2)
-        if (hub.HasRestingTasks(id)) return BadRequest("백그라운드 작업이 도는 방은 복제하지 않습니다 — 작업이 끝나거나 '지금 끝내기' 뒤 다시 하세요.");
-        if (transcripts.Size(Room.SessionId) is null) return BadRequest("아직 대화가 없어 복제할 것이 없습니다.");
+        if (hub.HasRestingTasks(id)) return BadRequest("백그라운드 작업이 도는 방은 복제하지 않아요 — 작업이 끝나거나 '지금 끝내기' 뒤 다시 하세요.");
+        if (transcripts.Size(Room.SessionId) is null) return BadRequest("아직 대화가 없어 복제할 것이 없어요.");
         var (title, _) = RoomList.CleanTitle(RoomList.Cut(Title, 190) + " (갈래)");
         try
         {
@@ -405,7 +405,7 @@ public sealed partial class RoomModel(
                     AskRunMode = Room.AskRunMode, IsSub = Room.IsSub, // 갈래는 총괄 방에 보고하지 않지만 하위 방의 제한은 남는다
                     AttachFrom = [.. Room.AttachFrom.Where(a => a != Room.Id), Room.Id],
                 }));
-            if (fork is null) return BadRequest($"복제하지 못했습니다: {refused}");
+            if (fork is null) return BadRequest($"복제하지 못했어요: {refused}");
             memos.Copy(Room.Id, fork.Id); // 방 메모도 — 이어받은 대화의 결정 · 기다리는 일
 
             hub.Touch(fork.Id);
@@ -413,7 +413,7 @@ public sealed partial class RoomModel(
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return BadRequest($"복제하지 못했습니다: {ex.Message}");
+            return BadRequest($"복제하지 못했어요: {ex.Message}");
         }
     }
 
@@ -424,23 +424,23 @@ public sealed partial class RoomModel(
     public IActionResult OnPostNewSession(string id)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방입니다.");
-        if (hub.IsBusy(id)) return BadRequest("실행 중인 방입니다 — 턴이 끝난 뒤 다시 하세요.");
+        if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
+        if (hub.IsBusy(id)) return BadRequest("실행 중인 방이에요 — 턴이 끝난 뒤 다시 하세요.");
         // 작업이 끝난 뒤의 자동 답은 옛 방에서 돈다 — 총괄 방과 끊긴 뒤라 보고하지 못한다
-        if (room.Lead is not null && hub.HasRestingTasks(id)) return BadRequest("백그라운드 작업이 도는 하위 방입니다 — 작업이 끝나거나 '지금 끝내기' 뒤 다시 하세요.");
+        if (room.Lead is not null && hub.HasRestingTasks(id)) return BadRequest("백그라운드 작업이 도는 하위 방이에요 — 작업이 끝나거나 '지금 끝내기' 뒤 다시 하세요.");
         try
         {
             // 이어받기는 만들 때 한 번에 저장한다 — 따로 저장하다 실패하면 기본 연결로 된 방이 남는다
             var (fresh, refused) = worktrees.CreateShared(room,
                 () => store.Create(room.Workspace, room.Level, room.Model, null, effort: room.Effort, shape: r => SlashCommands.CarryOver(r, room)));
-            if (fresh is null) return BadRequest($"새 방을 만들지 못했습니다: {refused}");
+            if (fresh is null) return BadRequest($"새 방을 만들지 못했어요: {refused}");
             hub.MoveRelation(id, fresh.Id);
             hub.Touch(fresh.Id);
             return new JsonResult(new { ok = true, id = fresh.Id });
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return BadRequest($"새 방을 만들지 못했습니다: {ex.Message}");
+            return BadRequest($"새 방을 만들지 못했어요: {ex.Message}");
         }
     }
 
@@ -469,9 +469,9 @@ public sealed partial class RoomModel(
                 change = r => r with { Effort = effort };
                 break;
             default:
-                return BadRequest("알 수 없는 명령입니다.");
+                return BadRequest("알 수 없는 명령이에요.");
         }
-        var result = Change(id, change, "방 설정을 바꾸지 못했습니다");
+        var result = Change(id, change, "방 설정을 바꾸지 못했어요");
         if (result is JsonResult)
         {
             hub.ForgetCommands(id); // 모델이 바뀌면 다음 실행의 init이 새 목록
@@ -482,7 +482,7 @@ public sealed partial class RoomModel(
 
     /// <summary>앱이 처리하는 기본 명령이 보내기 · 끼어들기로 들어오면 거절 글 (화면이 먼저 가로챈다 — 화면을 거치지 않은 요청 대비).</summary>
     private string? SlashRefusal(string? text) => SlashCommands.Classify(text) is not { } slash ? null
-        : $"/{slash.Name}은 앱이 처리합니다 — 화면을 새로 고친 뒤 다시 보내세요.";
+        : $"/{slash.Name}은 앱이 처리해요 — 화면을 새로 고친 뒤 다시 보내세요.";
 
     /// <summary>Markdown 내보내기 (내려받기).</summary>
     public IActionResult OnGetExport(string id)
@@ -512,7 +512,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostSend(string id, string? text)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지입니다.");
+        if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지예요.");
         if (SlashRefusal(text) is { } slash) return BadRequest(slash);
         return hub.Send(id, text ?? "") is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
@@ -531,7 +531,7 @@ public sealed partial class RoomModel(
     public IActionResult OnPostShellStop(string id)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        return hub.StopShell(id) ? new JsonResult(new { ok = true }) : BadRequest("도는 '!' 명령이 없습니다.");
+        return hub.StopShell(id) ? new JsonResult(new { ok = true }) : BadRequest("도는 '!' 명령이 없어요.");
     }
 
     /// <summary>
@@ -576,7 +576,7 @@ public sealed partial class RoomModel(
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
         if (CodexRefusal(store.Get(id)) is { } codexRefusal) return BadRequest(codexRefusal);
-        if (string.IsNullOrWhiteSpace(task) || task.Length > 80) return BadRequest("작업 ID가 없습니다.");
+        if (string.IsNullOrWhiteSpace(task) || task.Length > 80) return BadRequest("작업 ID가 없어요.");
         return await hub.StopTaskAsync(id, task) is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }
 
@@ -593,7 +593,7 @@ public sealed partial class RoomModel(
 
     /// <summary>Codex 지휘자 방에서 쓰지 않는 기능 (갈래 · 계획 먼저 · 외부 요청 창 · Chrome · 다른 세션 · Unity · / 설정 · 쉬는 실행) — 곁칸 · 입력칸에서도 숨긴다.</summary>
     private static string? CodexRefusal(Room? room) =>
-        room is { IsCodexConductor: true } ? "Codex 방에서는 쓰지 않는 기능입니다." : null;
+        room is { IsCodexConductor: true } ? "Codex 방에서는 쓰지 않는 기능이에요." : null;
 
     /// <summary>끝난 턴 표정을 앞으로 보일 밀리초 (없으면 0) · 그 표정을 보이는 전체 시간 (화면 타이머, 83b453653b C11).</summary>
     public long EndFaceLeftMs => (long)(hub.EndFaceLeft(Room.Id)?.TotalMilliseconds ?? 0);

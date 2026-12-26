@@ -113,7 +113,7 @@ public sealed class CodexSettings(Func<string> dataFolder, Func<string, string?>
             .Select(w => (JsonNode)new JsonObject { ["name"] = w, ["path"] = pathOf?.Invoke(w) }).ToArray();
         lock (_gate)
         {
-            if (LoadError is { } error) throw new IOException($"있는 파일을 읽지 못해 덮어쓰지 않습니다. 고치거나 다른 곳으로 옮긴 뒤 다시 저장하세요: {error}");
+            if (LoadError is { } error) throw new IOException($"있는 파일을 읽지 못해 덮어쓰지 않아요. 고치거나 다른 곳으로 옮긴 뒤 다시 저장하세요: {error}");
             AtomicFile.WriteAllText(FilePath(), new JsonObject { ["workspaces"] = new JsonArray(items) }.ToJsonString());
         }
     }
@@ -154,10 +154,10 @@ public static class CodexModels
     public static string? Check(string model, string? effort, IReadOnlyList<Model> available)
     {
         if (model.Length > 0 && (!ClaudeArgs.IsSafeName(model) || !available.Any(m => m.Slug == model)))
-            return $"Codex 모델 '{model}'은 이 계정 목록에 없습니다.";
+            return $"Codex 모델 '{model}'은 이 계정 목록에 없어요.";
         if (effort is null) return null;
         var efforts = available.FirstOrDefault(m => m.Slug == model) is { Efforts.Count: > 0 } known ? known.Efforts : Efforts;
         return efforts.Contains(effort, StringComparer.Ordinal) ? null
-            : $"Codex 추론 강도 '{effort}'는 {(model.Length > 0 ? model : "Codex 기본 모델")}이 받지 않습니다.";
+            : $"Codex 추론 강도 '{effort}'는 {(model.Length > 0 ? model : "Codex 기본 모델")}이 받지 않아요.";
     }
 }

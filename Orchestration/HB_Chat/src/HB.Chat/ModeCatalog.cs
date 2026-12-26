@@ -69,7 +69,7 @@ public static class ModeCatalog
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException
                                        or InvalidOperationException or KeyNotFoundException)
         {
-            return ModeList.Empty with { Error = $"모드 목록을 읽지 못했습니다: {ex.Message}" };
+            return ModeList.Empty with { Error = $"모드 목록을 읽지 못했어요: {ex.Message}" };
         }
     }
 
@@ -77,11 +77,11 @@ public static class ModeCatalog
     internal static (string? Dir, string? Env, string? Error) ServerDir(string workspaceDir, string server)
     {
         var source = Path.Combine(workspaceDir, ".mcp.json");
-        if (!File.Exists(source)) return (null, null, $"{source}가 없습니다.");
+        if (!File.Exists(source)) return (null, null, $"{source}가 없어요.");
         using var doc = JsonDocument.Parse(File.ReadAllText(source), JsonOptions);
         if (!doc.RootElement.TryGetProperty("mcpServers", out var servers) || servers.ValueKind != JsonValueKind.Object
             || !servers.TryGetProperty(server, out var entry) || entry.ValueKind != JsonValueKind.Object)
-            return (null, null, $"{source}에 mcpServers.{server} 항목이 없습니다.");
+            return (null, null, $"{source}에 mcpServers.{server} 항목이 없어요.");
         // 서버는 CLI가 물려준 이 앱의 환경 + 항목 env로 돈다 — 항목 값이 없거나 ${…} 틀이면 이 앱의 환경 값.
         // 상대 경로는 서버 현재 폴더(= CLI 작업 폴더) 기준이라 작업 폴더로 푼다.
         var env = entry.TryGetProperty("env", out var envs) && envs.ValueKind == JsonValueKind.Object && Str(envs, EnvVar) is { Length: > 0 } e && !e.Contains("${")
@@ -99,12 +99,12 @@ public static class ModeCatalog
             var full = Path.GetFullPath(Path.IsPathRooted(c) ? c : Path.Combine(workspaceDir, c));
             if (File.Exists(full)) return (Path.GetDirectoryName(full), env, null);
         }
-        return (null, env, $"mcpServers.{server}에서 서버 dll 경로를 찾지 못했습니다 (dotnet <dll> 모양만 읽습니다).");
+        return (null, env, $"mcpServers.{server}에서 서버 dll 경로를 찾지 못했어요 (dotnet <dll> 모양만 읽어요).");
     }
 
     private static (string? Path, string? Error) ConfiguredModesPath(string settingsPath)
     {
-        if (!File.Exists(settingsPath)) return (null, $"{settingsPath}가 없습니다.");
+        if (!File.Exists(settingsPath)) return (null, $"{settingsPath}가 없어요.");
         using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath), JsonOptions);
         return (doc.RootElement.TryGetProperty("Orchestration", out var o) && o.ValueKind == JsonValueKind.Object ? Str(o, "ModesPath") : null, null);
     }
@@ -118,12 +118,12 @@ public static class ModeCatalog
         var project = Path.Combine(workspaceDir, ProjectFileName);
         if (File.Exists(project)) return (Path.GetFullPath(project), null);
         var standard = Path.Combine(serverDir, "modes.json");
-        return File.Exists(standard) ? (Path.GetFullPath(standard), null) : (null, "modes.json을 찾을 수 없습니다.");
+        return File.Exists(standard) ? (Path.GetFullPath(standard), null) : (null, "modes.json을 찾을 수 없어요.");
 
         static (string?, string?) Specified(string path, string label)
         {
             var full = Path.GetFullPath(path);
-            return File.Exists(full) ? (full, null) : (null, $"{label}로 지정한 modes.json이 없습니다: {full}");
+            return File.Exists(full) ? (full, null) : (null, $"{label}로 지정한 modes.json이 없어요: {full}");
         }
     }
 
