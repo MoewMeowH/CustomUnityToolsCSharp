@@ -67,6 +67,77 @@ public sealed class CodexCliTests : IDisposable
         Assert.Equal("C:\\t\\schema.json", args[args.IndexOf("--output-schema") + 1]);
         Assert.Equal("-", args[^1]);                                                 // 프롬프트는 stdin
         Assert.DoesNotContain("resume", args);
+        Assert.Contains("--no-subagents", args);
+        Assert.Contains("skills.include_instructions=false", args);
+        Assert.Contains("skills.bundled.enabled=false", args);
+        Assert.DoesNotContain(args, a => a.StartsWith("skills.config", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Installed_skills_are_disabled_one_by_one()
+    {
+        // 목록을 꺼도 글 속 $이름은 스킬 본문을 붙인다 (codex 0.179.0) — 스킬마다 꺼야 한다
+        var args = CodexArguments.Review(Settings, null, "", "C:\\ws", null, skillRules: ["{name=\"pdf\",enabled=false}", "{path=\"x\",enabled=false}"]);
+        var value = "skills.config=[{name=\"pdf\",enabled=false},{path=\"x\",enabled=false}]";
+        Assert.Equal("-c", args[args.IndexOf(value) - 1]);
+    }
+
+    [Fact]
+    public void Skill_rules_use_plain_names_and_fall_back_to_the_path()
+    {
+        void Skill(string path, string text)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(_dir, path)).FullName;
+            File.WriteAllText(Path.Combine(folder, "SKILL.md"), text);
+        }
+        Skill("user/a", "---\nname: alpha\ndescription: d\n---\nname: body\n");
+        Skill("user/synced/id/q", "---\r\ndescription: d\r\nname: \"quoted\"\r\n---\r\n");
+        Skill("user/.system/no-name", "---\ndescription: d\n---\nname: body\n");
+        Skill("codex/a", "---\nname: alpha\n---\n");
+        Skill("user/comment", "---\nname: pdf # 문서\n---\n"); // YAML 이름은 pdf — 이름으로 끄면 어긋난다
+        Skill("user/folded", "---\nname: >-\n  long\n---\n");
+        string ByPath(string folder) => $"{{path={CodexArguments.TomlString(Path.Combine(_dir, "user", folder, "SKILL.md"))},enabled=false}}";
+        Assert.Equivalent(new[] { "{name=\"alpha\",enabled=false}", "{name=\"quoted\",enabled=false}", ByPath(Path.Combine(".system", "no-name")), ByPath("comment"), ByPath("folded") },
+            CodexSkills.Rules([Path.Combine(_dir, "user"), Path.Combine(_dir, "codex"), Path.Combine(_dir, "missing")]), strict: true);
+    }
+
+    [Fact]
+    public void Repository_skill_roots_go_up_to_the_git_root()
+    {
+        var sub = Directory.CreateDirectory(Path.Combine(_dir, "outer", "repo", "sub")).FullName;
+        var repo = Path.GetDirectoryName(sub)!;
+        File.WriteAllText(Path.Combine(repo, ".git"), "gitdir: x"); // 워크트리
+        Assert.Equal([Path.Combine(sub, ".agents", "skills"), Path.Combine(sub, ".codex", "skills"), Path.Combine(repo, ".agents", "skills"), Path.Combine(repo, ".codex", "skills")],
+            CodexSkills.RepositoryRoots(sub));
+    }
+
+    [Fact]
+    public async Task Skills_are_looked_up_on_every_review()
+    {
+        using var host = new FakeEvidenceHost();
+        var names = new Queue<string>(["one", "two"]);
+        var seen = new List<string>();
+        var client = new CodexCliChatClient(Settings with { EvidenceTools = true }, (inv, _, _) =>
+        {
+            seen.Add(inv.Arguments.Single(a => a.StartsWith("skills.config", StringComparison.Ordinal)));
+            return Task.FromResult(Ok(QuietEvents()));
+        }, skills: workdir => { Assert.Null(workdir); return [$"{{name=\"{names.Dequeue()}\",enabled=false}}"]; });
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "p")]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "p")]);
+        Assert.Contains("\"one\"", seen[0]);
+        Assert.Contains("\"two\"", seen[1]);
+    }
+
+    [Fact]
+    public async Task Review_with_too_long_command_line_is_refused_before_running()
+    {
+        using var host = new FakeEvidenceHost();
+        var ran = false;
+        var client = new CodexCliChatClient(Settings with { EvidenceTools = true }, (_, _, _) => { ran = true; return Task.FromResult(Ok(QuietEvents())); },
+            skills: _ => [new string('s', CodexArguments.MaxCommandLineChars)]);
+        var ex = await Assert.ThrowsAsync<CliException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "p")]));
+        Assert.Contains("설치한 스킬", ex.Message);
+        Assert.False(ran);
     }
 
     [Fact]

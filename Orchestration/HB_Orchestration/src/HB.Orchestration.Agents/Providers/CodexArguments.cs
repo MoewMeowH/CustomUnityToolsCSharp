@@ -25,8 +25,8 @@ public static class CodexArguments
     /// <summary>TOML 문자열이 Windows 명령줄 인자가 됐을 때의 길이 상한 (따옴표 · 역슬래시마다 한 글자씩 더).</summary>
     public static int CommandLineLength(string tomlValue) => tomlValue.Length + tomlValue.Count(c => c is '"' or '\\') + 2;
 
-    /// <summary>작업 실행의 명령줄 전체(실행 파일 + 인자, Windows 인코딩 길이) 상한 — Windows 상한 32,767자 전에 실행 전 거절.</summary>
-    public const int MaxWorkCommandLineChars = 30_000;
+    /// <summary>명령줄 전체(실행 파일 + 인자, Windows 인코딩 길이) 상한 — Windows 상한 32,767자 전에 실행 전 거절.</summary>
+    public const int MaxCommandLineChars = 30_000;
 
     /// <summary>
     /// 명령줄 인자 (프롬프트는 stdin <c>-</c>). 사용자 설정(~/.codex/config.toml)은 읽지 않는다 — 그 안의 MCP 서버 · 훅이 붙지 않게.
@@ -35,7 +35,7 @@ public static class CodexArguments
     /// </summary>
     /// <param name="imageFiles">그림 파일 (절대 경로). 그림마다 -i를 되풀이한다 — -i는 값을 여러 개 받으므로 끝의 -(stdin) 바로 앞에 두지 않는다.</param>
     public static List<string> Review(CodexCliSettings s, ReasoningEffort? effort, string system, string workspace, string? schemaFile, string? evidenceHost = null, ReviewEvidenceSource? evidenceSource = null,
-        IReadOnlyList<string>? imageFiles = null)
+        IReadOnlyList<string>? imageFiles = null, IReadOnlyList<string>? skillRules = null)
     {
         var args = new List<string>
         {
@@ -52,6 +52,7 @@ public static class CodexArguments
         foreach (var image in imageFiles ?? []) args.AddRange(["-i", image]);
         args.AddRange(["-m", s.Model]);
         foreach (var feature in DisabledFeatures) args.AddRange(["--disable", feature]);
+        args.AddRange(Isolation(skillRules));
         if (evidenceHost is not null)
             args.AddRange(CodexEvidence.ServerArguments(evidenceHost, workspace, evidenceSource));
         if (EffortName(effort) is { } e) args.AddRange(["-c", "model_reasoning_effort=" + TomlString(e)]);
@@ -67,7 +68,8 @@ public static class CodexArguments
     /// (<see cref="WorkEnvironment"/>), 그리고 셸에서는 shell_environment_policy.exclude로 가린다 (2026-12-05 실측 M2-b3).
     /// 쓰기 MCP 도구는 default_tools_approval_mode="approve"가 있어야 exec에서 돈다 (실측 R1), 서버는 required로 — 안 뜨면 작업 전에 멈춘다 (실측 M4).
     /// </summary>
-    public static List<string> Work(CodexCliSettings s, ReasoningEffort? effort, string system, WorkExecSpec spec, IReadOnlyList<string>? imageFiles = null)
+    public static List<string> Work(CodexCliSettings s, ReasoningEffort? effort, string system, WorkExecSpec spec, IReadOnlyList<string>? imageFiles = null,
+        IReadOnlyList<string>? skillRules = null)
     {
         var args = new List<string>
         {
@@ -84,6 +86,7 @@ public static class CodexArguments
         foreach (var image in imageFiles ?? []) args.AddRange(["-i", image]);
         args.AddRange(["-m", s.Model]);
         foreach (var feature in DisabledFeatures) args.AddRange(["--disable", feature]);
+        args.AddRange(Isolation(skillRules));
         var envNames = new List<string>();
         foreach (var server in spec.Servers)
         {
@@ -106,6 +109,18 @@ public static class CodexArguments
         return args;
     }
 
+    /// <summary>
+    /// 개인 스킬과 하위 에이전트 끄기. --ignore-user-config여도 ~/.agents/skills의 스킬이 들어오고, --disable multi_agent여도 spawn_agent 도구가 남는다 (0.179.0 실측).
+    /// 목록을 꺼도 글 속 $이름은 스킬 본문을 붙이므로 스킬마다 끈다 (<see cref="CodexSkills"/>).
+    /// </summary>
+    private static List<string> Isolation(IReadOnlyList<string>? skillRules)
+    {
+        List<string> args = ["--no-subagents", "-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false"];
+        if (skillRules is { Count: > 0 })
+            args.AddRange(["-c", $"skills.config=[{string.Join(",", skillRules)}]"]);
+        return args;
+    }
+
     /// <summary>작업 실행 환경: <see cref="ChildEnvironment"/>(허용 목록) + 붙일 서버의 env 값 (서버끼리 이름이 겹치지 않는 것은 WorkServerRules가 확인했다).</summary>
     public static Dictionary<string, string?> WorkEnvironment(WorkExecSpec spec, IEnumerable<string>? currentNames = null)
     {
@@ -116,7 +131,7 @@ public static class CodexArguments
     }
 
     /// <summary>실행 파일 + 인자의 Windows 명령줄 길이 (인자마다 따옴표 · 이스케이프를 넉넉히 센 상한 + 구분 공백).</summary>
-    public static int WorkCommandLineLength(string executable, IReadOnlyList<string> args) =>
+    public static int TotalCommandLineLength(string executable, IReadOnlyList<string> args) =>
         CommandLineLength(executable) + args.Sum(a => CommandLineLength(a) + 1);
 
     /// <summary>MEAI 추론 강도 → CLI 값. none은 GetResponseAsync가 먼저 거절한다.</summary>

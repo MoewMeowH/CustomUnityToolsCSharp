@@ -76,8 +76,12 @@ public sealed record CodexCliSettings(string Executable, string Model, TimeSpan 
 /// <summary>작업 실행 (테스트에서 바꿔 끼운다): stdout을 모으지 않고 줄마다 수집기로 넘기고, 끝나면 Job 종료를 확인해 수집기에 적는다. 결과의 Stdout은 비어 있다.</summary>
 public delegate Task<CliProcessResult> CodexWorkRunner(CliInvocation invocation, CodexEventCollector events, TimeSpan timeout, CancellationToken ct);
 
-public sealed class CodexCliChatClient(CodexCliSettings settings, CliRunner run, Func<string, Task<string?>>? version = null, CodexWorkRunner? workRun = null) : IChatClient
+public sealed class CodexCliChatClient(CodexCliSettings settings, CliRunner run, Func<string, Task<string?>>? version = null, CodexWorkRunner? workRun = null,
+    Func<string?, IReadOnlyList<string>>? skills = null) : IChatClient
 {
+    /// <summary>스킬을 끄는 규칙 (인자는 작업 폴더, 리뷰면 null). 실행마다 다시 찾는다 — 서버를 켠 뒤 깐 스킬도 끄게. 테스트에서 바꿔 끼운다.</summary>
+    private readonly Func<string?, IReadOnlyList<string>> _skills = skills ?? CodexSkills.Installed;
+
     /// <summary>ChatOptions.AdditionalProperties 키: 구조화 출력 스키마 JSON (AgentRunner가 Schema 모드일 때 넣는다 → --output-schema).</summary>
     public const string OutputSchemaKey = "hb.outputSchema";
 
@@ -163,8 +167,9 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, CliRunner run,
                 imageFiles.Add(path);
             }
 
-            var invocation = new CliInvocation(settings.Executable,
-                CodexArguments.Review(settings, options?.Reasoning?.Effort, system, workspace, schemaFile, evidenceHost, evidenceSource, imageFiles), workspace, CodexArguments.ChildEnvironment(), user);
+            var args = CodexArguments.Review(settings, options?.Reasoning?.Effort, system, workspace, schemaFile, evidenceHost, evidenceSource, imageFiles, _skills(null));
+            CheckCommandLine(args, "리뷰 지침 · 설치한 스킬");
+            var invocation = new CliInvocation(settings.Executable, args, workspace, CodexArguments.ChildEnvironment(), user);
             var result = await run(invocation, settings.Timeout, cancellationToken);
             var codexVersion = version is null ? null : await version(settings.Executable);
             return CodexResult.Parse(result, settings.Model, codexVersion, shellDisabled: evidenceHost is not null);
@@ -193,11 +198,8 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, CliRunner run,
                 await File.WriteAllBytesAsync(path, images[i].Data, ct);
                 imageFiles.Add(path);
             }
-            var args = CodexArguments.Work(settings, effort, system, spec, imageFiles);
-            var length = CodexArguments.WorkCommandLineLength(settings.Executable, args);
-            if (length > CodexArguments.MaxWorkCommandLineChars)
-                throw new CliException($"[codex-cli] 명령줄이 {length:N0}자로 상한 {CodexArguments.MaxWorkCommandLineChars:N0}자를 넘습니다 — 붙일 서버 · 시스템 프롬프트를 줄이세요.",
-                    ErrorKind.Client, retryable: false);
+            var args = CodexArguments.Work(settings, effort, system, spec, imageFiles, _skills(spec.Workdir));
+            CheckCommandLine(args, "붙일 서버 · 시스템 프롬프트 · 설치한 스킬");
             var invocation = new CliInvocation(settings.Executable, args, spec.Workdir, CodexArguments.WorkEnvironment(spec), user);
             var result = await workRun(invocation, spec.Events, settings.Timeout, ct);
             var codexVersion = version is null ? null : await version(settings.Executable);
@@ -207,6 +209,14 @@ public sealed class CodexCliChatClient(CodexCliSettings settings, CliRunner run,
         {
             try { Directory.Delete(temp, recursive: true); } catch (Exception) { /* 임시 파일 정리 실패는 무시 */ }
         }
+    }
+
+    private void CheckCommandLine(List<string> args, string reduce)
+    {
+        var length = CodexArguments.TotalCommandLineLength(settings.Executable, args);
+        if (length > CodexArguments.MaxCommandLineChars)
+            throw new CliException($"[codex-cli] 명령줄이 {length:N0}자로 상한 {CodexArguments.MaxCommandLineChars:N0}자를 넘습니다 — {reduce}을 줄이세요.",
+                ErrorKind.Client, retryable: false);
     }
 
     /// <summary>
