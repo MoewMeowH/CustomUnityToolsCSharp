@@ -51,7 +51,7 @@ public sealed class ReactUndoTests(ChatApp app, ChatBrowser browser) : IClassFix
         await ClickAsync(page, Undo);
         await page.WaitForAsync($"document.querySelector('{Go}:not(:disabled)')", "확인 창", ChatPage.TurnWait);
         var text = await page.EvalAsync<string>($"document.querySelector('{Dialog}').innerText");
-        Assert.Matches(@"(?s)돌아가는 파일 2개.*u1\.txt.*u3\.txt.*그대로 두는 파일 1개.*u2\.txt", text);
+        Assert.Matches(@"(?s)돌아가는 파일 2개.*u1\.txt.*u3\.txt.*그대로 두는 파일 1개 — 이 답이 쓴 내용 그대로인지 확인되지 않아요.*u2\.txt", text);
         await ShotAsync(page, "undo-dialog.png");
         await ClickAsync(page, Dialog + " .picker-row .btn");
         await page.WaitForAsync($"!document.querySelector('{Dialog}')", "닫힘");

@@ -9,7 +9,7 @@ public sealed partial class RoomModel
     /// <summary>되돌리기 확인 창에 보일 것 — 아무것도 바꾸지 않지만 claude를 잠깐 띄우므로 POST.</summary>
     public async Task<IActionResult> OnPostUndoPreview(string id) => Answer(await hub.PreviewUndoAsync(id));
 
-    public async Task<IActionResult> OnPostUndo(string id, int line, bool files) => Answer(await hub.UndoAsync(id, line, files));
+    public async Task<IActionResult> OnPostUndo(string id, string? ask, bool files) => Answer(await hub.UndoAsync(id, ask ?? "", files));
 
     public async Task<IActionResult> OnPostRedo(string id, string? step) => Answer(await hub.RedoAsync(id, step ?? ""));
 

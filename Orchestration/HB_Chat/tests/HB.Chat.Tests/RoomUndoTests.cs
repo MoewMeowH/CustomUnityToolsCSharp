@@ -36,7 +36,7 @@ public sealed class RoomUndoTests : IDisposable
         _hub = NewHub();
     }
 
-    private RoomHub NewHub() => new(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
+    private RoomHub NewHub(Func<Room, string, ProcessSpec>? rewind = null) => new(_store, new ChatTranscripts(() => Path.Combine(_dir, "projects")), Options.Create(_options))
     {
         Log = new ApprovalLog(() => _options.DataFolder),
         ProcessFactory = (_, spec, workspace) =>
@@ -44,7 +44,7 @@ public sealed class RoomUndoTests : IDisposable
             lock (_specs) _specs.Add(spec);
             return Script("fake-claude.ps1", workspace, spec.SessionId, Path.Combine(_dir, "tasks"), Record(spec.SessionId));
         },
-        RewindFactory = (room, workspace) => Script("fake-rewind.ps1", workspace, room.SessionId, _dir, Record(room.SessionId), _break),
+        RewindFactory = rewind ?? ((room, workspace) => Script("fake-rewind.ps1", workspace, room.SessionId, _dir, Record(room.SessionId), _break)),
     };
 
     private static ProcessSpec Script(string name, string workspace, params string[] args) =>
@@ -61,6 +61,19 @@ public sealed class RoomUndoTests : IDisposable
     private string Ws(string name) => Path.Combine(_dir, "ws", name);
     private string? Text(string name) => File.Exists(Ws(name)) ? File.ReadAllText(Ws(name)) : null;
     private Room Now(Room room) => _store.Get(room.Id)!;
+    private string UndoFolder(Room room) => Path.Combine(_options.DataFolder, RoomUndo.FolderName, room.Id);
+
+    /// <summary>앱을 껐다 켠다. 그때 방에 뜬 알림 (없으면 null).</summary>
+    private string? Restart(Room room)
+    {
+        _hub.Dispose();
+        _hub = NewHub();
+        _hub.RecoverUndo();
+        string? note = null;
+        var ch = _hub.Subscribe(room.Id); // 붙으면 떠 있던 알림을 바로 준다
+        while (ch.Reader.TryRead(out var ev)) if (ev.Kind == "notice") note = ev.Text;
+        return note;
+    }
     private string[] Said(Room room) =>
         [.. new ChatTranscripts(() => Path.Combine(_dir, "projects")).Read(Now(room).SessionId)?.Entries.Where(e => e.Speaker == ChatSpeaker.User).Select(e => e.Text) ?? []];
 
@@ -103,7 +116,7 @@ public sealed class RoomUndoTests : IDisposable
         var (preview, why) = await _hub.PreviewUndoAsync(room.Id);
         Assert.Null(why);
         await Idle(room);
-        var (done, error) = await _hub.UndoAsync(room.Id, preview!.Line, files);
+        var (done, error) = await _hub.UndoAsync(room.Id, preview!.Ask, files);
         Assert.Null(error);
         await Idle(room);
         return done!;
@@ -206,6 +219,19 @@ public sealed class RoomUndoTests : IDisposable
         Assert.Equal((0, 1), (Now(room).Undone![0].Restored, Now(room).Undone![0].Skipped));
     }
 
+    /// <summary>걷어낼 답이 쓴 지문이 없으면, 지금 내용이 더 앞 답의 지문과 같아도 누가 쓴 것인지 모른다.</summary>
+    [Fact]
+    public async Task Undo_DoesNotTrustMarksOfEarlierAnswers()
+    {
+        var room = await Talk("edit a.txt=one", "edit a.txt=two", "edit a.txt=one");
+        var file = Path.Combine(UndoFolder(room), "marks.json");
+        var marks = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsArray();
+        foreach (var mark in marks.Skip(1)) mark!["files"] = new System.Text.Json.Nodes.JsonArray();
+        File.WriteAllText(file, marks.ToJsonString());
+        await Undo(room);
+        Assert.Equal("one", Text("a.txt"));
+    }
+
     [Fact]
     public async Task Undo_WithoutCopies_SaysWhy_AndCanStillCutTheTalk()
     {
@@ -215,7 +241,7 @@ public sealed class RoomUndoTests : IDisposable
         await Idle(room);
         Assert.False(preview!.CanFiles);
         Assert.Contains("파일 사본이 없어요", preview.WhyNoFiles);
-        var (_, error) = await _hub.UndoAsync(room.Id, preview.Line, files: true);
+        var (_, error) = await _hub.UndoAsync(room.Id, preview.Ask, files: true);
         Assert.Contains("파일 사본이 없어요", error);
         await Idle(room);
         Assert.Equal(room.SessionId, Now(room).SessionId);
@@ -246,7 +272,7 @@ public sealed class RoomUndoTests : IDisposable
         var (preview, _) = await _hub.PreviewUndoAsync(room.Id);
         await Idle(room);
         _break = how;
-        var (done, error) = await _hub.UndoAsync(room.Id, preview!.Line, files: true);
+        var (done, error) = await _hub.UndoAsync(room.Id, preview!.Ask, files: true);
         await Idle(room);
         Assert.Null(done);
         Assert.Contains(said, error);
@@ -261,6 +287,109 @@ public sealed class RoomUndoTests : IDisposable
         _break = "";
         await Undo(room);
         Assert.Equal(("one", null), (Text("a.txt"), Text("new.txt")));
+    }
+
+    /// <summary>다른 프로그램이 잡은 파일은 CLI가 비워 놓고도 성공이라고 한다 (2.1.355 실측) — 떠 둔 내용을 다시 넣는다.</summary>
+    [Fact]
+    public async Task Undo_RestoresFilesTheCliLeftEmpty()
+    {
+        var room = await Talk("edit a.txt=one", "edit a.txt=two");
+        _break = "empty";
+        var done = await Undo(room);
+        Assert.Contains("a.txt", done.Warning);
+        Assert.Equal("two", Text("a.txt"));
+    }
+
+    /// <summary>링크를 거치는 파일은 열어 보지도 돌리지도 않는다 — 대화만 되돌릴 수 있다.</summary>
+    [Fact]
+    public async Task Undo_RefusesFilesThroughLinks()
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(_dir, "outside")).FullName;
+        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", Ws("link"), outside]) { CreateNoWindow = true, UseShellExecute = false })!) p.WaitForExit();
+        var room = await Talk("edit a.txt=one", "edit a.txt=two link/b.txt=two");
+        Assert.DoesNotContain("b.txt", File.ReadAllText(Path.Combine(UndoFolder(room), "marks.json")));
+        var (preview, _) = await _hub.PreviewUndoAsync(room.Id);
+        await Idle(room);
+        Assert.False(preview!.CanFiles);
+        Assert.Contains("b.txt", preview.WhyNoFiles);
+        Assert.Contains("b.txt", (await _hub.UndoAsync(room.Id, preview.Ask, files: true)).Error);
+        await Idle(room);
+        Assert.Equal(("two", "two"), (Text("a.txt"), File.ReadAllText(Path.Combine(outside, "b.txt"))));
+        await Undo(room, files: false);
+        Assert.Equal(["edit a.txt=one"], Said(room));
+    }
+
+    /// <summary>claude를 띄우지 못해도 대화만은 되돌릴 수 있다.</summary>
+    [Fact]
+    public async Task Undo_WithoutAWorkingCli_CanStillCutTheTalk()
+    {
+        var room = await Talk("edit a.txt=one", "edit a.txt=two");
+        _hub.Dispose();
+        _hub = NewHub((_, workspace) => new ProcessSpec(Path.Combine(_dir, "no-such-claude.exe"), [], workspace));
+        var (preview, why) = await _hub.PreviewUndoAsync(room.Id);
+        await Idle(room);
+        Assert.Null(why);
+        Assert.False(preview!.CanFiles);
+        Assert.NotNull(preview.WhyNoFiles);
+        await Undo(room, files: false);
+        Assert.Equal(["edit a.txt=one"], Said(room));
+    }
+
+    /// <summary>기록 모양이 바뀌어 옮기지 못하면 까닭을 답한다.</summary>
+    [Fact]
+    public async Task Undo_WhenTheRecordCannotBeCopied_SaysWhy()
+    {
+        var room = await Talk("edit a.txt=one", "edit a.txt=two");
+        File.WriteAllText(Record(room.SessionId), File.ReadAllText(Record(room.SessionId)).Replace("\"sessionId\":\"", "\"sessionId\": \""));
+        _store.Update(room.Id, r => r with { KnownSize = new FileInfo(Record(r.SessionId)).Length });
+        var (preview, _) = await _hub.PreviewUndoAsync(room.Id);
+        await Idle(room);
+        Assert.Contains("기록 모양이 바뀐", (await _hub.UndoAsync(room.Id, preview!.Ask, files: true)).Error);
+        await Idle(room);
+        Assert.Equal((room.SessionId, "two"), (Now(room).SessionId, Text("a.txt")));
+    }
+
+    /// <summary>걷어낸 말에서 앱이 붙인 것은 빼고, 돌려놓지 못한 것은 알린다.</summary>
+    [Fact]
+    public async Task Undo_HandsBackOnlyWhatTheUserWrote()
+    {
+        var room = await Talk("edit a.txt=one", "edit");
+        string Last(string said) => File.ReadAllText(Record(Now(room).SessionId)).Replace("\"content\":\"edit\"", "\"content\":" + System.Text.Json.JsonSerializer.Serialize(said));
+        File.WriteAllText(Record(room.SessionId), Last("[외부 요청] mode=review_main · kind=perf\n이 파일 봐 줘\n[첨부] C:\\x\\a.png\n[첨부] C:\\x\\b.png"));
+        _store.Update(room.Id, r => r with { KnownSize = new FileInfo(Record(r.SessionId)).Length });
+        var done = await Undo(room, files: false);
+        Assert.Equal("이 파일 봐 줘", done.Prompt);
+        Assert.Contains("첨부 2개", done.Warning);
+        Assert.Contains("요청 창", done.Warning);
+    }
+
+    /// <summary>보낸 말이 기록되지 않고 실패했으면 아직 되살릴 수 있다.</summary>
+    [Fact]
+    public async Task Redo_SurvivesAMessageThatNeverStarted()
+    {
+        var room = await Talk("edit a.txt=one", "edit a.txt=two");
+        await Undo(room);
+        await Say(room, "fail");
+        Assert.NotNull(Now(room).Undone);
+        await Redo(room);
+        Assert.Equal("two", Text("a.txt"));
+        Assert.Equal(["edit a.txt=one", "edit a.txt=two"], Said(room));
+    }
+
+    /// <summary>이어서 되돌리며 만든 중간 복사본은 새 말이 기록되면 치운다 — 거기 있던 말은 앞 기록에 다 있다.</summary>
+    [Fact]
+    public async Task NewWords_ClearTheCopiesInBetween()
+    {
+        var room = await Talk("edit a.txt=one", "edit a.txt=two", "edit a.txt=three");
+        await Undo(room);
+        var between = Now(room).SessionId;
+        await Undo(room);
+        Assert.True(File.Exists(Record(between)));
+        await Say(room, "edit b.txt=x");
+        Assert.Equal([room.SessionId], Now(room).PastSessions);
+        Assert.False(File.Exists(Record(between)));
+        Assert.False(Directory.Exists(History(between)));
+        Assert.True(File.Exists(Record(room.SessionId)));
     }
 
     // ---- 되살리기 ----
@@ -303,8 +432,12 @@ public sealed class RoomUndoTests : IDisposable
         Assert.Equal(["1 one", "2 two"], Todo());
         await Until(screen, e => e.Kind == "steps" && e.Steps?.Count == 2);
         var copy = Now(room).SessionId;
+        // 첫 답이 바꾼 것을 모르더라도 (지문을 못 남김) 남는 대화가 없으면 할 일도 없다
+        var marks = Path.Combine(UndoFolder(room), "marks.json");
+        File.Move(marks, marks + ".off");
         await Undo(room);
         Assert.Empty(Todo());
+        File.Move(marks + ".off", marks, overwrite: true);
 
         await Redo(room);
         Assert.Equal(["1 one", "2 two"], Todo());
@@ -312,6 +445,21 @@ public sealed class RoomUndoTests : IDisposable
         await Redo(room);
         Assert.Equal(["1 changed", "2 two", "3 three"], Todo());
         Assert.False(Directory.Exists(Path.Combine(_options.TasksRoot!, copy)));
+    }
+
+    /// <summary>자동 턴은 시작한 것을 늦게 안다 — 그때 이미 바뀐 목록을 답 전의 것으로 치지 않는다.</summary>
+    [Fact]
+    public async Task Undo_KeepsTheTodoListFromBeforeAnAutomaticTurn()
+    {
+        var room = await Talk("edit todo:1=one");
+        var ch = _hub.Subscribe(room.Id);
+        Assert.Null(_hub.Send(room.Id, "bgtodo"));
+        await Until(ch, e => e.Kind == "end");
+        await Until(ch, e => e.Kind == "end");
+        await Idle(room);
+        Assert.Equal("changed", Steps.Read(_options.TasksRoot, Now(room).SessionId).Single().Subject);
+        await Undo(room, files: false);
+        Assert.Equal("one", Steps.Read(_options.TasksRoot, Now(room).SessionId).Single().Subject);
     }
 
     [Fact]
@@ -324,6 +472,24 @@ public sealed class RoomUndoTests : IDisposable
         Assert.Contains("a.txt", done.Warning);
         Assert.Equal(("내가 고침", "two"), (Text("a.txt"), Text("b.txt")));
         Assert.Equal(room.SessionId, Now(room).SessionId);
+    }
+
+    /// <summary>파일이나 떠 둔 자료가 잠겨 있으면 아무것도 바꾸기 전에 거절한다.</summary>
+    [Fact]
+    public async Task Redo_WhileSomethingIsLocked_ChangesNothing()
+    {
+        var room = await Talk("edit a.txt=one b.txt=one", "edit a.txt=two b.txt=two");
+        await Undo(room);
+        foreach (var locked in new[] { Ws("b.txt"), Path.Combine(UndoFolder(room), Now(room).Undone![0].Id, "step.json") })
+        {
+            using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.NotNull((await _hub.RedoAsync(room.Id, Now(room).Undone![0].Id)).Error);
+            await Idle(room);
+            Assert.Equal(("one", "one"), (Text("a.txt"), Text("b.txt")));
+            Assert.Single(Now(room).Undone!);
+        }
+        Assert.Null((await Redo(room)).Warning);
+        Assert.Equal(("two", "two"), (Text("a.txt"), Text("b.txt")));
     }
 
     [Fact]
@@ -347,7 +513,7 @@ public sealed class RoomUndoTests : IDisposable
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "sleep");
         await Until(ch, e => e.Kind == "start");
-        Assert.Contains("답하는 중", (await _hub.UndoAsync(room.Id, 1, files: true)).Error);
+        Assert.Contains("답하는 중", (await _hub.UndoAsync(room.Id, "", files: true)).Error);
         _hub.Stop(room.Id);
         await Idle(room);
 
@@ -364,7 +530,7 @@ public sealed class RoomUndoTests : IDisposable
     public async Task Refuses_WithBackgroundTask_Trash_Codex_OutsideChange_AndStaleLine()
     {
         var room = await Talk("edit a.txt=one");
-        Assert.Contains("대화가 바뀌었어요", (await _hub.UndoAsync(room.Id, 99, files: true)).Error);
+        Assert.Contains("대화가 바뀌었어요", (await _hub.UndoAsync(room.Id, Guid.NewGuid().ToString(), files: true)).Error);
         await Idle(room);
         File.AppendAllText(Record(room.SessionId), ChatApp.User("다른 곳에서", 0) + "\n");
         Assert.Contains("이 앱 밖에서", (await _hub.PreviewUndoAsync(room.Id)).Error);
@@ -388,34 +554,107 @@ public sealed class RoomUndoTests : IDisposable
 
     // ---- 도중에 꺼진 앱 · 치우기 ----
 
+    /// <summary>앱이 되돌리던 중에 꺼졌으면 CLI가 돌려놓은 파일만 제자리로 — 그 뒤 바로라도 사용자가 쓴 것은 덮지도 지우지도 않는다.</summary>
     [Fact]
-    public async Task Recover_PutsFilesBack_WhenTheAppDiedMidway()
+    public async Task Recover_PutsBackOnlyWhatTheCliWrote()
     {
-        var room = await Talk("edit a.txt=one b.txt=one", "edit a.txt=two b.txt=two");
+        var room = await Talk("edit a.txt=one b.txt=one gone.txt=one", "edit a.txt=two b.txt=two gone.txt=two");
+        File.WriteAllText(Ws("lock.txt"), "잠겼던 것");
         // 새 세션을 만들고 파일을 뜬 뒤 CLI가 파일을 돌리던 중에 꺼진 모양
         var half = Guid.NewGuid().ToString("D");
         File.WriteAllText(Record(half), "{}\n");
-        var step = _undo.Begin(room.Id, half, [Ws("a.txt"), Ws("b.txt"), Ws("none.txt")], []);
+        File.Delete(Ws("gone.txt"));
+        var step = _undo.Begin(room.Id, half, [.. new[] { "a.txt", "b.txt", "gone.txt", "mine.txt", "lock.txt" }.Select(Ws)], []);
         File.WriteAllText(Ws("a.txt"), "one");
-        File.WriteAllText(Ws("none.txt"), "생김");
+        File.SetLastWriteTimeUtc(Ws("a.txt"), DateTime.UtcNow.AddMinutes(10));
+        File.WriteAllText(Ws("gone.txt"), "one");
+        File.WriteAllText(Ws("lock.txt"), "");
         File.WriteAllText(Ws("b.txt"), "앱이 꺼진 사이 내가 고침");
-        File.SetLastWriteTimeUtc(Ws("b.txt"), DateTime.UtcNow.AddMinutes(10));
+        File.WriteAllText(Ws("mine.txt"), "내가 만듦");
 
-        _hub.Dispose();
-        _hub = NewHub();
-        _hub.RecoverUndo();
-        Assert.Equal(("two", null, "앱이 꺼진 사이 내가 고침"), (Text("a.txt"), Text("none.txt"), Text("b.txt")));
+        var note = Restart(room);
+        Assert.Equal(("two", null, "잠겼던 것"), (Text("a.txt"), Text("gone.txt"), Text("lock.txt")));
+        Assert.Equal(("앱이 꺼진 사이 내가 고침", "내가 만듦"), (Text("b.txt"), Text("mine.txt")));
         Assert.False(File.Exists(Record(half)));
         Assert.Null(_undo.Step(room.Id, step.Id));
         Assert.Equal(room.SessionId, Now(room).SessionId);
-        string? note = null;
-        await Until(_hub.Subscribe(room.Id), e => e.Kind == "notice" && (note = e.Text) is not null);
         Assert.Contains("되돌리던 중", note);
         Assert.Contains("b.txt", note);
+        Assert.Contains("mine.txt", note);
+        Assert.Equal("two", File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(UndoFolder(room), "kept"))))); // b.txt의 되돌리기 전 내용
         // 한 번만 한다
         File.WriteAllText(Ws("a.txt"), "그 뒤");
         _hub.RecoverUndo();
         Assert.Equal("그 뒤", Text("a.txt"));
+    }
+
+    /// <summary>되살리던 중에 꺼졌으면: 방을 바꾸기 전이면 그대로 두고, 바꾼 뒤면 남은 파일을 마저 놓는다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Recover_FinishesARedo_OnlyWhenTheRoomAlreadyMoved(bool moved)
+    {
+        var room = await Talk("edit a.txt=one b.txt=one", "edit a.txt=two b.txt=two");
+        await Undo(room);
+        var undone = Now(room);
+        var copy = undone.SessionId;
+        File.WriteAllText(Path.Combine(UndoFolder(room), "doing.json"), $$"""{"id":"{{undone.Undone![0].Id}}","redo":true}""");
+        if (moved) _store.Update(room.Id, r => r with { SessionId = room.SessionId, KnownSize = undone.Undone[0].KnownSize, Undone = null, Hidden = null, PastSessions = null });
+        File.WriteAllText(Ws("b.txt"), "내가 고침");
+        var note = Restart(room);
+        Assert.Equal((moved ? "two" : "one", "내가 고침"), (Text("a.txt"), Text("b.txt")));
+        Assert.False(File.Exists(Path.Combine(UndoFolder(room), "doing.json")));
+        Assert.Equal(!moved, File.Exists(Record(copy)));
+        if (!moved)
+        {
+            Assert.Null(note);
+            await Redo(room);
+            Assert.Equal("two", Text("a.txt"));
+            return;
+        }
+        Assert.Contains("b.txt", note);
+        await Undo(room); // 지문도 돌아왔다
+        Assert.Equal("one", Text("a.txt"));
+    }
+
+    /// <summary>앞서 되돌리다 만 것이 남았으면 그것부터 — 아직 못 놓으면 새로 되돌리지 않는다.</summary>
+    [Fact]
+    public async Task Undo_FirstFinishesWhatWasLeftHalfway()
+    {
+        var room = await Talk("edit a.txt=one b.txt=one", "edit a.txt=two b.txt=two");
+        _undo.Begin(room.Id, Guid.NewGuid().ToString("D"), [Ws("a.txt"), Ws("b.txt")], []);
+        File.WriteAllText(Ws("a.txt"), "one");
+        using (new FileStream(Ws("a.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Contains("a.txt", (await _hub.UndoAsync(room.Id, "", files: true)).Error);
+            await Idle(room);
+        }
+        var (preview, _) = await _hub.PreviewUndoAsync(room.Id);
+        await Idle(room);
+        Assert.Equal(["a.txt", "b.txt"], preview!.Files.Order());
+        Assert.Equal("two", Text("a.txt"));
+        await Undo(room);
+        Assert.Equal(("one", "one"), (Text("a.txt"), Text("b.txt")));
+    }
+
+    /// <summary>자료가 깨졌거나 누가 바꿔 놓았으면 그 경로로 읽거나 지우지 않고, 다른 방은 이어서 본다.</summary>
+    [Fact]
+    public async Task Recover_IgnoresStepsThatAreNotItsOwn()
+    {
+        var room = await Talk("edit a.txt=one", "edit a.txt=two");
+        var other = await Talk("edit c.txt=one", "edit c.txt=two");
+        var step = _undo.Begin(room.Id, Guid.NewGuid().ToString("D"), [Ws("a.txt")], []);
+        File.WriteAllText(Path.Combine(_dir, "secret.txt"), "비밀");
+        Directory.CreateDirectory(Path.Combine(_dir, "projects", "keep"));
+        File.WriteAllText(Path.Combine(UndoFolder(room), step.Id, "step.json"),
+            $$"""{"id":"{{step.Id}}","session":"..\\projects\\keep","files":[{"path":{{System.Text.Json.JsonSerializer.Serialize(Ws("a.txt"))}},"copy":"..\\..\\..\\..\\secret.txt"}],"marks":[]}""");
+        File.WriteAllText(Ws("a.txt"), "one");
+        _undo.Begin(other.Id, Guid.NewGuid().ToString("D"), [Ws("c.txt")], []);
+        File.WriteAllText(Ws("c.txt"), "one");
+        Assert.NotNull(Restart(room));
+        Assert.Equal("two", Text("c.txt"));
+        Assert.Equal("one", Text("a.txt"));
+        Assert.True(Directory.Exists(Path.Combine(_dir, "projects", "keep")));
     }
 
     /// <summary>끝난 되돌리기의 표시만 남았으면(못 지움) 파일을 건드리지 않는다 — 새 말을 보낸 뒤에도.</summary>
@@ -427,12 +666,16 @@ public sealed class RoomUndoTests : IDisposable
         var room = await Talk("edit a.txt=one", "edit a.txt=two");
         await Undo(room);
         var folder = Path.Combine(_options.DataFolder, RoomUndo.FolderName, room.Id);
-        File.WriteAllText(Path.Combine(folder, "doing.json"), $$"""{"id":"{{Now(room).Undone![0].Id}}","at":"{{DateTimeOffset.Now:O}}"}""");
+        var (id, copy) = (Now(room).Undone![0].Id, Now(room).SessionId);
+        var step = File.ReadAllText(Path.Combine(folder, id, "step.json"));
         if (thenSaid) await Say(room, "edit b.txt=x");
-        _hub.Dispose();
-        _hub = NewHub();
-        _hub.RecoverUndo();
+        Directory.CreateDirectory(Path.Combine(folder, id));
+        File.WriteAllText(Path.Combine(folder, id, "0.bin"), "two");
+        File.WriteAllText(Path.Combine(folder, id, "step.json"), step); // 떠 둔 것까지 못 지운 채
+        File.WriteAllText(Path.Combine(folder, "doing.json"), $$"""{"id":"{{id}}"}""");
+        Assert.Null(Restart(room));
         Assert.Equal("one", Text("a.txt"));
+        Assert.True(File.Exists(Record(copy)));
         Assert.False(File.Exists(Path.Combine(folder, "doing.json")));
     }
 

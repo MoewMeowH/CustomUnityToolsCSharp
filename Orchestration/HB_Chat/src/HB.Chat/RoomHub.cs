@@ -911,6 +911,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             if (settling.Length > 0)
                 try { await Task.WhenAll(settling).WaitAsync(ApprovalSettleWait); } catch (TimeoutException) { }
 
+            EndRedo(roomId);
+
             // live.Cts를 잠금 안에서 먼저 비운 뒤 Dispose한다: Stop · Dispose가 해제된 CTS에 Cancel하지 않게.
             lock (live.Gate)
             {
@@ -1310,7 +1312,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             return Record(room, new RunResult(false, false, ex.Message, null, null, null, 0, 0, null));
         }
 
-        MarkRunStarted(room, live);
+        MarkRunStarted(room);
+        live.TurnTodo = Steps.Files(options.Value.TasksRoot, room.SessionId);
         using var stopOnMismatch = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // 화면 처리: 쉬는 실행이면 프로세스가 사는 동안(다음 턴 · 자동 턴) 같은 처리를 쓴다
         var state = new RunView(room, live, generation, unityName, stopOnMismatch);

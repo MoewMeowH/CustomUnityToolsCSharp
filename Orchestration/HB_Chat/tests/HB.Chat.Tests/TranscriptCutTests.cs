@@ -91,6 +91,15 @@ public sealed class TranscriptCutTests : IDisposable
     [Fact]
     public void UserLineWithoutUuid_IsNotUndone() => Assert.Null(Cut(ChatApp.User("하나", 0), ChatApp.Conductor("답", 1)));
 
+    /// <summary>마지막 말의 모양을 모르면 그 앞 말로 넘어가지 않는다 — 두 답을 함께 걷어내게 된다. 도는 턴에 끼어든 말만 건너뛴다.</summary>
+    [Fact]
+    public void LastWordsOfAnUnknownShape_AreNotSkipped()
+    {
+        Assert.Null(Cut(Said("하나", "u1"), Answer("답"), ChatApp.User("둘", 2), Answer("둘째 답")));
+        var steered = Row("attachment", ""","uuid":"a1","attachment":{"type":"queued_command","prompt":"끼어듦","commandMode":"prompt"}""");
+        Assert.Equal("u2", Cut(Said("하나", "u1"), Answer("답"), Said("둘", "u2"), steered, Answer("둘째 답"))!.Uuid);
+    }
+
     /// <summary>1MB씩 옮긴다 — 세션 ID가 덩어리 경계에 걸려도 바뀐다.</summary>
     [Fact]
     public void Copy_ReplacesIdsAcrossChunks()
@@ -114,5 +123,14 @@ public sealed class TranscriptCutTests : IDisposable
         File.WriteAllText(Source, ChatApp.User("하나", 0) + "\n");
         Assert.Throws<InvalidDataException>(() => TranscriptCut.Copy(Source, new FileInfo(Source).Length, Sid, NewSid, Target));
         Assert.False(File.Exists(Target));
+    }
+
+    [Fact]
+    public void Copy_OntoAnExistingFile_LeavesItAlone()
+    {
+        File.WriteAllText(Source, Answer("a") + "\n");
+        File.WriteAllText(Target, "남의 것");
+        Assert.Throws<IOException>(() => TranscriptCut.Copy(Source, new FileInfo(Source).Length, Sid, NewSid, Target));
+        Assert.Equal("남의 것", File.ReadAllText(Target));
     }
 }

@@ -3,11 +3,11 @@ using HB.Orchestration.Shared;
 
 namespace HB.Chat;
 
-/// <summary>되돌리기 확인 창에 보일 것. Line은 걷어낼 사용자 말의 줄 (되돌리기를 부를 때 그대로 돌려준다). CanFiles가 false면 WhyNoFiles가 까닭.</summary>
-public sealed record UndoPreview(int Line, bool CanFiles, string? WhyNoFiles, IReadOnlyList<string> Files, IReadOnlyList<string> Skipped,
+/// <summary>되돌리기 확인 창에 보일 것. Ask는 걷어낼 사용자 말의 uuid (되돌리기를 부를 때 그대로 돌려준다). CanFiles가 false면 WhyNoFiles가 까닭.</summary>
+public sealed record UndoPreview(string Ask, bool CanFiles, string? WhyNoFiles, IReadOnlyList<string> Files, IReadOnlyList<string> Skipped,
     IReadOnlyList<string> AgentFiles, int Commands);
 
-/// <summary>되돌리기 · 되살리기 결과. Prompt는 걷어낸 사용자 말 (입력칸에 돌려놓을 글 — 앱이 전한 글이면 null), Warning은 못 돌린 파일 알림.</summary>
+/// <summary>되돌리기 · 되살리기 결과. Prompt는 걷어낸 사용자 말 (입력칸에 돌려놓을 글 — 앱이 전한 글이면 null), Warning은 못 돌린 것 알림.</summary>
 public sealed record UndoOutcome(string? Prompt, string? Warning);
 
 /// <summary>
@@ -45,8 +45,10 @@ public sealed partial class RoomHub
             live.TurnFiles.Clear();
             live.TurnCommands = 0;
         }
-        var todo = live.TurnTodo is { } was && Steps.Files(options.Value.TasksRoot, room.SessionId) is { } now
+        var now = Steps.Files(options.Value.TasksRoot, room.SessionId);
+        var todo = live.TurnTodo is { } was && now is not null
             && !(was.Count == now.Count && was.All(f => now.TryGetValue(f.Key, out var text) && text == f.Value)) ? was : null;
+        live.TurnTodo = now; // 바로 이어지는 자동 턴은 시작을 늦게 알게 되어 여기 것을 쓴다
         if (files.Count == 0 && commands == 0 && todo is null) return;
         _undo.AddMark(room.Id, new TurnMark(DateTimeOffset.Now,
             [.. files.Select(f => (f, Hash: RoomUndo.HashOf(f.Path))).Where(x => x.Hash is not null).Select(x => new FileMark(x.f.Path, x.Hash!, x.f.Agent))], commands, todo));
@@ -89,9 +91,12 @@ public sealed partial class RoomHub
             // 앱이 꺼져 끊긴 턴이 쓴 것은 이 앱이 쓴 것이다 (RunStartedAt이 남아 있다)
             if (room.RunStartedAt is null && room.KnownSize is { } known && transcripts.Size(room.SessionId) != known)
                 return (null, "세션 기록이 이 앱 밖에서 바뀌었어요 — 말을 한 번 주고받은 뒤 다시 하세요.");
+            var left = RecoverUndo(room);
+            if (_undo.Unfinished(roomId)) return (null, left ?? "앞서 되돌리던 자료를 정리하지 못했어요 — 잠시 뒤 다시 하세요.");
+            if (left is not null) Notice(live, left);
             return await work(room, live);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             return (null, ex.Message);
         }
@@ -112,13 +117,19 @@ public sealed partial class RoomHub
         var marks = Marks(roomId, cut);
         var listed = marks.Undone.SelectMany(m => m.Files).Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase);
         var commands = marks.Undone.Sum(m => m.Commands);
-        var plan = await RewindAsync(room, async cli => await cli.AskAsync(cut.Uuid, dry: true));
+        FileRewind.Answer plan;
+        try { plan = await RewindAsync(room, async cli => await cli.AskAsync(cut.Uuid, dry: true)); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            plan = new(false, [], ex.Message); // claude를 못 띄워도 대화는 되돌릴 수 있다
+        }
         string Short(string path) => ShortPath(room, path);
-        if (!plan.Can) return (new(cut.Line, false, WhyNoFiles(plan.Error), [], [], [.. listed.Select(Short)], commands), null);
+        if ((plan.Can ? WhyNotPlain(plan.Files) : WhyNoFiles(plan.Error)) is { } why)
+            return (new(cut.Uuid, false, why, [], [], [.. listed.Select(Short)], commands), null);
         var (back, skip) = Split(plan.Files, marks.Last);
         var agentOnly = marks.Undone.SelectMany(m => m.Files).Where(f => f.Agent && !plan.Files.Contains(f.Path, StringComparer.OrdinalIgnoreCase))
             .Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase);
-        return (new(cut.Line, true, null, [.. back.Select(Short)], [.. skip.Select(Short)], [.. agentOnly.Select(Short)], commands), null);
+        return (new(cut.Uuid, true, null, [.. back.Select(Short)], [.. skip.Select(Short)], [.. agentOnly.Select(Short)], commands), null);
     });
 
     private const string NothingToUndo = "되돌릴 답이 없어요.";
@@ -129,21 +140,28 @@ public sealed partial class RoomHub
         return path.Length > 0 && transcripts.Read(room.SessionId) is { FormatError: null } chat ? TranscriptCut.Find(path, chat.Entries) : null;
     }
 
-    /// <summary>걷어낼 턴들(그 말 뒤에 끝난 것) · 남는 턴들 · 파일별 마지막 지문.</summary>
+    /// <summary>걷어낼 턴들(그 말 뒤에 끝난 것) · 남는 턴들 · 걷어낼 턴이 남긴 파일별 마지막 지문.</summary>
     private (IReadOnlyList<TurnMark> Undone, IReadOnlyList<TurnMark> Kept, IReadOnlyDictionary<string, string> Last) Marks(string roomId, TranscriptCut.Point cut)
     {
         var all = _undo.Marks(roomId);
+        TurnMark[] undone = [.. all.Where(m => m.At >= cut.At).OrderBy(m => m.At)];
         var last = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in all.OrderBy(m => m.At).SelectMany(m => m.Files)) last[file.Path] = file.Hash;
-        return ([.. all.Where(m => m.At >= cut.At)], [.. all.Where(m => m.At < cut.At)], last);
+        foreach (var file in undone.SelectMany(m => m.Files)) last[file.Path] = file.Hash;
+        return (undone, [.. all.Where(m => m.At < cut.At)], last);
     }
 
     /// <summary>돌릴 것과 건너뛸 것. 턴이 끝났을 때의 지문과 지금이 다르거나 지문이 없으면 건너뛴다 — CLI는 직접 고친 줄도 말없이 덮는다.</summary>
     private static (IReadOnlyList<string> Back, IReadOnlyList<string> Skip) Split(IEnumerable<string> files, IReadOnlyDictionary<string, string> marks)
     {
-        var parts = files.ToLookup(f => marks.TryGetValue(FullPath(f) ?? f, out var hash) && RoomUndo.HashOf(f) == hash);
+        var parts = files.ToLookup(f => MarkOf(f, marks) is { } hash && RoomUndo.HashOf(f) == hash);
         return ([.. parts[true]], [.. parts[false]]);
     }
+
+    private static string? MarkOf(string path, IReadOnlyDictionary<string, string> marks) => marks.GetValueOrDefault(FullPath(path) ?? path);
+
+    /// <summary>CLI는 고를 수 없이 모두 돌린다 — 링크 · 네트워크를 거치는 파일이 하나라도 있으면 파일은 되돌리지 않는다.</summary>
+    private static string? WhyNotPlain(IEnumerable<string> files) => files.Where(f => !RoomUndo.IsPlain(f)).ToList() is { Count: > 0 } odd
+        ? $"링크나 네트워크 폴더를 거치는 파일이 있어서 돌리지 않아요: {string.Join(", ", odd)}" : null;
 
     private static string WhyNoFiles(string? error) =>
         error?.Contains("No file checkpoint", StringComparison.OrdinalIgnoreCase) == true
@@ -177,11 +195,11 @@ public sealed partial class RoomHub
 
     // ---- 되돌리기 ----
 
-    /// <param name="line">화면이 본 걷어낼 말의 줄 (<see cref="UndoPreview.Line"/>) — 그 사이 대화가 바뀌었으면 거절한다.</param>
-    public Task<(UndoOutcome? Value, string? Error)> UndoAsync(string roomId, int line, bool files) => HoldAsync<UndoOutcome>(roomId, async (room, live) =>
+    /// <param name="ask">화면이 본 걷어낼 말 (<see cref="UndoPreview.Ask"/>) — 그 사이 대화가 바뀌었으면 거절한다.</param>
+    public Task<(UndoOutcome? Value, string? Error)> UndoAsync(string roomId, string ask, bool files) => HoldAsync<UndoOutcome>(roomId, async (room, live) =>
     {
         if (LastAsk(room, out var path) is not { } cut) return (null, NothingToUndo);
-        if (cut.Line != line) return (null, "그 사이 대화가 바뀌었어요 — 다시 눌러 주세요.");
+        if (cut.Uuid != ask) return (null, "그 사이 대화가 바뀌었어요 — 다시 눌러 주세요.");
         var prompt = transcripts.Read(room.SessionId)!.Entries.First(e => e.Line == cut.Line).Text;
         var session = Guid.NewGuid().ToString("D");
         // 새 세션을 먼저 만든다 — 파일을 고친 뒤에 실패할 일을 줄인다
@@ -191,11 +209,11 @@ public sealed partial class RoomHub
         try
         {
             var (undone, kept, marks) = Marks(roomId, cut);
-            // 할 일 목록은 걷어낼 답 전의 것으로. 그 답이 바꾸지 않았으면 지금 것 그대로
-            var todo = undone.FirstOrDefault(m => m.Todo is not null)?.Todo ?? Steps.Files(options.Value.TasksRoot, room.SessionId);
+            // 할 일 목록은 걷어낼 답 전의 것으로. 그 답이 바꾸지 않았으면 지금 것 그대로, 남는 대화가 없으면 빈 목록
+            var todo = !cut.HasTalk ? new Dictionary<string, string>() : undone.FirstOrDefault(m => m.Todo is not null)?.Todo ?? Steps.Files(options.Value.TasksRoot, room.SessionId);
             if (todo is null) return (null, "할 일 목록을 읽지 못했어요 — 잠시 뒤 다시 하세요.");
             if (todo.Count > 0) Steps.Write(options.Value.TasksRoot!, session, todo);
-            (int Back, IReadOnlyList<string> Skipped, IReadOnlyList<string> Stuck)? result = null;
+            (int Back, IReadOnlyList<string> Skipped, IReadOnlyList<string> Stuck, IReadOnlyList<LeftFile> Left)? result = null;
             if (files)
             {
                 var (back, error) = await RewindFilesAsync(room, cut, marks, paths => step = _undo.Begin(roomId, session, paths, undone), s => step = s);
@@ -232,16 +250,18 @@ public sealed partial class RoomHub
             _undo.End(roomId);
             _undo.SetMarks(roomId, kept);
             Reloaded(live, session, null);
-            var warning = result is { Stuck.Count: > 0 } r2 ? $"CLI가 돌리지 못한 파일이 있어요 (잠겼거나 읽기 전용): {string.Join(", ", r2.Stuck.Select(f => ShortPath(room, f)))}" : null;
-            return (new(Draft(prompt), warning), null);
+            var (draft, lost) = Draft(prompt);
+            var stuck = result is { Stuck.Count: > 0 } r2 ? $"CLI가 돌리지 못한 파일이 있어요 (잠겼거나 읽기 전용): {string.Join(", ", r2.Stuck.Select(f => ShortPath(room, f)))}." : "";
+            var warning = $"{stuck}{RoomUndo.LeftText(result?.Left ?? [], "되돌리기 전 내용")} {lost}".Trim();
+            return (new(draft, warning.Length > 0 ? warning : null), null);
         }
         finally
         {
             if (!done)
             {
-                DeleteSession(session);
-                if (step is not null && _undo.PutBack(roomId, step) is { Count: > 0 } failed)
-                    Notice(live, $"되돌리지 못해 파일을 제자리로 놓았는데, 놓지 못한 것이 있어요 (앱을 다시 켜면 또 해 봐요): {string.Join(", ", failed)}");
+                DeleteCopy(session);
+                if (step is not null && _undo.Cancel(roomId, step, Backups(room)) is var (failed, left) && failed.Count + left.Count > 0)
+                    Notice(live, "되돌리지 못해 파일을 제자리로 놓았어요." + RoomUndo.FailedText(failed) + RoomUndo.LeftText(left, "되돌리기 전 내용"));
             }
         }
     });
@@ -250,15 +270,20 @@ public sealed partial class RoomHub
     /// 파일을 떠 두고(begin) CLI로 돌린 뒤, 건너뛸 파일은 떠 둔 내용을 제자리에 놓는다. 오류 · 예외면 부르는 쪽이 떠 둔 것으로 모두 제자리에 놓는다.
     /// CLI는 잠긴 파일을 못 돌려도 성공이라고 답하므로 한 번 더 물어 남은 파일을 찾는다.
     /// </summary>
-    private Task<((int Back, IReadOnlyList<string> Skipped, IReadOnlyList<string> Stuck) Result, string? Error)> RewindFilesAsync(
+    private Task<((int Back, IReadOnlyList<string> Skipped, IReadOnlyList<string> Stuck, IReadOnlyList<LeftFile> Left) Result, string? Error)> RewindFilesAsync(
         Room room, TranscriptCut.Point cut, IReadOnlyDictionary<string, string> marks, Func<IReadOnlyList<string>, UndoStep> begin, Action<UndoStep> moved) =>
-        RewindAsync<((int, IReadOnlyList<string>, IReadOnlyList<string>), string?)>(room, async cli =>
+        RewindAsync<((int, IReadOnlyList<string>, IReadOnlyList<string>, IReadOnlyList<LeftFile>), string?)>(room, async cli =>
         {
             var plan = await cli.AskAsync(cut.Uuid, dry: true);
             if (!plan.Can) return (default, WhyNoFiles(plan.Error));
+            if (WhyNotPlain(plan.Files) is { } odd) return (default, odd);
             var (back, skip) = Split(plan.Files, marks);
             var step = begin(plan.Files);
+            // 떠 둔 것이 답이 쓴 내용이어야 덮는다 — 보고 나서 뜨는 사이에 바뀌었을 수 있다
+            if (step.Files.Any(f => back.Contains(f.Path) && !_undo.IsSaved(room.Id, step, f, MarkOf(f.Path, marks))))
+                return (default, "그 사이 파일이 바뀌었어요 — 다시 눌러 주세요.");
             IReadOnlyList<string> stuck = [];
+            IReadOnlyList<LeftFile> left = [];
             if (back.Count > 0)
             {
                 var real = await cli.AskAsync(cut.Uuid, dry: false);
@@ -266,21 +291,35 @@ public sealed partial class RoomHub
                 var after = await cli.AskAsync(cut.Uuid, dry: true);
                 if (!after.Can) return (default, $"파일이 다 돌아갔는지 확인하지 못했어요 — 아무것도 바꾸지 않았어요: {after.Error ?? "까닭 없음"}");
                 stuck = [.. back.Where(f => after.Files.Contains(f, StringComparer.OrdinalIgnoreCase))];
-                foreach (var file in step.Files.Where(f => skip.Contains(f.Path) || stuck.Contains(f.Path)))
-                    if (!_undo.Put(room.Id, step, file, touch: false)) return (default, $"직접 고친 파일을 제자리에 놓지 못했어요: {file.Path}");
+                (var failed, left) = _undo.PutBack(room.Id, step, step.Files.Where(f => skip.Contains(f.Path) || stuck.Contains(f.Path)), Backups(room));
+                if (failed.Count > 0) return (default, $"그대로 둘 파일을 제자리에 놓지 못했어요: {string.Join(", ", failed)}");
             }
             step = step with { Files = [.. step.Files.Where(f => back.Contains(f.Path) && !stuck.Contains(f.Path)).Select(f => f with { After = RoomUndo.HashOf(f.Path) })] };
             _undo.Save(room.Id, step);
             moved(step);
-            return ((step.Files.Count, skip, stuck), null);
+            return ((step.Files.Count, skip, stuck, left), null);
         });
 
-    /// <summary>입력칸에 돌려놓을 글: 첨부 줄은 빼고, 명령은 `/이름` 표시를 벗긴다. 앱이 전한 글 · '!' 결과는 사용자가 쓴 글이 아니라 뺀다.</summary>
-    private static string? Draft(string text)
+    /// <summary>방 세션의 CLI 사본 지문.</summary>
+    private Lazy<IReadOnlySet<string>> Backups(Room room) =>
+        new(() => options.Value.FileHistoryRoot is { } root ? RoomUndo.HashesIn(Path.Combine(root, room.SessionId)) : new HashSet<string>());
+
+    /// <summary>
+    /// 입력칸에 돌려놓을 글: 첨부 줄 · 요청 창 머리 줄은 빼고(Lost로 알린다), 명령은 `/이름` 표시를 벗긴다. 앱이 전한 글 · '!' 결과는 사용자가 쓴 글이 아니라 뺀다.
+    /// </summary>
+    private static (string? Text, string? Lost) Draft(string text)
     {
-        var body = Attachments.Split(text).Body.Trim();
-        if (body.Length == 0 || RoomRelay.Speaker(body) is not null || body.StartsWith("`! ", StringComparison.Ordinal)) return null;
-        return CommandShown().Replace(body, "$1", 1).TrimEnd();
+        var (body, attached) = Attachments.Split(text);
+        body = body.Trim();
+        if (RoomRelay.Speaker(body) is not null || body.StartsWith("`! ", StringComparison.Ordinal)) return (null, null);
+        List<string> lost = [];
+        if (attached.Count > 0) lost.Add($"첨부 {attached.Count}개는 입력칸에 돌려놓지 못했어요 — 필요하면 다시 붙여 주세요.");
+        if (body.StartsWith(ModeCard.HeaderMarker, StringComparison.Ordinal))
+        {
+            body = body.IndexOf('\n') is var end and > 0 ? body[end..].TrimStart() : "";
+            lost.Add("요청 창에서 보낸 말이라 고른 모드는 빠졌어요 — 다시 요청하려면 요청 창에서 보내 주세요.");
+        }
+        return (body.Length == 0 ? null : CommandShown().Replace(body, "$1", 1).TrimEnd(), lost.Count > 0 ? string.Join(" ", lost) : null);
     }
 
     [GeneratedRegex(@"^`(/[^`\s]+)`")]
@@ -293,17 +332,21 @@ public sealed partial class RoomHub
     {
         (UndoOutcome?, string?) Refuse(string why) => (null, why);
         if (room.Undone is not [.., var last] || last.Id != step) return Task.FromResult(Refuse("되살릴 답이 없어요 — 그 사이 새 말을 보냈거나 이미 되살렸어요."));
-        if (transcripts.Read(room.SessionId) is { } now && (now.FormatError is not null || now.Entries.Any(e => e.Line > last.Kept)))
+        if (HasNewTalk(room.SessionId, last.Kept))
             return Task.FromResult(Refuse("되돌린 뒤에 새 말이 있어서 되살리지 않아요."));
         if (transcripts.Find(last.SessionId) is null) return Task.FromResult(Refuse("되돌리기 전 대화 기록이 없어졌어요."));
 
-        var saved = _undo.Step(roomId, last.Id);
-        var skipped = new List<string>();
-        foreach (var file in saved?.Files ?? [])
-            // 되돌린 뒤 바뀐 파일은 그대로 둔다. 앞서 되살리다 만 파일은 Put이 알아본다
-            if (RoomUndo.HashOf(file.Path) is not { } hash || hash != file.After && !_undo.IsSaved(roomId, saved!, file, hash) || !_undo.Put(roomId, saved!, file, touch: true))
-                skipped.Add(ShortPath(room, file.Path));
+        var saved = _undo.ReadStep(roomId, last.Id, out var locked);
+        if (locked) return Task.FromResult(Refuse("떠 둔 파일을 다른 프로그램이 쓰고 있어요 — 잠시 뒤 다시 하세요."));
+        if (saved is { Files.Count: > 0 })
+        {
+            if (RoomPaths.WhyNotRunnable(options.Value, room, out _) is { } why) return Task.FromResult(Refuse(why));
+            if (_undo.Locked(roomId, saved) is { Count: > 0 } held)
+                return Task.FromResult(Refuse($"쓸 수 없는 파일이 있어서 되살리지 않았어요 (다른 프로그램이 쓰는 중이거나 읽기 전용): {string.Join(", ", held.Select(f => ShortPath(room, f)))}"));
+        }
 
+        // 방을 먼저 바꾸고 파일을 놓는다 — 사이에 앱이 꺼지면 다음에 켤 때 남은 파일을 마저 놓는다
+        if (saved is not null) _undo.BeginRedo(roomId, last.Id);
         store.Update(roomId, r => r with
         {
             SessionId = last.SessionId, KnownSize = last.KnownSize, ReadUpTo = last.ReadUpTo, Status = last.Status, LastError = last.LastError,
@@ -312,15 +355,33 @@ public sealed partial class RoomHub
             Hidden = r.Hidden?.Where(h => h != last.Span).ToList() is { Count: > 0 } spans ? spans : null,
             PastSessions = r.PastSessions?.Where(s => s != last.SessionId).ToList() is { Count: > 0 } past ? past : null,
         });
-        if (saved is not null) _undo.SetMarks(roomId, _undo.Marks(roomId).Concat(saved.Marks));
-        _undo.DeleteStep(roomId, last.Id);
-        // 새 말이 없던 복사본은 앞 기록에 다 있다. 그 사이 만든 갈래 방이 아직 이어받지 않았으면 둔다
-        if (store.All().All(r => !string.Equals(r.ForkOf, room.SessionId, StringComparison.OrdinalIgnoreCase))) DeleteSession(room.SessionId);
+        var left = saved is null ? [] : _undo.Redo(roomId, saved);
+        DeleteCopy(room.SessionId); // 새 말이 없던 복사본은 앞 기록에 다 있다
         Reloaded(live, last.SessionId, last.Status);
-        var warning = saved is null ? "떠 둔 파일이 없어 대화만 되살렸어요."
-            : skipped.Count > 0 ? $"되돌린 뒤에 바뀌었거나 잠긴 파일은 그대로 뒀어요: {string.Join(", ", skipped)}" : null;
+        var warning = saved is null ? "떠 둔 파일이 없어 대화만 되살렸어요." : left.Count > 0 ? RoomUndo.LeftText(left, "답이 쓴 내용").Trim() : null;
         return Task.FromResult<(UndoOutcome?, string?)>((new(null, warning), null));
     });
+
+    /// <summary>그 세션 기록에 kept줄 뒤로 말이 있는지 (모양을 모르면 있는 것으로).</summary>
+    private bool HasNewTalk(string session, int kept) =>
+        transcripts.Read(session) is { } chat && (chat.FormatError is not null || chat.Entries.Any(e => e.Line > kept));
+
+    /// <summary>
+    /// 턴 끝에: 되돌린 뒤 새 말이 기록됐으면 되살리기를 끝낸다 — 떠 둔 파일과, 이어서 되돌리며 만든 중간 복사본을 치운다.
+    /// 말이 기록되지 않고 실패한 턴이면 아직 되살릴 수 있다. 저장 실패는 다음 턴 끝에 다시.
+    /// </summary>
+    private void EndRedo(string roomId)
+    {
+        if (store.Get(roomId) is not { Undone: { Count: > 0 } undone } room || !HasNewTalk(room.SessionId, undone[^1].Kept)) return;
+        var copies = undone.Skip(1).Where((u, i) => !HasNewTalk(u.SessionId, undone[i].Kept)).Select(u => u.SessionId).ToList();
+        try
+        {
+            store.Update(roomId, r => r with { Undone = null, PastSessions = r.PastSessions?.Except(copies).ToList() is { Count: > 0 } past ? past : null });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return; }
+        _undo.DropSteps(roomId, undone.Select(u => u.Id));
+        foreach (var copy in copies) DeleteCopy(copy);
+    }
 
     // ---- 세션 복사본 ----
 
@@ -336,14 +397,16 @@ public sealed partial class RoomHub
         }
         catch
         {
-            DeleteSession(to);
+            DeleteCopy(to);
             throw;
         }
     }
 
-    /// <summary>이 앱이 만든 세션 복사본을 지운다.</summary>
-    private void DeleteSession(string session)
+    /// <summary>이 앱이 만든 세션 복사본을 지운다 — 쓰는 방이나 아직 이어받지 않은 갈래 방이 있으면 둔다.</summary>
+    private void DeleteCopy(string session)
     {
+        if (!Guid.TryParseExact(session, "D", out _)) return; // 경로에 넣는 이름
+        if (store.All().Any(r => r.Sessions.Append(r.ForkOf).Contains(session, StringComparer.OrdinalIgnoreCase))) return;
         try
         {
             if (transcripts.Find(session) is { } path) File.Delete(path);
@@ -371,14 +434,22 @@ public sealed partial class RoomHub
 
     // ---- 도중에 꺼진 앱 ----
 
-    /// <summary>켤 때 한 번: 되돌리던 중 앱이 꺼진 방의 파일을 되돌리기 전으로 놓고 그 방에 알린다.</summary>
+    /// <summary>켤 때 한 번: 되돌리거나 되살리던 중 앱이 꺼진 방의 파일을 끝맺고 그 방에 알린다.</summary>
     public void RecoverUndo()
     {
         foreach (var room in store.All())
         {
-            if (_undo.Recover(room.Id, room.Undone?.Select(u => u.Id) ?? [], out var session) is not { } text) continue;
-            if (session is not null) DeleteSession(session); // 방이 아직 쓰지 않던 복사본
-            Notice(_rooms.GetOrAdd(room.Id, id => new Live(id, this)), text);
+            string? text;
+            try { text = RecoverUndo(room); }
+            catch (Exception ex) { text = $"답을 되돌리던 자료를 정리하지 못했어요: {ex.Message}"; } // 한 방 때문에 앱이 못 켜지지 않게
+            if (text is not null) Notice(_rooms.GetOrAdd(room.Id, id => new Live(id, this)), text);
         }
+    }
+
+    private string? RecoverUndo(Room room)
+    {
+        var text = _undo.Recover(room, Backups(room), out var copy);
+        if (copy is not null) DeleteCopy(copy);
+        return text;
     }
 }

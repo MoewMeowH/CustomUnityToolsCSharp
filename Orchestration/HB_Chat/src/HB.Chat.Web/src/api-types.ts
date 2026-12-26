@@ -1058,7 +1058,7 @@ export interface UndoOutcome {
 }
 
 export interface UndoPreview {
-  line: number;
+  ask: string;
   canFiles: boolean;
   whyNoFiles?: string | null;
   files: string[];

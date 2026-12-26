@@ -188,6 +188,8 @@ switch ($mode) {
             }
             $file = Join-Path (Get-Location).ProviderPath $name
             $kept += @{ path = $file; was = $(if (Test-Path -LiteralPath $file) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) } else { $null }) }
+            # the real CLI keeps plain copies there - the app compares contents with them
+            if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file (Join-Path $history ([Guid]::NewGuid().ToString('N') + '@v1')) }
             [IO.File]::WriteAllText($file, $text, $utf8)
             $use = '{"type":"assistant",' + $sidPart + '"timestamp":"' + (& $stamp 1) + '","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_e' + $kept.Count + '","name":"Write","input":{"file_path":' + (ConvertTo-Json $file -Compress) + '}}]}}'
             $lines += $use
@@ -504,6 +506,20 @@ switch ($mode) {
         TaskList ''
         Init $Sid
         Finish $d 'Bash' 'bg done'
+    }
+    'bgtodo' {
+        # undo tests: an automatic turn that has already changed the todo list when its first line (init) comes
+        $row = ',"sessionId":"' + $Sid + '","timestamp":"' + [DateTime]::UtcNow.ToString('o') + '","message":'
+        [IO.File]::AppendAllText($Transcript, '{"type":"user","uuid":"' + $user.uuid + '"' + $row + '{"role":"user","content":"bgtodo"}}' + "`n" + '{"type":"assistant"' + $row + '{"role":"assistant","content":[{"type":"text","text":"launched"}]}}' + "`n")
+        TaskList '{"task_id":"t_todo","task_type":"local_agent","subagent_type":"general-purpose","description":"Todo"}'
+        Emit '{"type":"system","subtype":"task_started","task_id":"t_todo","tool_use_id":"toolu_d","description":"Todo","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}'
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"launched","total_cost_usd":0.001,"permission_denials":[]}'
+        Start-Sleep -Seconds 1
+        Set-Content -Encoding ASCII (Join-Path $TasksRoot ($Sid + '\1.json')) '{"id":"1","subject":"changed","status":"pending"}'
+        Emit '{"type":"system","subtype":"task_notification","task_id":"t_todo","tool_use_id":"toolu_d","status":"completed","subagent_type":"general-purpose","summary":"ok"}'
+        TaskList ''
+        Init $Sid
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"todo done","total_cost_usd":0.001,"permission_denials":[]}'
     }
     'bghang' {
         # background subagent that never reports done (security review 42f9d47dc4 C2): the turn ends, the process rests until the cap / wrap-up / stop

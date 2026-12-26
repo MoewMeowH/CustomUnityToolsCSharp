@@ -21,7 +21,9 @@ internal static class TranscriptCut
         var starts = LineStarts(file);
         foreach (var said in entries.Reverse().Where(e => e.Speaker == ChatSpeaker.User))
         {
-            if (said.Timestamp is not { } at || Read(file, starts, said.Line) is not { Type: "user", Uuid: { } uuid } line) continue;
+            var line = Read(file, starts, said.Line);
+            if (line is { Type: "attachment" }) continue;
+            if (said.Timestamp is not { } at || line is not { Type: "user", Uuid: { } uuid }) return null;
             var cut = StartOf(file, starts, said.Line, line.Compact);
             return new Point(said.Line, uuid, at, starts[cut - 1], cut - 1, HasTalkBefore(file, starts, cut));
         }
@@ -62,11 +64,12 @@ internal static class TranscriptCut
         var find = Encoding.UTF8.GetBytes($"\"sessionId\":\"{oldId}\"");
         var put = Encoding.UTF8.GetBytes($"\"sessionId\":\"{newId}\"");
         if (find.Length != put.Length) throw new ArgumentException("세션 ID 모양이 달라요.", nameof(newId));
+        var to = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.Read); // 이미 있는 파일이면 여기서 실패 — 남의 것은 지우지 않는다
         try
         {
             var changed = false;
+            using (to)
             using (var from = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var to = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             {
                 var buffer = new byte[1 << 20];
                 var held = 0; // 앞 덩어리에서 아직 쓰지 않은 끝 — 찾는 글이 덩어리 사이에 걸칠 수 있다

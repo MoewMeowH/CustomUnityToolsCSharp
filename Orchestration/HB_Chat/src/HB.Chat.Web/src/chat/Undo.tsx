@@ -35,7 +35,7 @@ export function UndoDialog({ room, plan, onClose, onDone }: { room: string; plan
     setBusy(true);
     setError(null);
     try {
-      onDone(await ask<UndoOutcome>(room, "Undo", { line: String(got!.line), files: String(got!.canFiles && some && files) }));
+      onDone(await ask<UndoOutcome>(room, "Undo", { ask: got!.ask, files: String(got!.canFiles && some && files) }));
       onClose();
     } catch (e) {
       setError(errorText(e));
@@ -56,7 +56,7 @@ export function UndoDialog({ room, plan, onClose, onDone }: { room: string; plan
           {got.canFiles && !some && <p className="muted">이 답이 고친 파일이 없어요.</p>}
           {!got.canFiles && <p className="muted">파일은 되돌릴 수 없어요 — {got.whyNoFiles}</p>}
           {files && <Paths title={`답 전으로 돌아가는 파일 ${got.files.length}개`} list={got.files} />}
-          {files && <Paths title={`그대로 두는 파일 ${got.skipped.length}개 — 답이 끝난 뒤 바뀌었어요`} list={got.skipped} />}
+          {files && <Paths title={`그대로 두는 파일 ${got.skipped.length}개 — 이 답이 쓴 내용 그대로인지 확인되지 않아요`} list={got.skipped} />}
           <Paths title={got.canFiles ? `서브에이전트가 고쳐 돌아가지 않는 파일 ${got.agentFiles.length}개` : `그대로 남는 파일 ${got.agentFiles.length}개`} list={got.agentFiles} />
           <p className="muted">{got.commands > 0 && `이 답이 돌린 명령 ${got.commands}개가 바꾼 것(파일 · 커밋 · push)은 돌아가지 않아요. `}밖으로 보낸 것과 새로 생긴 빈 폴더도 남아요.</p>
         </div>
