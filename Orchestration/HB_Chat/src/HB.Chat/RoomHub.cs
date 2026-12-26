@@ -17,6 +17,9 @@ public sealed record LiveEvent(string Kind)
 {
     public string? Text { get; init; }
     public string? Prompt { get; init; }
+
+    /// <summary>snapshot: 도는 턴이 시작한 때 — 그 뒤에 기록된 같은 말은 이 턴의 것이다. 화면에 줄 Prompt가 없으면 null.</summary>
+    public DateTimeOffset? StartedAt { get; init; }
     public bool? Ok { get; init; }
     public bool? Busy { get; init; }
     public int? Queued { get; init; }
@@ -759,6 +762,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 Busy = live.Busy,
                 Text = live.Busy ? live.Partial.ToString(live.PartialLogged, live.Partial.Length - live.PartialLogged).TrimStart() : null,
                 Prompt = live.TurnLogged ? null : live.Current,
+                StartedAt = live.Busy && !live.TurnLogged ? room?.RunStartedAt : null,
                 Steps = live.Steps,
                 Status = room?.Status,
                 // 쉬는 실행이면 답이 끝난 뒤(Busy 아님)에도 작업 줄을 보인다

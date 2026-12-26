@@ -128,15 +128,15 @@ public sealed partial class RoomHub
     /// </summary>
     public async Task<string?> StopTaskAsync(string roomId, string taskId)
     {
-        if (!_rooms.TryGetValue(roomId, out var live)) return "없는 방입니다.";
+        if (!_rooms.TryGetValue(roomId, out var live)) return "없는 방이에요.";
         RoomRun? run;
         lock (live.Gate)
         {
             run = live.Session;
-            if (run is null || !Resting(live)) return "도는 백그라운드 작업이 없습니다.";
-            if (!live.BgTasks.Any(t => t.Id == taskId)) return "이미 끝났거나 없는 작업입니다.";
+            if (run is null || !Resting(live)) return "도는 백그라운드 작업이 없어요.";
+            if (!live.BgTasks.Any(t => t.Id == taskId)) return "이미 끝났거나 없는 작업이에요.";
         }
-        return await run.Proc.StopTaskAsync(taskId) ? null : "작업을 끝내지 못했습니다 — 다시 누르거나 '지금 끝내기'를 쓰세요.";
+        return await run.Proc.StopTaskAsync(taskId) ? null : "작업을 끝내지 못했어요 — 다시 누르거나 '지금 끝내기'를 쓰세요.";
     }
 
     /// <summary>
@@ -305,7 +305,7 @@ public sealed partial class RoomHub
         if (current is not { DeletedAt: null } || SettingsOf(current).Key != run.Key)
         {
             // 조용히 사라지지 않게 알린다 (af6ffa3da5 C3 — 전역 설정 등 화면 확인을 거치지 않은 변경)
-            if (current is { DeletedAt: null }) Notice(live, "방 설정이 바뀌어 백그라운드 작업이 끝난 뒤의 이어 답을 멈췄습니다 — 결과가 필요하면 다시 물어보세요.");
+            if (current is { DeletedAt: null }) Notice(live, "방 설정이 바뀌어 백그라운드 작업이 끝난 뒤의 이어 답을 멈췄어요 — 결과가 필요하면 다시 물어보세요.");
             run.Proc.Stop("settings");
             return;
         }
@@ -342,7 +342,7 @@ public sealed partial class RoomHub
     /// <summary>자동 턴 하나를 화면 턴으로: 끝(result)까지 기다려 방에 남긴다. 중지 · 끼어들기면 프로세스를 정리한다.</summary>
     private async Task<RunResult> AutoTurnAsync(string roomId, Live live, RoomRun run, TurnWait wait, int generation, CancellationToken ct)
     {
-        if (store.Get(roomId) is not { } room) return new RunResult(false, false, "없는 방입니다.", null, null, null, 0, 0, null);
+        if (store.Get(roomId) is not { } room) return new RunResult(false, false, "없는 방이에요.", null, null, null, 0, 0, null);
         // 턴 도중 앱이 꺼지면 다음 말에 "앞 실행이 앱 종료로 끊겼습니다"가 뜨게 (self C9)
         MarkRunStarted(room.Id);
         TurnEndedEvent? ended;
@@ -376,7 +376,7 @@ public sealed partial class RoomHub
             return new RunResult(false, false, why, null, null, wait.SessionId, 0, wait.Other, exit.Stderr) { ContextTokens = wait.Context, Status = wait.Status };
         if (cancelled)
             return new RunResult(false, true, "중지됨", null, null, wait.SessionId, 0, wait.Other, exit.Stderr) { ContextTokens = wait.Context, Status = wait.Status };
-        return new RunResult(false, false, exit.Error ?? $"결과 없이 끝났습니다 (종료 코드 {exit.ExitCode}).", null, null, wait.SessionId, 0, wait.Other, exit.Stderr)
+        return new RunResult(false, false, exit.Error ?? $"결과 없이 끝났어요 (종료 코드 {exit.ExitCode}).", null, null, wait.SessionId, 0, wait.Other, exit.Stderr)
         {
             ContextTokens = wait.Context, Status = wait.Status,
         };
@@ -499,7 +499,7 @@ public sealed partial class RoomHub
         return FinishTurn(room, live, generation, await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested), rulesSent, sizeBefore);
     }
 
-    private const string StillRunning = "앞 실행이 아직 끝나지 않아 보내지 못했습니다 — 잠시 뒤 다시 보내거나 중지하세요.";
+    private const string StillRunning = "앞 실행이 아직 끝나지 않아 보내지 못했어요 — 잠시 뒤 다시 보내거나 중지하세요.";
 
     /// <summary>
     /// 쉬는 실행을 끝내고 자원 정리까지 기다린다 (새로 띄우기 전 — 방 설정 파일 경로가 같아 겹치지 않게). 제때 안 끝나면 false.
@@ -510,7 +510,7 @@ public sealed partial class RoomHub
     {
         var left = run.Proc.Tasks.Count;
         // 화면 확인을 거치지 않은 설정 변경(다른 탭 · 전역 설정)의 뒷받침 — 작업이 남았으면 알리고 끝낸다
-        if (why is not null && left > 0) Notice(live, $"{why} 백그라운드 작업 {left}개를 끝내고 새로 시작합니다.");
+        if (why is not null && left > 0) Notice(live, $"{why} 백그라운드 작업 {left}개를 끝내고 새로 시작해요.");
         // 끝나며 CLI가 쓴 줄도 이 앱이 쓴 것이다 — 새 말의 화면 턴이 돌고 있어 WatchRunAsync는 크기를 적지 않으니 아래에서 적는다 (새로 띄우기 전 검사가
         // "이 앱 밖에서 바뀌었습니다"를 잘못 띄웠다, 사용자 화면 2026-11-04: 1,171,421 → 1,173,341). 끝내기 전에 이미 달랐으면(쉬는 동안 다른 곳에서
         // 이어 씀) 그대로 두어 그 검사가 알리게 한다. 부른 쪽은 방을 다시 읽어 이 값을 쓴다

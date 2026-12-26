@@ -472,6 +472,7 @@ export interface LiveEvent {
   kind: string;
   text?: string | null;
   prompt?: string | null;
+  startedAt?: string | null;
   ok?: boolean | null;
   busy?: boolean | null;
   queued?: number | null;

@@ -37,7 +37,9 @@ public static partial class LiveMarkdown
     {
         var line = text.LastIndexOf('\n') + 1;
         if (Undecided(text[line..])) text = text[..line];
-        var blocks = Markdown.Parse(text, SafeMarkdown.Default).Where(b => b is not LinkReferenceDefinitionGroup).ToList();
+        List<Block> blocks;
+        try { blocks = [.. Markdown.Parse(text, SafeMarkdown.Default).Where(b => b is not LinkReferenceDefinitionGroup)]; }
+        catch (ArgumentException) { return 0; } // 너무 깊이 겹친 글 — 통째로 글자 그대로 보인다
         return blocks.Count < 2 ? 0 : text.LastIndexOf('\n', blocks[^1].Span.Start) + 1;
     }
 

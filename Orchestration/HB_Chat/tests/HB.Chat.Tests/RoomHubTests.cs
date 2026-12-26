@@ -83,8 +83,13 @@ public sealed class RoomHubTests : IDisposable
         _hub.Send(room.Id, "sleep now");
         await Until(ch, e => e.Kind == "start");
         Assert.Equal(new RoomState(RoomNow.Answering, null), _hub.StateOf(room.Id));
+        for (var i = 0; i < 100 && _store.Get(room.Id)!.RunStartedAt is null; i++) await Task.Delay(50); // 시작 알림 바로 뒤에 적는다
+        var opened = (await Until(_hub.Subscribe(room.Id), e => e.Kind == "snapshot")).Last();
+        Assert.Equal("sleep now", opened.Prompt);
+        Assert.InRange(opened.StartedAt!.Value, before, DateTimeOffset.Now); // 화면이 이 턴에 기록된 말을 알아보는 때
         _hub.Stop(room.Id);
         await Until(ch, e => e.Kind == "idle");
+        Assert.Null((await Until(_hub.Subscribe(room.Id), e => e.Kind == "snapshot")).Last().StartedAt);
         var stopped = _hub.StateOf(room.Id);
         Assert.Equal((RoomNow.Idle, TurnOutcome.Stopped), (stopped.Now, stopped.LastEnd!.Outcome));
         Assert.InRange(stopped.LastEnd.At, before, DateTimeOffset.Now);
@@ -561,7 +566,7 @@ public sealed class RoomHubTests : IDisposable
 
     [Theory]
     [InlineData("fail", "boom")]
-    [InlineData("nores", "결과 없이 끝났습니다")]
+    [InlineData("nores", "결과 없이 끝났어요")]
     public async Task Failures_AreReported(string prompt, string expected)
     {
         var room = NewRoom();

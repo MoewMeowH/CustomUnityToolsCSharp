@@ -62,7 +62,7 @@ public sealed class ClaudeSession
     /// WriteTimeout = stdin 한 줄 쓰기 제한(넘으면 CLI가 입력을 안 읽는 것으로 보고 트리 정리 — design_main dbeb07f870),
     /// CloseGrace = stdin을 닫은 뒤 스스로 끝나기를 기다리는 시간, ControlTimeout = 제어 요청 답 기다림,
     /// DrainQuiet = 프로세스가 끝난 뒤 남은 출력이 이만큼 조용하면 더 기다리지 않음 (남은 자식이 출력을 쥐고 있을 수 있다),
-    /// DrainMax = 조용하지 않아도 여기까지만 (남은 자식이 JSON 줄을 계속 쓸 수 있다).
+    /// DrainMax = 조용하지 않아도 여기까지만 (남은 자식이 JSON 줄을 계속 쓸 수 있다), DrainClock = DrainQuiet을 재는 시계 (시험이 확인하는 때를 정한다).
     /// </summary>
     public sealed record SessionTimings
     {
@@ -73,6 +73,7 @@ public sealed class ClaudeSession
         public TimeSpan ControlTimeout { get; init; } = TimeSpan.FromSeconds(15);
         public TimeSpan DrainQuiet { get; init; } = TimeSpan.FromSeconds(2);
         public TimeSpan DrainMax { get; init; } = TimeSpan.FromSeconds(10);
+        public TimeProvider DrainClock { get; init; } = TimeProvider.System;
     }
 
     /// <summary>작업이 다 끝난 뒤 자동 턴(init)을 기다리는 최소 시간.</summary>
@@ -148,6 +149,7 @@ public sealed class ClaudeSession
     {
         public readonly DateTimeOffset At = at;
         public bool Stopping;
+        public bool Stopped; // 앱이 끄는 중에 껐다는 끝 알림(stopped)이 왔다
         public bool Stuck;
     }
 
@@ -162,14 +164,14 @@ public sealed class ClaudeSession
         Func<ToolPermission, CancellationToken, Task<string>>? onPermission, SessionTimings? timings = null)
     {
         // 되돌림 없이는 보낸 말이 턴을 받았는지 몰라 응답 중에서 나오지 못한다 — 인자를 만드는 쪽의 실수를 여기서 막는다
-        if (!spec.Args.Contains(ReplayFlag, StringComparer.Ordinal)) return (null, $"내부 오류: 쉬는 실행에는 {ReplayFlag} 인자가 필요합니다.");
+        if (!spec.Args.Contains(ReplayFlag, StringComparer.Ordinal)) return (null, $"내부 오류: 쉬는 실행에는 {ReplayFlag} 인자가 필요해요.");
         var proc = new Process { StartInfo = ClaudeRunner.StartInfo(spec) };
         try
         {
             if (!proc.Start())
             {
                 proc.Dispose();
-                return (null, "프로세스를 시작하지 못했습니다.");
+                return (null, "프로세스를 시작하지 못했어요.");
             }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
@@ -416,7 +418,7 @@ public sealed class ClaudeSession
             }
         }
         if (closing is { } left) FinishClosing("cap", left);
-        else if (stopped) Emit(new TaskCappedEvent(task)); // 아니면 그사이 스스로 끝났다
+        else if (stopped || cap.Stopped) Emit(new TaskCappedEvent(task)); // 끄기의 답은 늦거나 안 올 수 있다. 둘 다 아니면 그사이 스스로 끝났다
 
         // 같은 ID로 다시 도는 작업은 새 상한을 갖는다
         bool Runs() { lock (_gate) return _caps.GetValueOrDefault(task.TaskId) == cap; }
@@ -464,7 +466,7 @@ public sealed class ClaudeSession
             {
                 if (line.Length > ClaudeRunner.MaxLineChars)
                 {
-                    _readError = "출력 한 줄이 너무 길어 실행을 끝냈습니다.";
+                    _readError = "출력 한 줄이 너무 길어 실행을 끝냈어요.";
                     KillTree();
                     return;
                 }
@@ -475,7 +477,7 @@ public sealed class ClaudeSession
                     if (_abandoned) continue; // 끝을 알린 뒤 — 남은 자식이 막히지 않게 읽기만 한다
                     var counts = ev is not OtherEvent { Type: "invalid" };
                     if (counts) Interlocked.Increment(ref _linesRead);
-                    _handling = true;
+                    _handling = counts;
                     try
                     {
                         if (!Handle(ev)) continue;
@@ -518,7 +520,7 @@ public sealed class ClaudeSession
         var draining = Stopwatch.StartNew();
         // _handling을 먼저 읽는다 — 나중에 읽으면 그 사이 끝난 처리를 놓쳐, 다음 줄을 읽기 직전을 조용한 것으로 본다
         for (int seen = -1, now; !drained.IsCompleted && draining.Elapsed < _t.DrainMax && (_handling | (now = Volatile.Read(ref _linesRead)) != seen); seen = now)
-            await Task.WhenAny(drained, Task.Delay(_t.DrainQuiet));
+            await Task.WhenAny(drained, Task.Delay(_t.DrainQuiet, _t.DrainClock));
         lock (_lineGate) _abandoned = true;
         // 남은 자식이 stdin도 쥐고 있으면 쓰다 만 줄이 잠금을 놓지 않는다 — 닫기를 끝까지 기다리지 않는다
         await Task.WhenAny(_input.CloseAsync(), Task.Delay(_t.DrainQuiet));
@@ -589,6 +591,10 @@ public sealed class ClaudeSession
                         _turnUser = true;
                     }
                 }
+                return true;
+            case TaskEvent { Phase: "done", Status: "stopped" } ended: // 작업이 목록에서 빠지기 전에 온다 (2.1.355 실측)
+                lock (_gate)
+                    if (_caps.GetValueOrDefault(ended.TaskId) is { Stopping: true } capped) capped.Stopped = true;
                 return true;
             case BackgroundTasksEvent list:
                 IReadOnlyList<BackgroundTask> tasks;

@@ -128,7 +128,7 @@ public static class ChatBackup
     private static void AddText(ZipArchive zip, string name, string text)
     {
         using var w = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(true));
-        w.Write(text.Replace("\n", "\r\n"));
+        w.Write(text.ReplaceLineEndings("\r\n")); // 소스가 CRLF면 여러 줄 글에 이미 \r\n이 있다
     }
 
     public static string FileName(DateTimeOffset now) => $"HB_Chat-backup-{now:yyyyMMdd-HHmm}.zip";

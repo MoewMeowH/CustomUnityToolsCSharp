@@ -28,7 +28,7 @@ public sealed partial class RoomModel
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
         Room = room;
-        if (WorkspaceFiles.Open(WorkspacePath, path) is not { } file) return NotFound("작업 폴더에 없는 파일입니다.");
+        if (WorkspaceFiles.Open(WorkspacePath, path) is not { } file) return NotFound("작업 폴더에 없는 파일이에요.");
         var (text, why) = WorkspaceFiles.Read(file);
         var html = text is not null && file.Extension.Equals(".md", StringComparison.OrdinalIgnoreCase) ? SafeMarkdown.ToHtml(text, SafeMarkdown.Default) : null;
         return Json(new FileJson(path!, text, html, why));

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using Markdig;
 using Markdig.Extensions.AutoIdentifiers;
@@ -32,14 +33,20 @@ public static partial class SafeMarkdown
         builder.Extensions.TryRemove<GenericAttributesExtension>();
         // 제목 id는 GitHub처럼 — 기본값은 한글을 빼서 '한글 제목'이 모두 section이 되고 [가기](#한글-제목)이 못 찾는다
         builder.Extensions.Replace<AutoIdentifierExtension>(new AutoIdentifierExtension(AutoIdentifierOptions.AutoLink | AutoIdentifierOptions.GitHub));
-        // ~글~ 아래 첨자는 끈다 — 70~80 · 85~95처럼 범위를 두 번 쓰면 물결표가 사라지고 사이 글이 작아진다
-        builder.Extensions.Replace<EmphasisExtraExtension>(new EmphasisExtraExtension(EmphasisExtraOptions.Default & ~EmphasisExtraOptions.Subscript));
+        // ~~취소선~~만 — 아래 첨자 ~ · 위 첨자 ^ · 밑줄 ++ · 형광 ==까지 켜면 70~80 · 85~95나 a==b==c의 기호가 사라지고 사이 글이 바뀐다
+        builder.Extensions.Replace<EmphasisExtraExtension>(new EmphasisExtraExtension(EmphasisExtraOptions.Strikethrough));
         return builder.UseCjkFriendlyEmphasis(); // 기호로 끝난 굵은 글씨 뒤에 한글이 붙은 것도 굵게: **"이름"**은
     }
 
+    /// <summary>인용 · 목록이 너무 깊이 겹쳐 Markdig가 그만두는 글은 글자 그대로 (예외로 화면이 통째로 안 열리지 않게).</summary>
     public static string ToHtml(string markdown, MarkdownPipeline? pipeline = null)
     {
-        pipeline ??= Default;
+        try { return Render(markdown, pipeline ?? Default); }
+        catch (ArgumentException) { return $"<pre>{WebUtility.HtmlEncode(markdown)}</pre>"; }
+    }
+
+    private static string Render(string markdown, MarkdownPipeline pipeline)
+    {
         var doc = Markdown.Parse(markdown, pipeline);
         foreach (var node in doc.Descendants().Prepend(doc))
         {

@@ -464,7 +464,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
             return PermissionDecision.Deny($"{why} 이 주소는 가져오지 않습니다. 같은 요청을 다시 하지 말고, 필요하면 사용자에게 말하세요.");
         }
         host.Log?.Write(room.Id, new ApprovalRequest(WebFetchCardTool, url!.AbsoluteUri, null), $"허용 ({how})");
-        return PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { url = url.AbsoluteUri, prompt = TerminalMcp.ParseString(ask.InputJson, "prompt") ?? "" }));
+        return PermissionDecision.Allow(System.Text.Json.JsonSerializer.Serialize(new { url = url!.AbsoluteUri, prompt = TerminalMcp.ParseString(ask.InputJson, "prompt") ?? "" }));
     }
 
     /// <summary>

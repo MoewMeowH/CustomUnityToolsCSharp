@@ -629,7 +629,7 @@ public sealed partial class WorkspaceStore
     private string? Save()
     {
         var workspaces = _saved.ToDictionary(p => p.Key, p => (string?)p.Value, StringComparer.OrdinalIgnoreCase);
-        var measure = _measure.Count > 0 ? new Dictionary<string, string>(_measure, StringComparer.OrdinalIgnoreCase) : null;
+        var measure = _measure.Count > 0 ? _measure.ToDictionary(p => p.Key, p => (string?)p.Value, StringComparer.OrdinalIgnoreCase) : null;
         return _file.TryWrite(new WorkspaceFile { Workspaces = workspaces, Measure = measure });
     }
 

@@ -309,12 +309,27 @@ public sealed class ClaudeSessionTests : IDisposable
     public async Task Cap_CannotStop_ButTaskEndsItself_KeepsRunning()
     {
         _timings = _timings with { Cap = TimeSpan.FromSeconds(1), IdleGrace = TimeSpan.FromSeconds(3) };
+        var capped = false;
+        _slow = ev => capped |= ev is TaskCappedEvent;
         var session = await Start("nostopend");
         await Next<TurnEndedEvent>();
         Assert.Equal(SendStatus.Sent, await session.SendAsync("server b1"));
         await Next<TurnEndedEvent>();
         Assert.Equal("auto b1", (await Next<TurnEndedEvent>(e => !e.User)).Result.Text);
         Assert.Equal("done", (await Exit()).ClosedBy);
+        Assert.False(capped); // 앱이 끈 것이 아니다
+    }
+
+    /// <summary>끄기의 답이 늦어도(안 와도) 끝 알림이 껐다고 하면 껐다고 알린다.</summary>
+    [Fact]
+    public async Task Cap_StopsWithoutAnswer_StillSaysSo()
+    {
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(1), IdleGrace = TimeSpan.FromSeconds(10), ControlTimeout = TimeSpan.FromMilliseconds(500) };
+        var session = await Start("nostopanswer");
+        await Next<TurnEndedEvent>();
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("server b1"));
+        Assert.Equal("b1", (await Next<TaskCappedEvent>()).Task.TaskId);
+        Assert.Equal(SessionState.Idle, session.State);
     }
 
     /// <summary>작업이 다 끝난 뒤 새로 띄운 작업은 제 시각부터 센다.</summary>
@@ -429,15 +444,83 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal("fine", (await Next<TurnEndedEvent>(seconds: 1)).Result.Text);
     }
 
-    /// <summary>한 줄의 처리가 막 끝나고 다음 줄을 읽기 전이어도 조용한 것으로 보지 않는다 — 줄마다 확인하는 때와 겹치게 한다.</summary>
+    /// <summary>한 줄의 처리가 막 끝나고 다음 줄을 읽기 전이어도 조용한 것으로 보지 않는다. 언제 확인하는지는 시험이 정한다.</summary>
     [Fact]
-    public async Task SlowLines_AfterExit_KeepTheAnswer()
+    public async Task GapBetweenLines_AfterExit_KeepsTheAnswer()
     {
-        _timings = _timings with { DrainQuiet = TimeSpan.FromMilliseconds(16) };
-        _slow = _ => Thread.Sleep(40);
-        await Start("burstquit 60 fine");
-        Assert.False((await Exit(15)).Cut);
-        Assert.Equal("fine", (await Next<TurnEndedEvent>(seconds: 1)).Result.Text);
+        var clock = new StepClock();
+        _timings = _timings with { DrainClock = clock };
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _slow = ev => { if (ev is OtherEvent { Type: "last" }) { reached.Set(); release.Wait(20000); } };
+        await Start($"lateanswer {Gate("go")} fine");
+        Assert.True(await Task.Run(() => reached.Wait(20000)));
+        await clock.Step(); // 줄 하나를 처리하는 중에 확인
+        Assert.True(await clock.Armed());
+        release.Set();
+        await Task.Delay(100);
+        await clock.Step(); // 처리는 끝났고 다음 줄은 아직인 때에 확인
+        var waits = clock.Armed();
+        Assert.True(await Task.WhenAny(waits, _session!.Completion) == waits && await waits, "아직 답이 오지 않았는데 끝을 알림");
+        Open("go");
+        Assert.Equal("fine", (await Next<TurnEndedEvent>()).Result.Text);
+        Assert.False((await Exit()).Cut);
+    }
+
+    /// <summary>남은 프로그램이 쓰는 보통 글은 처리하는 중이어도 끝을 미루지 않는다.</summary>
+    [Fact]
+    public async Task OrphanWritesPlainText_DoesNotDelayTheEnd()
+    {
+        var clock = new StepClock();
+        _timings = _timings with { DrainClock = clock };
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var block = false;
+        _slow = ev => { if (Volatile.Read(ref block) && ev is OtherEvent { Type: "invalid" }) { reached.Set(); release.Wait(20000); } };
+        await Start("leavedie");
+        Assert.True(await clock.Armed()); // claude는 끝났고 남은 출력을 기다린다
+        Volatile.Write(ref block, true);
+        Assert.True(await Task.Run(() => reached.Wait(20000)));
+        await clock.Step();
+        if (await clock.Armed(500)) await clock.Step(); // 첫 확인 뒤에 읽은 JSON 줄이 있었으면 한 번 더
+        var waits = await clock.Armed(500);
+        release.Set();
+        Assert.False(waits, "보통 글을 처리하는 동안 끝을 미룸");
+    }
+
+    /// <summary>시험이 넘기는 시계 — 기다림은 <see cref="Step"/>을 부를 때 끝난다.</summary>
+    private sealed class StepClock : TimeProvider
+    {
+        private readonly SemaphoreSlim _armed = new(0);
+        private Action? _fire;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _fire = () => callback(state);
+            _armed.Release();
+            return new Handle();
+        }
+
+        /// <summary>기다리는 중인가 (그럴 때까지 최대 ms).</summary>
+        public async Task<bool> Armed(int ms = 20000)
+        {
+            if (!await _armed.WaitAsync(ms)) return false;
+            _armed.Release();
+            return true;
+        }
+
+        public async Task Step()
+        {
+            Assert.True(await _armed.WaitAsync(20000));
+            _fire!();
+        }
+
+        private sealed class Handle : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => default;
+        }
     }
 
     /// <summary>남은 프로그램이 출력을 쥐고 있어도 [중지]가 듣는다.</summary>
