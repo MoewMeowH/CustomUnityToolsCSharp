@@ -34,25 +34,25 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
         Func<Room, Room>? shape = null, Func<Func<Room>, Room>? save = null)
     {
         var o = options.Value;
-        if (state.LoadError is not null) return (null, "워크트리 상태 파일을 읽지 못해 워크트리 방을 만들지 않습니다: " + state.LoadError);
-        if (store.LoadError is not null) return (null, "방 색인을 읽지 못했습니다.");
-        if (o.WorkspacePath(workspace) is not { } config || !Directory.Exists(config)) return (null, "허용 목록에 없거나 없는 작업 폴더입니다.");
-        if (!o.Workspaces.ContainsKey(workspace) && o.AppWorkspaces?.WhyUnsafe(config) is { } unsafeWhy) return (null, $"작업 폴더를 지금은 쓸 수 없습니다: {unsafeWhy}");
+        if (state.LoadError is not null) return (null, "워크트리 상태 파일을 읽지 못해 워크트리 방을 만들지 않아요: " + state.LoadError);
+        if (store.LoadError is not null) return (null, "방 색인을 읽지 못했어요.");
+        if (o.WorkspacePath(workspace) is not { } config || !Directory.Exists(config)) return (null, "허용 목록에 없거나 없는 작업 폴더예요.");
+        if (!o.Workspaces.ContainsKey(workspace) && o.AppWorkspaces?.WhyUnsafe(config) is { } unsafeWhy) return (null, $"작업 폴더를 지금은 쓸 수 없어요: {unsafeWhy}");
         var (repo, repoError) = await git.InspectAsync(config, CancellationToken.None);
         if (repo is null) return (null, repoError);
 
         var id = RoomStore.NewId();
         var folder = o.WorktreeFolder;
         try { Directory.CreateDirectory(folder); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"워크트리 폴더를 만들지 못했습니다 ({folder}): {ex.Message}"); }
-        if (o.AppWorkspaces?.WhyUnsafe(folder) is { } folderWhy) return (null, $"워크트리 폴더(설정 → 연결 → 경로, Chat:WorktreeRoot)를 쓸 수 없습니다: {folderWhy}");
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"워크트리 폴더를 만들지 못했어요 ({folder}): {ex.Message}"); }
+        if (o.AppWorkspaces?.WhyUnsafe(folder) is { } folderWhy) return (null, $"워크트리 폴더(설정 → 연결 → 경로, Chat:WorktreeRoot)를 쓸 수 없어요: {folderWhy}");
         var target = Path.Combine(folder, $"{SafeName(Path.GetFileName(repo.Root))}-{id}");
         // 편집 금지 규칙(.git 보호)을 절대 경로로 달 수 없으면 만들지 않는다 — 조용히 보호 없이 돌지 않게
-        if (!ClaudeArgs.IsRuleSafePath(target)) return (null, $"워크트리 경로에 괄호 · * ? [ ] {{ }} 글자가 있어 쓸 수 없습니다 — 설정 → 연결 → 경로(Chat:WorktreeRoot)를 바꾸세요: {target}");
-        if (Directory.Exists(target) || File.Exists(target)) return (null, $"이미 있는 경로입니다: {target}");
+        if (!ClaudeArgs.IsRuleSafePath(target)) return (null, $"워크트리 경로에 괄호 · * ? [ ] {{ }} 글자가 있어 쓸 수 없어요 — 설정 → 연결 → 경로(Chat:WorktreeRoot)를 바꾸세요: {target}");
+        if (Directory.Exists(target) || File.Exists(target)) return (null, $"이미 있는 경로예요: {target}");
         var branch = $"hbchat/{id}";
-        if (await git.BranchExistsAsync(repo.Root, branch, CancellationToken.None) is not false) return (null, $"브랜치 {branch}가 이미 있거나 확인하지 못했습니다.");
-        if (NoHooksFolder() is not { } noHooks) return (null, "훅을 끄는 빈 폴더를 준비하지 못했습니다.");
+        if (await git.BranchExistsAsync(repo.Root, branch, CancellationToken.None) is not false) return (null, $"브랜치 {branch}가 이미 있거나 확인하지 못했어요.");
+        if (NoHooksFolder() is not { } noHooks) return (null, "훅을 끄는 빈 폴더를 준비하지 못했어요.");
 
         var wt = new WorktreeRef(id, target, repo.SubPath, branch, repo.Head, repo.Root, repo.CommonDir);
         var pending = new PendingCreate(id, target, branch, repo.Head, repo.Root, repo.CommonDir, DateTimeOffset.Now);
@@ -60,7 +60,7 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
         try
         {
             try { state.AddCreate(pending); }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return (null, "만들기 기록을 남기지 못해 만들지 않았습니다: " + ex.Message); }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return (null, "만들기 기록을 남기지 못해 만들지 않았어요: " + ex.Message); }
 
             string? failure;
             var repoGate = Gate(_repoGates, repo.CommonDir);
@@ -84,7 +84,7 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
                 var treeGate = Gate(_treeGates, id);
                 await treeGate.WaitAsync();
                 try { await overlay.SyncAsync(wt, config, specs => git.TrackedAsync(target, specs, CancellationToken.None), CancellationToken.None); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failure = "지시 · 설정을 복사하지 못했습니다: " + ex.Message; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failure = "지시 · 설정을 복사하지 못했어요: " + ex.Message; }
                 finally { treeGate.Release(); }
             }
             if (failure is null)
@@ -95,7 +95,7 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
                         shape: r => (shape?.Invoke(r) ?? r) with { Engine = codex ? RoomEngines.Codex : null, Worktree = wt }, id: id);
                     lock (_life) room = save is null ? Create() : save(Create);
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { failure = "방을 저장하지 못했습니다: " + ex.Message; }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { failure = "방을 저장하지 못했어요: " + ex.Message; }
             }
             if (room is null)
             {
@@ -118,9 +118,9 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
         lock (_life)
         {
             var latest = store.Get(source.Id);
-            if (latest is null || latest.DeletedAt is not null) return (null, "원래 방이 없거나 휴지통에 있습니다.");
-            if (latest.Worktree?.Id != source.Worktree?.Id) return (null, "원래 방의 워크트리가 바뀌었습니다 — 화면을 새로 고치세요.");
-            if (latest.Worktree is { } wt && state.IsPendingDelete(wt.Id)) return (null, "워크트리가 정리 대기 중이라 이어받을 수 없습니다.");
+            if (latest is null || latest.DeletedAt is not null) return (null, "원래 방이 없거나 휴지통에 있어요.");
+            if (latest.Worktree?.Id != source.Worktree?.Id) return (null, "원래 방의 워크트리가 바뀌었어요 — 화면을 새로 고치세요.");
+            if (latest.Worktree is { } wt && state.IsPendingDelete(wt.Id)) return (null, "워크트리가 정리 대기 중이라 이어받을 수 없어요.");
             return (create(), null);
         }
     }
@@ -230,9 +230,9 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(wt.Root));
             string? why;
             if (!WorkspaceStore.SameOrInside(root, o.WorktreeFolder) || string.Equals(root, o.WorktreeFolder, StringComparison.OrdinalIgnoreCase))
-                why = $"워크트리 폴더(설정 → 연결 → 경로, Chat:WorktreeRoot)가 바뀌어 자동으로 치우지 않았습니다 (지금 {o.WorktreeFolder}).";
+                why = $"워크트리 폴더(설정 → 연결 → 경로, Chat:WorktreeRoot)가 바뀌어 자동으로 치우지 않았어요 (지금 {o.WorktreeFolder}).";
             else why = await RemoveWorktreeAsync(wt);
-            if (why is not null) state.AddNotice(wt.Id, wt.Root, $"워크트리를 남겼습니다 — {why} 브랜치 {wt.Branch}.");
+            if (why is not null) state.AddNotice(wt.Id, wt.Root, $"워크트리를 남겼어요 — {why} 브랜치 {wt.Branch}.");
             state.RemoveDelete(wt.Id);
         }
         finally
@@ -264,9 +264,9 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
                 if (why is null && Directory.Exists(c.RepoRoot) && await git.BranchExistsAsync(c.RepoRoot, c.Branch, CancellationToken.None) is true)
                 {
                     var deleted = await git.DeleteBranchIfAtAsync(c.RepoRoot, c.Branch, c.BaseCommit, CancellationToken.None);
-                    if (!deleted.Ok) why = "브랜치가 만든 커밋에서 바뀌었거나 지우지 못해 남겼습니다 (" + deleted.FirstError + ").";
+                    if (!deleted.Ok) why = "브랜치가 만든 커밋에서 바뀌었거나 지우지 못해 남겼어요 (" + deleted.FirstError + ").";
                 }
-                if (why is not null) state.AddNotice(c.Id, c.Root, $"만들다 만 워크트리 방을 되돌리지 못했습니다 — {why} 브랜치 {c.Branch}.");
+                if (why is not null) state.AddNotice(c.Id, c.Root, $"만들다 만 워크트리 방을 되돌리지 못했어요 — {why} 브랜치 {c.Branch}.");
             }
             state.RemoveCreate(c.Id);
         }
@@ -294,34 +294,34 @@ public sealed class WorktreeService(RoomStore store, IOptions<ChatOptions> optio
         }
         try
         {
-            if (File.GetAttributes(wt.Root).HasFlag(FileAttributes.ReparsePoint)) return "워크트리 폴더가 링크입니다.";
+            if (File.GetAttributes(wt.Root).HasFlag(FileAttributes.ReparsePoint)) return "워크트리 폴더가 링크예요.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "워크트리 폴더 속성을 읽지 못했습니다."; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "워크트리 폴더 속성을 읽지 못했어요."; }
         if (await git.WhyNotSameAsync(wt.Root, wt.RepoCommonDir, none) is { } notSame) return notSame;
         var (entries, statusError) = await git.StatusAsync(wt.Root, none);
         if (entries is null) return statusError;
         var (keep, untouched) = overlay.Classify(wt.Id, wt.Root, entries);
         if (keep is not null) return keep;
         if (await git.WhyKeepHeadAsync(wt.Root, none) is { } head) return head;
-        if (!Directory.Exists(wt.RepoRoot)) return $"원래 저장소 폴더가 없어 git으로 지우지 못했습니다 ({wt.RepoRoot}).";
-        if (NoHooksFolder() is not { } noHooks) return "훅을 끄는 빈 폴더를 준비하지 못했습니다.";
+        if (!Directory.Exists(wt.RepoRoot)) return $"원래 저장소 폴더가 없어 git으로 지우지 못했어요 ({wt.RepoRoot}).";
+        if (NoHooksFolder() is not { } noHooks) return "훅을 끄는 빈 폴더를 준비하지 못했어요.";
         WorktreeOverlay.Staged staged;
         try { staged = overlay.Stage(wt.Id, wt.Root, untouched); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "복사한 사본을 걷어 내지 못했습니다: " + ex.Message; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "복사한 사본을 걷어 내지 못했어요: " + ex.Message; }
         var (again, againError) = await git.StatusAsync(wt.Root, none);
         if (again is not { Count: 0 })
-            return (againError ?? "사본을 걷어 낸 뒤에도 변경이 남았습니다.") + RestoreNote(staged);
+            return (againError ?? "사본을 걷어 낸 뒤에도 변경이 남았어요.") + RestoreNote(staged);
         var removed = await git.RemoveAsync(wt.RepoRoot, wt.Root, noHooks, none);
         changes.InvalidateRoot(wt.Root);
         if (File.Exists(Path.Combine(wt.Root, ".git")))
-            return "git이 워크트리를 지우지 못했습니다 (" + removed.FirstError + ")." + RestoreNote(staged);
+            return "git이 워크트리를 지우지 못했어요 (" + removed.FirstError + ")." + RestoreNote(staged);
         overlay.Forget(wt.Id);
-        return Directory.Exists(wt.Root) ? $"git 등록은 지웠지만 폴더 일부가 남았습니다 (잠긴 파일?) — {(removed.Ok ? "" : removed.FirstError)}" : null;
+        return Directory.Exists(wt.Root) ? $"git 등록은 지웠지만 폴더 일부가 남았어요 (잠긴 파일?) — {(removed.Ok ? "" : removed.FirstError)}" : null;
     }
 
     /// <summary>걷어 낸 사본을 되돌리고, 못 되돌린 것이 있으면 알림에 붙일 말.</summary>
     private string RestoreNote(WorktreeOverlay.Staged staged) =>
-        overlay.Restore(staged) ? "" : $" 걷어 낸 지시 · 설정 사본 일부를 되돌리지 못해 {staged.Folder}에 남겼습니다 (다음 정리 때 다시 되돌림).";
+        overlay.Restore(staged) ? "" : $" 걷어 낸 지시 · 설정 사본 일부를 되돌리지 못해 {staged.Folder}에 남겼어요 (다음 정리 때 다시 되돌림).";
 
     /// <summary>훅을 끄는 빈 폴더 (데이터 폴더 worktrees/no-hooks). 비어 있지 않으면 쓰지 않는다 (null).</summary>
     private string? NoHooksFolder()

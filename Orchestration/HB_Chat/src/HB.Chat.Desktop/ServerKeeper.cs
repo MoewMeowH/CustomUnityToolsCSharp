@@ -114,7 +114,7 @@ public sealed class ServerKeeper(LocalServer server, DesktopJob job, HttpClient 
     {
         if (ct.IsCancellationRequested || !Attached || server.Listening) return;
         log($"붙어 있던 {Name} 서버가 꺼짐");
-        Set(KeeperState.Down, "서버가 꺼졌습니다 — 이 앱이 띄운 서버가 아니라서 자동으로 켜지 않습니다.");
+        Set(KeeperState.Down, "서버가 꺼졌어요 — 이 앱이 띄운 서버가 아니라서 자동으로 켜지 않아요.");
     }
 
     private bool Attached => State == KeeperState.Up && !server.Owned;
@@ -133,13 +133,13 @@ public sealed class ServerKeeper(LocalServer server, DesktopJob job, HttpClient 
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
             or Win32Exception or AggregateException) // 포트 목록 읽기 · 프로세스 끝내기 실패
         {
-            error = "서버를 확인하지 못했습니다: " + ex.Message;
+            error = "서버를 확인하지 못했어요: " + ex.Message;
         }
         if (ct.IsCancellationRequested) return;
         if (error is not null)
         {
             log($"{Name} 서버를 켜지 못함: {error}");
-            if (restarted) await RetryAsync(error, $"{error}\n{Tries} 다시 켜 봤지만 켜지지 않았습니다.");
+            if (restarted) await RetryAsync(error, $"{error}\n{Tries} 다시 켜 봤지만 켜지지 않았어요.");
             else Set(KeeperState.Down, error);
             return;
         }
@@ -152,9 +152,9 @@ public sealed class ServerKeeper(LocalServer server, DesktopJob job, HttpClient 
     {
         var code = await exited;
         if (ct.IsCancellationRequested) return;
-        var text = $"서버가 꺼졌습니다 (종료 코드 {code})";
+        var text = $"서버가 꺼졌어요 (종료 코드 {code})";
         log($"{Name} {text}");
-        await RetryAsync(text, $"{text} — {Tries} 다시 켰는데 또 꺼졌습니다.\n로그: {server.LogPath}");
+        await RetryAsync(text, $"{text} — {Tries} 다시 켰는데 또 꺼졌어요.\n로그: {server.LogPath}");
     }
 
     private static string Tries => $"{RestartBudget.Window.TotalMinutes:0}분 안에 {RestartBudget.Delays.Count}번";

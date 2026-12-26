@@ -63,7 +63,7 @@ public sealed class SubRoomPageTests(ChatApp app) : IClassFixture<ChatApp>, IDis
         Assert.Equal(HttpStatusCode.OK, (await Post($"/Room/{lead.Id}?handler=SubLink", ("room", room.Id))).Code);
         Assert.Equal(lead.Id, app.Store.Get(room.Id)!.Lead);
         var again = await Post($"/Room/{lead.Id}?handler=SubLink", ("room", room.Id));
-        Assert.Equal((HttpStatusCode.BadRequest, "이미 이 방에 딸린 하위 방입니다."), again);
+        Assert.Equal((HttpStatusCode.BadRequest, "이미 이 방에 딸린 하위 방이에요."), again);
         Assert.Equal(HttpStatusCode.OK, (await Post($"/Room/{lead.Id}?handler=SubUnlink", ("room", room.Id))).Code);
         Assert.Null(app.Store.Get(room.Id)!.Lead);
         Assert.Equal(HttpStatusCode.NotFound, (await Post($"/Room/{lead.Id}?handler=SubUnlink", ("room", "../x"))).Code);
@@ -113,7 +113,7 @@ public sealed class SubRoomPageTests(ChatApp app) : IClassFixture<ChatApp>, IDis
 
         var picks = await Pick("&lead=" + lead.Id);
         Assert.Null(Why(picks, free));
-        Assert.Contains("높습니다", Why(picks, high));
+        Assert.Contains("높아요", Why(picks, high));
         Assert.DoesNotContain(picks, p => p.Id == lead.Id || p.Id == mine.Id || p.Id == trashed.Id);
         Assert.Equal(picks.Select(p => p.Why is not null).Order(), picks.Select(p => p.Why is not null));
 
@@ -121,7 +121,7 @@ public sealed class SubRoomPageTests(ChatApp app) : IClassFixture<ChatApp>, IDis
         Assert.Null(Why(fresh, high));
         Assert.Contains("다른 총괄 방", Why(fresh, mine));
         Assert.Contains("하위 방을 둔 방", Why(fresh, lead));
-        Assert.Contains("높습니다", Why(await Pick("&level=Read"), free));
+        Assert.Contains("높아요", Why(await Pick("&level=Read"), free));
         Assert.Equal(HttpStatusCode.NotFound, (await _client.Http.GetAsync("/?handler=SubPickJson&lead=ffffffffffff")).StatusCode);
     }
 }

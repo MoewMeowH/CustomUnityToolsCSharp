@@ -70,7 +70,7 @@ public static partial class CodexMcp
             var (def, serverEnv, why) = Convert(entry, inherited);
             if (why is not null)
             {
-                warnings.Add($"{name}: {why} — 이번 실행은 빼고 돕니다.");
+                warnings.Add($"{name}: {why} — 이번 실행은 빼고 돌아요.");
                 continue;
             }
             // 두 서버가 같은 이름에 다른 값을 쓰면 뒤 서버를 붙이지 않는다 (app-server 환경은 하나)
@@ -79,7 +79,7 @@ public static partial class CodexMcp
             foreach (var n in names) need[n] = serverEnv.TryGetValue(n, out var v) ? v : inherited(n) ?? "";
             if (need.FirstOrDefault(kv => required.TryGetValue(kv.Key, out var had) && had != kv.Value) is { Key: not null } clash)
             {
-                warnings.Add($"{name}: 환경 변수 {clash.Key}를 앞 서버와 다른 값으로 써서 이번 실행은 빼고 돕니다.");
+                warnings.Add($"{name}: 환경 변수 {clash.Key}를 앞 서버와 다른 값으로 써서 이번 실행은 빼고 돌아요.");
                 continue;
             }
             foreach (var (k, v) in need) required[k] = v;
@@ -94,7 +94,7 @@ public static partial class CodexMcp
 
     /// <summary>API 키를 부르지만 받지 못하는 서버의 알림 문구 (Claude 방도 같이 쓴다).</summary>
     internal static string UnfilledKeys(IReadOnlyList<string> names) =>
-        $"API 키는 지휘자에 넘기지 않아 {string.Join(", ", names)} 값을 받지 못합니다 — 그 서버의 인증이 안 될 수 있습니다.";
+        $"API 키는 지휘자에 넘기지 않아 {string.Join(", ", names)} 값을 받지 못해요 — 그 서버의 인증이 안 될 수 있어요.";
 
     /// <summary>모든 서버 공통: 시작 실패가 턴을 막지 않게, 모든 도구 호출을 호스트에 묻게, 숨길 도구.</summary>
     private static JsonObject Common(JsonObject def, IReadOnlyList<string> hidden)
@@ -116,7 +116,7 @@ public static partial class CodexMcp
         var type = (string?)entry["type"];
         if (type == "http" || type is null && entry["url"] is not null)
         {
-            if ((string?)entry["url"] is not { Length: > 0 } url) return ([], env, "http 서버에 url이 없습니다");
+            if ((string?)entry["url"] is not { Length: > 0 } url) return ([], env, "http 서버에 url이 없어요");
             var def = new JsonObject { ["url"] = Expand(url, inherited) };
             if (entry["headers"] is JsonObject headers)
             {
@@ -126,8 +126,8 @@ public static partial class CodexMcp
             }
             return (def, env, null);
         }
-        if (type is not (null or "stdio")) return ([], env, $"모르는 전송 방식({type})입니다");
-        if ((string?)entry["command"] is not { Length: > 0 } command) return ([], env, "command가 없습니다");
+        if (type is not (null or "stdio")) return ([], env, $"모르는 전송 방식이에요 ({type})");
+        if ((string?)entry["command"] is not { Length: > 0 } command) return ([], env, "command가 없어요");
         var stdio = new JsonObject { ["command"] = Expand(command, inherited) };
         if (entry["args"] is JsonArray args) stdio["args"] = new JsonArray([.. args.Select(a => (JsonNode?)Expand((string?)a ?? "", inherited))]);
         var names = new List<string>();
@@ -141,7 +141,7 @@ public static partial class CodexMcp
                 if (had is not null) names.Add(key);
                 continue;
             }
-            if (IsReserved(key)) return ([], env, $"app-server 환경 변수 {key}를 바꿔야 하는 서버입니다");
+            if (IsReserved(key)) return ([], env, $"app-server 환경 변수 {key}를 바꿔야 하는 서버예요");
             env[key] = value;
             names.Add(key);
         }
@@ -175,12 +175,12 @@ public static partial class CodexMcp
     public static (JsonObject? Config, ServerSet? Set, string? Refusal) Shape(JsonObject effective, ServerSet set, PermissionLevel level, JsonObject? appProfile)
     {
         if (effective["profile"] is { } profile && !(profile is JsonValue pv && pv.TryGetValue<string>(out var p) && p.Length == 0) || effective["default_permissions"] is JsonValue)
-            return (null, null, "사용자 Codex 설정의 profile · default_permissions가 방 권한 단계와 섞여 멈췄습니다 — 그 키를 빼거나 Claude 방을 쓰세요.");
+            return (null, null, "사용자 Codex 설정의 profile · default_permissions가 방 권한 단계와 섞여 멈췄어요 — 그 키를 빼거나 Claude 방을 쓰세요.");
         // 스레드 config는 표 단위로 깊게 합쳐진다 — 같은 이름 권한 프로필이 있으면 그 키(쓰기 루트 등)가 앱 프로필에 섞인다
         if (level == PermissionLevel.App && effective["permissions"] is JsonObject permissions && permissions[CodexPolicy.AppProfileName] is not null)
-            return (null, null, $"사용자 Codex 설정에 권한 프로필 permissions.{CodexPolicy.AppProfileName}가 있어 앱 단계 프로필과 섞여 멈췄습니다 — 그 표를 빼거나 명령 단계로 쓰세요.");
+            return (null, null, $"사용자 Codex 설정에 권한 프로필 permissions.{CodexPolicy.AppProfileName}가 있어 앱 단계 프로필과 섞여 멈췄어요 — 그 표를 빼거나 명령 단계로 쓰세요.");
         if (effective["mcp_servers"] is { } m && m is not JsonObject || effective["shell_environment_policy"] is { } sep && sep is not JsonObject)
-            return (null, null, "Codex 설정의 mcp_servers · shell_environment_policy 모양이 달라 멈췄습니다.");
+            return (null, null, "Codex 설정의 mcp_servers · shell_environment_policy 모양이 달라 멈췄어요.");
         var servers = new JsonObject();
         var original = new Dictionary<string, string>(set.Original, StringComparer.Ordinal);
         var orchestration = set.Orchestration;
@@ -196,7 +196,7 @@ public static partial class CodexMcp
                 {
                     actual = name + "-hb";
                     if (theirs.ContainsKey(actual) || set.Servers.ContainsKey(actual))
-                        return (null, null, $"MCP 서버 '{name}'이 사용자 · 프로젝트 Codex 설정과 겹쳐 붙일 이름을 찾지 못했습니다.");
+                        return (null, null, $"MCP 서버 '{name}'이 사용자 · 프로젝트 Codex 설정과 겹쳐 붙일 이름을 찾지 못했어요.");
                     original[actual] = name;
                     if (orchestration == name) orchestration = actual;
                 }
@@ -225,7 +225,7 @@ public static partial class CodexMcp
         };
         if (level == PermissionLevel.App)
         {
-            if (appProfile is null) return (null, null, "앱 단계 권한 프로필을 만들지 못했습니다.");
+            if (appProfile is null) return (null, null, "앱 단계 권한 프로필을 만들지 못했어요.");
             config["default_permissions"] = CodexPolicy.AppProfileName;
             config["permissions"] = new JsonObject { [CodexPolicy.AppProfileName] = appProfile.DeepClone() };
         }

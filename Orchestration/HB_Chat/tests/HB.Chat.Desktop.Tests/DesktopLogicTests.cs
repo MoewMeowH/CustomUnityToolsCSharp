@@ -100,10 +100,10 @@ public sealed class DesktopLogicTests : IDisposable
     public void ExitQuestion_NoneSomeUnknown()
     {
         Assert.Null(RunningWork.ExitQuestion(new RunningWork(0, 0)));
-        Assert.Equal("도는 턴 2개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(2, 0)));
-        Assert.Equal("백그라운드 작업 1개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(0, 1)));
-        Assert.Equal("도는 턴 1개 · 백그라운드 작업 3개가 있습니다. 끄면 멈춥니다. 끌까요?", RunningWork.ExitQuestion(new RunningWork(1, 3)));
-        Assert.StartsWith("도는 턴이 있는지 확인하지 못했습니다", RunningWork.ExitQuestion(null));
+        Assert.Equal("도는 턴 2개가 있어요. 끄면 멈춰요. 끌까요?", RunningWork.ExitQuestion(new RunningWork(2, 0)));
+        Assert.Equal("백그라운드 작업 1개가 있어요. 끄면 멈춰요. 끌까요?", RunningWork.ExitQuestion(new RunningWork(0, 1)));
+        Assert.Equal("도는 턴 1개 · 백그라운드 작업 3개가 있어요. 끄면 멈춰요. 끌까요?", RunningWork.ExitQuestion(new RunningWork(1, 3)));
+        Assert.StartsWith("도는 턴이 있는지 확인하지 못했어요", RunningWork.ExitQuestion(null));
     }
 
     [Fact]

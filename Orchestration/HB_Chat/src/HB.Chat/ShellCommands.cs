@@ -171,17 +171,17 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
     public string? Run(string roomId, string command, string workspace)
     {
         if (Terminals.WhyBadCommand(command) is { } bad) return bad;
-        if (_disposed) return "앱이 끝나는 중입니다."; // C6
+        if (_disposed) return "앱이 끝나는 중이에요."; // C6
         if (rooms.WhyNoShell(roomId) is { } why) return why;
-        if (!Directory.Exists(workspace)) return "작업 폴더가 없습니다.";
+        if (!Directory.Exists(workspace)) return "작업 폴더가 없어요.";
         var run = new ShellRun(command);
-        if (!_runs.TryAdd(roomId, run)) return "앞 '!' 명령이 아직 돕니다 — 끝나거나 [중지]한 뒤 보내세요.";
+        if (!_runs.TryAdd(roomId, run)) return "앞 '!' 명령이 아직 돌아요 — 끝나거나 [중지]한 뒤 보내세요.";
         PipedProcess process;
         try { process = PipedProcess.Start(command, workspace, ShellEnv); }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
             _runs.TryRemove(roomId, out _);
-            return $"명령을 띄우지 못했습니다: {ex.Message}";
+            return $"명령을 띄우지 못했어요: {ex.Message}";
         }
         lock (run.Sync) run.Process = process;
         // 띄우는 사이 중지 · 앱 종료면 바로 끈다 (결과는 그대로 따라간다)
@@ -279,7 +279,7 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
 
         if (_disposed) return; // 앱 종료 중이면 보내지 않는다 (O5)
         if (rooms.Send(roomId, ShellPrompt(run.Command, output, ending)) is { } why)
-            rooms.Notice(roomId, $"'!' 결과를 지휘자에게 보내지 못했습니다: {why}");
+            rooms.Notice(roomId, $"'!' 결과를 지휘자에게 보내지 못했어요: {why}");
     }
 
     /// <summary>

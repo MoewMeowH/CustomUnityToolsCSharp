@@ -63,7 +63,7 @@ public sealed class StartupStoreTests : IDisposable
             File.WriteAllText(path, text);
             var store = Open(name);
             Assert.NotNull(store.LoadError);
-            Assert.Contains("쓰지 않습니다", store.Save());
+            Assert.Contains("쓰지 않아요", store.Save());
             Assert.Equal(text, File.ReadAllText(path));
         }
     }

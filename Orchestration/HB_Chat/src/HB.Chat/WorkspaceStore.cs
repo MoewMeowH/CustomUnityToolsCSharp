@@ -82,8 +82,8 @@ public sealed partial class WorkspaceStore
                     if (string.IsNullOrWhiteSpace(name)) continue;
                     _saved[name] = folder ?? "";
                     // 읽을 때도 같은 검사 — 파일을 앱 밖에서 고쳤어도(명령 방 등) 위험한 폴더가 들어오지 않게
-                    var why = _configured.ContainsKey(name) ? "설정 파일에 같은 이름이 있어 그쪽을 씁니다"
-                        : !NameShape().IsMatch(name) ? "이름 모양이 맞지 않습니다"
+                    var why = _configured.ContainsKey(name) ? "설정 파일에 같은 이름이 있어 그쪽을 써요"
+                        : !NameShape().IsMatch(name) ? "이름 모양이 맞지 않아요"
                         : WhyUnsafe(folder) ?? _extraCheck?.Invoke(Resolve(folder!)!);
                     if (why is null) _added[name] = Resolve(folder!)!;
                     else warnings.Add($"{name}: {why}");
@@ -149,13 +149,13 @@ public sealed partial class WorkspaceStore
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
-            if (!NameShape().IsMatch(n)) return "이름은 글자 · 숫자로 시작하고 글자 · 숫자 · 공백 · . _ - 만 40자까지 씁니다.";
-            if (_configured.ContainsKey(n) || _saved.ContainsKey(n)) return "이미 있는 이름입니다.";
+            if (!NameShape().IsMatch(n)) return "이름은 글자 · 숫자로 시작하고 글자 · 숫자 · 공백 · . _ - 만 40자까지 써요.";
+            if (_configured.ContainsKey(n) || _saved.ContainsKey(n)) return "이미 있는 이름이에요.";
             if (rooms.Any(r => string.Equals(_usedBy(r), n, StringComparison.OrdinalIgnoreCase)))
-                return "그 이름을 쓰던 방이 남아 있습니다(휴지통 포함) — 다른 이름을 쓰세요.";
+                return "그 이름을 쓰던 방이 남아 있어요(휴지통 포함) — 다른 이름을 쓰세요.";
             if (WhyUnsafe(path) is { } why) return why;
             if (_extraCheck?.Invoke(Resolve(path!)!) is { } extra) return extra;
-            return NameOf(path!) is null ? null : "이미 다른 이름으로 있는 폴더입니다.";
+            return NameOf(path!) is null ? null : "이미 다른 이름으로 있는 폴더예요.";
         }
     }
 
@@ -176,10 +176,10 @@ public sealed partial class WorkspaceStore
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
             if (!_saved.TryGetValue(n, out var before))
-                return _configured.ContainsKey(n) ? $"설정 파일(appsettings)의 {_noun}는 앱에서 지울 수 없습니다." : $"없는 {_noun}입니다.";
+                return _configured.ContainsKey(n) ? $"설정 파일(appsettings)의 {_noun}는 앱에서 지울 수 없어요." : $"없는 {_noun}예요.";
             // 설정 파일에 같은 이름이 있으면 방은 그쪽을 쓰고 있다 — 앱 항목만 지운다
             var used = _configured.ContainsKey(n) ? 0 : rooms.Count(r => string.Equals(_usedBy(r), n, StringComparison.OrdinalIgnoreCase));
-            if (used > 0) return $"이 항목을 쓰는 방이 {used}개 있습니다(휴지통 포함) — 그 방에서 먼저 빼세요.";
+            if (used > 0) return $"이 항목을 쓰는 방이 {used}개 있어요(휴지통 포함) — 그 방에서 먼저 빼세요.";
             var hadAdded = _added.Remove(n, out var added);
             _saved.Remove(n);
             // 설정 파일에 같은 이름이 남으면 표시는 그쪽 것이라 둔다
@@ -210,7 +210,7 @@ public sealed partial class WorkspaceStore
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
-            if (CurrentKey(n) is not { } now) return $"없는 {_noun}입니다.";
+            if (CurrentKey(n) is not { } now) return $"없는 {_noun}예요.";
             var had = _measure.Remove(n, out var marked);
             if (on) _measure[n] = now;
             if (had == on && (!on || Same(marked!, now))) return null;
@@ -241,17 +241,17 @@ public sealed partial class WorkspaceStore
     public string? WhyUnsafe(string? path)
     {
         if (WhyNotLocal(path, out var full) is { } why) return why;
-        if (Resolve(full) is not { } final) return "폴더의 실제 경로를 확인하지 못했습니다.";
+        if (Resolve(full) is not { } final) return "폴더의 실제 경로를 확인하지 못했어요.";
         if (string.Equals(System.IO.Path.GetPathRoot(final)?.TrimEnd('\\', '/'), final.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
-            return "드라이브 루트는 작업 폴더로 쓸 수 없습니다.";
+            return "드라이브 루트는 작업 폴더로 쓸 수 없어요.";
         foreach (var system in SystemFolders())
-            if (Same(final, system) || Inside(final, system)) return $"시스템 폴더는 작업 폴더로 쓸 수 없습니다: {system}";
+            if (Same(final, system) || Inside(final, system)) return $"시스템 폴더는 작업 폴더로 쓸 수 없어요: {system}";
         var homePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if ((Resolve(homePath) ?? Full(homePath)) is { } home && Same(final, home))
-            return "사용자 홈 폴더 전체는 작업 폴더로 쓸 수 없습니다 — 그 안의 프로젝트 폴더를 고르세요.";
+            return "사용자 홈 폴더 전체는 작업 폴더로 쓸 수 없어요 — 그 안의 프로젝트 폴더를 고르세요.";
         foreach (var guarded in _protectedFolders)
             if (Same(final, guarded) || Inside(final, guarded) || Inside(guarded, final))
-                return $"이 앱 · 그 저장소 · 데이터 · Claude 설정 폴더를 품거나 그 안인 폴더는 쓸 수 없습니다 (지휘자가 앱 · 설정을 고칠 수 있게 됨): {guarded}";
+                return $"이 앱 · 그 저장소 · 데이터 · Claude 설정 폴더를 품거나 그 안인 폴더는 쓸 수 없어요 (지휘자가 앱 · 설정을 고칠 수 있게 됨): {guarded}";
         return null;
     }
 
@@ -260,15 +260,15 @@ public sealed partial class WorkspaceStore
     {
         full = "";
         if (string.IsNullOrWhiteSpace(path) || !DriveLetterPath().IsMatch(path.Trim()))
-            return "경로는 드라이브 문자부터 쓴 절대 경로여야 합니다 (예: F:/AI/MyProject — \\\\?\\ · UNC는 받지 않음).";
-        if (Full(path) is not { } shaped) return "경로 모양이 올바르지 않습니다.";
+            return "경로는 드라이브 문자부터 쓴 절대 경로여야 해요 (예: F:/AI/MyProject — \\\\?\\ · UNC는 받지 않음).";
+        if (Full(path) is not { } shaped) return "경로 모양이 올바르지 않아요.";
         try
         {
-            if (new DriveInfo(shaped[..1]).DriveType is DriveType.Network or DriveType.NoRootDirectory) return "네트워크 · 없는 드라이브는 쓸 수 없습니다.";
+            if (new DriveInfo(shaped[..1]).DriveType is DriveType.Network or DriveType.NoRootDirectory) return "네트워크 · 없는 드라이브는 쓸 수 없어요.";
         }
-        catch (ArgumentException) { return "드라이브를 알 수 없습니다."; }
-        if (!Directory.Exists(shaped)) return "없는 폴더입니다.";
-        if (ThroughLink(shaped) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로는 받지 않습니다: {link}";
+        catch (ArgumentException) { return "드라이브를 알 수 없어요."; }
+        if (!Directory.Exists(shaped)) return "없는 폴더예요.";
+        if (ThroughLink(shaped) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로는 받지 않아요: {link}";
         full = shaped;
         return null;
     }
@@ -334,16 +334,16 @@ public sealed partial class WorkspaceStore
     public static string? WhyNoWrite(string? filePath, IEnumerable<string> guarded, string? workspace = null)
     {
         if (Locate(filePath, checkNames: true, out var target) is { } why) return why;
-        if (WriteBlockedName(target) is { } real) return $"지시 · 설정 · 실행으로 이어지는 파일이라 쓰지 않습니다 ({real}).";
+        if (WriteBlockedName(target) is { } real) return $"지시 · 설정 · 실행으로 이어지는 파일이라 쓰지 않아요 ({real}).";
         if (workspace is not null && (Resolve(workspace) ?? Full(workspace)) is { } ws && (Same(target, ws) || Inside(target, ws)))
-            return "작업 폴더 안 파일인데 묻는 쓰기라(계획 모드 · 보호 파일) 이 카드로 묻지 않습니다.";
+            return "작업 폴더 안 파일인데 묻는 쓰기라(계획 모드 · 보호 파일) 이 카드로 묻지 않아요.";
         foreach (var system in SystemFolders())
-            if (Same(target, system) || Inside(target, system)) return $"시스템 폴더 안입니다: {system}";
+            if (Same(target, system) || Inside(target, system)) return $"시스템 폴더 안이에요: {system}";
         foreach (var start in new[] { Environment.SpecialFolder.Startup, Environment.SpecialFolder.CommonStartup }
                      .Select(f => Environment.GetFolderPath(f)).Where(p => p.Length > 3).Select(p => Resolve(p) ?? Full(p)).OfType<string>())
-            if (Same(target, start) || Inside(target, start)) return $"시작프로그램 폴더 안입니다: {start}";
+            if (Same(target, start) || Inside(target, start)) return $"시작프로그램 폴더 안이에요: {start}";
         foreach (var guard in guarded.Select(g => Resolve(g) ?? Full(g)).OfType<string>())
-            if (Same(target, guard) || Inside(target, guard)) return $"이 앱 · 그 저장소 · 데이터 · Claude 설정 폴더 안입니다: {guard}";
+            if (Same(target, guard) || Inside(target, guard)) return $"이 앱 · 그 저장소 · 데이터 · Claude 설정 폴더 안이에요: {guard}";
         return null;
     }
 
@@ -371,7 +371,7 @@ public sealed partial class WorkspaceStore
             if ((Resolve(workspace) ?? Full(workspace)) is { } ws && (Same(target, ws) || Inside(target, ws)))
                 return InsideBlockedName(target) is { } name
                     // 그 전에도 CLI가 auto에서 스스로 묻고 앱이 거절하던 쪽 (.git · .vscode · 셸 · git 설정 …) — 앱 설정 · 스크립트 · 지시 파일은 그대로 허용
-                    ? (AppWriteRoute.Deny, $"작업 폴더 안이지만 git · 편집기 · 셸 설정이나 실행 파일이라 쓰지 않습니다 ({name}).")
+                    ? (AppWriteRoute.Deny, $"작업 폴더 안이지만 git · 편집기 · 셸 설정이나 실행 파일이라 쓰지 않아요 ({name}).")
                     : (AppWriteRoute.Allow, null);
             // 메모리 폴더가 아직 없어도(그 작업 폴더의 첫 메모리) 같은 풀이로 — 있는 상위 폴더까지 링크를 본 최종 경로
             if (memoryFolder is not null && Locate(System.IO.Path.Combine(memoryFolder, "x.md"), checkNames: false, out var probe) is null
@@ -397,36 +397,36 @@ public sealed partial class WorkspaceStore
     {
         target = "";
         if (string.IsNullOrWhiteSpace(filePath) || !DriveLetterPath().IsMatch(filePath.Trim()))
-            return "드라이브 문자부터 쓴 절대 경로가 아닙니다 (\\\\?\\ · UNC · 상대 경로는 받지 않음).";
+            return "드라이브 문자부터 쓴 절대 경로가 아니에요 (\\\\?\\ · UNC · 상대 경로는 받지 않음).";
         var raw = filePath.Trim();
-        if (raw.IndexOf(':', 2) >= 0) return "드라이브 뒤에 ':'(대체 데이터 스트림)가 든 경로는 받지 않습니다.";
+        if (raw.IndexOf(':', 2) >= 0) return "드라이브 뒤에 ':'(대체 데이터 스트림)가 든 경로는 받지 않아요.";
         foreach (var part in raw[3..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
         {
-            if (part is not ("." or "..") && (part.EndsWith('.') || part.EndsWith(' '))) return $"끝이 점 · 공백인 이름은 받지 않습니다: '{part}'";
-            if (ShortName().IsMatch(part)) return $"짧은 이름(8.3) 모양의 조각은 받지 않습니다 — 원래 이름으로 쓰게 하세요: {part}";
+            if (part is not ("." or "..") && (part.EndsWith('.') || part.EndsWith(' '))) return $"끝이 점 · 공백인 이름은 받지 않아요: '{part}'";
+            if (ShortName().IsMatch(part)) return $"짧은 이름(8.3) 모양의 조각은 받지 않아요 — 원래 이름으로 쓰게 하세요: {part}";
         }
-        if (Full(raw) is not { } full || System.IO.Path.GetDirectoryName(full) is not { Length: > 0 } folder) return "경로 모양이 올바르지 않습니다.";
+        if (Full(raw) is not { } full || System.IO.Path.GetDirectoryName(full) is not { Length: > 0 } folder) return "경로 모양이 올바르지 않아요.";
         try
         {
-            if (new DriveInfo(full[..1]).DriveType is DriveType.Network or DriveType.NoRootDirectory) return "네트워크 · 없는 드라이브입니다.";
+            if (new DriveInfo(full[..1]).DriveType is DriveType.Network or DriveType.NoRootDirectory) return "네트워크 · 없는 드라이브예요.";
         }
-        catch (ArgumentException) { return "드라이브를 알 수 없습니다."; }
-        if (checkNames && WriteBlockedName(full) is { } blocked) return $"지시 · 설정 · 실행으로 이어지는 파일이라 쓰지 않습니다 ({blocked}).";
+        catch (ArgumentException) { return "드라이브를 알 수 없어요."; }
+        if (checkNames && WriteBlockedName(full) is { } blocked) return $"지시 · 설정 · 실행으로 이어지는 파일이라 쓰지 않아요 ({blocked}).";
         // 새 폴더를 만들며 쓰는 경우 — 있는 가장 가까운 폴더로 링크 · 최종 경로를 본다
         var existing = folder;
         while (!Directory.Exists(existing))
             if (System.IO.Path.GetDirectoryName(existing) is { Length: > 0 } parent) existing = parent;
-            else return "있는 상위 폴더를 찾지 못했습니다.";
+            else return "있는 상위 폴더를 찾지 못했어요.";
         try
         {
-            if (File.Exists(full) && File.GetAttributes(full).HasFlag(FileAttributes.ReparsePoint)) return "링크 파일에는 쓰지 않습니다.";
-            if (ThroughLink(existing) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로입니다: {link}";
-            if (Resolve(existing) is not { } final) return "폴더의 실제 경로를 확인하지 못했습니다.";
+            if (File.Exists(full) && File.GetAttributes(full).HasFlag(FileAttributes.ReparsePoint)) return "링크 파일에는 쓰지 않아요.";
+            if (ThroughLink(existing) is { } link) return $"링크(재분석 지점 — 심볼릭 링크 · 정션)를 거치는 경로예요: {link}";
+            if (Resolve(existing) is not { } final) return "폴더의 실제 경로를 확인하지 못했어요.";
             // 이미 있는 파일은 파일 핸들로 최종 이름까지 (그 파일의 짧은 이름 · 대소문자)
             target = File.Exists(full) ? ResolveFile(full) ?? "" : System.IO.Path.GetFullPath(System.IO.Path.Combine(final, System.IO.Path.GetRelativePath(existing, full)));
-            if (target.Length == 0) return "파일의 실제 경로를 확인하지 못했습니다.";
+            if (target.Length == 0) return "파일의 실제 경로를 확인하지 못했어요.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "파일 · 폴더 속성을 읽지 못했습니다."; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "파일 · 폴더 속성을 읽지 못했어요."; }
         return null;
     }
 

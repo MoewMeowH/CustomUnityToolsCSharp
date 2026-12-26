@@ -78,7 +78,7 @@ public sealed partial class RoomModel
     {
         Response.Headers.CacheControl = "no-store";
         if (!Load(id)) return NotFound();
-        if (Transcript?.FormatError is { } error) return StatusCode(StatusCodes.Status503ServiceUnavailable, $"세션 기록을 읽지 못했습니다: {error}");
+        if (Transcript?.FormatError is { } error) return StatusCode(StatusCodes.Status503ServiceUnavailable, $"세션 기록을 읽지 못했어요: {error}");
         var page = RoomList.Page(Transcript?.Entries ?? [], before, after);
         var items = new List<MessageJson>();
         string Unique(string key) => items.Any(i => i.Key == key) ? Unique(key + "+") : key;

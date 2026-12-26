@@ -525,7 +525,7 @@ public sealed class CodexRoomTests : IDisposable
         ch = hub.Subscribe(room.Id);
         Assert.Null(hub.Send(room.Id, "다시"));
         var seen = await Until(ch, e => e.Kind == "idle");
-        Assert.Contains("앱 종료로 끊겼습니다", seen.Single(e => e.Kind == "notice").Text);
+        Assert.Contains("앱 종료로 끊겼어요", seen.Single(e => e.Kind == "notice").Text);
         Assert.Null(_store.Get(room.Id)!.RunStartedAt);
         Assert.Null(hub.Send(room.Id, "또"));
         Assert.DoesNotContain(await Until(ch, e => e.Kind == "idle"), e => e.Kind == "notice");
@@ -796,7 +796,7 @@ public sealed class CodexRoomTests : IDisposable
         var room = CodexRoom();
         var end = await RunToEnd(room, "안녕");
         Assert.False(end.Ok);
-        Assert.Contains("Codex를 켜지 않았습니다", end.Text);
+        Assert.Contains("Codex를 켜지 않았어요", end.Text);
         lock (_servers) Assert.Empty(_servers);
         Assert.Empty(Chat(room));
     }

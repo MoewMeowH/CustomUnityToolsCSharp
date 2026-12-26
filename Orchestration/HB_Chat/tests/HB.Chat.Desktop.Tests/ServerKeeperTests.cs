@@ -116,7 +116,7 @@ public sealed class ServerKeeperTests : IDisposable
             Assert.True(ready[^1]); // 자동으로 다시 켠 것
         }
         Assert.Equal(RestartBudget.Delays, _delays);
-        Assert.Contains(errors, e => e is not null && e.StartsWith("서버가 꺼졌습니다 (종료 코드 ") && e.EndsWith(") — 다시 켜는 중…"));
+        Assert.Contains(errors, e => e is not null && e.StartsWith("서버가 꺼졌어요 (종료 코드 ") && e.EndsWith(") — 다시 켜는 중…"));
 
         Kill(server);
         await Until(() => keeper.State == KeeperState.Down);
@@ -173,7 +173,7 @@ public sealed class ServerKeeperTests : IDisposable
         Kill(server);
         await Until(() => keeper.State == KeeperState.Down);
         Assert.Equal(RestartBudget.Delays, _delays);
-        Assert.StartsWith("서버를 확인하지 못했습니다: ", keeper.Error);
+        Assert.StartsWith("서버를 확인하지 못했어요: ", keeper.Error);
 
         broken = false;
         await keeper.RestartAsync();

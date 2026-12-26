@@ -81,7 +81,7 @@ public sealed class FolderBrowserTests : IDisposable
         var security = folder.GetAccessControl();
         security.AddAccessRule(deny);
         folder.SetAccessControl(security);
-        try { Assert.Contains("열지 못했습니다", FolderBrowser.List(folder.FullName, _ => null).Error); }
+        try { Assert.Contains("열지 못했어요", FolderBrowser.List(folder.FullName, _ => null).Error); }
         finally
         {
             security.RemoveAccessRule(deny);

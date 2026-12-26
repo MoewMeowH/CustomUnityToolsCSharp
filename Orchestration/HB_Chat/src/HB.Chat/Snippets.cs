@@ -40,10 +40,10 @@ public sealed class Snippets(Func<string> dataFolder)
             if (error is not null) return error;
             var at = string.IsNullOrWhiteSpace(original) ? -1 : list.FindIndex(s => s.Name.Equals(original.Trim(), StringComparison.OrdinalIgnoreCase));
             // 고치던 상용구가 그 사이 지워졌거나 이름이 바뀌었으면 새로 만들지 않는다 (다른 탭에서 지운 것이 되살아나지 않게, sub_self C7)
-            if (!string.IsNullOrWhiteSpace(original) && at < 0) return $"'{original.Trim()}' 상용구가 그 사이 지워졌거나 이름이 바뀌었습니다 — 화면을 다시 여세요.";
-            if (list.Where((s, i) => i != at).Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return $"'{name}' 이름이 이미 있습니다.";
+            if (!string.IsNullOrWhiteSpace(original) && at < 0) return $"'{original.Trim()}' 상용구가 그 사이 지워졌거나 이름이 바뀌었어요 — 화면을 다시 여세요.";
+            if (list.Where((s, i) => i != at).Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return $"'{name}' 이름이 이미 있어요.";
             if (at >= 0) list[at] = new Snippet(name, text);
-            else if (list.Count >= MaxCount) return $"상용구는 {MaxCount}개까지입니다.";
+            else if (list.Count >= MaxCount) return $"상용구는 {MaxCount}개까지예요.";
             else list.Add(new Snippet(name, text));
             return Write(list);
         }
@@ -67,7 +67,7 @@ public sealed class Snippets(Func<string> dataFolder)
     private List<Snippet> Load(out string? error)
     {
         var read = Target().Read();
-        error = read.Error is { } why ? "snippets.json을 읽지 못해 저장을 막았습니다 (덮어쓰지 않음): " + why : null;
+        error = read.Error is { } why ? "snippets.json을 읽지 못해 저장을 막았어요 (덮어쓰지 않음): " + why : null;
         return [.. (read.Value ?? []).Where(s => s is { Name.Length: > 0, Text.Length: > 0 }).Select(s => s!)];
     }
 }

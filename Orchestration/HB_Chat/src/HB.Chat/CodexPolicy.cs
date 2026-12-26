@@ -59,22 +59,22 @@ public static partial class CodexPolicy
     /// </summary>
     public static (EditVerdict Verdict, string? Why) JudgeEdit(PermissionLevel level, string workspace, IReadOnlyCollection<string> paths, EditGuards guards)
     {
-        if (level == PermissionLevel.Read) return (EditVerdict.Deny, "읽기 단계 방은 파일을 고치지 않습니다.");
-        if (paths.Count == 0) return (EditVerdict.Deny, "고칠 파일 경로를 알지 못했습니다.");
+        if (level == PermissionLevel.Read) return (EditVerdict.Deny, "읽기 단계 방은 파일을 고치지 않아요.");
+        if (paths.Count == 0) return (EditVerdict.Deny, "고칠 파일 경로를 알지 못했어요.");
         var ws = WorkspaceStore.FinalFolder(workspace) ?? Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspace));
         var card = false;
         foreach (var raw in paths)
         {
             string full;
             try { full = Path.GetFullPath(Path.IsPathRooted(raw) ? raw : Path.Combine(workspace, raw)); }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return (EditVerdict.Deny, $"경로 모양이 올바르지 않습니다: {raw}"); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return (EditVerdict.Deny, $"경로 모양이 올바르지 않아요: {raw}"); }
             if (WorkspaceStore.FinalWriteTarget(full, out var target) is { } why) return (EditVerdict.Deny, $"{why} ({raw})");
             if (WorkspaceStore.SameOrInside(target, ws))
             {
                 var rel = Path.GetRelativePath(ws, target).Replace('\\', '/');
                 var patterns = level == PermissionLevel.Command ? ClaudeArgs.EditDenied : AppWorkspaceDenied;
-                if (patterns.FirstOrDefault(p => GlobMatch(rel, p)) is { } hit) return (EditVerdict.Deny, $"보호 경로라 고치지 않습니다 ({rel} — {hit}).");
-                if (WorkspaceStore.InsideBlockedName(target) is { } name) return (EditVerdict.Deny, $"git · 편집기 설정이나 실행 파일이라 고치지 않습니다 ({name}).");
+                if (patterns.FirstOrDefault(p => GlobMatch(rel, p)) is { } hit) return (EditVerdict.Deny, $"보호 경로라 고치지 않아요 ({rel} — {hit}).");
+                if (WorkspaceStore.InsideBlockedName(target) is { } name) return (EditVerdict.Deny, $"git · 편집기 설정이나 실행 파일이라 고치지 않아요 ({name}).");
                 continue;
             }
             if (level == PermissionLevel.Command)
@@ -86,7 +86,7 @@ public static partial class CodexPolicy
             var (route, routeWhy) = guards.AppWrite(full);
             switch (route)
             {
-                case WorkspaceStore.AppWriteRoute.Deny: return (EditVerdict.Deny, routeWhy ?? "쓰지 않는 곳입니다.");
+                case WorkspaceStore.AppWriteRoute.Deny: return (EditVerdict.Deny, routeWhy ?? "쓰지 않는 곳이에요.");
                 case WorkspaceStore.AppWriteRoute.Card: card = true; break;
             }
         }
@@ -132,7 +132,7 @@ public static partial class CodexPolicy
         var clock = Stopwatch.StartNew();
         var pending = new Stack<string>();
         pending.Push(workspace);
-        const string tooBig = "작업 폴더가 커서 앱 단계 보호 경로를 다 찾지 못했습니다 — 이 방을 명령 단계로 내려 쓰세요.";
+        const string tooBig = "작업 폴더가 커서 앱 단계 보호 경로를 다 찾지 못했어요 — 이 방을 명령 단계로 내려 쓰세요.";
         while (pending.Count > 0)
         {
             var dir = pending.Pop();

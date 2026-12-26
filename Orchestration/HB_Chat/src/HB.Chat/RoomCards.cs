@@ -228,8 +228,8 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
     }
 
     /// <summary>이미 끝난 카드에 답했을 때의 문구 — 처리기가 이 값이면 409로 답해 화면이 오류 창 없이 카드를 닫는다.</summary>
-    public const string QuestionDone = "이미 끝난 질문입니다.";
-    public const string ApprovalDone = "이미 끝난 승인 요청입니다.";
+    public const string QuestionDone = "이미 끝난 질문이에요.";
+    public const string ApprovalDone = "이미 끝난 승인 요청이에요.";
 
     /// <summary>"이 턴 동안 묻지 않기"를 켠다 · 끈다 (잠금 안에서 부른다). 바뀔 때만 화면에 알린다.</summary>
     public void SetTrust(bool on)
@@ -277,17 +277,17 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
             if (choice != ApprovalChoice.Deny && !(pending.Request.AppAction && level is not null) && (pending.Request.IsPlan ? level is not { } l || ClaudeArgs.PlanMode(l) is null
                     : level is not (PermissionLevel.Command or PermissionLevel.App)))
                 return pending.Request.IsPlan
-                    ? "이 방 권한을 명령 단계 아래로 내려 계획을 진행할 수 없습니다 — 거절만 됩니다."
-                    : "이 방 권한을 명령 단계 아래로 내려 허용할 수 없습니다 — 거절만 됩니다.";
+                    ? "이 방 권한을 명령 단계 아래로 내려 계획을 진행할 수 없어요 — 거절만 돼요."
+                    : "이 방 권한을 명령 단계 아래로 내려 허용할 수 없어요 — 거절만 돼요.";
             if (choice != ApprovalChoice.Deny && pending.Request.DenyOnly)
                 return pending.Request.Risky
-                    ? "위험한 입력(dangerously · bypass)이 있어 거절만 할 수 있습니다."
-                    : "명령이나 입력이 너무 길어 다 보이지 않습니다 — 거절만 할 수 있습니다.";
+                    ? "위험한 입력(dangerously · bypass)이 있어 거절만 할 수 있어요."
+                    : "명령이나 입력이 너무 길어 다 보이지 않아요 — 거절만 할 수 있어요.";
             if (choice == ApprovalChoice.AllowTurn && (!pending.Request.TurnAllowable || !pending.InTurn))
-                return "이 요청에는 '이 턴 동안 묻지 않기'를 쓸 수 없습니다.";
+                return "이 요청에는 '이 턴 동안 묻지 않기'를 쓸 수 없어요.";
             // 늘 허용은 앱 단계 폴더 밖 쓰기 카드만 — 카드가 뜬 뒤 앱 아래로 내렸으면 받지 않는다 (명령 단계에는 그 목록이 걸리지 않음)
             if (choice == ApprovalChoice.AllowFolder && (pending.Request.AlwaysFolder is null || level != PermissionLevel.App))
-                return "이 요청에는 '이 폴더 늘 허용'을 쓸 수 없습니다.";
+                return "이 요청에는 '이 폴더 늘 허용'을 쓸 수 없어요.";
             var label = choice switch
             {
                 ApprovalChoice.Allow => "허용",
@@ -315,8 +315,8 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
     private static string? DecideModeCard(PendingApproval pending, ModeCard card, PermissionLevel? level, ApprovalChoice choice, string? reason,
         IReadOnlyDictionary<string, ModeRowPick>? picks, ModeCall? call)
     {
-        if (choice is ApprovalChoice.AllowTurn or ApprovalChoice.AllowFolder) return "이 요청에는 그 단추를 쓸 수 없습니다.";
-        if (choice == ApprovalChoice.Allow && level is null) return "이 방이 없어져 허가할 수 없습니다 — 거절만 됩니다.";
+        if (choice is ApprovalChoice.AllowTurn or ApprovalChoice.AllowFolder) return "이 요청에는 그 단추를 쓸 수 없어요.";
+        if (choice == ApprovalChoice.Allow && level is null) return "이 방이 없어져 허가할 수 없어요 — 거절만 돼요.";
         if (choice == ApprovalChoice.Allow && card.Check(picks, call) is { } bad) return bad;
         var message = string.IsNullOrWhiteSpace(reason) ? "사용자가 거절했습니다." : $"사용자가 거절했습니다: {reason.Trim()}";
         if (!pending.Answer.TrySetResult(new ApprovalAnswer(choice == ApprovalChoice.Allow, choice == ApprovalChoice.Deny ? message : null) { Picks = picks, Call = call }))
@@ -345,11 +345,11 @@ internal sealed class RoomCards(string roomId, Lock gate, ICardHost host)
     private string? DecideRoomOpenCard(PendingApproval pending, RoomOpenCard card, PermissionLevel? level, ApprovalChoice choice, string? reason,
         RoomOpenSpec? pick)
     {
-        if (choice is ApprovalChoice.AllowTurn or ApprovalChoice.AllowFolder) return "이 요청에는 그 단추를 쓸 수 없습니다.";
+        if (choice is ApprovalChoice.AllowTurn or ApprovalChoice.AllowFolder) return "이 요청에는 그 단추를 쓸 수 없어요.";
         if (choice == ApprovalChoice.Allow)
         {
-            if (level is null) return "이 방이 없어져 허용할 수 없습니다 — 거절만 됩니다.";
-            if (pick is null) return "카드 값을 읽지 못했습니다.";
+            if (level is null) return "이 방이 없어져 허용할 수 없어요 — 거절만 돼요.";
+            if (pick is null) return "카드 값을 읽지 못했어요.";
             if (host.CheckRoomOpen(pick) is { } bad) return bad;
         }
         var message = string.IsNullOrWhiteSpace(reason) ? "사용자가 거절했습니다." : $"사용자가 거절했습니다: {reason.Trim()}";

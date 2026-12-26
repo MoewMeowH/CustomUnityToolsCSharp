@@ -34,9 +34,9 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
     /// <summary>화면에 남기는 출력 줄 수 (끝에서부터).</summary>
     public const int OutputLines = 40;
 
-    public const string BusyError = "다른 CLI 확인 · 올리기가 도는 중입니다.";
+    public const string BusyError = "다른 CLI 확인 · 올리기가 도는 중이에요.";
 
-    public const string ChangedError = "화면을 연 뒤 도구가 설치되거나 사라졌습니다 — 화면을 새로 읽고 다시 누르세요.";
+    public const string ChangedError = "화면을 연 뒤 도구가 설치되거나 사라졌어요 — 화면을 새로 읽고 다시 누르세요.";
 
     /// <summary>실행 파일 자리. 못 찾은 것은 null. NpmRoot: npm 전역 설치 폴더(…\npm\node_modules) — codex가 그 아래일 때만 npm으로 올린다.</summary>
     /// <param name="PowerShell">Windows PowerShell 절대 경로 — 설치 스크립트용 (PATH의 다른 powershell을 쓰지 않게).</param>
@@ -126,17 +126,17 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
 
     /// <summary>올리기(없으면 설치) 명령, 또는 할 수 없는 까닭.</summary>
     public static (Command? Command, string? WhyNot) UpdateCommand(string? tool, Paths p) =>
-        tool is not null && p.BadSetting?.GetValueOrDefault(tool) is { } key ? (null, $"설정 {key}의 파일이 없습니다 — 경로를 고치거나 비우세요.")
+        tool is not null && p.BadSetting?.GetValueOrDefault(tool) is { } key ? (null, $"설정 {key}의 파일이 없어요 — 경로를 고치거나 비우세요.")
         : Installs(tool, p) ? InstallCommand(tool!, p)
         : tool switch
         {
-            Codex => !IsUnder(p.Codex!, Path.Combine(p.NpmRoot, "@openai", "codex")) ? (null, "npm 전역 설치가 아닙니다 (설정 → 연결 → 경로, Chat:CodexPath) — 설치한 방법으로 올리세요.")
+            Codex => !IsUnder(p.Codex!, Path.Combine(p.NpmRoot, "@openai", "codex")) ? (null, "npm 전역 설치가 아니에요 (설정 → 연결 → 경로, Chat:CodexPath) — 설치한 방법으로 올리세요.")
                 : Npm(p, "install", "-g", "@openai/codex@latest") is { } npm ? (npm, null)
-                : (null, "node(npm)를 찾지 못했습니다."),
+                : (null, "node(npm)를 찾지 못했어요."),
             Claude => (new Command(p.Claude!, ["update"]), null),
             Unity => (new Command(p.Unity!, ["self-update", "--yes", "--no-banner", "--non-interactive"]), null),
             Agy => (new Command(p.Agy!, ["update"]), null), // update에는 옵션이 없다 (실측) — 입력은 닫고 돌린다
-            _ => (null, "알 수 없는 도구입니다."),
+            _ => (null, "알 수 없는 도구예요."),
         };
 
     /// <summary>
@@ -146,22 +146,22 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
     public static (Command? Command, string? WhyNot) InstallCommand(string tool, Paths p) => tool switch
     {
         Codex => Npm(p, "install", "-g", "--prefix", Path.GetDirectoryName(p.NpmRoot)!, "@openai/codex@latest") is { } npm ? (npm, null)
-            : (null, "Node.js(npm)를 찾지 못했습니다 — Node.js를 먼저 설치하세요."),
+            : (null, "Node.js(npm)를 찾지 못했어요 — Node.js를 먼저 설치하세요."),
         Claude => Script(p, ClaudeInstallUrl),
         Unity => Script(p, UnityInstallUrl),
         Agy => Script(p, AgyInstallUrl),
-        _ => (null, "알 수 없는 도구입니다."),
+        _ => (null, "알 수 없는 도구예요."),
     };
 
     /// <summary>설치 확인 창에 덧붙일 말 (명령만으로 안 보이는 일).</summary>
     public static string? InstallNote(string tool) => tool == Unity
-        ? "Unity 설치 스크립트는 AI 에이전트용 스킬 · 플러그인도 함께 깝니다 (공식 설치와 같음)."
+        ? "Unity 설치 스크립트는 AI 에이전트용 스킬 · 플러그인도 함께 깔아요 (공식 설치와 같음)."
         : null;
 
     // 진행률 표시를 끈다 — Windows PowerShell 5.1은 진행률 때문에 내려받기가 크게 느려져 5분 제한에 걸릴 수 있다
     private static (Command?, string?) Script(Paths p, string url) => p.PowerShell is { } ps
         ? (new Command(ps, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", $"$ProgressPreference='SilentlyContinue'; irm {url} | iex"]), null)
-        : (null, "Windows PowerShell(powershell.exe)을 찾지 못했습니다.");
+        : (null, "Windows PowerShell(powershell.exe)을 찾지 못했어요.");
 
     private static Command? Npm(Paths p, params string[] args) => p.Node is { } node && p.NpmCli is { } cli ? new Command(node, [cli, .. args]) : null;
 
@@ -284,7 +284,7 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
         try
         {
             p = Process.Start(info);
-            if (p is null) return (null, "프로세스를 띄우지 못했습니다.");
+            if (p is null) return (null, "프로세스를 띄우지 못했어요.");
             p.StandardInput.Close(); // 입력을 기다리는 물음에 멈추지 않게
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeout);
@@ -300,12 +300,12 @@ public sealed partial class CliTools(Func<CliTools.Paths> paths, CliTools.Runner
         catch (OperationCanceledException)
         {
             Kill(p);
-            return (null, ct.IsCancellationRequested ? "취소했습니다." : $"시간 제한({timeout.TotalSeconds:0}초) 안에 끝나지 않아 끝냈습니다.");
+            return (null, ct.IsCancellationRequested ? "취소했어요." : $"시간 제한({timeout.TotalSeconds:0}초) 안에 끝나지 않아 끝냈어요.");
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             Kill(p);
-            return (null, $"실행하지 못했습니다: {ex.Message}");
+            return (null, $"실행하지 못했어요: {ex.Message}");
         }
         finally { p?.Dispose(); }
     }

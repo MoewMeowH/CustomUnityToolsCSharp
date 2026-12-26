@@ -252,7 +252,7 @@ public sealed class RepoAdderTests : IClassFixture<OrchestrationCopy>, IDisposab
             : Task.FromResult<(int?, string)>(c.Args.Contains("-Apply") ? (0, "") : (1, compare));
         var adder = Adder(Fake("이 시스템에서 스크립트를 실행할 수 없습니다.\n"));
         var preview = await adder.PreviewAsync(folder, "blocked", rules: true);
-        Assert.Contains("비교하지 못했습니다: 이 시스템에서", preview.Stop);
+        Assert.Contains("비교하지 못했어요: 이 시스템에서", preview.Stop);
         Assert.False((await adder.AddAsync(folder, "blocked", true, false, preview.Seen)).Added!.Ok);
 
         var stopped = await AddAsync(Adder(Fake("##SYNC|pending|missing|CLAUDE.md\n")), folder, "blocked");

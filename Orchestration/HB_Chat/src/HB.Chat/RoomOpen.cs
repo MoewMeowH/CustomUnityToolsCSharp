@@ -97,9 +97,9 @@ public static class RoomOpen
 
     /// <summary>여는 방이 지금 이 값으로 열 수 있는지. 하위 방은 방을 열지 못하고, 하위 방의 권한은 여는 방보다 높을 수 없다. 까닭, 되면 null.</summary>
     public static string? WhyNot(RoomOpenSpec s, Room? from) =>
-        from is null || from.DeletedAt is not null ? "여는 방이 없거나 휴지통에 있습니다."
+        from is null || from.DeletedAt is not null ? "여는 방이 없거나 휴지통에 있어요."
         : from.IsSub ? SubRefused
-        : s.Sub && s.Level > from.Level ? $"하위 방은 이 방({LevelName(from.Level)})보다 높은 단계로 열 수 없습니다."
+        : s.Sub && s.Level > from.Level ? $"하위 방은 이 방({LevelName(from.Level)})보다 높은 단계로 열 수 없어요."
         : null;
 
     public const string SubRefused = "하위 방에서는 새 방을 열 수 없습니다 — 필요하면 사용자에게 말하세요.";
@@ -107,13 +107,13 @@ public static class RoomOpen
     /// <summary>새 방 화면과 같은 검사. 오류 문구, 통과면 null.</summary>
     public static string? Check(RoomOpenSpec s, ChatOptions o) =>
         RoomEffort.Clean(s.Effort).Error is { } effort ? effort
-        : o.WorkspacePath(s.Workspace) is null ? "허용 목록에 없는 작업 폴더입니다."
-        : !o.ModelList.Contains(s.Model, StringComparer.Ordinal) ? "허용 목록에 없는 모델입니다."
-        : !Enum.IsDefined(s.Level) ? "알 수 없는 권한 단계입니다."
-        : s.Title is { Length: > MaxTitleChars } ? $"제목은 {MaxTitleChars}자까지입니다."
-        : s.Title is { } t && t.Any(char.IsControl) ? "제목에 줄바꿈 · 제어 문자를 넣을 수 없습니다."
-        : string.IsNullOrWhiteSpace(s.Prompt) ? "첫 말이 비었습니다."
-        : s.Prompt.Length > RoomHub.MaxPromptChars ? $"첫 말이 너무 깁니다 ({s.Prompt.Length:N0}자, 상한 {RoomHub.MaxPromptChars:N0}자)."
+        : o.WorkspacePath(s.Workspace) is null ? "허용 목록에 없는 작업 폴더예요."
+        : !o.ModelList.Contains(s.Model, StringComparer.Ordinal) ? "허용 목록에 없는 모델이에요."
+        : !Enum.IsDefined(s.Level) ? "알 수 없는 권한 단계예요."
+        : s.Title is { Length: > MaxTitleChars } ? $"제목은 {MaxTitleChars}자까지예요."
+        : s.Title is { } t && t.Any(char.IsControl) ? "제목에 줄바꿈 · 제어 문자를 넣을 수 없어요."
+        : string.IsNullOrWhiteSpace(s.Prompt) ? "첫 말이 비었어요."
+        : s.Prompt.Length > RoomHub.MaxPromptChars ? $"첫 말이 너무 길어요 ({s.Prompt.Length:N0}자, 상한 {RoomHub.MaxPromptChars:N0}자)."
         : PromptProblem(s.Prompt);
 
     /// <summary>
@@ -123,10 +123,10 @@ public static class RoomOpen
     private static string? PromptProblem(string prompt)
     {
         var text = prompt.TrimStart();
-        if (text.StartsWith('/')) return "첫 말이 '/'로 시작하면 새 방에서 슬래시 명령으로 돕니다 — 앞에 글을 붙이세요.";
-        if (text.StartsWith(ModeCard.HeaderMarker, StringComparison.Ordinal)) return $"첫 말이 요청 창 머리 줄({ModeCard.HeaderMarker})로 시작할 수 없습니다.";
-        if (RoomRelay.Speaker(text) is { } relay) return $"첫 말이 앱이 전하는 글의 머리글({relay})로 시작할 수 없습니다.";
-        if (RoomRelay.AppLine(prompt) is { } line) return $"첫 말에 앱이 붙이는 줄({line})을 넣을 수 없습니다 — 새 방에서 첨부 파일이나 앱 알림으로 읽힙니다. 글로 풀어 적으세요.";
+        if (text.StartsWith('/')) return "첫 말이 '/'로 시작하면 새 방에서 슬래시 명령으로 돌아요 — 앞에 글을 붙이세요.";
+        if (text.StartsWith(ModeCard.HeaderMarker, StringComparison.Ordinal)) return $"첫 말이 요청 창 머리 줄({ModeCard.HeaderMarker})로 시작할 수 없어요.";
+        if (RoomRelay.Speaker(text) is { } relay) return $"첫 말이 앱이 전하는 글의 머리글({relay})로 시작할 수 없어요.";
+        if (RoomRelay.AppLine(prompt) is { } line) return $"첫 말에 앱이 붙이는 줄({line})을 넣을 수 없어요 — 새 방에서 첨부 파일이나 앱 알림으로 읽혀요. 글로 풀어 적으세요.";
         return null;
     }
 
@@ -147,20 +147,20 @@ public static class RoomOpen
         var workspace = S("workspace")?.Trim();
         if (workspace is null || o.WorkspacePath(workspace) is null)
         {
-            if (!string.IsNullOrEmpty(workspace)) notes.Add($"작업 폴더 '{workspace}'는 목록에 없어 이 방 폴더로 채웠습니다.");
+            if (!string.IsNullOrEmpty(workspace)) notes.Add($"작업 폴더 '{workspace}'는 목록에 없어 이 방 폴더로 채웠어요.");
             workspace = from.Workspace;
         }
         var models = o.ModelList.ToList();
         var model = S("model")?.Trim();
         if (model is null || !models.Contains(model, StringComparer.Ordinal))
         {
-            if (!string.IsNullOrEmpty(model)) notes.Add($"모델 '{model}'은 목록에 없어 이 방 모델로 채웠습니다.");
+            if (!string.IsNullOrEmpty(model)) notes.Add($"모델 '{model}'은 목록에 없어 이 방 모델로 채웠어요.");
             model = models.Contains(from.Model, StringComparer.Ordinal) ? from.Model : models[0];
         }
         var level = ParseLevel(S("level")) ?? from.Level;
         if (level > from.Level)
         {
-            notes.Add($"지휘자가 이 방보다 높은 단계({LevelName(level)})를 냈습니다 — 이 방 단계로 낮춰 채웠습니다.");
+            notes.Add($"지휘자가 이 방보다 높은 단계({LevelName(level)})를 냈어요 — 이 방 단계로 낮춰 채웠어요.");
             level = from.Level;
         }
         var effort = from.Effort;
@@ -169,7 +169,7 @@ public static class RoomOpen
             (effort, var effortError) = RoomEffort.Clean(asked);
             if (effortError is not null)
             {
-                notes.Add($"추론 강도 '{asked.Trim()}'는 목록에 없어 이 방 강도로 채웠습니다.");
+                notes.Add($"추론 강도 '{asked.Trim()}'는 목록에 없어 이 방 강도로 채웠어요.");
                 effort = from.Effort;
             }
         }

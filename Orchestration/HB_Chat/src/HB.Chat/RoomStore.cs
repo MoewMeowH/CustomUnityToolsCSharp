@@ -181,7 +181,7 @@ public static class RoomEffort
     public static (string? Value, string? Error) Clean(string? effort) =>
         string.IsNullOrWhiteSpace(effort) ? (null, null)
         : Levels.Contains(effort.Trim(), StringComparer.Ordinal) ? (effort.Trim(), null)
-        : (null, "알 수 없는 추론 강도입니다.");
+        : (null, "알 수 없는 추론 강도예요.");
 
     /// <summary>화면 이름.</summary>
     public static string Name(string? effort) => effort switch
@@ -232,9 +232,9 @@ public sealed class RoomStore
 
     /// <summary>목록에 없다는 것만으로 방의 파일 · 워크트리를 지우면 안 되는 까닭 (못 읽었거나 되살린 목록). 지워도 되면 null.</summary>
     public string? Untrusted =>
-        LoadError is not null ? "방 색인을 읽지 못했습니다"
-        : ListLost ? $"방 색인이 없어져 빈 목록으로 시작했습니다 — 표시 파일({BrokenCopy})을 확인해 치우고 앱을 다시 켜면 이어서 정리합니다"
-        : BrokenCopy is not null ? $"방 색인을 직전 상태로 되살렸습니다 — 깨진 파일({BrokenCopy})을 확인해 치우고 앱을 다시 켜면 이어서 정리합니다"
+        LoadError is not null ? "방 색인을 읽지 못했어요"
+        : ListLost ? $"방 색인이 없어져 빈 목록으로 시작했어요 — 표시 파일({BrokenCopy})을 확인해 치우고 앱을 다시 켜면 이어서 정리해요"
+        : BrokenCopy is not null ? $"방 색인을 직전 상태로 되살렸어요 — 깨진 파일({BrokenCopy})을 확인해 치우고 앱을 다시 켜면 이어서 정리해요"
         : null;
 
     /// <param name="startOff">작업 폴더 이름 → 새 방이 끈 채 시작할 기본 연결 (그 폴더 .mcp.json에 항목이 없으면 첫 말이 막힌다). 이미 있는 방에는 쓰지 않는다.</param>
@@ -248,7 +248,7 @@ public sealed class RoomStore
         if (read.State is JsonState.Broken or JsonState.Missing)
         {
             if (Restore(out var why) is { } previous) (read, LoadError) = (previous, null);
-            else if (why is not null) LoadError = $"{read.Error ?? "rooms.json이 없습니다"} · {why}";
+            else if (why is not null) LoadError = $"{read.Error ?? "rooms.json이 없어요"} · {why}";
             else if (read.State == JsonState.Missing) LoadError = MarkLost();
         }
         _rooms = [.. (read.Value?.Rooms ?? []).Where(r => r is not null).Select(Clean)];
@@ -268,7 +268,7 @@ public sealed class RoomStore
         var previous = new JsonFile<RoomFile>(PreviousPath, Json, version: 1).Read(patient: true);
         if (previous.Value is null)
         {
-            if (previous.Error is not null) why = $"직전 저장본({PreviousPath})도 읽지 못했습니다: {previous.Error}";
+            if (previous.Error is not null) why = $"직전 저장본({PreviousPath})도 읽지 못했어요: {previous.Error}";
             return null;
         }
         var copy = NewBrokenPath();
@@ -280,7 +280,7 @@ public sealed class RoomStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            why = $"직전 저장본({PreviousPath})으로 되돌리지 못했습니다: {ex.Message}";
+            why = $"직전 저장본({PreviousPath})으로 되돌리지 못했어요: {ex.Message}";
             DeleteCopy(copy);
             return null;
         }
@@ -307,10 +307,10 @@ public sealed class RoomStore
         try
         {
             AtomicFile.WriteAllText(NewBrokenPath() + LostMark,
-                "방 목록(rooms.json)과 직전 저장본이 없어져 빈 목록으로 시작했다는 표시입니다. 이 파일을 지우고 앱을 다시 켜면 목록에 없는 방의 파일이 자동으로 지워집니다.");
+                "방 목록(rooms.json)과 직전 저장본이 없어져 빈 목록으로 시작했다는 표시예요. 이 파일을 지우고 앱을 다시 켜면 목록에 없는 방의 파일이 자동으로 지워져요.");
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"rooms.json이 없는데 방의 파일이 남아 있습니다 (표시 파일을 쓰지 못함: {ex.Message})"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"rooms.json이 없는데 방의 파일이 남아 있어요 (표시 파일을 쓰지 못함: {ex.Message})"; }
     }
 
     private string? LatestBrokenCopy()
@@ -452,7 +452,7 @@ public sealed class RoomStore
 
     private void ThrowIfBroken()
     {
-        if (LoadError is not null) throw new InvalidOperationException($"방 색인을 읽지 못해 쓰지 않습니다 ({_path}): {LoadError}");
+        if (LoadError is not null) throw new InvalidOperationException($"방 색인을 읽지 못해 쓰지 않아요 ({_path}): {LoadError}");
     }
 
     private void Save()

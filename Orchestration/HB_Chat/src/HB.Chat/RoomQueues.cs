@@ -45,6 +45,6 @@ public sealed class RoomQueues(Func<string> dataFolder)
             if (File.Exists(FilePath(roomId))) File.Delete(FilePath(roomId));
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"지우지 못했습니다: {ex.Message}"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"지우지 못했어요: {ex.Message}"; }
     }
 }

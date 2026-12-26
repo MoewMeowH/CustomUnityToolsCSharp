@@ -77,12 +77,12 @@ public static partial class RoomRelay
 
     /// <summary>총괄 방이 이 하위 방에 글을 보낼 수 없는 까닭 (되면 null). 자기 하위 방만, 그 방의 권한이 총괄 방보다 느슨하면 안 된다.</summary>
     public static string? WhyNotSend(Room? from, Room? to) =>
-        from is null || from.DeletedAt is not null ? "이 방이 없거나 휴지통에 있습니다."
-        : from.IsSub ? "하위 방에서는 다른 방에 글을 보낼 수 없습니다."
-        : to is null || to.Lead != from.Id ? "이 방에 딸린 하위 방이 아닙니다 — room_subs나 보고에 적힌 방 id를 쓰세요."
-        : to.DeletedAt is not null ? "휴지통에 있는 하위 방입니다."
-        : to.Level > from.Level ? $"그 하위 방의 단계({RoomOpen.LevelName(to.Level)})가 이 방({RoomOpen.LevelName(from.Level)})보다 높습니다 — 사용자가 그 방에서 직접 말해야 합니다."
-        : from.AskRunMode && !to.AskRunMode ? "이 방은 외부 요청 전에 묻는데 그 하위 방은 묻지 않습니다 — 사용자가 그 방에서 직접 말하거나 묻기를 켜야 합니다."
+        from is null || from.DeletedAt is not null ? "이 방이 없거나 휴지통에 있어요."
+        : from.IsSub ? "하위 방에서는 다른 방에 글을 보낼 수 없어요."
+        : to is null || to.Lead != from.Id ? "이 방에 딸린 하위 방이 아니에요 — room_subs나 보고에 적힌 방 id를 쓰세요."
+        : to.DeletedAt is not null ? "휴지통에 있는 하위 방이에요."
+        : to.Level > from.Level ? $"그 하위 방의 단계({RoomOpen.LevelName(to.Level)})가 이 방({RoomOpen.LevelName(from.Level)})보다 높아요 — 사용자가 그 방에서 직접 말해야 해요."
+        : from.AskRunMode && !to.AskRunMode ? "이 방은 외부 요청 전에 묻는데 그 하위 방은 묻지 않아요 — 사용자가 그 방에서 직접 말하거나 묻기를 켜야 해요."
         : null;
 
     /// <summary>총괄 방에는 없고 그 하위 방에만 켜진 연결 — 카드에 보여 알고 허용하게. 없으면 null.</summary>

@@ -89,11 +89,11 @@ public sealed class DiffCommentsTests : IDisposable
         Assert.Equal(("f.txt", (int?)null, (int?)2, "+TWO", "대문자로 바꾼 까닭?"), (c!.Path, c.OldLine, c.NewLine, c.Line, c.Text));
         Assert.Single(new DiffComments(() => _dir).All(Room)); // 파일에 남는다
 
-        Assert.Contains("바뀌었습니다", store.Add(Room, "f.txt", text + "x", false, token, 7, "a").Error); // 화면이 옛 diff
+        Assert.Contains("바뀌었어요", store.Add(Room, "f.txt", text + "x", false, token, 7, "a").Error); // 화면이 옛 diff
         Assert.Contains("달 수 없는", store.Add(Room, "f.txt", text, false, token, 4, "a").Error); // hunk 머리
         Assert.Contains("달 수 없는", store.Add(Room, "f.txt", text, false, token, 999, "a").Error);
         Assert.Contains("비었", store.Add(Room, "f.txt", text, false, token, 5, "  ").Error);
-        Assert.Contains("너무 깁니다", store.Add(Room, "f.txt", text, false, token, 5, new string('a', DiffComments.MaxText + 1)).Error);
+        Assert.Contains("너무 길어요", store.Add(Room, "f.txt", text, false, token, 5, new string('a', DiffComments.MaxText + 1)).Error);
 
         Assert.Null(store.Remove(Room, c.Id));
         Assert.Empty(store.All(Room));
@@ -107,7 +107,7 @@ public sealed class DiffCommentsTests : IDisposable
         var text = "+a";
         var token = DiffLines.Token(text);
         for (var i = 0; i < DiffComments.MaxPerRoom; i++) Assert.Null(store.Add(Room, "n.txt", text, true, token, 0, "c" + i).Error);
-        Assert.Contains("찼습니다", store.Add(Room, "n.txt", text, true, token, 0, "넘침").Error);
+        Assert.Contains("찼어요", store.Add(Room, "n.txt", text, true, token, 0, "넘침").Error);
     }
 
     /// <summary>파일을 읽지 못하면 더하기 · 지우기가 덮어쓰지 않는다, 빈 · 깨진 항목은 뺀다, 종류는 이름으로 저장.</summary>
@@ -158,7 +158,7 @@ public sealed class DiffCommentPageTests(ChatApp app) : IClassFixture<ChatApp>
 
         var stale = await Post("DiffComment", ("path", "f.txt"), ("token", new string('0', 64)), ("row", row), ("text", "옛 diff"));
         Assert.Equal(HttpStatusCode.Conflict, stale.Code);
-        Assert.Contains("바뀌었습니다", stale.Text);
+        Assert.Contains("바뀌었어요", stale.Text);
         Assert.Equal(HttpStatusCode.Conflict, (await Post("DiffComment", ("path", "../x"), ("token", diffToken), ("row", row), ("text", "a"))).Code);
 
         var ok = await Post("DiffComment", ("path", "f.txt"), ("token", diffToken), ("row", row), ("text", "b가 왜?"));

@@ -408,7 +408,7 @@ public sealed class TitleBar : Control
             (TitleHit.Tab, var i) => _tabTips[i],
             (TitleHit.Minimize, _) => "최소화",
             (TitleHit.Maximize, _) => _maximized ? "이전 크기로" : "최대화",
-            (TitleHit.Close, _) => "닫기 — 트레이에서 계속 돌아갑니다",
+            (TitleHit.Close, _) => "닫기 — 트레이에서 계속 돌아가요",
             (TitleHit.Status, _) => _status,
             _ => null,
         };

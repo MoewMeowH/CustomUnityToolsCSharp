@@ -48,7 +48,7 @@ public sealed class AppWriteStore
                 {
                     _saved.Add(folder);
                     if (_whyUnsafe(folder) is { } why) warnings.Add($"{folder}: {why}");
-                    else if (WorkspaceStore.FinalFolder(folder) is not { } final) warnings.Add($"{folder}: 폴더의 실제 경로를 확인하지 못했습니다.");
+                    else if (WorkspaceStore.FinalFolder(folder) is not { } final) warnings.Add($"{folder}: 폴더의 실제 경로를 확인하지 못했어요.");
                     else if (WhyTooBroad(final) is { } broad) warnings.Add($"{folder}: {broad}");
                     else _folders.Add(final);
                 }
@@ -144,7 +144,7 @@ public sealed class AppWriteStore
         var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(final));
         bool Same(string? a, string b) => a is not null && string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
         return Same(parent, home) || Same(parent, appData)
-            ? "사용자 홈 바로 아래 · AppData 바로 아래 폴더는 너무 넓어 늘 허용하지 않습니다 — 그 안의 작업 폴더를 고르세요."
+            ? "사용자 홈 바로 아래 · AppData 바로 아래 폴더는 너무 넓어 늘 허용하지 않아요 — 그 안의 작업 폴더를 고르세요."
             : null;
     }
 
@@ -152,11 +152,11 @@ public sealed class AppWriteStore
     private string? Check(string? folder, out string final)
     {
         final = "";
-        if (string.IsNullOrWhiteSpace(folder)) return "폴더 경로가 비었습니다.";
+        if (string.IsNullOrWhiteSpace(folder)) return "폴더 경로가 비었어요.";
         var raw = folder.Trim();
         if (LoadError is not null) return _file.Refusal(LoadError);
         if (_whyUnsafe(raw) is { } why) return why;
-        if (WorkspaceStore.FinalFolder(raw) is not { } resolved) return "폴더의 실제 경로를 확인하지 못했습니다.";
+        if (WorkspaceStore.FinalFolder(raw) is not { } resolved) return "폴더의 실제 경로를 확인하지 못했어요.";
         final = resolved;
         return WhyTooBroad(final);
     }
@@ -164,13 +164,13 @@ public sealed class AppWriteStore
     /// <summary>늘 허용 빼기 (쓰지 않는 항목 포함, 적힌 글자 그대로 비교). 오류 문구(null이면 뺌).</summary>
     public string? RemoveFolder(string? folder)
     {
-        if (string.IsNullOrWhiteSpace(folder)) return "폴더 경로가 비었습니다.";
+        if (string.IsNullOrWhiteSpace(folder)) return "폴더 경로가 비었어요.";
         var raw = folder.Trim();
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
             var index = _saved.FindIndex(f => string.Equals(f, raw, StringComparison.OrdinalIgnoreCase));
-            if (index < 0) return "목록에 없는 폴더입니다.";
+            if (index < 0) return "목록에 없는 폴더예요.";
             var savedBefore = _saved.ToList();
             var foldersBefore = _folders.ToList();
             _saved.RemoveAt(index);

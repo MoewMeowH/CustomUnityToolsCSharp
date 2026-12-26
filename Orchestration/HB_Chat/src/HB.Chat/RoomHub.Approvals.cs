@@ -93,11 +93,11 @@ public sealed partial class RoomHub
     /// <inheritdoc cref="RoomCards.Decide"/>
     public string? Decide(string roomId, string approvalId, ApprovalChoice choice, string? reason, IReadOnlyDictionary<string, ModeRowPick>? picks = null,
         RoomOpenSpec? roomPick = null, ModeCall? call = null) =>
-        _rooms.TryGetValue(roomId, out var live) ? live.Cards.Decide(approvalId, choice, reason, picks, roomPick, call) : "없는 방입니다.";
+        _rooms.TryGetValue(roomId, out var live) ? live.Cards.Decide(approvalId, choice, reason, picks, roomPick, call) : "없는 방이에요.";
 
     /// <inheritdoc cref="RoomCards.Answer"/>
     public string? Answer(string roomId, string questionId, IReadOnlyDictionary<string, string>? answers) =>
-        _rooms.TryGetValue(roomId, out var live) ? live.Cards.Answer(questionId, answers) : "없는 방입니다.";
+        _rooms.TryGetValue(roomId, out var live) ? live.Cards.Answer(questionId, answers) : "없는 방이에요.";
 
     /// <summary>CLI가 이유 없이 거절했을 때 보이는 문구 (이유가 비어 오는 일이 있다 — 사용자 보고 2026-10-30).</summary>
     public const string CliDeniedReason = "CLI 규칙으로 거절";

@@ -38,6 +38,6 @@ public static class FolderBrowser
             return (new(full, Path.GetDirectoryName(full) ?? "", WorkspaceStore.SuggestName(full), [.. names.Take(MaxFolders)],
                 names.Count > MaxFolders || files.Count > MaxFolders, why(full), [.. files.Take(MaxFolders)]), null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"폴더를 열지 못했습니다: {ex.Message}"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, $"폴더를 열지 못했어요: {ex.Message}"); }
     }
 }

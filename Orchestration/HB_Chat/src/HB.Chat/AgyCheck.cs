@@ -100,11 +100,11 @@ public static partial class AgyCheck
             {
                 // 손으로 고친 파일의 주석 · 끝 쉼표도 받는다
                 root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
-                       ?? throw new JsonException("맨 위가 객체가 아닙니다");
+                       ?? throw new JsonException("맨 위가 객체가 아니에요");
             }
             catch (JsonException ex)
             {
-                warnings.Add($"전역 agy 설정 파일을 읽지 못했습니다: {ex.Message} — 넣을 JSON에는 필요한 키만 담았습니다. 기존 내용과 합쳐 넣으세요.");
+                warnings.Add($"전역 agy 설정 파일을 읽지 못했어요: {ex.Message} — 넣을 JSON에는 필요한 키만 담았어요. 기존 내용과 합쳐 넣으세요.");
                 readable = false;
             }
 
@@ -127,9 +127,9 @@ public static partial class AgyCheck
             }
             if (removed > 0)
             {
-                warnings.Add($"전역 설정에 옛 중계 규칙 {removed}개가 남아 있어 따로 쓰는 agy도 막힙니다 — 중계는 이제 중계 설정 파일로 하므로 넣을 JSON처럼 빼도 됩니다 " +
-                             "(agentMode · enableTerminalSandbox도 따로 쓸 때 원하는 대로). 작업 폴더가 바뀌었으면 앱이 넣었던 다른 옛 항목도 남았을 수 있습니다. " +
-                             "남아 있는 동안은 카나리가 --settings를 시험하지 못해 판정하지 않습니다.");
+                warnings.Add($"전역 설정에 옛 중계 규칙 {removed}개가 남아 있어 따로 쓰는 agy도 막혀요 — 중계는 이제 중계 설정 파일로 하므로 넣을 JSON처럼 빼도 돼요 " +
+                             "(agentMode · enableTerminalSandbox도 따로 쓸 때 원하는 대로). 작업 폴더가 바뀌었으면 앱이 넣었던 다른 옛 항목도 남았을 수 있어요. " +
+                             "남아 있는 동안은 카나리가 --settings를 시험하지 못해 판정하지 않아요.");
                 open = true;
             }
 
@@ -138,11 +138,11 @@ public static partial class AgyCheck
             var allow = Strings(permissions["allow"]);
             // 넓은 allow는 막는다 (사용자 결정 "막기"): headless agy는 승인창이 없어 합쳐지면 시험하지 않은 셸 · 경로가 묻지 않고 열린다 — 전역 파일은 고치지 않는다
             foreach (var wide in allow.Where(r => r is "*" || Inner(r, "read_file") == "*" || Inner(r, "write_file") == "*" || Inner(r, "command") == "*"))
-                problems.Add($"전역 allow에 넓은 항목이 있습니다: {wide} — agy가 --settings와 전역 permissions를 합치면 headless 실행에서 deny 밖 경로 · 명령이 묻지 않고 열립니다. " +
-                             "전역 settings.json에서 빼야 agy_run · agy_cli_*를 씁니다.");
+                problems.Add($"전역 allow에 넓은 항목이 있어요: {wide} — agy가 --settings와 전역 permissions를 합치면 headless 실행에서 deny 밖 경로 · 명령이 묻지 않고 열려요. " +
+                             "전역 settings.json에서 빼야 agy_run · agy_cli_*를 써요.");
             var current = RulePath(relayCurrent);
             foreach (var blocking in deny.Where(r => (Inner(r, "read_file") ?? Inner(r, "write_file")) is { } p && (p == "*" || Covers(p, current))))
-                warnings.Add($"전역 deny {blocking}가 중계 폴더({current})를 덮습니다 — 합쳐지면 중계 agy가 요청을 읽거나 결과를 쓰지 못합니다.");
+                warnings.Add($"전역 deny {blocking}가 중계 폴더({current})를 덮어요 — 합쳐지면 중계 agy가 요청을 읽거나 결과를 쓰지 못해요.");
         }
         if (statusScript is not null)
         {
@@ -168,13 +168,13 @@ public static partial class AgyCheck
         var current = node is JsonObject o && o["command"] is JsonValue c && c.GetValueKind() == JsonValueKind.String ? c.GetValue<string>() : null;
         if (string.Equals(current, command, StringComparison.OrdinalIgnoreCase))
             return node is JsonObject s && s["enabled"] is JsonValue e && e.GetValueKind() == JsonValueKind.False
-                ? ("AGY 한도: statusLine이 꺼져 있습니다 (\"enabled\": false) — 켜야 사이드바에 AGY 한도가 갱신됩니다.", false)
+                ? ("AGY 한도: statusLine이 꺼져 있어요 (\"enabled\": false) — 켜야 사이드바에 AGY 한도가 갱신돼요.", false)
                 : (null, false);
         if (Path.GetFullPath(script).Contains(' ', StringComparison.Ordinal))
-            return ($"AGY 한도: 데이터 폴더 경로에 공백이 있어 statusLine 명령을 쓸 수 없습니다 (agy가 따옴표를 글자 그대로 넘김) — 사이드바에 AGY 한도가 보이지 않습니다: {script}", false);
+            return ($"AGY 한도: 데이터 폴더 경로에 공백이 있어 statusLine 명령을 쓸 수 없어요 (agy가 따옴표를 글자 그대로 넘김) — 사이드바에 AGY 한도가 보이지 않아요: {script}", false);
         if (node is not null)
-            return ($"AGY 한도: 다른 statusLine이 있어 덮지 않았습니다 — AGY 한도를 보려면 statusLine.command를 다음으로 바꾸세요: {command}", false);
-        return ("AGY 한도: statusLine이 없습니다 — 넣을 JSON의 statusLine을 넣으면 agy를 띄워 둔 동안 사이드바에 AGY 한도가 보입니다.", true);
+            return ($"AGY 한도: 다른 statusLine이 있어 덮지 않았어요 — AGY 한도를 보려면 statusLine.command를 다음으로 바꾸세요: {command}", false);
+        return ("AGY 한도: statusLine이 없어요 — 넣을 JSON의 statusLine을 넣으면 agy를 띄워 둔 동안 사이드바에 AGY 한도가 보여요.", true);
     }
 
     /// <summary>
@@ -196,14 +196,14 @@ public static partial class AgyCheck
     /// </summary>
     public static string? WhyBadRelay(string relay, IReadOnlyList<string> required)
     {
-        if (!DriveRule().IsMatch(relay)) return "중계 폴더는 드라이브 문자부터 쓴 절대 경로여야 합니다 (설정 → 연결 → 경로, Chat:AgyRelayDir).";
+        if (!DriveRule().IsMatch(relay)) return "중계 폴더는 드라이브 문자부터 쓴 절대 경로여야 해요 (설정 → 연결 → 경로, Chat:AgyRelayDir).";
         var path = RulePath(relay);
-        if (path.Length <= 3) return "드라이브 루트는 중계 폴더로 쓸 수 없습니다.";
+        if (path.Length <= 3) return "드라이브 루트는 중계 폴더로 쓸 수 없어요.";
         foreach (var r in required)
         {
             if (Covers(r, path))
-                return $"중계 폴더가 agy deny로 막을 경로 안입니다 ({r}) — 사용자 프로필 · 작업 폴더 · 데이터 폴더 밖으로 옮기세요 (설정 → 연결 → 경로, Chat:AgyRelayDir).";
-            if (Covers(path, r)) return $"중계 폴더가 agy deny로 막을 경로를 품습니다 ({r}).";
+                return $"중계 폴더가 agy deny로 막을 경로 안이에요 ({r}) — 사용자 프로필 · 작업 폴더 · 데이터 폴더 밖으로 옮기세요 (설정 → 연결 → 경로, Chat:AgyRelayDir).";
+            if (Covers(path, r)) return $"중계 폴더가 agy deny로 막을 경로를 품어요 ({r}).";
         }
         return null;
     }
@@ -219,8 +219,8 @@ public static partial class AgyCheck
     public static string? OutputFormatProblem(string text)
     {
         var headings = text.Split('\n').Select(l => l.Trim()).ToHashSet(StringComparer.Ordinal);
-        if (!headings.Contains("## 지적")) return "'## 지적' 절이 없습니다";
-        if (!headings.Contains("## 읽은 파일")) return "'## 읽은 파일' 절이 없습니다";
+        if (!headings.Contains("## 지적")) return "'## 지적' 절이 없어요";
+        if (!headings.Contains("## 읽은 파일")) return "'## 읽은 파일' 절이 없어요";
         return null;
     }
 

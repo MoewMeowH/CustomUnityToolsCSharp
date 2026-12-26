@@ -178,7 +178,7 @@ public sealed class AgyTests : IDisposable
         string[] req = ["C:/Users/me", "F:/"];
         Assert.Null(AgyCheck.WhyBadRelay(@"C:\agy_relay", req));
         Assert.Contains("프로필", AgyCheck.WhyBadRelay(@"C:\Users\me\relay", req));
-        Assert.Contains("품습니다", AgyCheck.WhyBadRelay(@"C:\Users", req));
+        Assert.Contains("품어요", AgyCheck.WhyBadRelay(@"C:\Users", req));
         Assert.Contains("드라이브 루트", AgyCheck.WhyBadRelay(@"C:\", req));
         Assert.Contains("절대 경로", AgyCheck.WhyBadRelay(@"relay", req));
     }
@@ -215,7 +215,7 @@ public sealed class AgyTests : IDisposable
         Assert.Equal(Environment.ProcessPath, relay.Read(out _).VerifiedExe);
         // 카나리를 돌린 실행 파일과 지금 찾은 실행 파일이 다르면 같은 판이라도 막는다
         WriteState(relay, s => s with { VerifiedExe = @"C:\other\agy.exe" });
-        Assert.Contains("다릅니다", await relay.WhyNotReadyAsync());
+        Assert.Contains("달라요", await relay.WhyNotReadyAsync());
         Assert.Null(relay.RunModeGate());
         WriteState(relay, s => s with { VerifiedExe = Environment.ProcessPath });
         // 전역에 넓은 allow가 생기면 run_mode에도 넘기지 않는다
@@ -483,7 +483,7 @@ public sealed class AgyTests : IDisposable
         _agy = (_, _) => Task.FromResult(new AgyProcessResult(1, """{"status":"ERROR","response":""}""", "quota"));
         Assert.Contains("ERROR", (await relay.RunAsync(_ws, "x", null)).Error);
         _agy = (_, _) => throw new TimeoutException();
-        Assert.Contains("끝나지 않았습니다", (await relay.RunAsync(_ws, "x", null)).Error);
+        Assert.Contains("끝나지 않았어요", (await relay.RunAsync(_ws, "x", null)).Error);
         _agy = (_, _) => Task.FromResult(Ok(new string('x', AgyRelay.MaxOutputBytes + 1)));
         Assert.Contains("KB", (await relay.RunAsync(_ws, "x", null)).Error);
         Assert.False(relay.Busy);
@@ -531,7 +531,7 @@ public sealed class AgyTests : IDisposable
             }
             """;
         var r = AgyCheck.Inspect(jsonc, relayJson, Current);
-        Assert.DoesNotContain(r.Warnings, w => w.Contains("읽지 못했습니다"));
+        Assert.DoesNotContain(r.Warnings, w => w.Contains("읽지 못했어요"));
         Assert.Contains(r.Warnings, w => w.Contains("옛 중계 규칙 1개"));
     }
 
@@ -559,7 +559,7 @@ public sealed class AgyTests : IDisposable
             var locked = relay.Check();
             Assert.Equal("", locked.SuggestedJson);
             Assert.False(locked.OpenSuggestion);
-            Assert.Contains(locked.Warnings, w => w.Contains("읽지 못했습니다"));
+            Assert.Contains(locked.Warnings, w => w.Contains("읽지 못했어요"));
         }
 
         // 중계 설정 파일을 못 쓰면 막고, 계산값을 '앱이 쓴 내용'으로 보이지 않는다

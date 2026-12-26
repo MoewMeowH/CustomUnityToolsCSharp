@@ -39,7 +39,7 @@ public sealed partial class RoomModel
         try { store.Update(id, r => r with { WakeOff = !on }); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return BadRequest($"바꾸지 못했습니다: {ex.Message}");
+            return BadRequest($"바꾸지 못했어요: {ex.Message}");
         }
         hub.Touch(id);
         if (on) hub.DeliverReports(id);
@@ -55,7 +55,7 @@ public sealed partial class RoomModel
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } lead) return NotFound();
         var (clean, bad) = RoomList.CleanTitle(title);
         if ((RoomHub.WhyNotLead(lead) ?? bad ?? (clean is null ? "하위 방 제목을 적어 주세요." : null)) is { } not) return BadRequest(not);
-        if (options.Value.WorkspacePath(lead.Workspace) is null) return BadRequest("허용 목록에 없는 작업 폴더입니다.");
+        if (options.Value.WorkspacePath(lead.Workspace) is null) return BadRequest("허용 목록에 없는 작업 폴더예요.");
         // 저장 직전에 총괄 방을 다시 본다 — 워크트리를 만드는 동안 지웠거나 하위 방이 됐거나 권한을 내렸을 수 있다
         Room Shape(Room r)
         {
@@ -75,7 +75,7 @@ public sealed partial class RoomModel
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return BadRequest($"만들지 못했습니다: {ex.Message}");
+            return BadRequest($"만들지 못했어요: {ex.Message}");
         }
     }
 

@@ -90,7 +90,7 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
         var head = text.Length > InputHeadChars ? text[..InputHeadChars] + "…" : text;
         var info = list.Find(mode);
         var followUp = input["followUp"] is JsonObject;
-        var error = list.Error ?? (info is null ? $"모드 목록에 '{mode}'가 없습니다 — 그대로 허가하거나 거절만 할 수 있습니다." : null);
+        var error = list.Error ?? (info is null ? $"모드 목록에 '{mode}'가 없어요 — 그대로 허가하거나 거절만 할 수 있어요." : null);
         if (info is null || followUp)
             return new ModeCard(mode, info?.Description, Text(input["reason"]), head, text.Length, files, images, [], list.Agents, followUp ? null : error)
             {
@@ -141,14 +141,14 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
     /// </summary>
     public string? Check(IReadOnlyDictionary<string, ModeRowPick>? picks, ModeCall? call = null)
     {
-        if ((picks is { Count: > 0 } || call is not null) && (FollowUp || Rows.Count == 0)) return "이 요청은 에이전트를 바꿀 수 없습니다 — 그대로 허가하거나 거절하세요.";
+        if ((picks is { Count: > 0 } || call is not null) && (FollowUp || Rows.Count == 0)) return "이 요청은 에이전트를 바꿀 수 없어요 — 그대로 허가하거나 거절하세요.";
         if (call is not null && call != Call && CheckCall(Kinds, HasSecond, call) is { } bad) return bad;
         foreach (var (key, pick) in picks ?? new Dictionary<string, ModeRowPick>())
         {
-            if (Rows.FirstOrDefault(r => string.Equals(r.Agent, key, StringComparison.OrdinalIgnoreCase)) is not { } row) return $"이 모드는 '{key}'를 쓰지 않습니다.";
+            if (Rows.FirstOrDefault(r => string.Equals(r.Agent, key, StringComparison.OrdinalIgnoreCase)) is not { } row) return $"이 모드는 '{key}'를 쓰지 않아요.";
             if (row.Second && !(call ?? Call).Second || Unchanged(row, Final(row, picks))) continue;
-            if (!Agents.Any(a => string.Equals(a.Name, pick.Agent, StringComparison.OrdinalIgnoreCase))) return $"'{pick.Agent}'는 켜진 에이전트가 아닙니다.";
-            if (!string.IsNullOrEmpty(pick.Effort) && !ModeCatalog.Efforts.Contains(pick.Effort)) return $"추론 강도 '{pick.Effort}'는 쓸 수 없습니다.";
+            if (!Agents.Any(a => string.Equals(a.Name, pick.Agent, StringComparison.OrdinalIgnoreCase))) return $"'{pick.Agent}'는 켜진 에이전트가 아니에요.";
+            if (!string.IsNullOrEmpty(pick.Effort) && !ModeCatalog.Efforts.Contains(pick.Effort)) return $"추론 강도 '{pick.Effort}'는 쓸 수 없어요.";
         }
         var efforts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in Running(call))
@@ -156,15 +156,15 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
             var final = Final(row, picks);
             if (final.Effort is not { } effort) continue;
             if (efforts.TryGetValue(final.Agent, out var other) && other != effort)
-                return $"'{final.Agent}'를 두 줄이 쓰는데 추론 강도가 다릅니다 ({other} · {effort}) — 같게 맞추세요.";
+                return $"'{final.Agent}'를 두 줄이 쓰는데 추론 강도가 달라요 ({other} · {effort}) — 같게 맞추세요.";
             efforts[final.Agent] = effort;
         }
         return null;
     }
 
     private static string? CheckCall(IReadOnlyList<ModeKind> kinds, bool hasSecond, ModeCall call) =>
-        call.Kind is not null && !kinds.Any(k => string.Equals(k.Name, call.Kind, StringComparison.OrdinalIgnoreCase)) ? $"이 모드에 '{call.Kind}' 종류가 없습니다."
-        : call.Second && !hasSecond ? "이 모드에는 둘째 검토자가 없습니다."
+        call.Kind is not null && !kinds.Any(k => string.Equals(k.Name, call.Kind, StringComparison.OrdinalIgnoreCase)) ? $"이 모드에 '{call.Kind}' 종류가 없어요."
+        : call.Second && !hasSecond ? "이 모드에는 둘째 검토자가 없어요."
         : null;
 
     /// <summary>
@@ -237,10 +237,10 @@ public sealed record ModeCard(string Mode, string? Description, string? Reason, 
         foreach (var (row, pick) in rows)
         {
             var steps = mode.Steps.Where(s => string.Equals(s.Agent, row, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (steps.Count == 0) return $"이 모드는 '{row}'를 쓰지 않습니다.";
+            if (steps.Count == 0) return $"이 모드는 '{row}'를 쓰지 않아요.";
             if (steps.All(s => s.Second) && call?.Second != true) continue;
-            if (list.Agent(pick.Agent) is null) return $"'{pick.Agent}'는 켜진 에이전트가 아닙니다.";
-            if (!string.IsNullOrEmpty(pick.Effort) && !ModeCatalog.Efforts.Contains(pick.Effort)) return $"추론 강도 '{pick.Effort}'는 쓸 수 없습니다.";
+            if (list.Agent(pick.Agent) is null) return $"'{pick.Agent}'는 켜진 에이전트가 아니에요.";
+            if (!string.IsNullOrEmpty(pick.Effort) && !ModeCatalog.Efforts.Contains(pick.Effort)) return $"추론 강도 '{pick.Effort}'는 쓸 수 없어요.";
         }
         return null;
     }

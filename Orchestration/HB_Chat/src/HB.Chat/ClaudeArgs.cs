@@ -198,7 +198,7 @@ public static partial class ClaudeArgs
         if (spec.AutoCompactWindow != 0)
         {
             if (spec.AutoCompactWindow < MinAutoCompactWindow)
-                throw new ArgumentException($"설정 Chat:AutoCompactWindow는 0(끔) 또는 {MinAutoCompactWindow} 이상이어야 합니다: {spec.AutoCompactWindow}");
+                throw new ArgumentException($"설정 Chat:AutoCompactWindow는 0(끔) 또는 {MinAutoCompactWindow} 이상이어야 해요: {spec.AutoCompactWindow}");
             args.AddRange(["--autocompact", spec.AutoCompactWindow.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         }
         // 첨부 폴더: 작업 폴더 밖이라 없으면 Read가 거절된다 (2-2 0번 실측).
@@ -275,7 +275,7 @@ public static partial class ClaudeArgs
                 foreach (var worktrees in spec.ProtectedWorktreeFolders)
                 {
                     // 조용히 빼면 보호 없이 돈다 — 그 실행을 오류로 끝낸다 (워크트리는 규칙에 쓸 수 있는 경로에만 만든다)
-                    if (!IsRuleSafePath(worktrees)) throw new ArgumentException($"워크트리 폴더 경로에 편집 금지 규칙에 쓸 수 없는 글자가 있습니다: {worktrees}");
+                    if (!IsRuleSafePath(worktrees)) throw new ArgumentException($"워크트리 폴더 경로에 편집 금지 규칙에 쓸 수 없는 글자가 있어요: {worktrees}");
                     var dir = AbsoluteRulePath(worktrees);
                     args.AddRange([$"Edit({dir}/**/.git)", $"Edit({dir}/**/.claude/**)", $"Edit({dir}/**/.mcp*.json)"]);
                 }
@@ -344,7 +344,7 @@ public static partial class ClaudeArgs
         var env = new Dictionary<string, string>(StringComparer.Ordinal) { [KeepWorkingDirVariable] = "1" };
         if (!AllowsAgents(level) || string.IsNullOrWhiteSpace(subagentEffort)) return env;
         var (value, error) = RoomEffort.Clean(subagentEffort);
-        if (error is not null || value is null) throw new ArgumentException($"설정 Chat:SubagentEffort가 알 수 없는 추론 강도입니다: {subagentEffort}");
+        if (error is not null || value is null) throw new ArgumentException($"설정 Chat:SubagentEffort가 알 수 없는 추론 강도예요: {subagentEffort}");
         env[SubagentEffortVariable] = value;
         return env;
     }

@@ -104,7 +104,7 @@ public sealed class ModeCardTests : IDisposable
         Assert.Empty(list.Modes);
         Assert.Contains("dll", list.Error);
         File.WriteAllText(Path.Combine(Ws, ".mcp.json"), "{ broken");
-        Assert.Contains("읽지 못했습니다", ModeCatalog.Read(Ws, "hb-orchestration").Error);
+        Assert.Contains("읽지 못했어요", ModeCatalog.Read(Ws, "hb-orchestration").Error);
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class ModeCardTests : IDisposable
         Assert.Null(card.Check(card.Rows.ToDictionary(r => r.Agent, r => new ModeRowPick(r.Pick, r.Effort))));
         // 두 줄이 같은 에이전트로 가는데 강도가 다르면 거절, 같으면 받음 (C4)
         var design = ModeCard.Build("""{"mode":"design_main","input":"x"}""", list, null)!;
-        Assert.Contains("강도가 다릅니다", design.Check(new Dictionary<string, ModeRowPick>
+        Assert.Contains("강도가 달라요", design.Check(new Dictionary<string, ModeRowPick>
         {
             ["gpt_main_sol"] = new("gpt_main_sol", "low"), ["gemini_main_flash"] = new("gpt_main_sol", "high"),
         }));
@@ -273,7 +273,7 @@ public sealed class ModeCardTests : IDisposable
     public void Check_RejectsUnknownRowAgentOrEffort()
     {
         var card = ModeCard.Build("""{"mode":"design_main","input":"x"}""", Read(), null)!;
-        Assert.Contains("쓰지 않습니다", card.Check(new Dictionary<string, ModeRowPick> { ["codex_cli_sol"] = new("gpt_main_sol", null) }));
+        Assert.Contains("쓰지 않아요", card.Check(new Dictionary<string, ModeRowPick> { ["codex_cli_sol"] = new("gpt_main_sol", null) }));
         Assert.Contains("켜진 에이전트", card.Check(new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("off_agent", null) }));
         Assert.Contains("강도", card.Check(new Dictionary<string, ModeRowPick> { ["gpt_main_sol"] = new("gpt_main_sol", "ultra") }));
         Assert.Null(card.Check(null));
@@ -381,7 +381,7 @@ public sealed class ModeCardTests : IDisposable
         // 강도 충돌은 도는 줄끼리만
         var clash = new Dictionary<string, ModeRowPick> { ["codex_cli_sol"] = new("codex_cli_sol", "high"), ["gemini_main_flash"] = new("codex_cli_sol", "low") };
         Assert.Null(card.Check(clash, new ModeCall(null, false)));
-        Assert.Contains("강도가 다릅니다", card.Check(clash, new ModeCall(null, true)));
+        Assert.Contains("강도가 달라요", card.Check(clash, new ModeCall(null, true)));
     }
 
     [Fact]

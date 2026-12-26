@@ -20,7 +20,7 @@ public sealed class WorktreeGit(string? git = null)
     public sealed record Result(int Exit, string Output, string Error)
     {
         public bool Ok => Exit == 0;
-        public string FirstError => Error.Split('\n', 2)[0].Trim() is { Length: > 0 } line ? line : Exit < 0 ? "git이 답하지 않았습니다." : "(오류 글 없음)";
+        public string FirstError => Error.Split('\n', 2)[0].Trim() is { Length: > 0 } line ? line : Exit < 0 ? "git이 답하지 않았어요." : "(오류 글 없음)";
     }
 
     /// <summary>원래 작업 폴더의 저장소: 루트 · 공통 git 폴더(절대) · 루트 기준 하위 경로('/', 루트면 null) · HEAD 커밋(40자).</summary>
@@ -30,17 +30,17 @@ public sealed class WorktreeGit(string? git = null)
     public async Task<(Repo? Repo, string? Error)> InspectAsync(string workspace, CancellationToken ct)
     {
         var top = await RunAsync(workspace, ["rev-parse", "--show-toplevel"], ReadTimeout, ct);
-        if (!top.Ok || top.Output.Trim().Length == 0) return (null, "작업 폴더가 git 저장소가 아닙니다 (" + top.FirstError + ").");
+        if (!top.Ok || top.Output.Trim().Length == 0) return (null, "작업 폴더가 git 저장소가 아니에요 (" + top.FirstError + ").");
         var common = await RunAsync(workspace, ["rev-parse", "--path-format=absolute", "--git-common-dir"], ReadTimeout, ct);
-        if (!common.Ok || common.Output.Trim().Length == 0) return (null, "공통 git 폴더를 읽지 못했습니다 (" + common.FirstError + ").");
+        if (!common.Ok || common.Output.Trim().Length == 0) return (null, "공통 git 폴더를 읽지 못했어요 (" + common.FirstError + ").");
         var head = await RunAsync(workspace, ["rev-parse", "--verify", "HEAD^{commit}"], ReadTimeout, ct);
-        if (!head.Ok || head.Output.Trim() is not { Length: 40 } sha) return (null, "커밋이 없는 저장소에서는 워크트리를 만들 수 없습니다.");
+        if (!head.Ok || head.Output.Trim() is not { Length: 40 } sha) return (null, "커밋이 없는 저장소에서는 워크트리를 만들 수 없어요.");
         var root = Normal(top.Output.Trim());
         var ws = Normal(workspace);
         string? sub = null;
         if (!string.Equals(ws, root, StringComparison.OrdinalIgnoreCase))
         {
-            if (!WorkspaceStore.SameOrInside(ws, root)) return (null, "작업 폴더가 저장소 루트 밖으로 풀립니다 (링크?).");
+            if (!WorkspaceStore.SameOrInside(ws, root)) return (null, "작업 폴더가 저장소 루트 밖으로 풀려요 (링크?).");
             sub = Path.GetRelativePath(root, ws).Replace('\\', '/');
         }
         return (new Repo(root, Normal(common.Output.Trim()), sub, sha), null);
@@ -56,13 +56,13 @@ public sealed class WorktreeGit(string? git = null)
     public async Task<string?> WhyNotSameAsync(string root, string expectedCommonDir, CancellationToken ct)
     {
         var dotGit = Path.Combine(root, ".git");
-        if (Directory.Exists(dotGit) || !File.Exists(dotGit)) return ".git이 파일이 아닙니다 (워크트리 모양이 아님).";
+        if (Directory.Exists(dotGit) || !File.Exists(dotGit)) return ".git이 파일이 아니에요 (워크트리 모양이 아님).";
         var top = await RunAsync(root, ["rev-parse", "--show-toplevel"], ReadTimeout, ct);
         if (!top.Ok || !string.Equals(Normal(top.Output.Trim()), Normal(root), StringComparison.OrdinalIgnoreCase))
-            return "워크트리 최상위 폴더가 기록과 다릅니다 (" + top.FirstError + ").";
+            return "워크트리 최상위 폴더가 기록과 달라요 (" + top.FirstError + ").";
         var common = await RunAsync(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"], ReadTimeout, ct);
         if (!common.Ok || !string.Equals(Normal(common.Output.Trim()), Normal(expectedCommonDir), StringComparison.OrdinalIgnoreCase))
-            return "공통 git 폴더가 만들 때와 다릅니다.";
+            return "공통 git 폴더가 만들 때와 달라요.";
         return null;
     }
 
@@ -92,18 +92,18 @@ public sealed class WorktreeGit(string? git = null)
     public async Task<string?> WhyKeepHeadAsync(string root, CancellationToken ct)
     {
         var head = await RunAsync(root, ["rev-parse", "--verify", "HEAD"], ReadTimeout, ct);
-        if (!head.Ok || head.Output.Trim() is not { Length: 40 } sha) return "HEAD 커밋을 읽지 못했습니다.";
+        if (!head.Ok || head.Output.Trim() is not { Length: 40 } sha) return "HEAD 커밋을 읽지 못했어요.";
         // 기록 줄은 상한만큼만 읽는다 — 다 읽었으면(더 있을 수 있음) 확인하지 못한 것으로 남긴다
         var log = await RunAsync(root, ["log", "-g", "--format=%H", $"--max-count={MaxHeadEntries}", "HEAD"], ReadTimeout, ct);
-        if (!log.Ok) return "HEAD 기록을 읽지 못했습니다.";
+        if (!log.Ok) return "HEAD 기록을 읽지 못했어요.";
         var entries = log.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         List<string> commits = [.. entries.Append(sha).Distinct()];
         // 명령 줄 길이 (Windows 32K) 안에서 — 넘으면 확인하지 못한 것으로 남긴다
         if (entries.Length >= MaxHeadEntries || commits.Count > MaxHeadHistory)
-            return $"HEAD 기록이 길어(커밋 {MaxHeadHistory}개 · 기록 {MaxHeadEntries}줄 상한) 브랜치에 없는 커밋을 확인하지 못했습니다.";
+            return $"HEAD 기록이 길어(커밋 {MaxHeadHistory}개 · 기록 {MaxHeadEntries}줄 상한) 브랜치에 없는 커밋을 확인하지 못했어요.";
         var lost = await RunAsync(root, ["rev-list", "--max-count=1", .. commits, "--not", "--branches"], ReadTimeout, ct);
-        if (!lost.Ok) return "브랜치가 그 커밋들을 품는지 읽지 못했습니다.";
-        return lost.Output.Trim() is { Length: >= 12 } commit ? $"브랜치에 없는 커밋({commit[..12]})이 있습니다." : null;
+        if (!lost.Ok) return "브랜치가 그 커밋들을 품는지 읽지 못했어요.";
+        return lost.Output.Trim() is { Length: >= 12 } commit ? $"브랜치에 없는 커밋({commit[..12]})이 있어요." : null;
     }
 
     /// <summary><see cref="WhyKeepHeadAsync"/>가 보는 HEAD 기록 커밋 수 상한.</summary>
@@ -159,7 +159,7 @@ public sealed class WorktreeGit(string? git = null)
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         Process process;
         try { process = Process.Start(psi)!; }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { return new(-1, "", "git을 띄우지 못했습니다: " + ex.Message); }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { return new(-1, "", "git을 띄우지 못했어요: " + ex.Message); }
         using (process)
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -175,7 +175,7 @@ public sealed class WorktreeGit(string? git = null)
             {
                 try { process.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
                 ct.ThrowIfCancellationRequested();
-                return new(-1, "", "git이 시간 안에 끝나지 않았습니다.");
+                return new(-1, "", "git이 시간 안에 끝나지 않았어요.");
             }
         }
     }

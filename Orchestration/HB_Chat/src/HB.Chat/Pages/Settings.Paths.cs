@@ -25,7 +25,7 @@ public sealed partial class SettingsModel
             _ when WhyNotFolder(use) is { } check => check,
             _ => null,
         };
-        if (why is null) return BadRequest("알 수 없는 값입니다.");
+        if (why is null) return BadRequest("알 수 없는 값이에요.");
         var (folders, error) = FolderBrowser.List(path, why, exes: use == "exe");
         return error is null ? Json(folders!) : BadRequest(error);
     }
@@ -34,9 +34,9 @@ public sealed partial class SettingsModel
     private Func<string, string?>? WhyNotFolder(string? key) => key switch
     {
         PathStore.Worktrees => folder => options.Value.AppWorkspaces!.WhyUnsafe(folder)
-            ?? (!ClaudeArgs.IsRuleSafePath(folder) ? "경로에 괄호 · * ? [ ] { } 글자가 있어 쓸 수 없습니다 (편집 금지 규칙을 달 수 없음)."
+            ?? (!ClaudeArgs.IsRuleSafePath(folder) ? "경로에 괄호 · * ? [ ] { } 글자가 있어 쓸 수 없어요 (편집 금지 규칙을 달 수 없음)."
                 : WorkspaceStore.SameOrInside(WorkspaceStore.Full(folder)!, options.Value.AgyRelayFolder) || WorkspaceStore.SameOrInside(options.Value.AgyRelayFolder, WorkspaceStore.Full(folder)!)
-                    ? $"agy 중계 폴더와 겹칩니다 (agy가 워크트리를 읽거나, 안을 비울 때 지워집니다): {options.Value.AgyRelayFolder}" : null),
+                    ? $"agy 중계 폴더와 겹쳐요 (agy가 워크트리를 읽거나, 안을 비울 때 지워져요): {options.Value.AgyRelayFolder}" : null),
         PathStore.AgyRelay => agy.WhyNotRelay,
         PathStore.Publish => RepoAdder.WhyNotPublish,
         _ => null,
@@ -50,8 +50,8 @@ public sealed partial class SettingsModel
     {
         var o = options.Value;
         var folderCheck = WhyNotFolder(key);
-        if (key is null || (folderCheck is null && !PathStore.IsExe(key))) return BadRequest("알 수 없는 값입니다.");
-        if (o.PathInFile(key) is { Value: not null, Key: var setting }) return BadRequest($"설정 파일({setting})에 적혀 있어 화면에서는 바꿀 수 없습니다.");
+        if (key is null || (folderCheck is null && !PathStore.IsExe(key))) return BadRequest("알 수 없는 값이에요.");
+        if (o.PathInFile(key) is { Value: not null, Key: var setting }) return BadRequest($"설정 파일({setting})에 적혀 있어 화면에서는 바꿀 수 없어요.");
         var chosen = string.IsNullOrWhiteSpace(path) ? null : path.Trim();
         string? error, version = null;
         if (folderCheck is null)
@@ -61,7 +61,7 @@ public sealed partial class SettingsModel
                 if (!confirm) return BadRequest("앱이 이 파일을 그대로 실행한다는 확인에 체크해 주세요.");
                 if (PathStore.WhyNotExe(chosen, out var exe) is { } why) return BadRequest(why);
                 version = await CliVersions.AskVersionAsync(exe, TimeSpan.FromSeconds(15));
-                if (version is null) return BadRequest($"--version에 판 번호로 답하지 않아 저장하지 않았습니다: {exe}");
+                if (version is null) return BadRequest($"--version에 판 번호로 답하지 않아 저장하지 않았어요: {exe}");
                 chosen = exe;
             }
             error = cliTools.Busy ? CliTools.BusyError
@@ -95,7 +95,7 @@ public sealed partial class SettingsModel
                 setting, why ?? o.AppPaths!.Problem(key));
         }
         PathJson Exe(string key, string? found) => o.PathSet(key) is { } set
-            ? Row(key, set, System.IO.File.Exists(set) ? null : "없는 파일입니다.")
+            ? Row(key, set, System.IO.File.Exists(set) ? null : "없는 파일이에요.")
             : Row(key, System.IO.File.Exists(found) ? found : null, null);
         PathJson View(string key, string? path, string setting, string? inFile) => new(key, path, string.IsNullOrWhiteSpace(inFile) ? "auto" : "file", setting, null);
         var publish = repos.PublishDir();

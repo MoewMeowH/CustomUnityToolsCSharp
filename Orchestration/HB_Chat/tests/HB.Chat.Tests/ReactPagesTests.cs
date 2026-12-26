@@ -38,7 +38,7 @@ public sealed class ReactPagesApiTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.True(why.Length is > 0 and < 300 && !why.Contains('<'), why); // 화면이 아니라 글 한 줄
 
         var saved = await PostAsync("/Settings?handler=Theme", ("theme", "light"));
-        Assert.Equal("화면 테마를 바꿨습니다.", (string)JsonNode.Parse(await saved.Content.ReadAsStringAsync())!["text"]!);
+        Assert.Equal("화면 테마를 바꿨어요.", (string)JsonNode.Parse(await saved.Content.ReadAsStringAsync())!["text"]!);
         Assert.Equal("light", (string)(await GetAsync("/Settings?handler=GeneralJson"))["theme"]!);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync("/Settings?handler=Theme", ("theme", "없는테마"))).StatusCode);
 

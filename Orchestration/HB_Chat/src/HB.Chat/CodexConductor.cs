@@ -134,9 +134,9 @@ public static class CodexConductor
                     await session.NotifyAsync("initialized");
                     var read = await session.CallAsync("config/read", new JsonObject { ["cwd"] = spec.Workspace, ["includeLayers"] = true }, startup.Token);
                     // 모양이 다르면 끌 서버 · 섞이는 키를 못 보므로 시작하지 않는다 (빈 설정으로 보면 검사가 조용히 통과한다)
-                    if (read["config"] is not JsonObject effective) return Fail("Codex 설정 응답(config/read) 모양이 달라 시작하지 않았습니다.", notStarted: true);
+                    if (read["config"] is not JsonObject effective) return Fail("Codex 설정 응답(config/read) 모양이 달라 시작하지 않았어요.", notStarted: true);
                     var (config, expected, refusal) = host.ShapeConfig(effective);
-                    if (refusal is not null || config is null) return Fail(refusal ?? "Codex 설정을 읽지 못했습니다.", notStarted: true);
+                    if (refusal is not null || config is null) return Fail(refusal ?? "Codex 설정을 읽지 못했어요.", notStarted: true);
 
                     var threadParams = new JsonObject
                     {
@@ -160,11 +160,11 @@ public static class CodexConductor
                         try { started = await session.CallAsync("thread/resume", threadParams, startup.Token); }
                         catch (CodexRpcException ex)
                         {
-                            return new CodexTurnOutcome(Failed($"이어 가던 Codex 대화를 열지 못했습니다: {ex.Message}", notStarted: true), null, false, ex.Message);
+                            return new CodexTurnOutcome(Failed($"이어 가던 Codex 대화를 열지 못했어요: {ex.Message}", notStarted: true), null, false, ex.Message);
                         }
                     }
                     var newThread = (string?)started["thread"]?["id"];
-                    if (string.IsNullOrEmpty(newThread)) return Fail("Codex가 스레드 ID를 주지 않았습니다.", notStarted: true);
+                    if (string.IsNullOrEmpty(newThread)) return Fail("Codex가 스레드 ID를 주지 않았어요.", notStarted: true);
 
                     // 섞임 검사 (확정 9): 이번 방이 붙이지 않은 MCP가 켜져 있거나 훅이 있으면 시작하지 않는다
                     var stray = new List<string>();
@@ -176,7 +176,7 @@ public static class CodexConductor
                         var p = new JsonObject { ["threadId"] = newThread };
                         if (cursor is not null) p["cursor"] = cursor;
                         var list = await session.CallAsync("mcpServerStatus/list", p, startup.Token);
-                        if (list["data"] is not JsonArray servers) return Fail("Codex MCP 상태 응답 모양이 달라 시작하지 않았습니다.", notStarted: true);
+                        if (list["data"] is not JsonArray servers) return Fail("Codex MCP 상태 응답 모양이 달라 시작하지 않았어요.", notStarted: true);
                         foreach (var s in servers)
                             if ((string?)s?["name"] is { } name && (string?)s["runtimeStatus"] != "disabled" && !expected.Contains(name))
                                 stray.Add(name);
@@ -184,12 +184,12 @@ public static class CodexConductor
                     }
                     while (cursor is { Length: > 0 } && ++pages < 100);
                     var hooks = await session.CallAsync("hooks/list", new JsonObject { ["threadId"] = newThread }, startup.Token);
-                    if (hooks["data"] is not JsonArray hookEntries) return Fail("Codex 훅 목록 응답 모양이 달라 시작하지 않았습니다.", notStarted: true);
+                    if (hooks["data"] is not JsonArray hookEntries) return Fail("Codex 훅 목록 응답 모양이 달라 시작하지 않았어요.", notStarted: true);
                     foreach (var entry in hookEntries)
                         foreach (var hook in entry?["hooks"] as JsonArray ?? [])
                             stray.Add("훅 " + ((string?)hook?["event"] ?? (string?)hook?["name"] ?? "?"));
                     if (stray.Count > 0)
-                        return Fail($"사용자 Codex 설정의 MCP · 훅이 꺼지지 않아 멈췄습니다: {string.Join(", ", stray.Distinct())}", notStarted: true);
+                        return Fail($"사용자 Codex 설정의 MCP · 훅이 꺼지지 않아 멈췄어요: {string.Join(", ", stray.Distinct())}", notStarted: true);
 
                     var turnParams = new JsonObject
                     {
@@ -224,7 +224,7 @@ public static class CodexConductor
                 }
                 catch (OperationCanceledException) when (!stop.IsCancellationRequested)
                 {
-                    return Fail($"Codex가 {StartupLimit.TotalSeconds:0}초 안에 응답하지 않았습니다.", notStarted: !delivered);
+                    return Fail($"Codex가 {StartupLimit.TotalSeconds:0}초 안에 응답하지 않았어요.", notStarted: !delivered);
                 }
             }
 
@@ -255,7 +255,7 @@ public static class CodexConductor
             var result = status switch
             {
                 "completed" => new RunResult(true, false, null, session.LastAnswer, null, thread, 0, 0, null),
-                "interrupted" => new RunResult(false, false, error ?? "Codex 턴이 중단됐습니다.", session.LastAnswer, null, thread, 0, 0, null),
+                "interrupted" => new RunResult(false, false, error ?? "Codex 턴이 중단됐어요.", session.LastAnswer, null, thread, 0, 0, null),
                 _ => new RunResult(false, false, error ?? $"Codex 턴 실패 ({status ?? "상태 없음"})", session.LastAnswer, null, thread, 0, 0, null),
             };
             return new CodexTurnOutcome(result, thread, delivered, null);
@@ -278,7 +278,7 @@ public static class CodexConductor
         catch (Exception ex) when (ex is InvalidOperationException or FormatException)
         {
             // 응답 · 설정 값의 형이 다름 (JsonNode 형 바꾸기 실패) — 예외를 던지지 않고 실패로
-            return new CodexTurnOutcome(Failed($"Codex 응답 · 설정 모양을 읽지 못했습니다: {ex.Message}", notStarted: !delivered), thread, delivered, null);
+            return new CodexTurnOutcome(Failed($"Codex 응답 · 설정 모양을 읽지 못했어요: {ex.Message}", notStarted: !delivered), thread, delivered, null);
         }
         finally
         {
@@ -350,7 +350,7 @@ public static class CodexConductor
             {
                 if (TurnCompleted.Task.IsFaulted) throw TurnCompleted.Task.Exception!.InnerException!;
                 if (!await WriteAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = p }))
-                    throw new CodexClosedException("Codex에 요청을 보내지 못했습니다");
+                    throw new CodexClosedException("Codex에 요청을 보내지 못했어요");
                 return await tcs.Task.WaitAsync(ct);
             }
             finally { _calls.TryRemove(id, out _); }
@@ -400,7 +400,7 @@ public static class CodexConductor
 
         private async Task ReadLoopAsync()
         {
-            Exception closed = new CodexClosedException("Codex가 턴 도중 끝났습니다");
+            Exception closed = new CodexClosedException("Codex가 턴 도중 끝났어요");
             try
             {
                 while (await proc.Output.ReadLineAsync() is { } line)
@@ -408,14 +408,14 @@ public static class CodexConductor
                     if (line.Length == 0) continue;
                     if (line.Length > ClaudeRunner.MaxLineChars)
                     {
-                        closed = new CodexClosedException($"Codex가 너무 긴 줄({line.Length:N0}자)을 보내 멈췄습니다");
+                        closed = new CodexClosedException($"Codex가 너무 긴 줄({line.Length:N0}자)을 보내 멈췄어요");
                         break;
                     }
                     JsonObject? m;
                     try { m = JsonNode.Parse(line) as JsonObject; }
                     catch (JsonException)
                     {
-                        closed = new CodexClosedException("Codex가 읽을 수 없는 줄을 보내 멈췄습니다");
+                        closed = new CodexClosedException("Codex가 읽을 수 없는 줄을 보내 멈췄어요");
                         break;
                     }
                     if (m is null) continue;
@@ -600,7 +600,7 @@ public sealed class CodexAppServerProcess : ICodexProcess
         if (!proc.Start())
         {
             proc.Dispose();
-            throw new InvalidOperationException("Codex를 시작하지 못했습니다.");
+            throw new InvalidOperationException("Codex를 시작하지 못했어요.");
         }
         // 이 턴의 자손(MCP 서버 · 명령)까지 묶는다 — 못 묶으면 정리를 보장할 수 없어 띄우지 않는다
         var job = ProcessJob.Turn.Attach(proc);
@@ -608,7 +608,7 @@ public sealed class CodexAppServerProcess : ICodexProcess
         {
             try { proc.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
             proc.Dispose();
-            throw new InvalidOperationException("Codex 프로세스를 정리 묶음(Job)에 넣지 못했습니다.");
+            throw new InvalidOperationException("Codex 프로세스를 정리 묶음(Job)에 넣지 못했어요.");
         }
         return new CodexAppServerProcess(proc, job);
     }

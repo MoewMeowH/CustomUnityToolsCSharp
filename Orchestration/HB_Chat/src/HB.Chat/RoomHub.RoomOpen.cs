@@ -58,7 +58,7 @@ public sealed partial class RoomHub
     /// </summary>
     public void NoteRoomOpened(string fromRoomId, string openedRoomId, string name)
     {
-        var text = $"새 방 '{name}'을 열었습니다";
+        var text = $"새 방 '{name}'을 열었어요";
         Log?.Write(fromRoomId, new ApprovalRequest(RoomOpenedTool, openedRoomId, null), text);
         Post(fromRoomId, () => new LiveEvent("room-opened") { Text = text, Detail = openedRoomId });
     }

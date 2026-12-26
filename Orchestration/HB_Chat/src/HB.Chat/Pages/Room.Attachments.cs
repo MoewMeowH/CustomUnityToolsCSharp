@@ -16,10 +16,10 @@ public sealed partial class RoomModel
     public async Task<IActionResult> OnPostAttach(string id, IFormFile? file)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방입니다.");
+        if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
         if (Request.ContentLength is > Attachments.MaxBytes + 64 * 1024 || file is { Length: > Attachments.MaxBytes })
-            return StatusCode(StatusCodes.Status413PayloadTooLarge, $"파일 하나는 {Attachments.MaxBytes / 1024 / 1024}MB까지입니다.");
-        if (file is not { Length: > 0 }) return BadRequest("빈 파일입니다.");
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, $"파일 하나는 {Attachments.MaxBytes / 1024 / 1024}MB까지예요.");
+        if (file is not { Length: > 0 }) return BadRequest("빈 파일이에요.");
         try
         {
             await using var stream = file.OpenReadStream();
@@ -34,7 +34,7 @@ public sealed partial class RoomModel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return BadRequest($"첨부를 저장하지 못했습니다: {ex.Message}");
+            return BadRequest($"첨부를 저장하지 못했어요: {ex.Message}");
         }
         catch (OperationCanceledException)
         {

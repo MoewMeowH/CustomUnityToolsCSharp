@@ -215,7 +215,7 @@ public sealed class MainForm : Form
             or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             if (_closing) return;
-            _startError = "켜지 못했습니다: " + ex.Message;
+            _startError = "켜지 못했어요: " + ex.Message;
             UpdateTabs();
         }
         await TellUpdatedAsync();
@@ -226,7 +226,7 @@ public sealed class MainForm : Form
         var layout = RepoLayout.Find(AppContext.BaseDirectory);
         if (layout is null && (_settings.ChatServerExe is null || _settings.DashboardServerExe is null))
         {
-            _startError = "저장소의 HB_Chat 폴더를 찾지 못했습니다 — desktop.json에 ChatServerExe · DashboardServerExe를 적으세요.";
+            _startError = "저장소의 HB_Chat 폴더를 찾지 못했어요 — desktop.json에 ChatServerExe · DashboardServerExe를 적으세요.";
             UpdateTabs();
             return;
         }
@@ -290,7 +290,7 @@ public sealed class MainForm : Form
             _watcher = new RoomWatcher(_chatUrl, OnRooms, OnConnection, SynchronizationContext.Current!, OnLimitAlerts);
             _watcher.Start();
         }
-        if (restarted) Announce(new PetSaying(NoticeKind.Failed, "서버 다시 켬", "서버가 꺼져 다시 켰습니다", "돌던 턴은 멈췄습니다."), "server");
+        if (restarted) Announce(new PetSaying(NoticeKind.Failed, "서버 다시 켬", "서버가 꺼져 다시 켰어요", "돌던 턴은 멈췄어요."), "server");
     }
 
     /// <summary>
@@ -398,7 +398,7 @@ public sealed class MainForm : Form
             {
                 if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
                 {
-                    SetStatus("화면 엔진이 끝났습니다 — 앱을 다시 켜세요"); // 브라우저 프로세스는 새로 고침으로 돌아오지 않는다
+                    SetStatus("화면 엔진이 끝났어요 — 앱을 다시 켜세요"); // 브라우저 프로세스는 새로 고침으로 돌아오지 않는다
                     return;
                 }
                 if (_closing || !ReloadLimit.BreaksPage(kind) || !reloads.Take(DateTimeOffset.Now))
@@ -410,7 +410,7 @@ public sealed class MainForm : Form
                 try
                 {
                     core.Reload();
-                    SetStatus($"화면 프로세스 오류({kind}) — 새로 고쳤습니다");
+                    SetStatus($"화면 프로세스 오류({kind}) — 새로 고쳤어요");
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or COMException)
                 {
@@ -436,7 +436,7 @@ public sealed class MainForm : Form
                 }
                 catch (Win32Exception ex)
                 {
-                    SetStatus("브라우저로 열지 못했습니다: " + ex.Message);
+                    SetStatus("브라우저로 열지 못했어요: " + ex.Message);
                 }
                 break;
         }
@@ -726,7 +726,7 @@ public sealed class MainForm : Form
         if (_closing) return;
         if (_env is null || _mini is null && ChatError is not null) // 이미 만든 미니 창은 서버가 꺼져 있어도 숨길 수 있다
         {
-            SetStatus("채팅 서버가 준비되면 미니 창을 열 수 있습니다");
+            SetStatus("채팅 서버가 준비되면 미니 창을 열 수 있어요");
             return;
         }
         // 만드는 중에 또 부르면(트레이 · 단축키가 겹침) 무시 — 둘 다 Toggle하면 보였다 바로 숨는다
@@ -739,7 +739,7 @@ public sealed class MainForm : Form
         {
             // async void라 여기서 다 받는다 — 다음에 다시 만든다
             _miniReady = null;
-            if (!_closing) SetStatus("미니 창을 만들지 못했습니다: " + ex.Message);
+            if (!_closing) SetStatus("미니 창을 만들지 못했어요: " + ex.Message);
             return;
         }
         if (_closing || _mini is null) return;
@@ -785,11 +785,11 @@ public sealed class MainForm : Form
         if (string.IsNullOrWhiteSpace(_settings.Hotkey)) return; // 비우면 단축키 없음 (C9)
         var text = _settings.Hotkey.Trim();
         string? problem = null;
-        if (Hotkey.Parse(text) is not { } key) problem = $"단축키 형식이 맞지 않습니다: {text} (예: Ctrl+Alt+Space)";
+        if (Hotkey.Parse(text) is not { } key) problem = $"단축키 형식이 맞지 않아요: {text} (예: Ctrl+Alt+Space)";
         else if (!(_hotkeyRegistered = RegisterHotKey(Handle, HotkeyId, key.Modifiers | Hotkey.NoRepeat, (uint)key.Key)))
             problem = Marshal.GetLastWin32Error() == ErrorHotkeyAlreadyRegistered
-                ? $"단축키 {text}를 다른 프로그램이 쓰고 있습니다 — 트레이 메뉴의 미니 창을 쓰거나 desktop.json의 Hotkey를 바꾸세요"
-                : $"단축키 {text}를 등록하지 못했습니다 (오류 {Marshal.GetLastWin32Error()})";
+                ? $"단축키 {text}를 다른 프로그램이 쓰고 있어요 — 트레이 메뉴의 미니 창을 쓰거나 desktop.json의 Hotkey를 바꾸세요"
+                : $"단축키 {text}를 등록하지 못했어요 (오류 {Marshal.GetLastWin32Error()})";
         Trace(problem ?? $"단축키 {text} 등록");
         if (problem is null) return;
         _warnings.Add(problem);
@@ -944,7 +944,7 @@ public sealed class MainForm : Form
         // 창마다 방 SSE를 하나씩 잡는다 — HTTP/1.1 한 호스트 연결 6개를 채팅 탭 · 미니 창과 나눠 쓰니 창 수를 막는다 (사용자 결정 "2개")
         if (_houses.Values.Count(w => !w.IsDisposed) >= MaxHouses)
         {
-            SetStatus($"놀이방 창은 {MaxHouses}개까지 엽니다 — 다른 놀이방 창을 닫고 여세요");
+            SetStatus($"놀이방 창은 {MaxHouses}개까지 열어요 — 다른 놀이방 창을 닫고 여세요");
             return;
         }
         var house = new HouseWindow(roomId, _policy, Trace);
@@ -961,7 +961,7 @@ public sealed class MainForm : Form
             if (house.IsDisposed || _closing) return; // 띄우는 사이 창 · 앱이 닫힘 — 실패가 아니다
             Trace($"놀이방 창 못 띄움 {roomId}: {ex.Message}");
             house.Close();
-            SetStatus("놀이방 창을 띄우지 못했습니다: " + ex.Message);
+            SetStatus("놀이방 창을 띄우지 못했어요: " + ex.Message);
         }
     }
 
@@ -1076,7 +1076,7 @@ public sealed class MainForm : Form
     {
         if (_rebuild is { HasExited: false })
         {
-            SetStatus("이미 다시 빌드하는 중입니다 — 열린 콘솔 창을 보세요"); // 배치가 둘 돌면 같은 폴더를 함께 빌드한다
+            SetStatus("이미 다시 빌드하는 중이에요 — 열린 콘솔 창을 보세요"); // 배치가 둘 돌면 같은 폴더를 함께 빌드한다
             return;
         }
         Trace("다시 빌드하고 켜기");
@@ -1088,7 +1088,7 @@ public sealed class MainForm : Form
         }
         catch (Win32Exception ex)
         {
-            SetStatus("다시 빌드하고 켜기를 시작하지 못했습니다: " + ex.Message);
+            SetStatus("다시 빌드하고 켜기를 시작하지 못했어요: " + ex.Message);
         }
     }
 

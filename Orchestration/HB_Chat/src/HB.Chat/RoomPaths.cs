@@ -43,24 +43,24 @@ public static class RoomPaths
     {
         workDir = "";
         if (ConfigDir(o, room) is not { } config || !Directory.Exists(config))
-            return $"작업 폴더 '{room.Workspace}'가 허용 목록에 없거나 없는 폴더입니다.";
+            return $"작업 폴더 '{room.Workspace}'가 허용 목록에 없거나 없는 폴더예요.";
         if (room.Worktree is not { } wt)
         {
             if (!o.Workspaces.ContainsKey(room.Workspace) && o.AppWorkspaces?.WhyUnsafe(config) is { } unsafeWhy)
-                return $"작업 폴더 '{room.Workspace}'를 지금은 쓸 수 없습니다: {unsafeWhy}";
+                return $"작업 폴더 '{room.Workspace}'를 지금은 쓸 수 없어요: {unsafeWhy}";
             workDir = config;
             return null;
         }
         if (room.UnityProject is not null)
-            return "워크트리 방과 Unity 연결을 함께 쓸 수 없습니다 — 연결 탭에서 Unity 연결을 해제하세요.";
+            return "워크트리 방과 Unity 연결을 함께 쓸 수 없어요 — 연결 탭에서 Unity 연결을 해제하세요.";
         if (WorkDir(o, room) is not { } dir)
-            return "워크트리 기록이 올바르지 않습니다 — 이 방은 실행하지 않습니다.";
+            return "워크트리 기록이 올바르지 않아요 — 이 방은 실행하지 않아요.";
         if (!Directory.Exists(wt.Root) || !File.Exists(Path.Combine(wt.Root, ".git")))
-            return $"워크트리 폴더가 없거나 git 워크트리가 아닙니다: {wt.Root}";
+            return $"워크트리 폴더가 없거나 git 워크트리가 아니에요: {wt.Root}";
         if (!Directory.Exists(dir))
-            return $"워크트리 안 작업 폴더('{wt.SubPath}')가 지금 브랜치에 없습니다.";
+            return $"워크트리 안 작업 폴더('{wt.SubPath}')가 지금 브랜치에 없어요.";
         if (o.AppWorkspaces?.WhyUnsafe(dir) is { } why)
-            return $"워크트리 폴더를 지금은 쓸 수 없습니다: {why}";
+            return $"워크트리 폴더를 지금은 쓸 수 없어요: {why}";
         workDir = dir;
         return null;
     }

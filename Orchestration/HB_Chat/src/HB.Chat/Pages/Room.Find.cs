@@ -18,9 +18,9 @@ public sealed partial class RoomModel
     {
         Response.Headers.CacheControl = "no-store";
         if (!Load(id)) return NotFound();
-        if (Transcript?.FormatError is { } error) return StatusCode(StatusCodes.Status503ServiceUnavailable, $"세션 기록을 읽지 못했습니다: {error}");
+        if (Transcript?.FormatError is { } error) return StatusCode(StatusCodes.Status503ServiceUnavailable, $"세션 기록을 읽지 못했어요: {error}");
         var word = q?.Trim() ?? "";
-        if (word.Length > RoomList.QueryMax) return BadRequest($"검색어는 {RoomList.QueryMax}자까지입니다.");
+        if (word.Length > RoomList.QueryMax) return BadRequest($"검색어는 {RoomList.QueryMax}자까지예요.");
         if (word.Length == 0 || Transcript is not { } t) return Json(new FindJson([], 0, FindMax));
         var found = RoomLine.Of(t).Select(l => (Line: l, At: l.Text.IndexOf(word, StringComparison.OrdinalIgnoreCase))).Where(f => f.At >= 0).Reverse().ToList();
         return Json(new FindJson([.. found.Take(FindMax).Select(f => new FindHitJson(

@@ -100,7 +100,7 @@ public sealed partial class SettingsModel(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error = $"Codex 설정을 저장하지 못했습니다: {ex.Message}";
+            Error = $"Codex 설정을 저장하지 못했어요: {ex.Message}";
             return Page();
         }
         return Redirect("/Settings?done=codex");
@@ -167,7 +167,7 @@ public sealed partial class SettingsModel(
     {
         var p = string.IsNullOrWhiteSpace(pack) ? null : pack.Trim();
         // 폴더가 사라진 팩이라도 지금 저장된 값 그대로는 받는다 — 화면이 그 값을 선택된 채 다시 보낸다 (지휘자 검토 K3)
-        Error = p is not null && !packs.Exists(p) && p != profiles.Store.StickerPack() ? "없는 스티커 팩입니다." : profiles.Store.SetStickerPack(p);
+        Error = p is not null && !packs.Exists(p) && p != profiles.Store.StickerPack() ? "없는 스티커 팩이에요." : profiles.Store.SetStickerPack(p);
         if (Error is null)
         {
             hub.ProfilesChanged(store.All().Select(r => r.Id));
@@ -187,12 +187,12 @@ public sealed partial class SettingsModel(
     {
         var p = profiles.Store;
         var hasImage = image is { Length: > 0 };
-        Error = clearImage && hasImage ? "그림을 고르면서 지우기를 같이 할 수 없습니다 — 하나만 고르세요."
+        Error = clearImage && hasImage ? "그림을 고르면서 지우기를 같이 할 수 없어요 — 하나만 고르세요."
             : ProfileStore.Check(key, name, color);
         if (Error is null && clearImage) Error = p.ClearImage(key);
         else if (Error is null && hasImage)
         {
-            if (image!.Length > ProfileStore.MaxImageBytes) Error = $"그림은 {ProfileStore.MaxImageBytes / 1024}KB까지입니다.";
+            if (image!.Length > ProfileStore.MaxImageBytes) Error = $"그림은 {ProfileStore.MaxImageBytes / 1024}KB까지예요.";
             else
             {
                 await using var stream = image.OpenReadStream();
@@ -229,40 +229,40 @@ public sealed partial class SettingsModel(
 
     public string? DoneText => Done switch
     {
-        "added" => "작업 폴더를 더했습니다.",
-        "removed" => "작업 폴더를 목록에서 뺐습니다 (폴더 · 파일은 그대로).",
-        "renamed" => "방 이름을 바꿨습니다.",
-        "measure" => "실측 전용 표시를 바꿨습니다 — 연결된 방은 다음 말부터 바뀐 안내를 받습니다.",
-        "profile" => "프로필을 저장했습니다.",
-        "faces" => "지휘자 표정을 저장했습니다.",
-        "pack" => "스티커 팩을 바꿨습니다.",
-        "theme" => "화면 테마를 바꿨습니다.",
-        "notify" => "데스크톱 알림 설정을 바꿨습니다.",
-        "snippet" => "지시 상용구를 바꿨습니다 — 방 입력칸에서 ; 로 찾습니다 (열린 방은 다시 열면 보임).",
-        "mcp-added" => "MCP 서버를 더했습니다. 쓸 방의 곁칸 → 연결에서 켜세요.",
-        "mcp-secret" => "MCP 서버를 더했습니다 — 다만 확인할 점이 있습니다 (평문 토큰 · 원격 http · 원격으로 보내는 환경 변수 — 목록의 경고 줄). 토큰은 ${변수} 자리표시를 권합니다.",
-        "mcp-removed" => "MCP 서버를 목록에서 뺐고, 켜 두었던 방에서도 껐습니다.",
-        "mcp-always-on" => "모든 방에 기본으로 켰습니다 — 다음 말부터 붙습니다 (방 연결 탭에서 그 방만 끌 수 있음).",
-        "mcp-always-off" => "모든 방 기본 켬을 껐습니다 — 방에서 직접 켠 방만 남습니다.",
-        "codex" => "Codex 방을 만들 수 있는 작업 폴더를 저장했습니다.",
-        "appwrites" => "앱 단계 폴더 밖 쓰기 설정을 바꿨습니다 — 방의 다음 실행부터 적용됩니다.",
-        "appwrites-added" => "늘 허용 폴더를 더했습니다.",
-        "appwrites-removed" => "늘 허용 폴더를 뺐습니다 — 그 폴더 쓰기는 다시 카드로 묻습니다.",
-        "chrome" => "기본 Chrome 브라우저를 저장했습니다 — Chrome 쓰기 방의 다음 말부터 적용됩니다.",
-        "cli-checked" => "CLI 버전을 확인했습니다.",
-        "agy-on" => "agy를 켰습니다 — 명령 · 앱 방의 다음 실행부터 도구 · 안내가 붙습니다. 판이 확인되지 않았으면 카나리 실행을 먼저 하세요.",
-        "agy-off" => "agy를 껐습니다 — 다음 실행부터 도구 · 안내가 빠집니다.",
-        "agy-checked" => "agy 판과 설정을 다시 봤습니다.",
-        "agy-cleared" => "중계 폴더 · 카나리 파일을 비웠습니다.",
-        "agy-archive" => "agy 보관함을 비웠습니다.",
+        "added" => "작업 폴더를 더했어요.",
+        "removed" => "작업 폴더를 목록에서 뺐어요 (폴더 · 파일은 그대로).",
+        "renamed" => "방 이름을 바꿨어요.",
+        "measure" => "실측 전용 표시를 바꿨어요 — 연결된 방은 다음 말부터 바뀐 안내를 받아요.",
+        "profile" => "프로필을 저장했어요.",
+        "faces" => "지휘자 표정을 저장했어요.",
+        "pack" => "스티커 팩을 바꿨어요.",
+        "theme" => "화면 테마를 바꿨어요.",
+        "notify" => "데스크톱 알림 설정을 바꿨어요.",
+        "snippet" => "지시 상용구를 바꿨어요 — 방 입력칸에서 ; 로 찾아요 (열린 방은 다시 열면 보임).",
+        "mcp-added" => "MCP 서버를 더했어요. 쓸 방의 곁칸 → 연결에서 켜세요.",
+        "mcp-secret" => "MCP 서버를 더했어요 — 다만 확인할 점이 있어요 (평문 토큰 · 원격 http · 원격으로 보내는 환경 변수 — 목록의 경고 줄). 토큰은 ${변수} 자리표시를 권해요.",
+        "mcp-removed" => "MCP 서버를 목록에서 뺐고, 켜 두었던 방에서도 껐어요.",
+        "mcp-always-on" => "모든 방에 기본으로 켰어요 — 다음 말부터 붙어요 (방 연결 탭에서 그 방만 끌 수 있음).",
+        "mcp-always-off" => "모든 방 기본 켬을 껐어요 — 방에서 직접 켠 방만 남아요.",
+        "codex" => "Codex 방을 만들 수 있는 작업 폴더를 저장했어요.",
+        "appwrites" => "앱 단계 폴더 밖 쓰기 설정을 바꿨어요 — 방의 다음 실행부터 적용돼요.",
+        "appwrites-added" => "늘 허용 폴더를 더했어요.",
+        "appwrites-removed" => "늘 허용 폴더를 뺐어요 — 그 폴더 쓰기는 다시 카드로 물어요.",
+        "chrome" => "기본 Chrome 브라우저를 저장했어요 — Chrome 쓰기 방의 다음 말부터 적용돼요.",
+        "cli-checked" => "CLI 버전을 확인했어요.",
+        "agy-on" => "agy를 켰어요 — 명령 · 앱 방의 다음 실행부터 도구 · 안내가 붙어요. 판이 확인되지 않았으면 카나리 실행을 먼저 하세요.",
+        "agy-off" => "agy를 껐어요 — 다음 실행부터 도구 · 안내가 빠져요.",
+        "agy-checked" => "agy 판과 설정을 다시 봤어요.",
+        "agy-cleared" => "중계 폴더 · 카나리 파일을 비웠어요.",
+        "agy-archive" => "agy 보관함을 비웠어요.",
         "cli-updated" => CliTools.LastUpdate is { } u
             ? u.Install
-                ? u.Ok ? $"{CliToolLabel(u.Tool)} {u.After}를 설치했습니다."
-                    : $"{CliToolLabel(u.Tool)}를 설치하지 못했습니다 (실행 파일을 찾지 못함) — CLI 도구 칸의 출력을 보세요."
-            : u.Ok ? $"{CliToolLabel(u.Tool)}: {u.Before ?? "?"} → {u.After ?? "?"}" + (u.Before == u.After ? " (바뀐 것 없음)" : "로 올렸습니다.")
-                : $"{CliToolLabel(u.Tool)}를 올리지 못했습니다 — CLI 도구 칸의 출력을 보세요."
+                ? u.Ok ? $"{CliToolLabel(u.Tool)} {u.After}를 설치했어요."
+                    : $"{CliToolLabel(u.Tool)}를 설치하지 못했어요 (실행 파일을 찾지 못함) — CLI 도구 칸의 출력을 보세요."
+            : u.Ok ? $"{CliToolLabel(u.Tool)}: {u.Before ?? "?"} → {u.After ?? "?"}" + (u.Before == u.After ? " (바뀐 것 없음)" : "로 올렸어요.")
+                : $"{CliToolLabel(u.Tool)}를 올리지 못했어요 — CLI 도구 칸의 출력을 보세요."
             : null,
-        "cli" => Cli.LastTest is { } t ? t.Passed ? $"카드 자가 시험 통과 — claude CLI {t.Version}을 확인한 판으로 적었습니다." : "카드 자가 시험이 통과하지 못했습니다 — 아래 단계를 보세요." : null,
+        "cli" => Cli.LastTest is { } t ? t.Passed ? $"카드 자가 시험 통과 — claude CLI {t.Version}을 확인한 판으로 적었어요." : "카드 자가 시험이 통과하지 못했어요 — 아래 단계를 보세요." : null,
         _ => null,
     };
 
@@ -295,7 +295,7 @@ public sealed partial class SettingsModel(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error = $"백업을 만들지 못했습니다: {ex.Message}";
+            Error = $"백업을 만들지 못했어요: {ex.Message}";
             return Page();
         }
         finally
@@ -355,15 +355,15 @@ public sealed partial class SettingsModel(
     /// </summary>
     public async Task<IActionResult> OnPostCliUpdate(string? tool, bool install)
     {
-        if (CliSelfTest.Running) Error = "카드 자가 시험이 도는 중입니다 — 끝난 뒤 올리세요.";
+        if (CliSelfTest.Running) Error = "카드 자가 시험이 도는 중이에요 — 끝난 뒤 올리세요.";
         // 도는 agy를 바꾸면 실행 · 카나리 도중에 판이 바뀐다 (run_mode의 agy는 HB_Orchestration이 띄워 여기서 보이지 않는다)
         else if (tool == CliTools.Agy && agy.Busy)
-            Error = "agy 실행 · 카나리가 도는 중입니다 — 끝난 뒤 올리세요.";
+            Error = "agy 실행 · 카나리가 도는 중이에요 — 끝난 뒤 올리세요.";
         else
         {
             using var hold = hub.TryHoldStarts(out var active);
             // 방 색인의 RunStartedAt이 아니라 허브의 지금 상태로 센다 — 앱이 꺼지며 남은 표시에 막히지 않고, 쉬는 실행도 든다
-            Error = active > 0 ? $"방 {active}개가 도는 중입니다 (백그라운드 작업 포함) — 끝난 뒤 올리세요."
+            Error = active > 0 ? $"방 {active}개가 도는 중이에요 (백그라운드 작업 포함) — 끝난 뒤 올리세요."
                 : hold is null ? CliTools.BusyError
                 : await cliTools.UpdateAsync(tool, install);
         }
@@ -400,7 +400,7 @@ public sealed partial class SettingsModel(
     public IActionResult OnPostAddUnity(string? name, string? path, bool confirm, bool measure)
     {
         if (!confirm) Error = "연결한 방이 에디터를 묻지 않고 조작한다는 확인에 체크해 주세요.";
-        else if (options.Value.AppUnityProjects is not { } added) Error = "Unity 프로젝트 저장소가 준비되지 않았습니다.";
+        else if (options.Value.AppUnityProjects is not { } added) Error = "Unity 프로젝트 저장소가 준비되지 않았어요.";
         else Error = added.Add(name, path, store.All(), measure);
         if (Error is null) return RedirectToPage(new { done = "added" });
         return Page();
@@ -442,7 +442,7 @@ public sealed partial class SettingsModel(
     {
         if (AppMcpStore.ReadClaudeJson(AppMcpStore.ClaudeJsonPath()).FirstOrDefault(i => i.Scope == scope && i.Name == name) is not { } item)
         {
-            Error = "~/.claude.json에서 그 서버를 찾지 못했습니다 — 화면을 새로 고쳐 보세요.";
+            Error = "~/.claude.json에서 그 서버를 찾지 못했어요 — 화면을 새로 고쳐 보세요.";
             return Page();
         }
         return AddMcp([(item.Name, item.Entry)], confirm);
@@ -455,7 +455,7 @@ public sealed partial class SettingsModel(
     public IActionResult OnPostRemoveMcp(string? name)
     {
         var n = name?.Trim() ?? "";
-        Error = options.Value.AppMcp is { } servers ? servers.Remove(n) : "MCP 서버 저장소가 준비되지 않았습니다.";
+        Error = options.Value.AppMcp is { } servers ? servers.Remove(n) : "MCP 서버 저장소가 준비되지 않았어요.";
         if (Error is null)
         {
             bool Same(string x) => string.Equals(x, n, StringComparison.OrdinalIgnoreCase);
@@ -471,7 +471,7 @@ public sealed partial class SettingsModel(
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
                 {
-                    Error = $"목록에서는 뺐지만 일부 방에서 끄지 못했습니다: {ex.Message}";
+                    Error = $"목록에서는 뺐지만 일부 방에서 끄지 못했어요: {ex.Message}";
                 }
             }
             if (Error is null) return RedirectToPage(new { done = "mcp-removed" });
@@ -482,7 +482,7 @@ public sealed partial class SettingsModel(
     /// <summary>모든 방 기본 켬 표시 바꾸기 — 방 기록은 고치지 않는다(실행 때 계산, 방에서 끈 것은 그대로 남음).</summary>
     public IActionResult OnPostMcpAlwaysOn(string? name, bool on)
     {
-        Error = options.Value.AppMcp is { } servers ? servers.SetAlwaysOn(name, on) : "MCP 서버 저장소가 준비되지 않았습니다.";
+        Error = options.Value.AppMcp is { } servers ? servers.SetAlwaysOn(name, on) : "MCP 서버 저장소가 준비되지 않았어요.";
         if (Error is null) return RedirectToPage(new { done = on ? "mcp-always-on" : "mcp-always-off" });
         return Page();
     }
@@ -495,7 +495,7 @@ public sealed partial class SettingsModel(
     private IActionResult AddMcp(IReadOnlyList<(string Name, System.Text.Json.Nodes.JsonObject Entry)> items, bool confirm)
     {
         if (!confirm) Error = McpConfirm;
-        else if (options.Value.AppMcp is not { } servers) Error = "MCP 서버 저장소가 준비되지 않았습니다.";
+        else if (options.Value.AppMcp is not { } servers) Error = "MCP 서버 저장소가 준비되지 않았어요.";
         else
             foreach (var (name, entry) in items)
                 if (servers.Add(name, entry) is { } why)
@@ -511,14 +511,14 @@ public sealed partial class SettingsModel(
     /// <summary>실측 전용 표시 켜기 · 끄기 — 연결된 방은 다음 말부터 바뀐 방 규칙을 받는다.</summary>
     public IActionResult OnPostMeasureUnity(string? name, bool on)
     {
-        Error = options.Value.AppUnityProjects is { } added ? added.SetMeasure(name, on) : "Unity 프로젝트 저장소가 준비되지 않았습니다.";
+        Error = options.Value.AppUnityProjects is { } added ? added.SetMeasure(name, on) : "Unity 프로젝트 저장소가 준비되지 않았어요.";
         if (Error is null) return RedirectToPage(new { done = "measure" });
         return Page();
     }
 
     public IActionResult OnPostRemoveUnity(string? name)
     {
-        Error = options.Value.AppUnityProjects is { } added ? added.Remove(name, store.All()) : "Unity 프로젝트 저장소가 준비되지 않았습니다.";
+        Error = options.Value.AppUnityProjects is { } added ? added.Remove(name, store.All()) : "Unity 프로젝트 저장소가 준비되지 않았어요.";
         if (Error is null) return RedirectToPage(new { done = "removed" });
         return Page();
     }
@@ -529,7 +529,7 @@ public sealed partial class SettingsModel(
     public IActionResult OnPostAddWorkspace(string? name, string? path, bool confirm)
     {
         if (!confirm) Error = "편집 · 명령 · MCP 서버 · 프로젝트 훅이 그 폴더 기준으로 돈다는 확인에 체크해 주세요.";
-        else if (options.Value.AppWorkspaces is not { } added) Error = "작업 폴더 저장소가 준비되지 않았습니다.";
+        else if (options.Value.AppWorkspaces is not { } added) Error = "작업 폴더 저장소가 준비되지 않았어요.";
         else Error = added.Add(name, path, store.All());
         if (Error is null) return RedirectToPage(new { done = "added" });
         return Page();
@@ -537,7 +537,7 @@ public sealed partial class SettingsModel(
 
     public IActionResult OnPostRemoveWorkspace(string? name)
     {
-        Error = options.Value.AppWorkspaces is { } added ? added.Remove(name, store.All()) : "작업 폴더 저장소가 준비되지 않았습니다.";
+        Error = options.Value.AppWorkspaces is { } added ? added.Remove(name, store.All()) : "작업 폴더 저장소가 준비되지 않았어요.";
         if (Error is null) return RedirectToPage(new { done = "removed" });
         return Page();
     }
@@ -549,8 +549,8 @@ public sealed partial class SettingsModel(
     /// <summary>묻기(ask) · 그냥 허용(allow) 저장. 방의 다음 실행부터 (규칙 글 · ask 규칙이 같이 바뀐다).</summary>
     public IActionResult OnPostAppWrites(string? mode)
     {
-        Error = mode is not ("ask" or "allow") ? "알 수 없는 값입니다."
-            : AppWrites is { } writes ? writes.SetAsk(mode == "ask") : "폴더 밖 쓰기 설정 저장소가 준비되지 않았습니다.";
+        Error = mode is not ("ask" or "allow") ? "알 수 없는 값이에요."
+            : AppWrites is { } writes ? writes.SetAsk(mode == "ask") : "폴더 밖 쓰기 설정 저장소가 준비되지 않았어요.";
         if (Error is null) return RedirectToPage(new { done = "appwrites" });
         return Page();
     }
@@ -565,14 +565,14 @@ public sealed partial class SettingsModel(
 
     public IActionResult OnPostAddAppWriteFolder(string? path)
     {
-        Error = AppWrites is { } writes ? writes.AddFolder(path) : "폴더 밖 쓰기 설정 저장소가 준비되지 않았습니다.";
+        Error = AppWrites is { } writes ? writes.AddFolder(path) : "폴더 밖 쓰기 설정 저장소가 준비되지 않았어요.";
         if (Error is null) return RedirectToPage(new { done = "appwrites-added" });
         return Page();
     }
 
     public IActionResult OnPostRemoveAppWriteFolder(string? folder)
     {
-        Error = AppWrites is { } writes ? writes.RemoveFolder(folder) : "폴더 밖 쓰기 설정 저장소가 준비되지 않았습니다.";
+        Error = AppWrites is { } writes ? writes.RemoveFolder(folder) : "폴더 밖 쓰기 설정 저장소가 준비되지 않았어요.";
         if (Error is null) return RedirectToPage(new { done = "appwrites-removed" });
         return Page();
     }
@@ -593,7 +593,7 @@ public sealed partial class SettingsModel(
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {
-                Error = $"이름을 바꾸지 못했습니다: {ex.Message}";
+                Error = $"이름을 바꾸지 못했어요: {ex.Message}";
             }
         }
         return Page();

@@ -92,7 +92,7 @@ public sealed partial class ProfileStore
     /// <summary>화면 테마 저장. 오류 문구(null이면 저장).</summary>
     public string? SetTheme(string? theme)
     {
-        if (theme is null || !Themes.Contains(theme)) return "알 수 없는 테마입니다.";
+        if (theme is null || !Themes.Contains(theme)) return "알 수 없는 테마예요.";
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
@@ -136,7 +136,7 @@ public sealed partial class ProfileStore
     public string? SetChromeBrowser(string? deviceId)
     {
         var clean = CleanChromeBrowser(deviceId, out var bad);
-        if (bad) return "deviceId는 uuid 모양이어야 합니다 (list_connected_browsers 결과의 deviceId).";
+        if (bad) return "deviceId는 uuid 모양이어야 해요 (list_connected_browsers 결과의 deviceId).";
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
@@ -166,7 +166,7 @@ public sealed partial class ProfileStore
     public string? SetStickerPack(string? pack)
     {
         var p = string.IsNullOrWhiteSpace(pack) ? null : pack.Trim();
-        if (p is not null && !HB.Chat.StickerPacks.IsPackName(p)) return "팩 이름 모양이 아닙니다.";
+        if (p is not null && !HB.Chat.StickerPacks.IsPackName(p)) return "팩 이름 모양이 아니에요.";
         lock (_lock)
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
@@ -188,12 +188,12 @@ public sealed partial class ProfileStore
     /// <summary>이름 · 색 검사만 (저장 없이) — 설정 화면이 그림보다 먼저 본다. 오류 문구(null이면 통과).</summary>
     public static string? Check(string? key, string? name, string? color)
     {
-        if (key is null || !IsKey(key)) return "알 수 없는 주체입니다.";
+        if (key is null || !IsKey(key)) return "알 수 없는 주체예요.";
         var n = name?.Trim();
-        if (n is { Length: > MaxNameChars }) return $"이름은 {MaxNameChars}자까지입니다.";
-        if (n is not null && n.Any(char.IsControl)) return "이름에 줄바꿈 · 제어 문자를 넣을 수 없습니다.";
+        if (n is { Length: > MaxNameChars }) return $"이름은 {MaxNameChars}자까지예요.";
+        if (n is not null && n.Any(char.IsControl)) return "이름에 줄바꿈 · 제어 문자를 넣을 수 없어요.";
         var c = string.IsNullOrWhiteSpace(color) ? null : color.Trim();
-        if (c is not null && !IsColor(c)) return "색은 #rrggbb 모양입니다.";
+        if (c is not null && !IsColor(c)) return "색은 #rrggbb 모양이에요.";
         return null;
     }
 
@@ -202,16 +202,16 @@ public sealed partial class ProfileStore
     /// </summary>
     public async Task<string?> SetImageAsync(string? key, Stream content, CancellationToken ct)
     {
-        if (key is null || !IsKey(key)) return "알 수 없는 주체입니다.";
+        if (key is null || !IsKey(key)) return "알 수 없는 주체예요.";
         var buffer = new MemoryStream();
         var chunk = new byte[81920];
         int read;
         while ((read = await content.ReadAsync(chunk, ct)) > 0)
         {
-            if (buffer.Length + read > MaxImageBytes) return $"그림은 {MaxImageBytes / 1024}KB까지입니다.";
+            if (buffer.Length + read > MaxImageBytes) return $"그림은 {MaxImageBytes / 1024}KB까지예요.";
             buffer.Write(chunk, 0, read);
         }
-        if (Sniff(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)) is not { } ext) return "png · jpg · webp 그림만 받습니다.";
+        if (Sniff(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)) is not { } ext) return "png · jpg · webp 그림만 받아요.";
         var file = $"{Hash(key)}-{RandomNumberGenerator.GetHexString(8, lowercase: true)}.{ext}";
         try
         {
@@ -220,7 +220,7 @@ public sealed partial class ProfileStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"그림을 저장하지 못했습니다: {ex.Message}";
+            return $"그림을 저장하지 못했어요: {ex.Message}";
         }
         string? old = null;
         var error = Change(key, p => { old = p.Image; return p with { Image = file }; });
@@ -231,7 +231,7 @@ public sealed partial class ProfileStore
     /// <summary>아바타 그림 지우기 (글자 아바타로).</summary>
     public string? ClearImage(string? key)
     {
-        if (key is null || !IsKey(key)) return "알 수 없는 주체입니다.";
+        if (key is null || !IsKey(key)) return "알 수 없는 주체예요.";
         string? old = null;
         var error = Change(key, p => { old = p.Image; return p with { Image = null }; });
         if (error is null) DeleteImage(old);
@@ -244,10 +244,10 @@ public sealed partial class ProfileStore
         var next = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (face, tag) in faces)
         {
-            if (!IsFaceName(face)) return $"알 수 없는 표정 상태입니다: {face}";
+            if (!IsFaceName(face)) return $"알 수 없는 표정 상태예요: {face}";
             if (string.IsNullOrWhiteSpace(tag)) continue;
             // 이미 저장한 태그는 목록에서 빠졌어도 그대로 둘 수 있다 (설정 화면이 그 값을 선택된 채 다시 보낸다)
-            if (!knownTags.Contains(tag.Trim()) && FaceTag(Enum.Parse<Face>(face)) != tag.Trim()) return $"없는 스티커 태그입니다: {tag}";
+            if (!knownTags.Contains(tag.Trim()) && FaceTag(Enum.Parse<Face>(face)) != tag.Trim()) return $"없는 스티커 태그예요: {tag}";
             next[face] = tag.Trim();
         }
         lock (_lock)
@@ -294,7 +294,7 @@ public sealed partial class ProfileStore
         {
             if (LoadError is not null) return _file.Refusal(LoadError);
             if (!_profiles.ContainsKey(key) && IsNamed(key) && _profiles.Keys.Count(IsNamed) >= MaxAgents)
-                return $"외부 에이전트 · 서브에이전트 프로필은 합쳐 {MaxAgents}개까지입니다.";
+                return $"외부 에이전트 · 서브에이전트 프로필은 합쳐 {MaxAgents}개까지예요.";
             var had = _profiles.TryGetValue(key, out var before);
             var next = change(before ?? new Profile());
             if (next == new Profile()) _profiles.Remove(key); else _profiles[key] = next;

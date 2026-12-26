@@ -32,10 +32,10 @@ internal sealed class JsonFile<T>(string path, JsonSerializerOptions json, int? 
         {
             if (AtomicFile.ReadAllText(path, patient) is not { } text) return new(JsonState.Missing, null, null);
             if (version is { } mine && VersionOf(text) is { } theirs && theirs > mine)
-                return new(JsonState.Newer, null, $"더 새 앱이 쓴 파일입니다 (파일 판 {theirs}, 이 앱은 {mine}까지) — 새 앱으로 여세요");
+                return new(JsonState.Newer, null, $"더 새 앱이 쓴 파일이에요 (파일 판 {theirs}, 이 앱은 {mine}까지) — 새 앱으로 여세요");
             return JsonSerializer.Deserialize<T>(text, json) is { } value
                 ? new(JsonState.Ok, value, null)
-                : new(JsonState.Broken, null, "내용이 null입니다");
+                : new(JsonState.Broken, null, "내용이 null이에요");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(JsonState.Unreadable, null, Describe(ex)); }
         catch (Exception ex) when (ex is JsonException or NotSupportedException) { return new(JsonState.Broken, null, Describe(ex)); }
@@ -54,11 +54,11 @@ internal sealed class JsonFile<T>(string path, JsonSerializerOptions json, int? 
             Write(value);
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"저장하지 못했습니다: {ex.Message}"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"저장하지 못했어요: {ex.Message}"; }
     }
 
     /// <summary>못 읽은 파일에 쓰려 할 때의 거절 문구.</summary>
-    public string Refusal(string? error) => $"{Path.GetFileName(path)}을 읽지 못해 쓰지 않습니다: {error}";
+    public string Refusal(string? error) => $"{Path.GetFileName(path)}을 읽지 못해 쓰지 않아요: {error}";
 
     private static string Describe(Exception ex) => $"{ex.GetType().Name}: {ex.Message}";
 

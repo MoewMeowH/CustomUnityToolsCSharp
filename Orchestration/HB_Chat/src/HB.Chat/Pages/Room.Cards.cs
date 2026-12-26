@@ -17,7 +17,7 @@ public sealed partial class RoomModel
     public IActionResult OnPostApprove(string id, string? approval, string? choice, string? reason, string? picks, string? room, string? kind, bool? second)
     {
         if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(approval)) return NotFound();
-        if (ModeCard.ParsePicks(picks) is not { } chosen) return BadRequest("고른 값을 읽지 못했습니다.");
+        if (ModeCard.ParsePicks(picks) is not { } chosen) return BadRequest("고른 값을 읽지 못했어요.");
         // 새 방 열기 카드에서 고친 값 (허용 때) — 모양이 틀리면 null로 넘겨 허브가 "카드 값을 읽지 못했습니다"로 거절한다
         var roomPick = RoomOpen.Parse(room);
         ApprovalChoice? parsed = choice switch
@@ -28,7 +28,7 @@ public sealed partial class RoomModel
             "deny" => ApprovalChoice.Deny,
             _ => null,
         };
-        if (parsed is null) return BadRequest("알 수 없는 선택입니다.");
+        if (parsed is null) return BadRequest("알 수 없는 선택이에요.");
         if (reason is { Length: > 500 }) reason = reason[..500];
         return hub.Decide(id, approval, parsed.Value, reason, chosen.Count == 0 ? null : chosen, roomPick, ModeCall.From(kind, second)) is { } error ? CardError(error) : new JsonResult(new { ok = true });
     }
@@ -56,16 +56,16 @@ public sealed partial class RoomModel
         Dictionary<string, string>? parsed = null;
         if (!skip)
         {
-            if (answers is null || answers.Length > 64 * 1024) return BadRequest("답을 읽지 못했습니다.");
+            if (answers is null || answers.Length > 64 * 1024) return BadRequest("답을 읽지 못했어요.");
             try
             {
                 parsed = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(answers);
             }
             catch (System.Text.Json.JsonException)
             {
-                return BadRequest("답을 읽지 못했습니다.");
+                return BadRequest("답을 읽지 못했어요.");
             }
-            if (parsed is null) return BadRequest("답을 읽지 못했습니다.");
+            if (parsed is null) return BadRequest("답을 읽지 못했어요.");
         }
         return hub.Answer(id, question, parsed) is { } error ? CardError(error) : new JsonResult(new { ok = true });
     }
@@ -74,7 +74,7 @@ public sealed partial class RoomModel
     public IActionResult OnPostInterrupt(string id, string? text)
     {
         if (!RoomStore.IsRoomId(id)) return NotFound();
-        if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지입니다.");
+        if (TooManyAttachments(text)) return BadRequest($"첨부는 한 말에 {Attachments.MaxPerMessage}개까지예요.");
         if (SlashRefusal(text) is { } slash) return BadRequest(slash);
         return hub.Interrupt(id, text ?? "") is { } error ? BadRequest(error) : new JsonResult(new { ok = true });
     }

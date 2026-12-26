@@ -11,7 +11,7 @@ public sealed class PetController : IDisposable
     private readonly ContextMenuStrip _menu = new();
     private readonly ToolStripMenuItem _petMenu = new("펫");
     private readonly ToolStripMenuItem _sizeMenu = new("크기");
-    private readonly ToolStripMenuItem _moveItem = new("움직이기 (스프라이트 펫만)") { ToolTipText = "쉼일 때 바닥을 걸어 다닙니다 — 실행 · 승인 · 질문이 오거나 누르면 멈춤" };
+    private readonly ToolStripMenuItem _moveItem = new("움직이기 (스프라이트 펫만)") { ToolTipText = "쉼일 때 바닥을 걸어 다녀요 — 실행 · 승인 · 질문이 오거나 누르면 멈춤" };
     private readonly string _settingsPath, _builtinDir, _dataPetsDir;
     private readonly string? _codexPetsDir;
     private readonly Uri _chatUrl;

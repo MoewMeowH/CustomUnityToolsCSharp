@@ -130,7 +130,7 @@ public sealed class RoomQueueTests : IDisposable
 
         // 관계가 끊긴 총괄 방 글은 보낼 때 막힌다
         Assert.Null(hub.SendUnsent(_room.Id, left[3].Id));
-        Assert.StartsWith("총괄 방 글을 넘기지 않았습니다", (await Until(ch, e => e.Kind == "end")).Text);
+        Assert.StartsWith("총괄 방 글을 넘기지 않았어요", (await Until(ch, e => e.Kind == "end")).Text);
         await Until(ch, e => e.Kind == "idle");
         var back = Files.Read(_room.Id)!; // 막힌 글은 목록으로 돌아온다 — 입력칸으로는 가지 않으므로
         Assert.Equal([(left[2].Text, false), (left[3].Text, true)], back.Select(m => (m.Text, m.FromLead)));
@@ -169,7 +169,7 @@ public sealed class RoomQueueTests : IDisposable
         using (new FileStream(QueueFile, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             Assert.Null(hub.CancelQueued(_room.Id, now.PendingItems![0].Id));
-            Assert.Contains("다시 보일 수 있습니다", (await Until(ch, e => e.Kind == "notice")).Text);
+            Assert.Contains("다시 보일 수 있어요", (await Until(ch, e => e.Kind == "notice")).Text);
         }
     }
 
@@ -210,11 +210,11 @@ public sealed class RoomQueueTests : IDisposable
         File.WriteAllText(QueueFile, """{"version":99,"items":[]}""");
         var hub = Start();
         var ch = hub.Subscribe(_room.Id);
-        Assert.Contains("보내지 못한 말을 읽지 못했습니다", (await Until(ch, e => e.Kind == "notice")).Text);
-        Assert.Contains("읽지 못했습니다", hub.SendUnsent(_room.Id, "a1"));
-        Assert.Contains("읽지 못했습니다", hub.DropUnsent(_room.Id, "a1"));
+        Assert.Contains("보내지 못한 말을 읽지 못했어요", (await Until(ch, e => e.Kind == "notice")).Text);
+        Assert.Contains("읽지 못했어요", hub.SendUnsent(_room.Id, "a1"));
+        Assert.Contains("읽지 못했어요", hub.DropUnsent(_room.Id, "a1"));
         Assert.Null(hub.Send(_room.Id, "hello"));
-        Assert.Contains("기다리는 말을 파일에 남기지 못했습니다", (await Until(ch, e => e.Kind == "notice")).Text);
+        Assert.Contains("기다리는 말을 파일에 남기지 못했어요", (await Until(ch, e => e.Kind == "notice")).Text);
         await Until(ch, e => e.Kind == "idle");
         Assert.Contains("99", File.ReadAllText(QueueFile));
 

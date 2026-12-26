@@ -56,7 +56,7 @@ public sealed partial class RoomModel
     public IActionResult OnPostTerminalOpen(string id, string? shell)
     {
         if (!RoomStore.IsRoomId(id) || store.Get(id) is not { } room) return NotFound();
-        if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방입니다.");
+        if (room.DeletedAt is not null) return BadRequest("휴지통에 있는 방이에요.");
         if (RoomPaths.WhyNotRunnable(options.Value, room, out var workspace) is { } blocked) return BadRequest(blocked);
         return terminals.OpenShell(id, shell ?? "powershell", workspace, out var s) is { } why
             ? BadRequest(why)
@@ -70,9 +70,9 @@ public sealed partial class RoomModel
         if (!RoomStore.IsRoomId(id) || string.IsNullOrEmpty(term) || string.IsNullOrEmpty(b64)) return NotFound();
         byte[] bytes;
         try { bytes = Convert.FromBase64String(b64); }
-        catch (FormatException) { return BadRequest("입력 모양이 올바르지 않습니다."); }
-        if (bytes.Length is 0 or > 4096) return BadRequest("한 번에 보내는 입력이 너무 깁니다.");
-        return terminals.Write(id, term, bytes) ? new JsonResult(new { ok = true }) : BadRequest("끝난 터미널입니다.");
+        catch (FormatException) { return BadRequest("입력 모양이 올바르지 않아요."); }
+        if (bytes.Length is 0 or > 4096) return BadRequest("한 번에 보내는 입력이 너무 길어요.");
+        return terminals.Write(id, term, bytes) ? new JsonResult(new { ok = true }) : BadRequest("끝난 터미널이에요.");
     }
 
     public IActionResult OnPostTerminalResize(string id, string? term, int cols, int rows)

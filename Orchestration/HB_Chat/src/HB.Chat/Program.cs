@@ -17,7 +17,7 @@ var commandLineIndex = builder.Configuration.Sources.ToList().FindLastIndex(s =>
 builder.Configuration.Sources.Insert(commandLineIndex < 0 ? builder.Configuration.Sources.Count : commandLineIndex, localSettings);
 // 다시 읽기를 끄는 키가 듣지 않는 판이면 켜지 않는다 (fail-closed).
 if (builder.Configuration.Sources.OfType<Microsoft.Extensions.Configuration.FileConfigurationSource>().FirstOrDefault(s => s.ReloadOnChange) is { } reloading)
-    throw new InvalidOperationException($"설정 파일 다시 읽기가 켜져 있습니다: {reloading.Path}");
+    throw new InvalidOperationException($"설정 파일 다시 읽기가 켜져 있어요: {reloading.Path}");
 
 builder.Services.AddRazorPages(o => o.Conventions.ConfigureFilter(new KnownHandlersOnly()));
 builder.Services.Configure<ChatOptions>(builder.Configuration.GetSection("Chat"));
@@ -185,7 +185,7 @@ if (builder.Configuration["Chat:StickerSettingsDir"] is { Length: > 0 } configur
     // Unity 프로젝트: 작업 폴더와 같은 검사 + Unity 프로젝트 모양. 방은 UnityProject 칸으로 가리킨다.
     chat.AppUnityProjects = new WorkspaceStore(Path.Combine(chat.DataFolder, "unity-projects.json"), chat.UnityProjects, guarded,
         usedBy: r => r.UnityProject,
-        extraCheck: p => File.Exists(Path.Combine(p, "ProjectSettings", "ProjectVersion.txt")) ? null : "Unity 프로젝트 폴더가 아닙니다 (ProjectSettings/ProjectVersion.txt 없음).",
+        extraCheck: p => File.Exists(Path.Combine(p, "ProjectSettings", "ProjectVersion.txt")) ? null : "Unity 프로젝트 폴더가 아니에요 (ProjectSettings/ProjectVersion.txt 없음).",
         noun: "Unity 프로젝트");
     // 앱에서 더한 MCP 서버 — 기본 서버 · 앱 MCP · unity 이름은 쓸 수 없다
     chat.AppMcp = new AppMcpStore(Path.Combine(chat.DataFolder, "mcp-servers.json"), [chat.McpServer, TerminalMcp.Server, McpConfigFile.UnityServer]);
@@ -303,8 +303,8 @@ app.Use(async (ctx, next) =>
 {
     var handler = HttpMethods.IsPost(ctx.Request.Method) ? ctx.Request.Query["handler"].ToString() : "";
     (long Bytes, string Text)? upload =
-        string.Equals(handler, "Attach", StringComparison.OrdinalIgnoreCase) ? (Attachments.MaxBytes + 1024 * 1024, $"파일 하나는 {Attachments.MaxBytes / 1024 / 1024}MB까지입니다.")
-        : string.Equals(handler, "Profile", StringComparison.OrdinalIgnoreCase) ? (ProfileStore.MaxImageBytes + 64 * 1024, $"그림은 {ProfileStore.MaxImageBytes / 1024}KB까지입니다.")
+        string.Equals(handler, "Attach", StringComparison.OrdinalIgnoreCase) ? (Attachments.MaxBytes + 1024 * 1024, $"파일 하나는 {Attachments.MaxBytes / 1024 / 1024}MB까지예요.")
+        : string.Equals(handler, "Profile", StringComparison.OrdinalIgnoreCase) ? (ProfileStore.MaxImageBytes + 64 * 1024, $"그림은 {ProfileStore.MaxImageBytes / 1024}KB까지예요.")
         : null;
     if (upload is var (limit, text))
     {

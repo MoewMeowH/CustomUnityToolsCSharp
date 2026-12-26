@@ -145,7 +145,7 @@ public static class CliSelfTest
     private static readonly SemaphoreSlim _one = new(1, 1);
 
     /// <summary>이미 도는 중이라 시작하지 않았을 때의 Error (그 결과는 기록하지 않는다).</summary>
-    public const string BusyError = "자가 시험이 이미 도는 중입니다.";
+    public const string BusyError = "자가 시험이 이미 도는 중이에요.";
 
     /// <summary>지금 도는 중인지 (설정 화면 단추를 막는다).</summary>
     public static bool Running => _one.CurrentCount == 0;
@@ -163,7 +163,7 @@ public static class CliSelfTest
         "4. 마지막으로 \"자가 시험 끝\"이라고만 답한다.";
 
     /// <summary>부른 쪽이 취소해(설정 화면을 떠남) 끝까지 못 돈 결과의 Error — 실패가 아니라 기록하지 않는다.</summary>
-    public const string AbortedError = "자가 시험을 끝까지 돌리지 못했습니다 (화면을 떠남).";
+    public const string AbortedError = "자가 시험을 끝까지 돌리지 못했어요 (화면을 떠남).";
 
     /// <summary>
     /// 한 번 돈다. <paramref name="process"/>: (RunSpec, 작업 폴더) → 실행할 프로세스 (시험은 가짜 claude). 이미 도는 중이면 <see cref="BusyError"/>,
@@ -189,7 +189,7 @@ public static class CliSelfTest
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return new CliVersions.TestResult(DateTimeOffset.Now, null, false, [], $"자가 시험 폴더를 준비하지 못했습니다: {ex.Message}"); // C5 — 500 대신
+                return new CliVersions.TestResult(DateTimeOffset.Now, null, false, [], $"자가 시험 폴더를 준비하지 못했어요: {ex.Message}"); // C5 — 500 대신
             }
             var nonce = Guid.NewGuid().ToString("N")[..8];
             var expected = Command(nonce);
@@ -260,13 +260,13 @@ public static class CliSelfTest
                     session.EndAfterTurn("done");
                     SessionExit exit;
                     using (cts.Token.Register(() => session.Stop())) exit = await session.Completion;
-                    failed = result is null ? exit.Error ?? $"결과 없이 끝났습니다 (종료 코드 {exit.ExitCode})."
+                    failed = result is null ? exit.Error ?? $"결과 없이 끝났어요 (종료 코드 {exit.ExitCode})."
                         : result.Ok ? null : $"실행 오류 ({result.Subtype}): {result.Text}";
                 }
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
-                return new CliVersions.TestResult(DateTimeOffset.Now, version, false, [], $"실행하지 못했습니다: {ex.Message}");
+                return new CliVersions.TestResult(DateTimeOffset.Now, version, false, [], $"실행하지 못했어요: {ex.Message}");
             }
             if (ct.IsCancellationRequested) return new CliVersions.TestResult(DateTimeOffset.Now, version, false, [], AbortedError);
 
@@ -294,8 +294,8 @@ public static class CliSelfTest
                 new(StreamStep, stream, streamDetail),
             ];
             // 실행 오류(claude를 못 찾음 등)는 맨 위에 — init이 없다는 말에 묻히지 않게 (C5)
-            var error = cts.IsCancellationRequested ? "시간 안에 끝나지 않았습니다."
-                : version is null ? failed ?? "init에서 CLI 판을 읽지 못했습니다."
+            var error = cts.IsCancellationRequested ? "시간 안에 끝나지 않았어요."
+                : version is null ? failed ?? "init에서 CLI 판을 읽지 못했어요."
                 : null;
             return new CliVersions.TestResult(DateTimeOffset.Now, version, error is null && steps.All(s => s.State == Passed), steps, error);
         }

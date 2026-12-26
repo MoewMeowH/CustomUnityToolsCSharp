@@ -33,7 +33,7 @@ public static class SameOriginGuard
                     req.Path.Value ?? "", !string.IsNullOrEmpty(req.Headers[TerminalMcp.TokenHeader])))
             {
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await ctx.Response.WriteAsync("같은 출처의 요청만 받습니다.");
+                await ctx.Response.WriteAsync("같은 출처의 요청만 받아요.");
                 return;
             }
             await next();

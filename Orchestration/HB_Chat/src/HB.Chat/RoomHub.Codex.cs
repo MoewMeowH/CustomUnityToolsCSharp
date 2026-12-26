@@ -31,10 +31,10 @@ public sealed partial class RoomHub
         if (RoomPaths.WhyNotRunnable(o, room, out var workspace) is { } notRunnable) return Refused(Blocked(notRunnable));
         var configDir = RoomPaths.ConfigDir(o, room)!;
         if (!new CodexSettings(() => o.DataFolder, o.WorkspacePath).Allowed(room.Workspace))
-            return Refused(Blocked($"작업 폴더 '{room.Workspace}'에서는 Codex를 켜지 않았습니다 — 설정 화면의 'Codex'에서 고르세요."));
+            return Refused(Blocked($"작업 폴더 '{room.Workspace}'에서는 Codex를 켜지 않았어요 — 설정 화면의 'Codex'에서 고르세요."));
         var exe = o.ResolveCodex();
         if (exe is null && CodexAppServerFactory is null)
-            return Refused(Blocked("Codex CLI를 찾지 못했습니다 — npm i -g @openai/codex 뒤 터미널에서 codex login (또는 설정 → 연결 → 경로(Chat:CodexPath))."));
+            return Refused(Blocked("Codex CLI를 찾지 못했어요 — npm i -g @openai/codex 뒤 터미널에서 codex login (또는 설정 → 연결 → 경로(Chat:CodexPath))."));
         if (Worktrees is { } worktrees && room.Worktree is not null)
         {
             try
@@ -54,7 +54,7 @@ public sealed partial class RoomHub
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return Refused(Blocked("워크트리 지시 · 설정 사본을 맞추지 못했습니다: " + ex.Message));
+                return Refused(Blocked("워크트리 지시 · 설정 사본을 맞추지 못했어요: " + ex.Message));
             }
         }
 
@@ -76,8 +76,8 @@ public sealed partial class RoomHub
             try { (picked, missing) = McpConfigFile.ResolveServers(configDir, baseOn ? [o.McpServer, .. extra] : extra, o.AppMcp is { } app ? app.Get : null); }
             catch (InvalidOperationException ex) { return Refused(Blocked(ex.Message)); }
             if (baseOn && missing.Contains(o.McpServer))
-                return Refused(Blocked($"{Path.Combine(configDir, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없습니다."));
-            if (missing.Count > 0) Notice(live, $"작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 연결은 빼고 돕니다: {string.Join(", ", missing)}");
+                return Refused(Blocked($"{Path.Combine(configDir, ".mcp.json")}에 mcpServers.{o.McpServer} 항목이 없어요."));
+            if (missing.Count > 0) Notice(live, $"작업 폴더 .mcp.json에도 앱 서버 목록에도 없는 연결은 빼고 돌아요: {string.Join(", ", missing)}");
             var set = CodexMcp.Build(room.Level, hbChat, agy,
                 baseOn && picked[o.McpServer] is JsonObject orch ? (o.McpServer, orch) : null,
                 [.. extra.Where(s => picked[s] is JsonObject).Select(s => (s, (JsonObject)picked[s]!))]);
@@ -101,9 +101,9 @@ public sealed partial class RoomHub
             // 여기부터는 말이 기록에 남는다 — 그 뒤 실패는 기록의 안내 줄로 (입력칸으로 돌려주지 않는다)
             var chat = new CodexChatLog(() => o.DataFolder);
             if (chat.Append(room.SessionId, CodexChatLog.User, text) is { } logError)
-                return Refused(Blocked($"대화 기록을 쓰지 못했습니다: {logError}"));
+                return Refused(Blocked($"대화 기록을 쓰지 못했어요: {logError}"));
             lock (live.Gate) ClearRunning(live);
-            if (room.RunStartedAt is not null) Notice(live, "앞 실행이 앱 종료로 끊겼습니다 — 그 턴의 답은 없거나 일부만 남았을 수 있습니다.");
+            if (room.RunStartedAt is not null) Notice(live, "앞 실행이 앱 종료로 끊겼어요 — 그 턴의 답은 없거나 일부만 남았을 수 있어요.");
             try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now }); }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
 
@@ -126,7 +126,7 @@ public sealed partial class RoomHub
 
             // 이어 가던 스레드를 Codex가 찾지 못함 — 세션 기록이 정말 없을 때만 잊는다 (인증 · 설정 오류에는 그대로)
             var lost = thread is not null && outcome.ResumeError is not null && CodexThreads.RolloutExists(o.CodexHomeDir(), thread) == false;
-            var result = (lost ? outcome.Result with { Error = outcome.Result.Error + " — 이어 가던 Codex 대화를 찾지 못해 다음 말부터 새 대화로 시작합니다." } : outcome.Result)
+            var result = (lost ? outcome.Result with { Error = outcome.Result.Error + " — 이어 가던 Codex 대화를 찾지 못해 다음 말부터 새 대화로 시작해요." } : outcome.Result)
                 with { NotStarted = false };
             await host.FinishAsync(result, !result.Ok && !result.Cancelled ? $"실행 오류: {result.Error}" : null);
             var (inputTokens, outputTokens) = host.Tokens;
@@ -194,7 +194,7 @@ public sealed partial class RoomHub
                 var escalated = room.Level == PermissionLevel.App || !string.IsNullOrWhiteSpace(reason);
                 var cut = command.Length > ApprovalRequest.MaxSummaryChars;
                 var card = new ApprovalRequest(CodexCommandTool, cut ? command[..ApprovalRequest.MaxSummaryChars] : command,
-                    (escalated ? "Codex가 샌드박스 밖(네트워크 · 작업 폴더 밖 쓰기 가능)에서 이 명령을 실행하려고 합니다. " : "Codex가 이 명령을 실행하려고 합니다. ") +
+                    (escalated ? "Codex가 샌드박스 밖(네트워크 · 작업 폴더 밖 쓰기 가능)에서 이 명령을 실행하려고 해요. " : "Codex가 이 명령을 실행하려고 해요. ") +
                     ((string?)p["cwd"] is { Length: > 0 } cwd ? $"작업 위치: {cwd}. " : "") +
                     (string.IsNullOrWhiteSpace(reason) ? "" : $"Codex가 밝힌 까닭: {reason}"), Truncated: cut) { NoTurnAllow = escalated };
                 var answer = await RequestApprovalAsync(room.Id, live, generation, card, ct);
@@ -227,7 +227,7 @@ public sealed partial class RoomHub
                 var reason = (string?)p["reason"];
                 var cut = shown.Length > ApprovalRequest.MaxSummaryChars;
                 var card = new ApprovalRequest(CodexEditTool, cut ? shown[..ApprovalRequest.MaxSummaryChars] : shown,
-                    "Codex가 작업 폴더 밖 파일을 고치려고 합니다." + (string.IsNullOrWhiteSpace(reason) ? "" : $" Codex가 밝힌 까닭: {reason}"), Truncated: cut);
+                    "Codex가 작업 폴더 밖 파일을 고치려고 해요." + (string.IsNullOrWhiteSpace(reason) ? "" : $" Codex가 밝힌 까닭: {reason}"), Truncated: cut);
                 var answer = await RequestApprovalAsync(room.Id, live, generation, card, ct);
                 if (answer is not { Allow: true }) return decline;
                 // 카드를 기다리는 사이 단계를 내렸거나 경로가 바뀌었으면(링크로 바꿈) 허용하지 않는다
@@ -301,7 +301,7 @@ public sealed partial class RoomHub
             if (tool != ClaudeArgs.RunModeTool) return true;
             var modes = ModeCatalog.Read(host.Workspace, options.Value.McpServer);
             if (modes.Find(ToolGate.ModeNameOf(input)) is not { Work: false } info)
-                return Deny("작업 모드 · 모르는 모드", "Codex 방은 작업 모드를 쓰지 않습니다 (모드를 못 찾았거나 작업 모드) — 거절");
+                return Deny("작업 모드 · 모르는 모드", "Codex 방은 작업 모드를 쓰지 않아요 (모드를 못 찾았거나 작업 모드) — 거절");
             if (room.Level != PermissionLevel.App) return true;
             // 앱 단계: 외부로 보내기 전 허용/거절 카드 (사용자 결정) — 승인 답은 입력을 바꿀 수 없어 모델 선택 카드 대신 그대로 보이기만 한다
             if (ModeCard.Build(input, modes, null) is not { } mode) return Deny("입력을 읽지 못함", "run_mode 입력을 읽지 못해 거절");
@@ -322,7 +322,7 @@ public sealed partial class RoomHub
                 (changed.Count > 0 ? "\n바꾼 에이전트 · 강도:\n" + string.Join("\n", changed) : "") +
                 (mode.Files.Count > 0 ? "\n보낼 파일:\n" + string.Join("\n", mode.Files) : "") + "\n\n" + mode.InputHead;
             var card = new ApprovalRequest(label, summary,
-                $"Codex가 외부 에이전트 모드 {mode.Mode}를 부르려고 합니다 (파일 {mode.Files.Count}개 · 그림 {mode.Images}장" +
+                $"Codex가 외부 에이전트 모드 {mode.Mode}를 부르려고 해요 (파일 {mode.Files.Count}개 · 그림 {mode.Images}장" +
                 (mode.InputCut ? $" · 입력은 앞 {ModeCard.InputHeadChars:N0}자만 보임" : "") + ")." +
                 (string.IsNullOrWhiteSpace(mode.Reason) ? "" : $" Codex가 밝힌 까닭: {mode.Reason}"));
             var answer = await RequestApprovalAsync(room.Id, live, generation, card, ct);
@@ -558,7 +558,7 @@ public sealed partial class RoomHub
             {
                 if (chat.Append(Room.SessionId, kind, text, tools, targets, narration) is { } error && WriteError is null)
                 {
-                    WriteError = $"대화 기록을 쓰지 못했습니다: {error}";
+                    WriteError = $"대화 기록을 쓰지 못했어요: {error}";
                     hub.Notice(Live, WriteError);
                 }
             });
