@@ -253,6 +253,24 @@ public sealed class ProjectDocsPageTests(ChatApp app) : IClassFixture<ChatApp>
         }
     }
 
+    /// <summary>너무 깊이 겹친 글은 글자 그대로 — 대화 · 문서 탭 · 곁칸 파일 · 답하는 중인 글 모두 열린다.</summary>
+    [Fact]
+    public async Task TooDeepMarkdown_StillOpens()
+    {
+        var deep = new string('>', 200) + " 깊은 글";
+        Directory.CreateDirectory(Path.Combine(app.Dir, "ws", "docs", "plans"));
+        File.WriteAllText(Path.Combine(app.Dir, "ws", "docs", "plans", "2026-10-31_깊은-글.md"), deep);
+        var room = app.Room("깊은 글", ChatApp.User(deep, 0), ChatApp.Conductor(deep, 1));
+        using var client = new AppClient(app);
+        var path = Uri.EscapeDataString("docs/plans/2026-10-31_깊은-글.md");
+        foreach (var handler in new[] { "MessagesJson", "Doc&path=" + path, "FileJson&path=" + path })
+        {
+            using var res = await client.Http.GetAsync($"/Room/{room.Id}?handler={handler}");
+            Assert.True(res.IsSuccessStatusCode, $"{handler}: {res.StatusCode}");
+        }
+        Assert.StartsWith("<pre class=\"plain\">", LiveMarkdown.Render(deep, open: true).Tail);
+    }
+
     [Fact]
     public async Task Docs_RoomSection_OnlyTouchedDocs_CodexRoomHasNone()
     {

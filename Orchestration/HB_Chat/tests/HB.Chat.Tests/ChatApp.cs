@@ -181,7 +181,14 @@ public sealed class ChatApp : IDisposable
     {
         for (var i = 0; i < 10 && Directory.Exists(path); i++)
         {
-            try { Directory.Delete(path, recursive: true); return; }
+            try
+            {
+                // git이 만든 파일은 읽기 전용이라 지워지지 않는다. 연결(junction)은 따라가지 않는다 — 폴더 밖의 파일이다
+                var all = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+                foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", all).Where(f => f.IsReadOnly)) file.IsReadOnly = false;
+                Directory.Delete(path, recursive: true);
+                return;
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(200); }
         }
     }

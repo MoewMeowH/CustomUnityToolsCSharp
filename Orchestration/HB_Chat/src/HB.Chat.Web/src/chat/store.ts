@@ -226,7 +226,7 @@ export class ChatStore {
       if (ended && !after(items, started).some((m) => samePrompt(m, lost)))
         left = [...kept, { after: before, item: item({ kind: "user", text: lost }) }];
       if (busy) {
-        const own = this.recorded(prompt, before);
+        const own = this.recorded(prompt, before, ev.startedAt);
         if (own) { // 이미 기록에 있는 말은 두 번 보이지 않게
           this.turnLine = own.line! - 1;
           this.lastPrompt ??= own.head ?? null;
@@ -249,12 +249,14 @@ export class ChatStore {
     if (busy) void this.loadRuns(1);
   }
 
-  /** 다시 붙은 턴의 내 말이 기록 어디에 있나. 서버가 말을 주지 않았으면 이미 기록된 것이다. */
-  private recorded(prompt: string | null, before: number): MessageJson | undefined {
+  /** 다시 붙은 턴의 내 말이 기록 어디에 있나. 서버가 말을 주지 않았으면 이미 기록된 것이다. startedAt은 턴이 시작한 때. */
+  private recorded(prompt: string | null, before: number, startedAt?: string | null): MessageJson | undefined {
     const { items } = this.state;
     if (prompt === null) return items.findLast((m) => m.kind === "user");
     const last = items.findLast(isSaid);
-    return after(items, before).findLast((m) => samePrompt(m, prompt)) ?? (last && samePrompt(last, prompt) ? last : undefined); // 아직 답이 없으면 마지막 말이 이 턴의 것
+    return after(items, before).findLast((m) => samePrompt(m, prompt))
+      ?? (last && samePrompt(last, prompt) ? last : undefined) // 아직 답이 없으면 마지막 말이 이 턴의 것
+      ?? (startedAt ? items.findLast((m) => samePrompt(m, prompt) && m.at && Date.parse(m.at) >= Date.parse(startedAt)) : undefined); // 답까지 기록됐는데 서버가 아직 못 본 순간
   }
 
   /** 다음 턴의 말이 이미 기록에 있으면 그 줄부터 가린다 — 진행 칸이 보여 준다. 끝난 턴도 같은 말이었으면 첫째는 그 턴의 것. */

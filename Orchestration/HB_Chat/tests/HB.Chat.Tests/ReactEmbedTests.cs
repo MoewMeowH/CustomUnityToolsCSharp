@@ -1,4 +1,5 @@
 using HB.Chat;
+using Microsoft.Extensions.DependencyInjection;
 using static HB.Chat.Tests.ReactScreenTests;
 
 namespace HB.Chat.Tests;
@@ -53,6 +54,62 @@ public sealed class ReactEmbedTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
+    /// <summary>
+    /// 색을 안 적은 데이터에 앱이 색을 준다 (Chart.js 기본은 어두운 바탕에서 안 보이는 검정 10%). 적은 색은 그대로 두고 안 적은 쪽만 채운다. 조각 차트는 조각마다.
+    /// 값은 데이터셋마다 "바탕/테두리" — 틀 안(OOPIF)에서 실제로 그린 첫 점의 색.
+    /// </summary>
+    [ReactTheory]
+    [InlineData("discord", "chart", """{"type":"bar","data":{"labels":["가"],"datasets":[{"data":[1]},{"data":[2],"backgroundColor":"#ff0000"},{"data":[3],"type":"line"}]}}""", "#338ced80/#338ced #ff0000/* #00a88880/#00a888")]
+    [InlineData("discord", "chart", """{"type":"doughnut","data":{"labels":["가","나"],"datasets":[{"data":[1,2]}]}}""", "#338ced,#e76624/panel")]
+    [InlineData("discord", "chart", """{"type":"bar","data":{"labels":["가"],"datasets":[{"data":[1]}]},"options":{"elements":{"bar":{"backgroundColor":"#00ff00"}}}}""", "#00ff00/*")]
+    [InlineData("discord", "chart", """{"type":"bar","data":{"labels":["가"],"datasets":[{"data":[1]}]},"options":{"datasets":{"bar":{"backgroundColor":"#00ff00"}}}}""", "#00ff00/*")]
+    [InlineData("discord", "chart", """{"type":"doughnut","data":{"labels":["가","나"],"datasets":[{"data":[1,2],"borderColor":"#ffffff"}]}}""", "#338ced,#e76624/#ffffff")]
+    [InlineData("discord", "chart", """{"type":"line","data":{"labels":["가"],"datasets":[{"data":[1],"borderColor":"#ff0000"}]}}""", "rgba(255, 0, 0, 0.5)/#ff0000")]
+    [InlineData("discord", "chart", """{"type":"line","data":{"labels":["가"],"datasets":[{"data":[1]}]},"options":{"elements":{"point":{"backgroundColor":"#00ff00"}}}}""", "#00ff00/#338ced")]
+    [InlineData("discord", "slides", """{"slides":[{"title":"장","chart":{"type":"line","data":{"labels":["가"],"datasets":[{"data":[1]}]}}}]}""", "#338ced80/#338ced")]
+    [InlineData("light", "chart", """{"type":"bar","data":{"labels":["가"],"datasets":[{"data":[1]}]}}""", "#257de080/#257de0")]
+    public async Task Chart_ColorsWhatTheDataLeftOut(string theme, string block, string json, string want)
+    {
+        app.Services.GetRequiredService<ProfileStore>().SetTheme(theme);
+        await using var page = await OpenAsync(app.Room("차트 색 " + Guid.NewGuid().ToString("N")[..6], ChatApp.User("q", 0), ChatApp.Conductor(Block(block, json), 1)));
+        await page.WaitForAsync("document.querySelector('iframe.widget-frame')", "틀");
+        await page.EvalAsync("document.querySelector('iframe.widget-frame').scrollIntoView()"); // loading=lazy
+        string? seen = null;
+        for (var until = DateTime.UtcNow.AddSeconds(30); seen is null && DateTime.UtcNow < until; await Task.Delay(100))
+            seen = (string?)await page.EvalInFrameAsync("""
+                (() => {
+                  const c = window.Chart && document.querySelector('canvas') && Chart.getChart(document.querySelector('canvas'));
+                  return c ? c.data.datasets.map((_, i) => { const at = c.getDatasetMeta(i).data; return at.map((p) => p.options.backgroundColor) + '/' + at[0].options.borderColor; }).join(' ') : null;
+                })()
+                """);
+        var panel = await page.EvalAsync<string>("getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()");
+        Assert.Matches("^" + System.Text.RegularExpressions.Regex.Escape(want.Replace("panel", panel)).Replace("\\*", "[^ ]*") + "$", seen);
+        page.AssertNoErrors();
+    }
+
+    /// <summary>레이더 · 극좌표의 눈금 숫자 뒤에 흰 네모(Chart.js 기본)가 없다.</summary>
+    [ReactFact]
+    public async Task Chart_RadialTicks_HaveNoWhiteBox()
+    {
+        await using var page = await OpenAsync(app.Room("눈금", ChatApp.User("q", 0), ChatApp.Conductor(Block("chart", """{"type":"radar","data":{"labels":["가","나","다"],"datasets":[{"data":[1,2,3]}]}}"""), 1)));
+        await page.WaitForAsync("document.querySelector('iframe.chart-frame')", "틀");
+        string? seen = null;
+        for (var until = DateTime.UtcNow.AddSeconds(30); seen is null && DateTime.UtcNow < until; await Task.Delay(100))
+            seen = (string?)await page.EvalInFrameAsync("window.Chart && document.querySelector('canvas') && Chart.getChart(document.querySelector('canvas'))?.scales.r.options.ticks.backdropColor || null");
+        Assert.Equal("transparent", seen);
+    }
+
+    /// <summary>틀 위 단추는 앱의 다른 단추(.btn)와 같은 모양이다.</summary>
+    [ReactFact]
+    public async Task WidgetButtons_LookLikeAppButtons()
+    {
+        await using var page = await OpenAsync(app.Room("단추", ChatApp.User("q", 0), ChatApp.Conductor(Block("widget", "<b>a</b>"), 1)));
+        await page.WaitForAsync("document.querySelector('.widget-run')", "실행 단추");
+        const string style = "(() => { const s = getComputedStyle(document.querySelector('.widget-run')), b = document.createElement('button'); b.className = 'btn'; document.querySelector('.widget-bar').append(b); " +
+            "const t = getComputedStyle(b), names = ['backgroundColor', 'color', 'borderTopColor', 'borderTopWidth', 'borderTopStyle', 'borderRadius', 'fontWeight', 'fontSize', 'cursor'], bad = names.filter(n => s[n] !== t[n]).map(n => `${n}: ${s[n]} / ${t[n]}`); b.remove(); return bad.join(', '); })()";
+        Assert.Equal("", await page.EvalAsync<string>(style));
+    }
+
     /// <summary>도표: 그리기 틀은 페이지에 하나, 표시 틀은 스크립트 없이 SVG만, 문법 오류는 이유 한 줄 + 코드.</summary>
     [ReactFact]
     public async Task Mermaid_DrawsSvgInScriptlessFrame_ErrorStaysCode()
@@ -63,10 +120,10 @@ public sealed class ReactEmbedTests(ChatApp app, ChatBrowser browser) : IClassFi
             // 도표 글의 init으로 securityLevel을 풀어도 strict 그대로 — 링크 · 클릭이 SVG에 남지 않는다
             ChatApp.Conductor(Block("mermaid", "%%{init: {\"securityLevel\": \"loose\"}}%%\nflowchart LR\n  A[누르기] --> B\n  click A \"javascript:alert(1)\"\n  click B call alert(2)"), 3));
         await using var page = await OpenAsync(room);
-        await page.WaitForAsync("document.querySelectorAll('.history iframe.mermaid-frame').length === 3 && document.querySelector('.history .widget.mermaid .widget-note')", "도표 틀 셋 · 오류 한 줄");
-        // 그리기 틀로 간 focus는 입력칸으로 돌아온다 (뚫린 틀이 입력을 가로채지 않게). 그리기 틀은 곧 치워지므로 먼저 본다
-        Assert.True(await page.EvalAsync<bool>("(() => { const f = document.querySelector('iframe.mermaid-renderer'); document.getElementById('text').focus(); f?.focus(); return !!f; })()"), "그리기 틀이 벌써 치워짐");
+        // 그리기 틀로 간 focus는 입력칸으로 돌아온다 (뚫린 틀이 입력을 가로채지 않게). 그리기 틀은 다 그리면 곧 치워지므로 나타나는 대로 본다
+        await page.WaitForAsync("(() => { const f = document.querySelector('iframe.mermaid-renderer'); if (!f) return false; document.getElementById('text').focus(); f.focus(); return true; })()", "그리기 틀");
         await page.WaitForAsync("document.activeElement?.id === 'text'", "focus 되찾음");
+        await page.WaitForAsync("document.querySelectorAll('.history iframe.mermaid-frame').length === 3 && document.querySelector('.history .widget.mermaid .widget-note')", "도표 틀 셋 · 오류 한 줄");
         var loose = await page.EvalAsync<string>($"{Said}[2].querySelector('iframe.mermaid-frame').srcdoc");
         Assert.Contains("누르기", loose);
         Assert.DoesNotContain("javascript:", loose);

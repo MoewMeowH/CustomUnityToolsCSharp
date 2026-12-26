@@ -25,12 +25,13 @@
 #   leavefg <ms>          leave the orphan, then a turn that takes <ms>
 #   child                 start a program that does not hold our output (ends by itself in about 20 seconds) and answer its process id
 #   sayquit <text>        answer <text> and exit at once
-#   burstquit <n> <word>  write <n> JSON lines, answer <word> and exit at once
+#   lateanswer <file> <word>  write one JSON line and exit at once; a program we leave behind answers <word> on our stdout once <file> exists
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   tail <file>           once stdin is closed, append one line to <file> (the real CLI writes to the transcript then) and stay until killed
 #   nostop                from now on the stop_task control answers error and the task lives on
 #   nostopend             the same, but the refused task ends by itself 300 ms later
 #   nostopok              from now on the stop_task control answers success but the task lives on
+#   nostopanswer          from now on stop_task stops the task but never answers the control
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
 # Controls: interrupt (ends the running turn with error_during_execution, tasks live on), stop_task, set_model, apply_flag_settings.
 # ASCII only - Windows PowerShell reads this file as ANSI.
@@ -52,7 +53,7 @@ $asks = @{}                  # request id -> $true while waiting for a control_r
 $answers = @{}               # request id -> response object
 $eof = $false
 $tail = $null                # 'tail' sets the file to append to after stdin is closed
-$refuseStop = $null          # 'nostop' / 'nostopend' / 'nostopok' set this (how stop_task fails)
+$refuseStop = $null          # 'nostop' / 'nostopend' / 'nostopok' / 'nostopanswer' set this (how stop_task fails)
 $refuseInterrupt = $false    # 'nointerrupt' turns this on (interrupt answers error)
 $autoPending = New-Object System.Collections.ArrayList   # ended task ids waiting for an automatic turn
 
@@ -136,14 +137,21 @@ function StartUserTurn {
             $script:turn.Wait = 'req_t'
         }
         'tail' { $script:tail = $words[1]; $script:turn.Text = 'tail set' }
-        { $_ -in 'nostop', 'nostopend', 'nostopok' } { $script:refuseStop = $_; $script:turn.Text = 'refusing stops' }
+        { $_ -in 'nostop', 'nostopend', 'nostopok', 'nostopanswer' } { $script:refuseStop = $_; $script:turn.Text = 'refusing stops' }
         'nointerrupt' { $script:refuseInterrupt = $true; $script:turn.Text = 'refusing interrupts' }
         'leave' { LeaveOrphan; $script:turn.Text = ($body.Trim().Substring(5)).Trim() }
         'leavedie' { LeaveOrphan; [Console]::Error.WriteLine('fake died'); exit 3 }
         'leavejson' { LeaveJsonOrphan; exit 3 }
         'child' { $script:turn.Text = [string](Start-Process ping.exe -ArgumentList '-n','20','127.0.0.1' -WindowStyle Hidden -PassThru).Id }
         'sayquit' { Result ($body.Trim().Substring(7)).Trim(); exit 0 }
-        'burstquit' { for ($i = 0; $i -lt [int]$words[1]; $i++) { Emit '{"type":"stream_event","event":{"type":"message_stop"}}' }; Result $words[2]; exit 0 }
+        'lateanswer' {
+            $gate = $words[1]
+            [IO.File]::WriteAllText("$gate.line", '{"type":"result","subtype":"success","is_error":false,"result":"' + $words[2] + '","session_id":"' + $Sid + '"}' + "`n")
+            [IO.File]::WriteAllText("$gate.cmd", "@echo off`r`n:w`r`nif not exist `"$gate`" (ping -n 1 -w 50 127.0.0.1 >nul & goto w)`r`ntype `"$gate.line`"`r`n")
+            Emit '{"type":"last"}'
+            Start-Process -NoNewWindow cmd -ArgumentList '/d', '/c', "`"$gate.cmd`""
+            exit 0
+        }
         'leavefg' { LeaveOrphan; $script:turn.End = (Now) + [int]$words[1]; $script:turn.Text = 'fg done' }
         'odd' {
             Emit '{"type":"stream_event","event":{"type":"content_block_delta","delta":"x"}}'
@@ -186,6 +194,8 @@ function HandleLine([string]$line) {
             if ($tasks.Contains($t) -and -not $script:refuseStop) {
                 EndTask $t 'stopped'
                 Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + ',"response":{}}}')
+            } elseif ($script:refuseStop -eq 'nostopanswer') {
+                if ($tasks.Contains($t)) { EndTask $t 'stopped' }
             } elseif ($script:refuseStop -eq 'nostopok') {
                 Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + ',"response":{}}}')
             } else {

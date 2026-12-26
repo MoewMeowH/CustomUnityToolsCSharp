@@ -607,7 +607,17 @@ public sealed class ChatRoomTests : IDisposable
     [Theory]
     [InlineData("녹차는 70~80도, 우롱차는 85~95도", "녹차는 70~80도, 우롱차는 85~95도")]
     [InlineData("~~지난 값~~ 3~5개, 7~9개", "<del>지난 값</del> 3~5개, 7~9개")]
+    [InlineData("2^10^ · i++ · j++ · a==b==c", "2^10^ · i++ · j++ · a==b==c")]
     public void SafeMarkdown_RangesKeepTilde(string markdown, string want) => Assert.Equal($"<p>{want}</p>\n", SafeMarkdown.ToHtml(markdown));
+
+    /// <summary>Markdig는 너무 깊이 겹친 글을 그리다 예외를 던진다 — 말 하나 때문에 대화가 통째로 안 열렸다.</summary>
+    [Fact]
+    public void SafeMarkdown_TooDeep_StaysText()
+    {
+        var deep = new string('>', 200) + " <b>글</b>";
+        Assert.Equal($"<pre class=\"plain\">{deep.Replace(">", "&gt;").Replace("<", "&lt;")}</pre>", SafeMarkdown.ToHtml(deep));
+        Assert.StartsWith("<pre class=\"plain\">&gt;", SafeMarkdown.ToHtml(deep, SafeMarkdown.KeepLineBreaks));
+    }
 
     [Fact]
     public void SafeMarkdown_KeepLineBreaks_ForUserText()

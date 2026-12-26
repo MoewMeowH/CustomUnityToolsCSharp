@@ -64,7 +64,7 @@
             pre.replaceWith(box);
             if (source.length > WidgetMaxChars) {
                 const note = el("div", "muted widget-note");
-                note.dataset.note = `위젯이 너무 커서(${source.length.toLocaleString()}자) 코드로만 보입니다.`;
+                note.dataset.note = `위젯이 너무 커서(${source.length.toLocaleString()}자) 코드로만 보여요.`;
                 box.append(note, pre);
                 return;
             }
@@ -112,10 +112,10 @@
     const isChart = v => isPlainObject(v) && ChartTypes.has(v.type);
     const parseData = source => JSON.parse(source, (k, v) => ChartDropKeys.has(k) ? undefined : v);
     function chartConfig(source) {
-        if (source.length > ChartMaxChars) return { error: `차트 데이터가 너무 커서(${source.length.toLocaleString()}자) 코드로만 보입니다.` };
+        if (source.length > ChartMaxChars) return { error: `차트 데이터가 너무 커서(${source.length.toLocaleString()}자) 코드로만 보여요.` };
         let config;
-        try { config = parseData(source); } catch { return { error: "차트 JSON을 읽지 못해 코드로만 보입니다." }; }
-        if (!isChart(config)) return { error: "차트 종류(type)가 없거나 지원하지 않는 종류라 코드로만 보입니다." };
+        try { config = parseData(source); } catch { return { error: "차트 JSON을 읽지 못해 코드로만 보여요." }; }
+        if (!isChart(config)) return { error: "차트 종류(type)가 없거나 지원하지 않는 종류라 코드로만 보여요." };
         return { config };
     }
     // 이 말풍선 · 곁칸 문서에서 바로 그릴 차례인지 (차트 · 슬라이드 · 도표를 같이 센다, 그릴 수 있는 것만) — 넘으면 "그리기" 단추
@@ -132,8 +132,23 @@
     }
     function chartTheme() {
         const s = getComputedStyle(document.documentElement), v = name => s.getPropertyValue(name).trim();
-        return { text: v("--text") || "#888", line: v("--line") || "#8884", panel: v("--panel") || "transparent" };
+        return { text: v("--text") || "#888", line: v("--line") || "#8884", panel: v("--panel") || "transparent", colors: s.colorScheme === "light" ? ChartColorsLight : ChartColorsDark };
     }
+    // 색을 안 적은 데이터의 색 — 이웃한 색이 색약에서도 갈리는 차례. Chart.js 기본(검정 10%)은 어두운 바탕에서 안 보인다
+    const ChartColorsDark = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+    const ChartColorsLight = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
+    // 틀 안: 앱 테마의 글자 · 선 색과, 데이터셋마다 바탕 · 테두리 가운데 안 적은 쪽의 색. 적은 색은 데이터셋 · options · options.elements · options.datasets
+    // 어디에 있든 그대로 둔다. 조각이 아닌 차트는 한쪽만 적었으면 그 색을 따른다
+    const ChartPaint = "const paint=(c,t)=>{Chart.defaults.color=t.text;Chart.defaults.borderColor=t.line;Chart.defaults.animation=false;" +
+        "Chart.defaults.scales.radialLinear.ticks.backdropColor=\"transparent\";" +
+        "(c.data?.datasets??[]).forEach((s,n)=>{if(!s)return;const o=c.options,type=s.type??c.type,own=o?.datasets?.[type],hue=t.colors[n%t.colors.length];" +
+        "const pie=[\"pie\",\"doughnut\",\"polarArea\"].includes(type),el=pie?\"arc\":type===\"bar\"?\"bar\":type===\"scatter\"||type===\"bubble\"?\"point\":\"line\";" +
+        "const given=(k,e)=>own?.elements?.[e]?.[k]||o?.elements?.[e]?.[k];" +
+        "const back=s.backgroundColor||own?.backgroundColor||given(\"backgroundColor\",el)||o?.backgroundColor,edge=s.borderColor||own?.borderColor||given(\"borderColor\",el)||o?.borderColor;" +
+        // 데이터셋에 쓴 색은 점 색(elements.point)도 이긴다 — 거기 적은 색을 먼저 점에 옮긴다
+        "if(el===\"line\")for(const k of[\"backgroundColor\",\"borderColor\"]){const p=given(k,\"point\");if(p)s[\"pointB\"+k.slice(1)]??=p;}" +
+        "if(!back)s.backgroundColor=pie?(s.data??[]).map((_,i)=>t.colors[i%t.colors.length]):typeof edge===\"string\"?Chart.helpers.color(edge).alpha(.5).rgbString():hue+\"80\";" +
+        "if(!edge)s.borderColor=pie?t.panel:typeof back===\"string\"?back:hue;});};";
     function chartDoc(lib, config, theme) {
         return "<!doctype html><html><head><meta charset=\"utf-8\">" +
             "<meta http-equiv=\"Content-Security-Policy\" content=\"" + WidgetCsp + "\">" +
@@ -147,11 +162,11 @@
             // 틀 문서는 color-scheme이 부모(다크)와 달라 흰 바탕을 칠한다 — 앱 패널 색으로 (실제 확인: 흰 바탕에 밝은 글자)
             "document.documentElement.style.background=t.panel;document.body.style.color=t.text;" +
             NoWebRtc +
-            "try{Chart.defaults.color=t.text;Chart.defaults.borderColor=t.line;Chart.defaults.animation=false;" +
+            ChartPaint + "try{paint(c,t);" +
             // devicePixelRatio는 앱이 정한다 — 큰 값으로 캔버스 메모리를 키우지 못하게
             "c.options=Object.assign({},c.options,{responsive:true,maintainAspectRatio:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,2)});" +
             "new Chart(document.querySelector(\"canvas\"),c);}" +
-            "catch(e){const p=document.createElement(\"div\");p.className=\"err\";p.textContent=\"차트를 그리지 못했습니다: \"+e.message;" +
+            "catch(e){const p=document.createElement(\"div\");p.className=\"err\";p.textContent=\"차트를 그리지 못했어요: \"+e.message;" +
             "document.querySelector(\".box\").replaceWith(p);}" +
             // 0은 보내지 않는다 — 숨긴 틀 · 배치 전 틀이 0을 보내면 부모가 최소 높이로 줄이고, 그 뒤 실제 높이가 안 오면 잘린 채 남았다 (실제 확인)
             "const s=()=>{const h=Math.ceil(document.body.getBoundingClientRect().height);if(h>0)parent.postMessage({hbWidgetHeight:h},\"*\");};" +
@@ -160,7 +175,7 @@
     // ---- 차트 하나만 인쇄 · PDF ----
     // 인쇄할 때만 밝은 색으로 그린 틀을 화면 틀 자리에 잠깐 바꿔 넣고(화면 틀은 숨김), 다 그려지면 window.print().
     // 인쇄 창에서 "PDF로 저장"을 고른다 — 데스크톱 껍데기의 페이지 → 호스트 통로는 그대로 닫혀 있다. afterprint에서 되돌린다.
-    const ChartPrintTheme = { text: "#1d2330", line: "#d0d4dc", panel: "#ffffff" };
+    const ChartPrintTheme = { text: "#1d2330", line: "#d0d4dc", panel: "#ffffff", colors: ChartColorsLight };
     function chartFrame(lib, config, theme, cls) {
         const frame = el("iframe", "widget-frame running chart-frame" + (cls ? " " + cls : ""));
         frame.setAttribute("sandbox", "allow-scripts");
@@ -211,7 +226,7 @@
                 print.setAttribute("aria-label", "차트 인쇄 · PDF로 저장");
                 print.addEventListener("click", () => printChart(box, lib, parsed.config));
                 bar.append(print);
-            }, () => details.before(note("차트 라이브러리를 불러오지 못해 데이터로만 보입니다.")));
+            }, () => details.before(note("차트 라이브러리를 불러오지 못해 데이터로만 보여요.")));
             if (autoDrawSlot(box)) { draw(); return; }
             const go = el("button", "widget-run chart-draw");
             go.type = "button";
@@ -245,15 +260,15 @@
         ".reveal .controls,.reveal .progress{color:var(--hb-fg)}.reveal .slide-number{background:none;color:var(--hb-fg);opacity:.6;pointer-events:none}" +
         ".hb-chart{position:relative;height:330px;margin-top:.3em}.err{white-space:pre-wrap;padding:8px;font:13px system-ui,sans-serif}";
     function slidesConfig(source) {
-        if (source.length > SlidesMaxChars) return { error: `슬라이드 데이터가 너무 커서(${source.length.toLocaleString()}자) 코드로만 보입니다.` };
+        if (source.length > SlidesMaxChars) return { error: `슬라이드 데이터가 너무 커서(${source.length.toLocaleString()}자) 코드로만 보여요.` };
         let deck;
-        try { deck = parseData(source); } catch { return { error: "슬라이드 JSON을 읽지 못해 코드로만 보입니다." }; }
+        try { deck = parseData(source); } catch { return { error: "슬라이드 JSON을 읽지 못해 코드로만 보여요." }; }
         const text = v => v === undefined || typeof v === "string";
         const ok = isPlainObject(deck) && text(deck.title) && Array.isArray(deck.slides) &&
             deck.slides.length > 0 && deck.slides.length <= SlidesMaxCount &&
             deck.slides.every(s => isPlainObject(s) && text(s.title) && text(s.body) && text(s.notes) && (s.chart === undefined || isChart(s.chart))) &&
             deck.slides.filter(s => s.chart).length <= SlidesMaxCharts;
-        if (!ok) return { error: `슬라이드 형식(title · slides 1~${SlidesMaxCount}장 · 차트는 ${SlidesMaxCharts}장까지, 장마다 title · body · chart · notes)이 맞지 않아 코드로만 보입니다.` };
+        if (!ok) return { error: `슬라이드 형식(title · slides 1~${SlidesMaxCount}장 · 차트는 ${SlidesMaxCharts}장까지, 장마다 title · body · chart · notes)이 맞지 않아 코드로만 보여요.` };
         return { deck };
     }
     // print면 view:"print"로 모든 장을 쪽마다 펼치고 틀이 스스로 인쇄한다 (부모에서 iframe을 인쇄하면 쪽이 나뉘지 않음 — 결정 절)
@@ -271,7 +286,7 @@
             // 틀 안의 링크는 모두 따라가지 않는다 — 틀 밖으로 나가는 이동은 어차피 막히고(차단 화면), 넘김은 화살표 · 키보드로 (겹친 방어)
             "document.addEventListener(\"click\",e=>{if(e.target instanceof Element&&e.target.closest(\"a\"))e.preventDefault();},true);" +
             // 그리기 실패: 인쇄용 틀이면 끝났다고 알려 부모가 지우게 한다 — 보이지 않는 틀이 allow-modals를 가진 채 남지 않게
-            "const fail=e=>{const p=document.createElement(\"div\");p.className=\"err\";p.style.color=t.text;p.textContent=\"슬라이드를 그리지 못했습니다: \"+e.message;document.body.replaceChildren(p);" +
+            "const fail=e=>{const p=document.createElement(\"div\");p.className=\"err\";p.style.color=t.text;p.textContent=\"슬라이드를 그리지 못했어요: \"+e.message;document.body.replaceChildren(p);" +
             "if(d.print)parent.postMessage({hbPrintDone:true},\"*\");};" +
             // data-* · aria-*도 버린다 — DOMPurify 기본은 남기고, reveal은 data-preview-link가 붙은 요소를 누르면 그 주소를 틀 안에 연다
             "try{const md=s=>DOMPurify.sanitize(marked.parse(s,{async:false,gfm:true,breaks:true}),{ALLOWED_TAGS:d.tags,ALLOWED_ATTR:[],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false});" +
@@ -292,8 +307,8 @@
             "if(d.print)o.view=\"print\";" +
             "Reveal.initialize(o).then(()=>{try{" +
             // 슬라이드는 960×540을 줄여 보이므로 차트 글자를 키운다 (실제 확인: 기본 12px은 읽기 어려움)
-            "if(charts.length){Chart.defaults.color=t.text;Chart.defaults.borderColor=t.line;Chart.defaults.animation=false;Chart.defaults.font.size=20;" +
-            "for(const[c,cfg]of charts){cfg.options=Object.assign({},cfg.options,{responsive:true,maintainAspectRatio:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,2)});new Chart(c,cfg);}}" +
+            "if(charts.length){" + ChartPaint + "Chart.defaults.font.size=20;" +
+            "for(const[c,cfg]of charts){paint(cfg,t);cfg.options=Object.assign({},cfg.options,{responsive:true,maintainAspectRatio:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,2)});new Chart(c,cfg);}}" +
             // 인쇄용 틀: 다 그린 뒤 스스로 인쇄하고 끝났다고 부모에 알린다 (부모가 틀을 지움)
             "if(d.print){let sent=false;const done=()=>{if(!sent){sent=true;parent.postMessage({hbPrintDone:true},\"*\");}};" +
             "addEventListener(\"afterprint\",done);setTimeout(()=>{window.print();done();},150);}" +
@@ -338,7 +353,7 @@
                     setTimeout(() => frame.remove(), SlidesPrintTimeoutMs); // 끝 알림이 끝내 안 와도 지운다
                 });
                 bar.append(print);
-            }, () => details.before(note("슬라이드 라이브러리를 불러오지 못해 데이터로만 보입니다.")));
+            }, () => details.before(note("슬라이드 라이브러리를 불러오지 못해 데이터로만 보여요.")));
             if (autoDrawSlot(box)) { draw(); return; }
             const go = el("button", "widget-run chart-draw");
             go.type = "button";
@@ -387,7 +402,7 @@
         host.dead = true;
         clearTimeout(host.idle);
         host.frame?.remove();
-        for (const done of host.pending.values()) done({ hbMermaid: "error", error: "그리기 틀이 멈췄습니다" });
+        for (const done of host.pending.values()) done({ hbMermaid: "error", error: "그리기 틀이 멈췄어요" });
         host.pending.clear();
         if (mermaidHost === host) mermaidHost = null;
     }
@@ -426,7 +441,7 @@
         host.jobs++;
         clearTimeout(host.idle);
         const run = host.queue.then(() => new Promise(ok => {
-            if (host.dead) { ok({ error: "그리기 틀이 멈췄습니다" }); return; }
+            if (host.dead) { ok({ error: "그리기 틀이 멈췄어요" }); return; }
             const id = ++mermaidSeq;
             const timer = setTimeout(() => dropMermaidHost(host), MermaidTimeoutMs);
             host.pending.set(id, m => {
@@ -480,7 +495,7 @@
             const box = el("div", "widget mermaid");
             raw.replaceWith(box);
             const note = text => { const n = el("div", "muted widget-note"); n.dataset.note = text; return n; };
-            if (source.length > MermaidMaxChars) { box.append(note(`도표 글이 너무 길어서(${source.length.toLocaleString()}자) 코드로만 보입니다.`), pre); return; }
+            if (source.length > MermaidMaxChars) { box.append(note(`도표 글이 너무 길어서(${source.length.toLocaleString()}자) 코드로만 보여요.`), pre); return; }
             const details = el("details", "widget-code");
             details.append(el("summary"), pre);
             const bar = el("div", "widget-bar");
@@ -489,9 +504,9 @@
             const failed = text => { bar.remove(); details.replaceWith(note(text), pre); };
             const draw = () => renderMermaid(source).then(
                 r => r.svg !== undefined ? details.before(mermaidFrame(r.svg))
-                    : failed("도표를 그리지 못해 코드로만 보입니다: " + r.error.split("\n")[0]),
-                e => failed(e === MermaidFrameFailed ? "도표 그리기 틀이 준비되지 않아 코드로만 보입니다."
-                    : "도표 라이브러리를 불러오지 못해 코드로만 보입니다."));
+                    : failed("도표를 그리지 못해 코드로만 보여요: " + r.error.split("\n")[0]),
+                e => failed(e === MermaidFrameFailed ? "도표 그리기 틀이 준비되지 않아 코드로만 보여요."
+                    : "도표 라이브러리를 불러오지 못해 코드로만 보여요."));
             if (autoDrawSlot(box)) { draw(); return; }
             const go = el("button", "widget-run chart-draw");
             go.type = "button";

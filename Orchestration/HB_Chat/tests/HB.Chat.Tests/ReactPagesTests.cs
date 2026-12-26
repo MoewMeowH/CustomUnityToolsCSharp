@@ -455,6 +455,44 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         page.AssertNoErrors();
     }
 
+    /// <summary>다른 창에서 바꾼 테마를 방이 아닌 화면도 따라간다 — 늦게 온 옛 답이 되돌리지 않는다.</summary>
+    [ReactTheory]
+    [InlineData("/")]
+    [InlineData("/Settings")]
+    public async Task Theme_ChangedElsewhere_Follows(string url)
+    {
+        app.Room("신호를 낼 방");
+        const string theme = "document.documentElement.dataset.theme";
+        var store = app.Services.GetRequiredService<ProfileStore>();
+        store.SetTheme(ProfileStore.ThemeDiscord);
+        await using var page = await OpenAsync(url);
+        await page.WaitForAsync(theme + " === 'discord'", "처음 테마");
+        // 첫 번째로 다시 읽은 답만 2초 늦춘다
+        await page.EvalAsync("""
+            (() => {
+              const real = fetch;
+              window.reads = 0;
+              window.fetch = async (u, o) => {
+                const first = String(u).includes('/api/appearance') && ++reads === 1;
+                const res = await real(u, o);
+                if (first) { await new Promise((r) => setTimeout(r, 2000)); window.lateCame = true; }
+                return res;
+              };
+            })()
+            """);
+        await using var other = await OpenAsync("/Settings#tab-general");
+        await other.WaitForAsync("document.querySelector('[name=theme]')", "다른 창의 설정");
+        await PickAsync(other, "[name=theme]", ProfileStore.ThemeSystem);
+        await page.WaitForAsync("reads === 1", "신호를 받고 다시 읽음");
+        await other.WaitForAsync("document.querySelector('.note[role=status]')", "첫 저장이 끝남"); // 저장하는 동안 또 고른 것은 화면이 듣지 않는다
+        await PickAsync(other, "[name=theme]", ProfileStore.ThemeLight);
+        await page.WaitForAsync(theme + " === 'light'", "다른 창의 테마");
+        await page.WaitForAsync("window.lateCame", "늦은 옛 답");
+        await page.EvalAsync("new Promise((r) => setTimeout(r, 100))");
+        Assert.Equal("light", await page.EvalAsync<string>(theme));
+        page.AssertNoErrors();
+    }
+
     [ReactFact]
     public async Task List_CtrlB_HidesAndRemembers()
     {
@@ -654,6 +692,37 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         await using var broken = await OpenAsync("/Settings#%E0%A4%A");
         await broken.WaitForAsync("document.querySelector('[role=tab][aria-selected=true]')", "깨진 주소");
         broken.AssertNoErrors();
+    }
+
+    /// <summary>느린 폴더의 답이 그 사이 친 주소를 덮거나 커서를 빼앗지 않는다. 손대지 않았으면 연 폴더의 주소가 들어간다.</summary>
+    [ReactFact]
+    public async Task Settings_FolderPicker_SlowAnswer_KeepsTypedAddress()
+    {
+        var up = Directory.CreateDirectory(app.Dir + "-slow").FullName;
+        Directory.CreateDirectory(Path.Combine(up, "안"));
+        try
+        {
+            await using var page = await OpenAsync("/Settings#tab-work");
+            const string form = "form.add-form:has([aria-label='작업 폴더 경로'])", address = ".picker [aria-label='폴더 주소']", value = "document.querySelector(\"" + address + "\").value";
+            await page.WaitForAsync($"document.querySelector(\"{form}\")", "작업 폴더 더하기");
+            await StubAsync(page, "handler=Folders", 700);
+            await ClickAsync(page, form + " .btn:not(.primary)");
+            await page.WaitForAsync("document.querySelector('.picker')", "창");
+            await page.EvalAsync($"document.querySelector(\"{address}\").focus()");
+            await TypeAsync(page, address, up);
+            await page.WaitForAsync("document.querySelector('.picker-list button')", "드라이브 목록");
+            Assert.Equal(up, await page.EvalAsync<string>(value));
+            Assert.True(await page.EvalAsync<bool>($"document.activeElement === document.querySelector(\"{address}\")"));
+            await page.EvalAsync("document.querySelector('.picker form').requestSubmit()");
+            await page.WaitForAsync("[...document.querySelectorAll('.picker-list button')].some(b => b.textContent === '안')", "친 폴더");
+            await ClickAsync(page, ".picker-list button", "안");
+            await page.WaitForAsync($"{value} === {Js(Path.Combine(up, "안"))}", "누른 폴더의 주소");
+            page.AssertNoErrors();
+        }
+        finally
+        {
+            ChatApp.DeleteFolder(up);
+        }
     }
 
     /// <summary>찾아보기는 경로 칸과 빈 이름 칸만 채운다 — 더하기는 확인 칸과 서버 검사를 그대로 거친다. 고를 수 없는 폴더는 단추가 꺼지고 까닭이 보인다.</summary>

@@ -20,19 +20,28 @@ function placeInUrl(): Place {
   return { view: /^\/Settings\/?$/i.test(location.pathname) ? "settings" : trash ? "trash" : "home", room: null, hash };
 }
 
+/** 테마. load는 바로, soon은 방 신호처럼 몰려 오는 때에 0.3초에 한 번만 다시 읽는다. */
 function useTheme() {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seq = useRef(0);
+  const shown = useRef(0); // 지금 보이는 답이 몇 번째 요청의 것인가 — 늦게 온 옛 답이 덮지 않게
   const load = useCallback(() => {
-    getJson<{ theme: string }>("/api/appearance").then((a) => { document.documentElement.dataset.theme = a.theme; }, () => { /* 기본 어두운 색 그대로 */ });
+    const mine = ++seq.current;
+    getJson<{ theme: string }>("/api/appearance").then((a) => { if (mine > shown.current) { shown.current = mine; document.documentElement.dataset.theme = a.theme; } }, () => { /* 기본 어두운 색 그대로 */ });
   }, []);
-  useEffect(load, [load]);
-  return load;
+  const soon = useCallback(() => { timer.current ??= setTimeout(() => { timer.current = null; load(); }, 300); }, [load]);
+  useEffect(() => {
+    load();
+    return () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  }, [load]);
+  return { load, soon };
 }
 
 export function App() {
   const [place, setPlace] = useState(placeInUrl);
   const { room } = place;
   const { rooms, error, side, limits, load } = useRooms();
-  const loadTheme = useTheme();
+  const { load: loadTheme, soon: themeSoon } = useTheme();
   const [company, setCompany] = useStoredFlag("hbchat.company", false); // 표정 · 스티커 · 프로필 그림 숨김
   useEffect(() => { document.documentElement.classList.toggle("company", company); }, [company]);
 
@@ -75,7 +84,7 @@ export function App() {
     if (line !== undefined) setReveal({ line });
   };
   const onList = () => showList(narrow ? !listOpen : true);
-  const page = { onList, onRooms: load, onTheme: loadTheme };
+  const page = { onList, onRooms: load, onTheme: themeSoon };
   return (
     <div className={`app${mini ? " mini" : ""}${listOpen ? " list-open" : ""}${listShown ? "" : " rooms-hidden"}`}>
       {!mini && <RoomList rooms={rooms} error={error} side={side} limits={limits} current={room}
@@ -93,7 +102,7 @@ export function App() {
 
 /** 방이 아닌 화면의 틀. 방 SSE가 없으니 앱 전체 알림에 붙는다. */
 function Page({ title, onList, onRooms, onTheme, children }: { title: string; onList: () => void; onRooms: () => void; onTheme: () => void; children: ReactNode }) {
-  useLive("/events", (ev) => { onRooms(); if (ev.kind === "hello") onTheme(); });
+  useLive("/events", () => { onRooms(); onTheme(); }); // 테마가 바뀐 것도 방 신호로 온다
   useEffect(() => { document.title = `${title} · HB Chat`; }, [title]);
   return (
     <main className="main">

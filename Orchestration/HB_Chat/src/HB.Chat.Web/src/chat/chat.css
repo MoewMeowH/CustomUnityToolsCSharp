@@ -71,6 +71,7 @@
 .sticker-text { display: inline-block; margin-top: 6px; padding: 1px 8px; border-radius: var(--radius-pill); border: 1px dashed var(--text-muted); color: var(--text-muted); font-size: 12px; }
 .company .sticker, .company .sticker-text { display: none; }
 .copy { position: absolute; top: 6px; right: 6px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-muted); font: 11.5px var(--font); cursor: pointer; }
+.body pre.plain { white-space: pre-wrap; overflow-wrap: anywhere; } /* 너무 깊이 겹쳐 글자 그대로 보이는 글 */
 .body pre.cmd { padding-right: 126px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .run-cmd { position: absolute; top: 6px; right: 58px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--accent); background: var(--bg-surface); color: var(--accent); font: 11.5px var(--font); cursor: pointer; }
 .run-cmd::after { content: "▶ 실행"; } .run-cmd:disabled { opacity: .45; cursor: default; }

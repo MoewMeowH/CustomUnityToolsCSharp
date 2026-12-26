@@ -61,6 +61,7 @@ public sealed class ChatBackupTests : IDisposable
         using var readme = new StreamReader(zip.GetEntry("복원 방법.txt")!.Open());
         var text = readme.ReadToEnd();
         Assert.Contains("복원 방법", text);
+        Assert.DoesNotMatch(@"\r\r|[^\r]\n", text); // 줄 끝은 모두 \r\n
         Assert.Contains(Path.GetFullPath(options.DataFolder), text);
         Assert.Contains(Path.GetFullPath(options.ProjectsRoot), text);
         Assert.Contains("Codex 방의 스레드", text); // 빠지는 것도 밝힌다

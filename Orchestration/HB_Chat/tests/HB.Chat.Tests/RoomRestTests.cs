@@ -310,7 +310,7 @@ public sealed class RoomRestTests : IDisposable
         _store.Update(room.Id, r => r with { AskRunMode = !r.AskRunMode });
         _hub.Send(room.Id, "say fresh");
         var seen = await UntilAll(ch, Idle, e => e.Kind == "notice");
-        Assert.Contains("백그라운드 작업 1개를 끝내고 새로 시작합니다", seen.Single(e => e.Kind == "notice").Text);
+        Assert.Contains("백그라운드 작업 1개를 끝내고 새로 시작해요", seen.Single(e => e.Kind == "notice").Text);
         Assert.True(seen.Single(e => e.Kind == "end").Ok);
         Assert.Equal(2, _launched);
     }
@@ -328,7 +328,7 @@ public sealed class RoomRestTests : IDisposable
         Assert.Null(_options.AppMcp.SetAlwaysOn("Rider", true));
         _hub.Send(room.Id, "say fresh");
         var seen = await UntilAll(ch, Idle, e => e.Kind == "notice");
-        Assert.Contains("새로 시작합니다", seen.First(e => e.Kind == "notice").Text);
+        Assert.Contains("새로 시작해요", seen.First(e => e.Kind == "notice").Text);
         Assert.Equal(2, _launched);
     }
 

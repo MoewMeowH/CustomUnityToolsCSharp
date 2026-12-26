@@ -225,12 +225,14 @@ public sealed class TerminalsTests : IDisposable
     [Fact]
     public async Task Agent_OrphanedGrandchild_EndsWithTerminal()
     {
-        // 중간 부모가 먼저 끝난 손자는 Kill(entireProcessTree)가 찾지 못한다 (셸 → 중간 cmd(바로 끝남) → 손자) — 남으면 3초쯤 뒤 late.txt를 쓴다.
-        // && 로 잇는다: 끝내는 순간 ping이 먼저 죽으면 부모 cmd가 다음 명령으로 넘어가는데, &면 그때도 파일을 써서 살아남은 것처럼 보였다
-        var late = Path.Combine(_dir, "late.txt");
-        var s = await Ended(Agent("r1", "orphan", $"start \"\" /b cmd /d /c start \"\" /b cmd /d /c \"ping -n 4 127.0.0.1 >nul && echo late>{late}\""));
-        await Task.Delay(TimeSpan.FromSeconds(5));
-        Assert.False(File.Exists(late), "손자 프로세스가 터미널이 끝난 뒤에도 살아 있었다");
+        // 중간 부모가 먼저 끝난 손자는 Kill(entireProcessTree)가 찾지 못한다 (셸 → 중간 cmd(바로 끝남) → 손자). 손자는 1초마다 한 줄씩 적고,
+        // 셸은 첫 줄이 적힌 뒤에 끝난다 — 끝난 뒤에도 파일이 늘면 손자가 남은 것
+        var beat = Path.Combine(_dir, "beat.txt");
+        var s = await Ended(Agent("r1", "orphan", $"start \"\" /b cmd /d /c start \"\" /b cmd /d /c \"for /l %i in (1,1,60) do @(echo x>>{beat}& ping -n 2 127.0.0.1 >nul)\" & for /l %i in (1,1,60) do @if not exist {beat} ping -n 2 127.0.0.1 >nul"));
+        await Task.Delay(TimeSpan.FromSeconds(1)); // 끝내는 순간 ping이 먼저 죽으면 부모 cmd가 한 줄 더 적을 수 있다
+        var size = new FileInfo(beat).Length;
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        Assert.Equal(size, new FileInfo(beat).Length);
         Assert.NotNull(s.EndedAt);
     }
 

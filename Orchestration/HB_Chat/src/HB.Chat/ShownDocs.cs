@@ -36,9 +36,7 @@ public static class ShownDocs
         if (cut) text = Head(text);
         switch (KindOf(name))
         {
-            case Kind.Markdown:
-                try { return new(SafeMarkdown.ToHtml(text, SafeMarkdown.Default), null, null, cut); }
-                catch (ArgumentException) { return new(null, text, null, cut); } // 인용 · 목록이 너무 깊이 겹친 글은 Markdig가 그만둔다 — 글자 그대로 보인다
+            case Kind.Markdown: return new(SafeMarkdown.ToHtml(text, SafeMarkdown.Default), null, null, cut);
             case Kind.Table:
                 var (table, more) = Table(text, Path.GetExtension(name).Equals(".tsv", StringComparison.OrdinalIgnoreCase) ? '\t' : Separator(text));
                 return new(table, null, null, cut || more);
