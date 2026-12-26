@@ -94,7 +94,8 @@ public sealed class WorktreeGit(string? git = null)
         var head = await RunAsync(root, ["rev-parse", "--verify", "HEAD"], ReadTimeout, ct);
         if (!head.Ok || head.Output.Trim() is not { Length: 40 } sha) return "HEAD 커밋을 읽지 못했어요.";
         // 기록 줄은 상한만큼만 읽는다 — 다 읽었으면(더 있을 수 있음) 확인하지 못한 것으로 남긴다
-        var log = await RunAsync(root, ["log", "-g", "--format=%H", $"--max-count={MaxHeadEntries}", "HEAD"], ReadTimeout, ct);
+        // showSignature: 저장소 설정에 적힌 gpg.program을 돌리지 않게
+        var log = await RunAsync(root, ["-c", "log.showSignature=false", "log", "-g", "--format=%H", $"--max-count={MaxHeadEntries}", "HEAD"], ReadTimeout, ct);
         if (!log.Ok) return "HEAD 기록을 읽지 못했어요.";
         var entries = log.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         List<string> commits = [.. entries.Append(sha).Distinct()];
@@ -155,7 +156,11 @@ public sealed class WorktreeGit(string? git = null)
             StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var a in (string[])["-c", "core.quotepath=false", .. args]) psi.ArgumentList.Add(a);
-        if (!write) psi.Environment["GIT_OPTIONAL_LOCKS"] = "0"; // 읽기는 인덱스 잠금을 잡지 않게 (같은 저장소에서 지휘자가 git을 돌리는 중일 수 있다)
+        if (!write)
+        {
+            psi.Environment["GIT_OPTIONAL_LOCKS"] = "0"; // 읽기는 인덱스 잠금을 잡지 않게 (같은 저장소에서 지휘자가 git을 돌리는 중일 수 있다)
+            psi.Environment["GIT_NO_LAZY_FETCH"] = "1"; // 부분 복제에서 빠진 개체를 받으러 가지 않게 (저장소 설정의 core.sshCommand 등이 돈다) — 워크트리 만들기는 받아야 한다
+        }
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         Process process;
         try { process = Process.Start(psi)!; }

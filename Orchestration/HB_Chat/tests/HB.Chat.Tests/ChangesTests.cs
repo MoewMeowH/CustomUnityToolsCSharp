@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Text;
 using System.Text.Json.Nodes;
 using HB.Chat;
 using HB.Chat.Pages;
@@ -149,7 +150,7 @@ public sealed class ChangesTests : IDisposable
     /// <summary>변경 탭은 저절로 도니, 저장소 설정에 적힌 프로그램이 돌면 안 된다. 막지 않은 git으로는 정말 도는지도 본다.</summary>
     [Theory]
     [InlineData("clean", false), InlineData("process", false), InlineData("textconv", true), InlineData("gpg", false), InlineData("ssh", true)]
-    [InlineData("submodule", false), InlineData("submoduleDiff", true)]
+    [InlineData("submodule", false), InlineData("submoduleDiff", true), InlineData("hook", true), InlineData("badName", false)]
     public async Task Git_DoesNotRunProgramsFromRepoConfig(string kind, bool byDiff)
     {
         var marker = Path.Combine(_dir, "ran.txt");
@@ -174,6 +175,7 @@ public sealed class ChangesTests : IDisposable
         File.WriteAllText(Path.Combine(repo, "a.txt"), "two\n"); // 크기가 같아야 status가 내용(필터)까지 본다
         var path = "a.txt";
         string[] plain = byDiff ? ["diff", "HEAD"] : ["status", "--porcelain"];
+        Action? again = null; // 한 번 돌면 상태가 바뀌는 경우
         switch (kind)
         {
             case "clean":
@@ -203,6 +205,24 @@ public sealed class ChangesTests : IDisposable
                 File.SetAttributes(loose, FileAttributes.Normal);
                 File.Delete(loose);
                 break;
+            case "hook": // git diff는 시각만 바뀐 파일이 있으면 인덱스를 다시 쓴다
+                Directory.CreateDirectory(Path.Combine(repo, ".git", "hooks"));
+                File.Copy(Program(""), Path.Combine(repo, ".git", "hooks", "post-index-change"));
+                var touched = DateTime.Now.AddHours(-1);
+                again = () =>
+                {
+                    File.WriteAllText(Path.Combine(repo, "a.txt"), "two\n");
+                    TestGit.Run(repo, "add", "a.txt");
+                    File.WriteAllText(Path.Combine(repo, "a.txt"), "one\n"); // 올린 뒤 HEAD 내용으로 되돌림
+                    File.SetLastWriteTime(Path.Combine(repo, ".gitattributes"), touched = touched.AddMinutes(1));
+                };
+                again();
+                break;
+            case "badName": // UTF-8이 아닌 바이트가 든 필터 이름
+                File.WriteAllBytes(Path.Combine(repo, ".gitattributes"), Encoding.Latin1.GetBytes("*.txt filter=x\u00ff\n"));
+                using (var config = new FileStream(Path.Combine(repo, ".git", "config"), FileMode.Append))
+                    config.Write(Encoding.Latin1.GetBytes($"[filter \"x\u00ff\"]\n\tclean = {Program("cat")}\n"));
+                break;
             default:
                 var parent = Repo("parent");
                 TestGit.Run(parent, "-c", "core.autocrlf=false", "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", repo.Replace('\\', '/'), "sub");
@@ -223,10 +243,18 @@ public sealed class ChangesTests : IDisposable
         File.Delete(marker);
         TestGit.Output(repo, plain);
         Assert.True(File.Exists(marker)); // 막지 않으면 정말 돈다
+        again?.Invoke();
         File.Delete(marker);
 
         var git = new GitChanges();
         var status = await git.StatusAsync(repo);
+        if (kind == "badName") // 이름을 그대로 옮기지 못해 끌 수도 없으니 읽지 않는다
+        {
+            Assert.Contains("읽을 수 없는 글자", status.Error);
+            Assert.Contains("읽을 수 없는 글자", (await git.DiffAsync(status.Root!, new GitEntry(' ', 'M', path))).Note);
+            Assert.False(File.Exists(marker));
+            return;
+        }
         Assert.Null(status.Error);
         Assert.False(File.Exists(marker));
         Assert.Equal(kind is "clean" or "process" ? ["x=y"] : Array.Empty<string>(), status.FiltersOff);
@@ -236,6 +264,48 @@ public sealed class ChangesTests : IDisposable
         if (kind is "clean" or "process" or "textconv" or "gpg") Assert.Contains("\n+two", diff);
         else if (kind == "submoduleDiff") Assert.Contains("+Subproject commit", diff);
         else if (kind == "ssh") Assert.Contains("git diff 실패", note);
+        else if (kind == "hook") Assert.Equal((null, "보일 차이가 없어요 (모드만 바뀜 등)."), (diff, note));
+
+        // 워크트리 정리의 git 읽기도 서명 확인 · 빠진 개체 받기를 하지 않는다
+        if (kind is not ("gpg" or "ssh")) return;
+        if (kind == "ssh") // 이름 바꿈을 가리려고 옛 내용을 읽는다
+        {
+            File.Move(Path.Combine(repo, "a.txt"), Path.Combine(repo, "b.txt"));
+            TestGit.Run(repo, "add", "-A");
+            TestGit.Output(repo, "status", "--porcelain");
+            Assert.True(File.Exists(marker));
+            File.Delete(marker);
+        }
+        await new WorktreeGit().StatusAsync(repo, default);
+        await new WorktreeGit().WhyKeepHeadAsync(repo, default);
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
+    public async Task Git_HugeConfig_IsNotReadToTheEnd()
+    {
+        var repo = TestGit.Init(Path.Combine(_dir, "repo"));
+        File.AppendAllText(Path.Combine(repo, ".git", "config"), $"[filter \"x\"]\n\tclean = {new string('a', GitChanges.MaxConfigChars)}\n");
+        Assert.Equal("저장소의 git 설정이 너무 커서 변경을 보지 않았어요.", (await new GitChanges().StatusAsync(repo)).Error);
+    }
+
+    [Fact]
+    public async Task Git_FileUnderLink_ContentIsNotShown()
+    {
+        var repo = TestGit.Init(Path.Combine(_dir, "repo"));
+        Directory.CreateDirectory(Path.Combine(repo, "junc"));
+        File.WriteAllText(Path.Combine(repo, "junc", "tracked.txt"), "inside\n");
+        TestGit.Run(repo, "add", "-A");
+        TestGit.Run(repo, "commit", "-q", "-m", "junc");
+        Directory.Delete(Path.Combine(repo, "junc"), recursive: true);
+        var outside = Directory.CreateDirectory(Path.Combine(_dir, "outside")).FullName;
+        foreach (var name in new[] { "tracked.txt", "new.txt" }) File.WriteAllText(Path.Combine(outside, name), "secret\n");
+        using (var p = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", Path.Combine(repo, "junc"), outside]) { CreateNoWindow = true, UseShellExecute = false })!) p.WaitForExit();
+        var git = new GitChanges();
+        var status = await git.StatusAsync(repo);
+        Assert.Equal([("junc/new.txt", true), ("junc/tracked.txt", false)], status.Entries.Select(e => (e.Path, e.Untracked)).Order());
+        foreach (var entry in status.Entries)
+            Assert.Equal((null, "링크를 거치는 파일이라 내용을 보이지 않아요."), await git.DiffAsync(status.Root!, entry));
     }
 
     [Fact]
@@ -257,6 +327,13 @@ public sealed class ChangesTests : IDisposable
         (config, off) = GitChanges.FilterOverrides(Z("local|filter.a.b.clean|x\ny", "global|filter.c.clean|mine", "global|filter.c.required|true", "local|filter.c.process|evil") + "local\0filter.d.required\0");
         Assert.Equal([("filter.a.b.clean", ""), ("filter.a.b.required", "false"), ("filter.c.process", ""), ("filter.c.required", "false"), ("filter.d.required", "false")], config);
         Assert.Equal(["a.b", "c"], off);
+
+        // git-lfs는 저장소 설정의 lfs.extension.*에 적힌 명령을 돌린다 (키의 대소문자를 가리지 않음) — 그런 저장소에서는 사용자 것도 끈다
+        (config, off) = GitChanges.FilterOverrides(Z([.. lfs, "global|filter.mine.clean|mine", "local|lfs.Extension.evil.clean|evil"]));
+        Assert.Equal([("filter.lfs.clean", ""), ("filter.lfs.process", ""), ("filter.lfs.required", "false")], config);
+        Assert.Equal(["lfs"], off);
+        (config, _) = GitChanges.FilterOverrides(Z([.. lfs, "local|lfs.url|https://x/y", "global|lfs.extension.mine.clean|mine"])); // 다른 LFS 설정 · 사용자 확장은 그대로
+        Assert.Empty(config);
     }
 
     // ---- 출처 판정 (/self-review sub C1) ----
@@ -398,6 +475,8 @@ public sealed class ChangesPageTests(ChatApp app) : IClassFixture<ChatApp>
         Assert.Null(changes.FilterNote);
         TestGit.Run(ws, "config", "filter.mine.clean", "cat");
         Assert.Contains("이 저장소의 필터(mine)를 끄고 봐요.", (await Changes()).FilterNote);
+        File.AppendAllText(Path.Combine(ws, ".git", "config"), "[filter \"\"]\n\tclean = cat\n");
+        Assert.Contains("이 저장소의 필터(이름 없음, mine)를 끄고 봐요.", (await Changes()).FilterNote);
     }
 }
 
