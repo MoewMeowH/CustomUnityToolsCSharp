@@ -58,7 +58,7 @@
     function widgets(container) {
         container.querySelectorAll(".msg.conductor .body pre > code.language-widget").forEach(code => {
             const pre = code.parentElement;
-            if (pre.closest(".widget")) return;
+            if (pre.closest(".widget, .docs-body")) return; // 보여 준 문서 속 것은 코드 그대로
             const box = el("div", "widget");
             const source = code.textContent;
             pre.replaceWith(box);
@@ -311,7 +311,7 @@
     function slides(container) {
         container.querySelectorAll(".msg.conductor .body pre > code.language-slides").forEach(code => {
             const pre = code.parentElement;
-            if (pre.closest(".widget")) return;
+            if (pre.closest(".widget, .docs-body")) return;
             const box = el("div", "widget slides");
             pre.replaceWith(box);
             const note = text => { const n = el("div", "muted widget-note"); n.dataset.note = text; return n; };

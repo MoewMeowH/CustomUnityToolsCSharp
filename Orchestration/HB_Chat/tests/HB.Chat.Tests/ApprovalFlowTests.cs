@@ -1272,14 +1272,24 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.True(JsonNode.DeepEquals(input, answer["updatedInput"]), answer.ToJsonString());
     }
 
-    /// <summary>밖의 그림과 늘 허용 폴더의 파일은 카드 없이 허용한다 (읽기 방에서도).</summary>
-    [Fact]
-    public async Task FileShow_ImageAndAlwaysFolder_NoCard()
+    /// <summary>밖의 그림과 늘 허용 폴더의 파일, 워크트리 방의 원래 작업 폴더 파일은 카드 없이 허용한다 (읽기 방에서도).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FileShow_ImageAndAllowedFolders_NoCard(bool worktree)
     {
         var room = ModeRoom(PermissionLevel.Read, ask: false);
-        var (image, listed) = (ShowFile("elsewhere/a.png"), ShowFile("always/a.txt"));
-        _options.AppWrites = new AppWriteStore(Path.Combine(_dir, "data", "app-writes.json"), _ => null);
-        Assert.Null(_options.AppWrites.AddFolder(Path.GetDirectoryName(listed)));
+        var (image, listed) = (ShowFile("elsewhere/a.png"), ShowFile(worktree ? "ws/docs/plan.md" : "always/a.txt"));
+        if (worktree)
+        {
+            var tree = Path.GetDirectoryName(ShowFile("tree/.git"))!;
+            _store.Update(room.Id, r => r with { Worktree = new WorktreeRef("w", tree, null, "hbchat/w", "c", Path.Combine(_dir, "ws"), Path.Combine(_dir, "ws", ".git")) });
+        }
+        else
+        {
+            _options.AppWrites = new AppWriteStore(Path.Combine(_dir, "data", "app-writes.json"), _ => null);
+            Assert.Null(_options.AppWrites.AddFolder(Path.GetDirectoryName(listed)));
+        }
         var asks = Path.Combine(_dir, "asks.txt");
         File.WriteAllText(asks, FileTools.ShowTool + "\t" + new JsonObject { ["paths"] = new JsonArray(image, listed) }.ToJsonString() + "\n");
         var ch = _hub.Subscribe(room.Id);

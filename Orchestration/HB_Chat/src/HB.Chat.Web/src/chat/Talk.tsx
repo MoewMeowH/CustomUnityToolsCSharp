@@ -156,8 +156,12 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     const file = e.key === "Enter" && !(e.target as Element).matches("a") && fileAt(e.target as Element);
     if (file) { e.preventDefault(); onFile(file); }
   };
+  const onClickCapture = (e: MouseEvent) => { // 문서를 펼치면 늘어난 끝이 아니라 보던 자리에 머문다
+    if ((e.target as Element).closest('.doc-more, .docs-body a[href^="#"]')) stick.current = false;
+  };
   const onClick = (e: MouseEvent) => {
     const at = e.target as Element;
+    if (at.closest(".docs-body")) return; // 문서 카드가 스스로 처리한다
     if (copyCode(at)) return;
     const reply = at.closest(".reply")?.closest(".msg, .relay");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
@@ -181,7 +185,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const typing = s.busy && !cards.some((c) => !c.done) && !(last?.kind === "talk" && last.text);
   const blank = s.loaded && !s.busy && s.items.length + s.trailing.length + s.live.length + s.kept.length === 0;
   return (
-    <div className="feed" ref={feed} onScroll={onScroll} onClick={onClick} onKeyDown={onKeyDown}>
+    <div className="feed" ref={feed} onScroll={onScroll} onClickCapture={onClickCapture} onClick={onClick} onKeyDown={onKeyDown}>
       <div className="feed-in" ref={inner}>
         {missed && <div className="banner warn reach-fail" role="alert">{missed} <button type="button" className="btn" onClick={() => setMissed(null)}>닫기</button></div>}
         {children}

@@ -21,7 +21,7 @@ export function useFileRefs(room: string, box: RefObject<HTMLElement | null>, wh
   const known = useRef(new Map<string, FileRefJson>()); // 있는 것만 — 없던 파일은 나중에 생길 수 있다
   useEffect(() => {
     const wait = new Map<string, Element[]>();
-    for (const el of box.current!.querySelectorAll(".msg .body:not(.stream, .live-text) :not(pre, a) > code, .msg .body:not(.stream, .live-text) a[href]:not([data-open], .attach)")) {
+    for (const el of box.current!.querySelectorAll(".msg .body:not(.stream, .live-text, .docs-body *) :not(pre, a) > code, .msg .body:not(.stream, .live-text, .docs-body *) a[href]:not([data-open], .attach)")) {
       if (seen.current.has(el)) continue;
       seen.current.add(el);
       const ref = (el.matches("a") ? linkPath(el) : el.textContent)?.trim();

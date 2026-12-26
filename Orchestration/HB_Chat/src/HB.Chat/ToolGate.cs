@@ -587,7 +587,7 @@ internal sealed partial class ToolGate(GateRun run, IGateHost host)
         if (FileTools.Parse(ask.InputJson) is not var (paths, note)) return PermissionDecision.Deny("file_show 입력은 paths(글 배열) · note(글)여야 합니다.");
         if (host.Store.Get(room.Id) is not { } current || RoomPaths.WorkDir(host.Options, current) is not { } workspace)
             return PermissionDecision.Deny("이 방의 작업 폴더를 쓸 수 없습니다.");
-        var (files, bad) = ShownFiles.Check(paths, note, workspace, current.SessionId, host.Options.DataFolder, host.Options.AppWrites?.Folders());
+        var (files, bad) = ShownFiles.Check(paths, note, workspace, current.SessionId, host.Options.DataFolder, ShownFiles.AllowedFolders(host.Options, current));
         if (bad is not null)
         {
             var asked = RoomRelay.Printable(string.Join('\n', paths));

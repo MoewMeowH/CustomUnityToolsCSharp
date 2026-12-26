@@ -44,7 +44,7 @@ public static class AppTools
         new(RoomRelay.LinkTool, Commands: false, Card: true, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.SubsTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Normal),
         new(RoomRelay.ReportTool, Commands: false, Card: false, InCodex: false, Role: RoomRole.Sub),
-        new("file_show", Commands: false, Card: true), // 카드는 그림이 아니고 작업 폴더 · 이 방 임시 폴더 · 늘 허용 폴더 밖인 파일만
+        new("file_show", Commands: false, Card: true), // 카드는 그림이 아니고 작업 폴더 · 이 방 임시 폴더 · 묻지 않는 폴더(ShownFiles.AllowedFolders) 밖인 파일만
         // 자기 방 기록 · 메모만 다룬다 — 읽기 방에도
         new("room_search", Commands: false, Card: false),
         new("room_read", Commands: false, Card: false),

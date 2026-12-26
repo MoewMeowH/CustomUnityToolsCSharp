@@ -235,6 +235,20 @@ public sealed class ShownFilesTests : IDisposable
         Assert.StartsWith("사용자 화면에", Tools().Show([Path.Combine(allowed, "a.txt"), Path.Combine(_dir, "other", "a.PNG")]));
     }
 
+    /// <summary>워크트리 방은 원래 작업 폴더의 파일도 묻지 않는다 (git 밖 문서는 워크트리에 없다). 비밀 파일 · 다른 폴더는 그대로.</summary>
+    [Fact]
+    public void WorktreeRoom_OriginalWorkspace_NoCard()
+    {
+        var tree = Path.GetDirectoryName(Put("tree/b.txt"))!;
+        var plan = Put("ws/docs/plan.md");
+        Assert.Empty(ShownFiles.AllowedFolders(_options, _room));
+        var room = _store.Update(_room.Id, r => r with { Worktree = new WorktreeRef("w", tree, null, "hbchat/w", "c", _ws, Path.Combine(_ws, ".git")) });
+        Assert.Equal([WorkspaceStore.FinalFolder(_ws)!], ShownFiles.AllowedFolders(_options, room));
+        Assert.StartsWith("사용자 화면에", Tools().Show([plan, "b.txt"]));
+        Assert.Contains("허용되지 않은", Tools().Show([Put("other/c.txt")]));
+        Assert.Equal("[거절] " + ShownFiles.OutsideRefused, Tools().Show([Put("ws/.env")]));
+    }
+
     [Fact]
     public void WorkspaceThroughLink_IsInside()
     {

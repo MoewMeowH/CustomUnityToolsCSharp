@@ -909,11 +909,19 @@ export interface ShellView {
   output: string;
 }
 
+export interface ShownDocJson {
+  html?: string | null;
+  text?: string | null;
+  why?: string | null;
+  cut: boolean;
+}
+
 export interface ShownFileView {
   name: string;
   bytes: number;
   image: boolean;
   url?: string | null;
+  doc?: string | null;
 }
 
 export interface ShownView {
