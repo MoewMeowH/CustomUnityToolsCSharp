@@ -11,8 +11,8 @@ public sealed record ShownFile(string Name, long Bytes);
 /// <summary>한 번에 보여 준 파일 묶음 — 사본 폴더의 목록 파일 그대로. Id는 폴더 이름.</summary>
 public sealed record ShownBatch(string Id, DateTimeOffset At, string? Note, IReadOnlyList<ShownFile> Files);
 
-/// <summary>화면에 그릴 파일 하나. Url이 null이면 사본이 지워진 것 (이름만 보인다).</summary>
-public sealed record ShownFileView(string Name, long Bytes, bool Image, string? Url);
+/// <summary>화면에 그릴 파일 하나. Url이 null이면 사본이 지워진 것 (이름만 보인다). Doc은 문서(<see cref="ShownDocs"/>)의 글을 받는 주소.</summary>
+public sealed record ShownFileView(string Name, long Bytes, bool Image, string? Url, string? Doc);
 
 /// <summary>화면에 그릴 묶음 (files 알림).</summary>
 public sealed record ShownView(string Id, DateTimeOffset At, string? Note, IReadOnlyList<ShownFileView> Files);
@@ -39,17 +39,24 @@ public static partial class ShownFiles
     private static readonly Lock Gate = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>보여 줄 파일 하나: 최종 경로 · 크기 · 카드로 묻고 보일지 (작업 폴더 · 이 방 임시 폴더 · 늘 허용 폴더 밖이고 그림도 아닌 것).</summary>
+    /// <summary>보여 줄 파일 하나: 최종 경로 · 크기 · 카드로 묻고 보일지 (작업 폴더 · 이 방 임시 폴더 · <see cref="AllowedFolders"/> 밖이고 그림도 아닌 것).</summary>
     public sealed record Source(string Path, long Bytes, bool Ask);
 
     /// <summary>그 방의 사본 폴더 (절대 경로 — 데이터 폴더가 상대 경로여도 내려받기 응답이 연다).</summary>
     public static string Folder(string dataFolder, string roomId) => Path.GetFullPath(Path.Combine(dataFolder, "shown-files", roomId));
 
+    /// <summary>작업 폴더 밖이어도 묻지 않는 폴더: 설정의 늘 허용 폴더와, 워크트리 방이면 원래 작업 폴더.</summary>
+    public static IReadOnlyList<string> AllowedFolders(ChatOptions o, Room room)
+    {
+        var always = o.AppWrites?.Folders() ?? [];
+        return room.Worktree is not null && RoomPaths.ConfigDir(o, room) is { } dir && WorkspaceStore.FinalFolder(dir) is { } origin ? [.. always, origin] : always;
+    }
+
     /// <summary>
     /// 보여 줘도 되는 파일들인지 본다. 하나라도 걸리면 모두 보이지 않고, 걸린 파일마다 까닭을 준다 (밖 파일은 <see cref="OutsideRefused"/> 한 줄).
     /// 상대 경로는 작업 폴더 기준. 안 · 밖과 이름은 링크 · 짧은 이름이 풀린 최종 경로로 본다.
     /// </summary>
-    /// <param name="allowed">늘 허용 폴더의 최종 경로 (<see cref="AppWriteStore.Folders"/>) — 그 안의 파일은 묻지 않는다. 거절 규칙은 다른 밖 파일과 같다.</param>
+    /// <param name="allowed">묻지 않는 폴더의 최종 경로 (<see cref="AllowedFolders"/>). 거절 규칙은 다른 밖 파일과 같다.</param>
     public static (IReadOnlyList<Source> Files, string? Error) Check(IReadOnlyList<string> paths, string? note, string workspace, string sessionId, string dataFolder,
         IReadOnlyList<string>? allowed = null)
     {
@@ -182,8 +189,12 @@ public static partial class ShownFiles
     private static string CopyPath(string dataFolder, string roomId, string id, int index) => Path.Combine(Folder(dataFolder, roomId), id, Number(index));
 
     public static ShownView View(string dataFolder, string roomId, ShownBatch batch) => new(batch.Id, batch.At, batch.Note,
-        [.. batch.Files.Select((f, i) => new ShownFileView(f.Name, f.Bytes, Attachments.IsImage(f.Name),
-            !File.Exists(CopyPath(dataFolder, roomId, batch.Id, i)) ? null : $"/Room/{roomId}?handler=Shown&batch={batch.Id}&file={Number(i)}"))]);
+        [.. batch.Files.Select((f, i) =>
+        {
+            string? Url(string handler) => $"/Room/{roomId}?handler={handler}&batch={batch.Id}&file={Number(i)}";
+            var kept = File.Exists(CopyPath(dataFolder, roomId, batch.Id, i));
+            return new ShownFileView(f.Name, f.Bytes, Attachments.IsImage(f.Name), kept ? Url("Shown") : null, kept && ShownDocs.IsDoc(f.Name) ? Url("ShownDoc") : null);
+        })]);
 
     public static string Size(long bytes) => bytes switch
     {

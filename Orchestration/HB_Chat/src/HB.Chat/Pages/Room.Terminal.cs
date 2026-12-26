@@ -29,6 +29,10 @@ public sealed partial class RoomModel
         return Attachments.Images.TryGetValue(Path.GetExtension(name), out var type) ? PhysicalFile(path, type) : PhysicalFile(path, "application/octet-stream", name);
     }
 
+    /// <summary>지휘자가 보여 준 문서의 글 (대화에 바로 보이는 문서 카드). 문서 종류가 아니면 404.</summary>
+    public IActionResult OnGetShownDoc(string id, string? batch, int file) =>
+        ShownFiles.Copied(options.Value.DataFolder, id, batch, file) is var (path, name) && ShownDocs.IsDoc(name) ? Json(ShownDocs.Read(path, name)) : NotFound();
+
     /// <summary>곁칸 브라우저 탭을 열 때: 마지막 실시간 화면(jpeg). 없으면 204.</summary>
     public IActionResult OnGetBrowserFrame(string id)
     {

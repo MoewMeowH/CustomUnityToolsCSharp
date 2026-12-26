@@ -41,7 +41,7 @@
 @media (max-width: 420px) {
   .hdr { padding: 6px 10px; gap: 5px; }
   .hdr .btn { padding: 5px 8px; }
-  .feed { padding: 10px; }
+  .feed { --feed-pad: 10px; }
 }
 /* 머리의 모델 · 컨텍스트는 자리가 있을 때만 (곁칸 방 정보에도 있다) */
 .hdr { container-type: inline-size; position: relative; z-index: 2; }
@@ -53,7 +53,7 @@
 .mini .hdr { flex-wrap: nowrap; min-height: 34px; padding: 4px 10px; gap: 8px; }
 .mini .hdr-title { flex: 0 1 auto; min-width: 0; font-size: 13.5px; }
 .mini .hdr-sub { flex: 1 0 auto; }
-.mini .feed { padding: 8px; }
+.mini .feed { --feed-pad: 8px; }
 .mini .composer { padding: 4px 8px 8px; }
 .mini .island { flex-flow: row wrap; align-items: flex-end; padding: 5px 6px; }
 .mini .island > * { flex: 1 1 100%; min-width: 0; }

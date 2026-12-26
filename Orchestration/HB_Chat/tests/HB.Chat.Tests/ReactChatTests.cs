@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HB.Chat;
@@ -43,10 +44,16 @@ internal static class ChatLines
     private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
 
     /// <summary>지휘자가 file_show로 작업 폴더의 파일들을 보인 것 — 사본 · 기록 줄 · 알림까지 도구와 같은 길.</summary>
-    public static ShownView Show(ChatApp app, Room room, string? note, params string[] names)
+    public static ShownView Show(ChatApp app, Room room, string? note, params string[] names) => Show(app, room, note, [.. names.Select(n => (n, Png))]);
+
+    public static ShownView ShowText(ChatApp app, Room room, string? note, params (string Name, string Text)[] files) =>
+        Show(app, room, note, [.. files.Select(f => (f.Name, Encoding.UTF8.GetBytes(f.Text)))]);
+
+    private static ShownView Show(ChatApp app, Room room, string? note, (string Name, byte[] Bytes)[] put)
     {
         var ws = Path.Combine(app.Dir, "ws");
-        foreach (var name in names) File.WriteAllBytes(Path.Combine(ws, name), Png);
+        foreach (var (name, bytes) in put) File.WriteAllBytes(Path.Combine(ws, name), bytes);
+        string[] names = [.. put.Select(p => p.Name)];
         var data = app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.DataFolder;
         var (files, error) = ShownFiles.Check(names, note, ws, room.SessionId, data);
         Assert.Null(error);
@@ -150,6 +157,31 @@ public sealed class ReactChatApiTests(ChatApp app) : IClassFixture<ChatApp>
         File.Delete(Path.Combine(ShownFiles.Folder(Path.Combine(app.Dir, "data"), room.Id), shown.Id, "1"));
         Assert.Null((await MessagesAsync(room))["trailing"]![0]!["files"]![1]!["url"]);
         Assert.Contains("그림.PNG", await client.GetStringAsync($"/Room/{room.Id}?handler=Export"));
+    }
+
+    /// <summary>보여 준 문서의 글: 종류마다 맞는 모양으로, 문서가 아닌 것 · 다른 방 · 지워진 사본은 404. 읽지 못하면 까닭을 준다.</summary>
+    [Fact]
+    public async Task ShownDocs_ServedByKind()
+    {
+        var room = app.Room("문서", ChatApp.User("q", 0));
+        var shown = ChatLines.ShowText(app, room, null, ("계획서.md", "# 제목\n\n<b>글</b>"), ("메모.txt", "<b>첫 줄</b>\n둘째"), ("표.csv", "이름,값\n가,1"), ("쪽.html", "<b>x</b>"), ("깨진.docx", "x"));
+        var files = (await MessagesAsync(room))["trailing"]![0]!["files"]!.AsArray().Select(f => (string?)f!["doc"]).ToList();
+        Assert.Equal(shown.Files.Select(f => f.Doc), files);
+        Assert.Equal([true, true, true, false, true], files.Select(f => f is not null));
+        var md = await GetAsync(files[0]!);
+        Assert.Contains(">제목</h1>", (string)md["html"]!);
+        Assert.DoesNotContain("<b>", (string)md["html"]!);
+        Assert.Equal("<b>첫 줄</b>\n둘째", (string?)(await GetAsync(files[1]!))["text"]); // 화면이 글자 그대로 넣는다
+        Assert.Contains("<td>가</td>", (string)(await GetAsync(files[2]!))["html"]!);
+        Assert.Contains("워드 문서로 열지 못했어요", (string)(await GetAsync(files[4]!))["why"]!);
+
+        using var client = new HttpClient { BaseAddress = app.BaseAddress };
+        var other = app.Room("다른 방", ChatApp.User("q", 0));
+        foreach (var bad in new[] { files[0]!.Replace(room.Id, other.Id), files[0]!.Replace("file=0", "file=3"), files[0]!.Replace("file=0", "file=9") })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(bad)).StatusCode);
+        File.Delete(Path.Combine(ShownFiles.Folder(Path.Combine(app.Dir, "data"), room.Id), shown.Id, "0"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(files[0]!)).StatusCode);
+        Assert.Null((await MessagesAsync(room))["trailing"]![0]!["files"]![0]!["doc"]);
     }
 
     /// <summary>Head는 이모지 가운데를 자르지 않고, Codex 방의 중지 표시는 흐르던 글에 없으니 뺀다 (보이는 글에는 남는다).</summary>
@@ -785,7 +817,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         await using var page = await OpenAsync(room);
         await SendAsync(page, "approve please");
         await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
-        var shown = ChatLines.Show(app, room, "시안 둘", "하나.png", "표.csv");
+        var shown = ChatLines.Show(app, room, "시안 둘", "하나.png", "표.xlsx");
         await page.WaitForAsync("document.querySelector('.feed-in > .msg.files .shown-pic img')?.naturalWidth === 1", "진행 칸의 그림");
         Assert.Equal(["시안 둘"], await TextsAsync(page, ".feed-in > .msg.files .body"));
         Assert.Equal(["하나.png"], await TextsAsync(page, ".feed-in > .msg.files .shown-pic")); // 그림이 여럿이면 어느 것인지 알게
@@ -805,7 +837,7 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         }
         await ClickAsync(page, ".shot-x");
         await page.WaitForAsync("!document.querySelector('dialog.shot')", "닫힘");
-        Assert.Equal(shown.Files[1].Url + "|표.csv", await page.EvalAsync<string>("(a => a.getAttribute('href') + '|' + a.download)(document.querySelector('.shown-files a'))"));
+        Assert.Equal(shown.Files[1].Url + "|표.xlsx", await page.EvalAsync<string>("(a => a.getAttribute('href') + '|' + a.download)(document.querySelector('.shown-files a'))"));
 
         await ClickAsync(page, ".acts .btn", "허용");
         await page.WaitForAsync("document.querySelector('.history .msg.files')", "기록의 파일", ChatPage.TurnWait);
@@ -815,6 +847,92 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         ChatLines.Show(app, room, null, "둘.png");
         await page.WaitForAsync(Count(".history .msg.files", 2), "턴 밖의 파일");
         Assert.Empty(await TextsAsync(page, ".feed-in > .msg.files"));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>보여 준 문서: 앞부분만 보이고 펼친다. 펼쳐도 끝으로 끌려가지 않고, 턴이 끝나 기록으로 옮겨져도 펼친 채 · 다시 받지 않는다. 문서 속 명령 · 위젯 · 파일 이름은 글일 뿐이고 링크는 앱을 옮기지 않는다.</summary>
+    [ReactFact]
+    public async Task ShownDoc_PeekOpenAndStay()
+    {
+        const string Card = ".doc-card", Got = "performance.getEntriesByType('resource').filter(r => r.name.includes('handler=ShownDoc')).length";
+        const string AtEnd = "(f => f.scrollHeight - f.scrollTop - f.clientHeight < 120)(document.querySelector('.feed'))";
+        var room = app.Store.Update(app.Room("문서 보기", ChatApp.User("q", 0)).Id, r => r with { Level = PermissionLevel.Command });
+        File.WriteAllText(Path.Combine(app.Dir, "ws", "있는파일.cs"), "x");
+        var md = "# 계획서\n\n[끝으로](#끝) · [옆 문서](other.md) · `있는파일.cs`\n\n```cmd\necho no\n```\n\n```widget\n<b>w</b>\n```\n\n"
+            + string.Concat(Enumerable.Range(0, 80).Select(i => $"문단 {i}\n\n")) + "## 끝\n\n마지막";
+        await using var page = await OpenAsync(room);
+        await SendAsync(page, "approve please");
+        await page.WaitForAsync("document.querySelector('.approve-card')", "카드", ChatPage.TurnWait);
+        ChatLines.ShowText(app, room, "계획이에요", ("계획서.md", md), ("깨진.docx", "x"), ("자료.xlsx", "x"));
+        await page.WaitForAsync(Count(".feed-in > .msg.files .doc-card h1", 1), "문서 글");
+        await page.WaitForAsync(Count(".shown-files a", 2), "내려받기 단추"); // 읽지 못한 문서와 문서가 아닌 것
+        Assert.Contains("워드 문서로 열지 못했어요", await page.EvalAsync<string>("document.querySelector('.msg.files').textContent"));
+        Assert.Equal("1 220 0", await page.EvalAsync<string>($"[document.querySelectorAll('{Card}').length, document.querySelector('.doc-peek').offsetHeight, document.querySelectorAll('{Card} :is(.run-cmd, .widget, .file-ref)').length].join(' ')"));
+
+        await page.WaitForAsync(AtEnd, "맨 아래");
+        await ClickAsync(page, ".doc-more", "펼치기");
+        await page.WaitForAsync($"document.querySelector('{Card}.open').offsetHeight > 1500", "펼침");
+        await Task.Delay(200);
+        Assert.False(await page.EvalAsync<bool>(AtEnd));
+        var at = await page.EvalAsync<string>("location.href");
+        await ClickAsync(page, Card + " .md a", "옆 문서");
+        await ClickAsync(page, ".doc-more", "접기");
+        await page.WaitForAsync($"document.querySelector('{Card}:not(.open)').getBoundingClientRect().top >= document.querySelector('.feed').getBoundingClientRect().top - 1", "접은 카드가 보임");
+        await ClickAsync(page, Card + " .md a", "끝으로");
+        await page.WaitForAsync($"(h => h.top > 0 && h.top < innerHeight)([...document.querySelectorAll('{Card}.open h2')].at(-1).getBoundingClientRect())", "접힌 채 누른 제목으로");
+        Assert.Equal(at, await page.EvalAsync<string>("location.href"));
+
+        await ClickAsync(page, ".acts .btn", "허용");
+        await page.WaitForAsync($"document.querySelector('.history {Card}.open h1')", "기록의 문서도 펼친 채", ChatPage.TurnWait);
+        await OverAsync(page);
+        Assert.Equal(2, await page.EvalAsync<int>(Got));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>맨 아래에서 펼쳤다 접으면 다시 새 말을 따라간다. 막힌 링크는 펼치지 않고, 접힌 글 속으로 키보드 초점이 들어가면 펼쳐 그 자리를 보인다.</summary>
+    [ReactFact]
+    public async Task ShownDoc_FollowsAfterClosing_KeyboardOpens()
+    {
+        const string Left = "(f => f.scrollHeight - f.scrollTop - f.clientHeight)(document.querySelector('.feed'))";
+        static string Lines(int n) => string.Concat(Enumerable.Range(0, n).Select(i => $"문단 {i}\n\n"));
+        var room = app.Room("문서 따라가기", ChatApp.User("q", 0), ChatApp.Conductor(Lines(40), 1)); // 스크롤이 생기게
+        await using var page = await OpenAsync(room);
+        ChatLines.ShowText(app, room, null, ("막힌.md", "[막힌 링크](javascript:alert(1))\n\n" + Lines(60)));
+        await page.WaitForAsync($"document.querySelector('.doc-more') && {Left} < 5", "문서");
+        await ClickAsync(page, ".doc-card .md a", "막힌 링크");
+        await Task.Delay(100);
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.doc-card.open')"));
+
+        await ClickAsync(page, ".doc-more", "펼치기");
+        await page.WaitForAsync($"document.querySelector('.doc-card.open') && {Left} > 1000", "펼침");
+        await ClickAsync(page, ".doc-more", "접기");
+        await page.WaitForAsync($"!document.querySelector('.doc-card.open') && {Left} < 5", "접음");
+        ChatLines.ShowText(app, room, null, ("아래.md", Lines(40) + "[아래 링크](https://example.invalid/)\n\n" + Lines(40)));
+        await page.WaitForAsync(Count(".doc-more", 2), "다음 문서");
+        await page.WaitForAsync($"{Left} < 5", "접은 뒤에도 새 말을 따라간다");
+
+        await page.EvalAsync("[...document.querySelectorAll('.doc-head .link')].at(-1).focus()");
+        await page.PressTabAsync();
+        Assert.Equal("아래 링크", await page.EvalAsync<string>("document.activeElement.textContent"));
+        await Task.Delay(200);
+        Assert.True(await page.EvalAsync<bool>("(r => document.elementFromPoint(r.left + 5, r.top + 2) === document.activeElement && document.elementFromPoint(r.left + 5, r.bottom - 2) === document.activeElement)(document.activeElement.getBoundingClientRect())"), "초점 자리가 보인다 (접기 단추에 가리지 않고)");
+        Assert.True(await page.EvalAsync<bool>("[...document.querySelectorAll('.doc-card')].at(-1).matches('.open')"), "펼친다");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>펼친 문서의 '접기'는 창 폭이 달라도 대화 칸 맨 아래에 꼭 맞게 붙는다.</summary>
+    [ReactTheory]
+    [InlineData("", 1440, 900)]
+    [InlineData("", 400, 800)]
+    [InlineData("?view=mini", 380, 560)]
+    public async Task ShownDoc_CloseButtonSitsAtBottom(string view, int width, int height)
+    {
+        var room = app.Room("접기 자리", ChatApp.User("q", 0));
+        ChatLines.ShowText(app, room, null, ("긴.md", string.Concat(Enumerable.Range(0, 80).Select(i => $"문단 {i}\n\n"))));
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id + view), width, height, ".doc-more");
+        await ClickAsync(page, ".doc-more", "펼치기");
+        await page.WaitForAsync("document.querySelector('.doc-card.open')", "펼침");
+        Assert.InRange(await page.EvalAsync<double>("document.querySelector('.feed').getBoundingClientRect().bottom - document.querySelector('.doc-more').getBoundingClientRect().bottom"), -1, 1);
         page.AssertNoErrors();
     }
 

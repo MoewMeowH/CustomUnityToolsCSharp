@@ -18,7 +18,8 @@ export function followDocLink(e: MouseEvent, path: string, onOpen: (path: string
 
 /** 같은 본문 안의 제목으로 (#제목). 한글 제목은 href에 퍼센트 글자로 온다. */
 export function goHeading(link: Element, href: string) {
-  link.closest(".body")?.querySelector(`#${CSS.escape(decode(href.slice(1)))}`)?.scrollIntoView({ block: "start" });
+  const id = decode(href.slice(1));
+  if (id) link.closest(".body")?.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block: "start" }); // #만 있는 것은 서버가 막은 링크다
 }
 
 function decode(text: string): string {

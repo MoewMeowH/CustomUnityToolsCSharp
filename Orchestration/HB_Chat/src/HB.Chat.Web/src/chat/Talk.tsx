@@ -7,6 +7,7 @@ import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
 import type { Quote } from "./draft";
+import { MovedContext } from "./DocCard";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
 import { BackgroundLine, Item, LiveItems, type People } from "./LiveItems";
@@ -103,6 +104,11 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     clearTimeout(readTimer.current);
     readTimer.current = setTimeout(markRead, 300);
   };
+  const onMoved = useCallback(() => { // 문서를 펼치면 늘어난 끝이 아니라 보던 자리에 머물고, 접어서 다시 맨 아래면 이어서 따라간다
+    const box = feed.current!;
+    stick.current = box.scrollTop + box.clientHeight >= box.scrollHeight - NearBottom;
+    markRead();
+  }, [feed, markRead]);
 
   // ---- 검색 결과로 가기 ----
   useEffect(() => {
@@ -158,6 +164,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   };
   const onClick = (e: MouseEvent) => {
     const at = e.target as Element;
+    if (at.closest(".docs-body")) return; // 문서 카드가 스스로 처리한다
     if (copyCode(at)) return;
     const reply = at.closest(".reply")?.closest(".msg, .relay");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
@@ -188,8 +195,10 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
         {s.error && <div className="banner err" role="alert">{s.error} <button type="button" className="btn" onClick={store.refresh}>다시 받기</button></div>}
         {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했어요 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 돼요)"}</button>}
         {blank && cards.length === 0 && <p className="empty">아직 대화가 없어요. 아래에 첫 말을 쓰세요.</p>}
-        <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} /></RunContext>
-        <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
+        <MovedContext value={onMoved}>
+          <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} /></RunContext>
+          <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
+        </MovedContext>
         {trust && <TrustLine room={room} />}
         {s.background.length > 0 && <BackgroundLine room={room} tasks={s.background} />}
       </div>
