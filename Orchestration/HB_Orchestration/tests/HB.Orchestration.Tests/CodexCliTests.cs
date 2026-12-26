@@ -16,10 +16,7 @@ public sealed class CodexCliTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("hb-orch-codex-").FullName;
 
-    public void Dispose()
-    {
-        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-    }
+    public void Dispose() => GitRepo.DeleteTree(_dir); // git 객체 파일은 읽기 전용이라 그냥 지우면 남는다
 
     private static readonly CodexCliSettings Settings = new("codex.exe", "gpt-6.1-sol", TimeSpan.FromMinutes(1));
 

@@ -8,7 +8,11 @@ import sys
 import tempfile
 
 sys.stdout.reconfigure(encoding='utf-8')
+sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from temp_tree import remove_tree  # noqa: E402
+
 ok = True
 tmp = tempfile.mkdtemp(prefix='hb-reviewprep-')
 proj = os.path.join(tmp, 'proj')        # 명령을 돌리는 프로젝트 (review_tmp · subagent_in이 생기는 곳)
@@ -246,7 +250,7 @@ try:
     expect('git 저장소가 아니면 실패', code == 1 and '[실패] git' in out, out)
     expect('실패는 아무것도 안 남김', not any(find(d, f'x{i}') for d in ('review_tmp', 'subagent_in') for i in range(1, 7)))
 finally:
-    shutil.rmtree(tmp, ignore_errors=True)
+    remove_tree(tmp)
 
 print('ALL', ok)
 sys.exit(0 if ok else 1)

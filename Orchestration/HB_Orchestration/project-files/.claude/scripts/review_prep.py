@@ -33,6 +33,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import subagent_copy as flat  # noqa: E402
 import subagent_copy_tracked as tracked  # noqa: E402
+from temp_tree import remove_tree  # noqa: E402
 
 SUBS = ('self-reviewer', 'perf-reviewer', 'security-reviewer', 'evidence-collector')
 GUIDE = 'REVIEW_GUIDELINES.md'
@@ -265,7 +266,7 @@ def main() -> None:
         print(message, file=sys.stderr)
         sys.exit(1)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        remove_tree(tmp)
 
 
 if __name__ == '__main__':

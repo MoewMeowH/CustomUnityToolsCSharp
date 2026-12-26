@@ -9,6 +9,10 @@ import tempfile
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORIGINAL = os.path.join(HERE, '..', 'project-files', '.claude')
+sys.path.insert(0, os.path.join(ORIGINAL, 'scripts'))
+sys.dont_write_bytecode = True
+from temp_tree import remove_tree  # noqa: E402
+
 ok = True
 
 
@@ -134,7 +138,6 @@ try:
 
     # 쓰다가 실패해도 settings.json은 온전하다
     sys.path.insert(0, HERE)
-    sys.dont_write_bytecode = True
     import add_hooks
     h = project('h', old)
 
@@ -151,7 +154,7 @@ try:
         add_hooks.json.dump = real
     expect('쓰기 실패는 settings.json을 망가뜨리지 않음', failed and settings_of(h) == old)
 finally:
-    shutil.rmtree(tmp, ignore_errors=True)
+    remove_tree(tmp)
 
 print('ALL', ok)
 sys.exit(0 if ok else 1)

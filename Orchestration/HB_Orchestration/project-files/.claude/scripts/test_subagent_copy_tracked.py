@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import subagent_copy_tracked as sct  # noqa: E402
+from temp_tree import remove_tree  # noqa: E402
 
 results = []
 
@@ -182,7 +183,7 @@ finally:
         j = os.path.join(tmp, 'repo', 'lnk')
         if os.path.isdir(j):
             subprocess.run(['cmd', '/c', 'rmdir', j], capture_output=True)  # junction만 지운다 (대상은 그대로)
-    shutil.rmtree(tmp, ignore_errors=True)
+    remove_tree(tmp)
 
 print('ALL', all(results))
 sys.exit(0 if all(results) else 1)

@@ -10,6 +10,7 @@ import datetime
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)  # -I는 스크립트 폴더를 경로에 넣지 않는다
+sys.dont_write_bytecode = True
+from temp_tree import remove_tree  # noqa: E402
+
 ok = True
 
 
@@ -480,7 +485,7 @@ try:
     expect("H2 echo 'xargs git push'는 통과 (C2)", run('push_guard.py', {'tool_name': 'Bash', 'tool_input': {'command': "echo 'xargs git push'"}, 'cwd': tmp}, env), 0)
     expect('H2 커밋 메시지 속 $c push는 통과 (C2)', run('push_guard.py', {'tool_name': 'Bash', 'tool_input': {'command': 'git commit -m "c=git; $c push"'}, 'cwd': tmp}, env), 0)
 finally:
-    shutil.rmtree(tmp, ignore_errors=True)
+    remove_tree(tmp)
 
 # ── H3·H4 run_mode_guard ──────────────────────────────────────────────
 tmp = tempfile.mkdtemp(prefix='hb-runguard-')
@@ -671,7 +676,7 @@ try:
     expect('.diff 없음', rm('sub_main security', '의도: x', [other]), 0)
     expect('context가 JSON 글', rm('sub_main perf', '의도: x', json.dumps([other, first])), 2, '첫 항목')
 finally:
-    shutil.rmtree(tmp, ignore_errors=True)
+    remove_tree(tmp)
 
 # ── H6 subagent_input_guard ──
 proj6 = tempfile.mkdtemp(prefix='h6-')
@@ -786,7 +791,7 @@ try:
     expect('H6 SendMessage 보통 글', run('subagent_input_guard.py', {'tool_name': 'SendMessage', 'tool_input': {'to': 'a1', 'message': 'Unity 6 사례를 더 찾아봐'}}, env6), 0)
     expect('H6 general-purpose 첫 위임의 사용자 경로는 안 봄', h6('C:\\Users\\kim\\.claude\\projects 기록을 집계', agent='general-purpose'), 0)
 finally:
-    shutil.rmtree(proj6, ignore_errors=True)
+    remove_tree(proj6)
 
 # ── H7 habit_guard ──
 # (가) 백슬래시 코드: 셸 종류와 상관없이 돈다. (나) cd: Windows 경로 기준이라 Windows에서만.
@@ -1040,7 +1045,7 @@ try:
     expect('알림 저장소 아님은 조용', (0, notice9('git commit -m x', cwd=tempfile.gettempdir())[1] or 'empty'), 0, 'empty')
     expect('알림 깨진 입력도 exit 0', (subprocess.run([sys.executable, '-I', os.path.join(HERE, 'commit_notice.py')], input=b'{', capture_output=True).returncode, ''), 0)
 finally:
-    shutil.rmtree(repo9, ignore_errors=True)
+    remove_tree(repo9)
 
 # ── H8 plan_ref_guard ──
 ROOT8 = 'F:\\AI\\Proj' if os.name == 'nt' else '/proj'
@@ -1322,11 +1327,9 @@ try:
 finally:
     for d in ('proj3', 'proj11', 'proj12', 'trdir'):
         if d in globals():
-            shutil.rmtree(globals()[d], ignore_errors=True)
+            remove_tree(globals()[d])
 
 # ── H14 commit_gate ──
-sys.path.insert(0, HERE)  # -I는 스크립트 폴더를 경로에 넣지 않는다
-sys.dont_write_bytecode = True
 import commit_gate  # noqa: E402
 import hook_common  # noqa: E402
 
@@ -1543,6 +1546,7 @@ try:
     began = time.time()
     good, detail = commit_gate.run_suite([[sys.executable, '-c', stay]], STATE)
     expect_true('H14 손자가 남아도 시험이 끝나면 끝', good and time.time() - began < 10, f'{time.time() - began:.1f}초 {detail}')
+    os.kill(int(open(pid_file).read()), signal.SIGTERM)  # 두면 STATE를 현재 폴더로 쥐고 있어 끝날 때 지우지 못한다
     commit_gate.SUITE_TIMEOUT, limit, began = 2, commit_gate.SUITE_TIMEOUT, time.time()
     good, detail = commit_gate.run_suite([[sys.executable, '-c', stay + 'time.sleep(20)']], STATE)
     commit_gate.SUITE_TIMEOUT = limit
@@ -1570,4 +1574,4 @@ try:
     expect_true('H14 쥐고 있는 결과는 넘기고 나머지를 지움', left in ([held[0], held[-1]], [held[-1]]), str(len(left)))
 finally:
     for d in (repo14, bare14):
-        shutil.rmtree(d, ignore_errors=True)
+        remove_tree(d)
