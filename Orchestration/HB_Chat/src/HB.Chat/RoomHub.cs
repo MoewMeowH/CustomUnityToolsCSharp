@@ -238,6 +238,9 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public readonly Dictionary<string, bool> TurnFiles = new(StringComparer.OrdinalIgnoreCase);
         public int TurnCommands;
 
+        /// <summary>이번 턴을 시작할 때의 할 일 파일들 (못 읽었으면 null). 턴을 도는 쪽만 쓴다.</summary>
+        public IReadOnlyDictionary<string, string>? TurnTodo;
+
         /// <summary>
         /// 이 방의 claude 프로세스 (쉬는 실행 — 답 뒤에도 백그라운드 작업이 남으면 산다). 없거나 끝났으면 null. 바꿀 때는 잠금 안에서.
         /// </summary>
@@ -1307,7 +1310,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             return Record(room, new RunResult(false, false, ex.Message, null, null, null, 0, 0, null));
         }
 
-        MarkRunStarted(room.Id);
+        MarkRunStarted(room, live);
         using var stopOnMismatch = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // 화면 처리: 쉬는 실행이면 프로세스가 사는 동안(다음 턴 · 자동 턴) 같은 처리를 쓴다
         var state = new RunView(room, live, generation, unityName, stopOnMismatch);
@@ -1369,7 +1372,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
             lock (live.Gate) Broadcast(live, new LiveEvent("steps") { Steps = last });
         lock (live.Gate) live.StepsWatch = false;
-        MarkTurn(room.Id, live);
+        MarkTurn(room, live);
         return Record(room, result, forked, rulesSent is not null && (transcripts.Size(room.SessionId) ?? -1) > sizeBefore ? rulesSent : null);
     }
 

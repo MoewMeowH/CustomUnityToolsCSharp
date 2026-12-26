@@ -6,8 +6,8 @@ namespace HB.Chat;
 /// <summary>턴이 끝났을 때의 파일 하나. Hash는 그때 내용의 지문 (없는 파일은 <see cref="RoomUndo.Gone"/>). Agent면 서브에이전트가 고쳤다 — CLI가 사본을 두지 않는다.</summary>
 public sealed record FileMark(string Path, string Hash, bool Agent = false);
 
-/// <summary>턴 하나가 쓰기 도구로 부른 파일과 돌린 명령 수. At은 턴이 끝난 때.</summary>
-public sealed record TurnMark(DateTimeOffset At, IReadOnlyList<FileMark> Files, int Commands);
+/// <summary>턴 하나가 쓰기 도구로 부른 파일과 돌린 명령 수. At은 턴이 끝난 때. Todo는 턴 전의 할 일 파일들 (<see cref="Steps.Files"/>) — 그 턴에 바뀌었을 때만.</summary>
+public sealed record TurnMark(DateTimeOffset At, IReadOnlyList<FileMark> Files, int Commands, IReadOnlyDictionary<string, string>? Todo = null);
 
 /// <summary>되돌리기 전에 떠 둔 파일. Copy는 떠 둔 이름 (그때 없던 파일은 null), After는 되돌린 직후의 지문.</summary>
 internal sealed record SavedFile(string Path, string? Copy, string? After = null);

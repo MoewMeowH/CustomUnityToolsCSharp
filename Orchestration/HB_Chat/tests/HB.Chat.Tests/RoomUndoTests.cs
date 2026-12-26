@@ -292,6 +292,29 @@ public sealed class RoomUndoTests : IDisposable
     }
 
     [Fact]
+    public async Task Undo_KeepsTheTodoListFromBeforeTheAnswer()
+    {
+        var room = await Talk("edit todo:1=one todo:2=two", "edit todo:1=changed todo:3=three", "edit");
+        string[] Todo() => [.. Steps.Read(_options.TasksRoot, Now(room).SessionId).Select(s => $"{s.Id} {s.Subject}")];
+        await Undo(room); // 할 일을 건드리지 않은 답 — 지금 목록 그대로
+        Assert.Equal(["1 changed", "2 two", "3 three"], Todo());
+        var screen = _hub.Subscribe(room.Id);
+        await Undo(room);
+        Assert.Equal(["1 one", "2 two"], Todo());
+        await Until(screen, e => e.Kind == "steps" && e.Steps?.Count == 2);
+        var copy = Now(room).SessionId;
+        await Undo(room);
+        Assert.Empty(Todo());
+
+        await Redo(room);
+        Assert.Equal(["1 one", "2 two"], Todo());
+        await Redo(room);
+        await Redo(room);
+        Assert.Equal(["1 changed", "2 two", "3 three"], Todo());
+        Assert.False(Directory.Exists(Path.Combine(_options.TasksRoot!, copy)));
+    }
+
+    [Fact]
     public async Task Redo_LeavesFilesChangedAfterTheUndo()
     {
         var room = await Talk("edit a.txt=one b.txt=one", "edit a.txt=two b.txt=two");

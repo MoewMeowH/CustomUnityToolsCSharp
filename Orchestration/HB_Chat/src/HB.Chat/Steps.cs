@@ -54,6 +54,30 @@ public static class Steps
         return [.. items.OrderBy(i => int.TryParse(i.Id, out var n) ? n : int.MaxValue).ThenBy(i => i.Id, StringComparer.Ordinal)];
     }
 
+    /// <summary>할 일 파일 그대로 (이름 → 내용) — 되돌릴 때 새 세션에 놓을 것. 위치를 모르거나 폴더가 없으면 빈 것, 읽지 못하면 null.</summary>
+    public static IReadOnlyDictionary<string, string>? Files(string? tasksRoot, string sessionId)
+    {
+        var files = new Dictionary<string, string>();
+        if (tasksRoot is null || new DirectoryInfo(Path.Combine(tasksRoot, sessionId)) is not { Exists: true } dir) return files;
+        try
+        {
+            foreach (var file in dir.EnumerateFiles("*.json"))
+            {
+                using var reader = new StreamReader(new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                files[file.Name] = reader.ReadToEnd();
+            }
+            return files;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>새 세션의 할 일 목록으로 놓는다.</summary>
+    public static void Write(string tasksRoot, string sessionId, IReadOnlyDictionary<string, string> files)
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(tasksRoot, sessionId)).FullName;
+        foreach (var (name, text) in files) File.WriteAllText(Path.Combine(dir, name), text);
+    }
+
     /// <summary>짧은 진행 글: "2/5" (끝난 수 / 전체). 목록이 비면 null.</summary>
     public static string? Progress(IReadOnlyList<StepItem> steps) =>
         steps.Count == 0 ? null : $"{steps.Count(s => s.Status == "completed")}/{steps.Count}";

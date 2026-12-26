@@ -34,7 +34,7 @@ public sealed partial class RoomHub
             }
     }
 
-    private void MarkTurn(string roomId, Live live)
+    private void MarkTurn(Room room, Live live)
     {
         List<(string Path, bool Agent)> files;
         int commands;
@@ -45,9 +45,11 @@ public sealed partial class RoomHub
             live.TurnFiles.Clear();
             live.TurnCommands = 0;
         }
-        if (files.Count == 0 && commands == 0) return;
-        _undo.AddMark(roomId, new TurnMark(DateTimeOffset.Now,
-            [.. files.Select(f => (f, Hash: RoomUndo.HashOf(f.Path))).Where(x => x.Hash is not null).Select(x => new FileMark(x.f.Path, x.Hash!, x.f.Agent))], commands));
+        var todo = live.TurnTodo is { } was && Steps.Files(options.Value.TasksRoot, room.SessionId) is { } now
+            && !(was.Count == now.Count && was.All(f => now.TryGetValue(f.Key, out var text) && text == f.Value)) ? was : null;
+        if (files.Count == 0 && commands == 0 && todo is null) return;
+        _undo.AddMark(room.Id, new TurnMark(DateTimeOffset.Now,
+            [.. files.Select(f => (f, Hash: RoomUndo.HashOf(f.Path))).Where(x => x.Hash is not null).Select(x => new FileMark(x.f.Path, x.Hash!, x.f.Agent))], commands, todo));
     }
 
     private static string? FullPath(string path)
@@ -189,6 +191,10 @@ public sealed partial class RoomHub
         try
         {
             var (undone, kept, marks) = Marks(roomId, cut);
+            // 할 일 목록은 걷어낼 답 전의 것으로. 그 답이 바꾸지 않았으면 지금 것 그대로
+            var todo = undone.FirstOrDefault(m => m.Todo is not null)?.Todo ?? Steps.Files(options.Value.TasksRoot, room.SessionId);
+            if (todo is null) return (null, "할 일 목록을 읽지 못했어요 — 잠시 뒤 다시 하세요.");
+            if (todo.Count > 0) Steps.Write(options.Value.TasksRoot!, session, todo);
             (int Back, IReadOnlyList<string> Skipped, IReadOnlyList<string> Stuck)? result = null;
             if (files)
             {
@@ -341,7 +347,8 @@ public sealed partial class RoomHub
         try
         {
             if (transcripts.Find(session) is { } path) File.Delete(path);
-            if (options.Value.FileHistoryRoot is { } root && Path.Combine(root, session) is var folder && Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            foreach (var root in new[] { options.Value.FileHistoryRoot, options.Value.TasksRoot }.OfType<string>())
+                if (Path.Combine(root, session) is var folder && Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 남아도 쓰는 방이 없다
         transcripts.Forget(session);

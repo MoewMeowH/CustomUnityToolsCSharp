@@ -167,7 +167,7 @@ switch ($mode) {
     'edit' {
         # undo tests (RoomUndoTests): 'edit a.txt=one b.txt=two' writes the files like the Edit tool, keeps what they were in file-history/<session>
         # (fake-rewind.ps1 reads it) and appends the lines the real CLI records for one turn (2.1.355: queue lines, the user line with uuid + sessionId).
-        # 'edit' alone is a turn without files.
+        # 'edit' alone is a turn without files. 'todo:1=x' writes the todo file tasks/<session>/1.json instead.
         $utf8 = New-Object Text.UTF8Encoding $false
         $now = [DateTime]::UtcNow
         $stamp = { param($i) $now.AddMilliseconds($i).ToString('o') }
@@ -181,6 +181,11 @@ switch ($mode) {
             ('{"type":"user",' + $sidPart + '"uuid":"' + $user.uuid + '","timestamp":"' + (& $stamp 0) + '","message":{"role":"user","content":' + (ConvertTo-Json $body.Trim() -Compress) + '}}'))
         foreach ($pair in @($body.Trim() -split '\s+' | Select-Object -Skip 1)) {
             $name, $text = $pair -split '=', 2
+            if ($name -like 'todo:*') {
+                New-Item -ItemType Directory -Force (Join-Path $TasksRoot $Sid) | Out-Null
+                [IO.File]::WriteAllText((Join-Path $TasksRoot ($Sid + '\' + $name.Substring(5) + '.json')), '{"id":"' + $name.Substring(5) + '","subject":"' + $text + '","status":"pending"}', $utf8)
+                continue
+            }
             $file = Join-Path (Get-Location).ProviderPath $name
             $kept += @{ path = $file; was = $(if (Test-Path -LiteralPath $file) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) } else { $null }) }
             [IO.File]::WriteAllText($file, $text, $utf8)
