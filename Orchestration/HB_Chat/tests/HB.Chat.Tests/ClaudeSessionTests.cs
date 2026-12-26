@@ -272,11 +272,13 @@ public sealed class ClaudeSessionTests : IDisposable
     }
 
     /// <summary>끄지 못하는 작업이 남으면 프로세스를 닫는다 — 안 끝나는 작업이 프로세스를 영원히 잡지 않게.</summary>
-    [Fact]
-    public async Task Cap_CannotStop_WhileIdle_Closes()
+    [Theory]
+    [InlineData("nostop")]
+    [InlineData("nostopok")] // 껐다고 답했는데 목록에 남음
+    public async Task Cap_CannotStop_WhileIdle_Closes(string how)
     {
         _timings = _timings with { Cap = TimeSpan.FromSeconds(1), IdleGrace = TimeSpan.FromSeconds(10) };
-        var session = await Start("nostop");
+        var session = await Start(how);
         await Next<TurnEndedEvent>();
         Assert.Equal(SendStatus.Sent, await session.SendAsync("server stuck"));
         Assert.Equal(("cap", 1), ((await Next<SessionClosingEvent>()).By, (await Exit()).Left.Count));
@@ -306,10 +308,10 @@ public sealed class ClaudeSessionTests : IDisposable
     [Fact]
     public async Task Cap_CannotStop_ButTaskEndsItself_KeepsRunning()
     {
-        _timings = _timings with { Cap = TimeSpan.FromSeconds(2), IdleGrace = TimeSpan.FromSeconds(3) };
-        var session = await Start("nostop");
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(1), IdleGrace = TimeSpan.FromSeconds(3) };
+        var session = await Start("nostopend");
         await Next<TurnEndedEvent>();
-        Assert.Equal(SendStatus.Sent, await session.SendAsync("bg 2400 b1"));
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("server b1"));
         await Next<TurnEndedEvent>();
         Assert.Equal("auto b1", (await Next<TurnEndedEvent>(e => !e.User)).Result.Text);
         Assert.Equal("done", (await Exit()).ClosedBy);

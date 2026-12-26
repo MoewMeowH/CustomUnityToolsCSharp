@@ -208,7 +208,7 @@ public sealed partial class RoomHub
 
     /// <summary>
     /// 쉬는 실행을 백그라운드 작업째 끝낸다 (휴지통 · 권한 낮춤 · 설정 바꾸기 확인). 화면 턴은 건드리지 않는다 — 턴째 멈추려면 <see cref="StopTurn"/>.
-    /// by는 기록 줄의 까닭 (stop = "기다리는 중 멈춰", settings = "방 설정이 바뀌어").
+    /// by는 기록 줄의 까닭 (stop = "실행을 멈추면서", settings = "방 설정이 바뀌어").
     /// </summary>
     public void EndRest(string roomId, string by = "stop", bool afterTurn = false)
     {
@@ -234,7 +234,7 @@ public sealed partial class RoomHub
 
     /// <summary>
     /// 쉬는 실행의 줄 하나: 턴 경계(자동 턴 시작 · 턴 끝)와 작업 목록은 여기서, 나머지는 실행을 띄울 때 만든 화면 처리(view)로.
-    /// 읽기 고리 한 곳에서 차례로 온다 (닫기 알림만 다른 스레드).
+    /// 읽기 고리 한 곳에서 차례로 온다 (닫기 알림과 상한이 지나 끈 알림만 다른 스레드).
     /// </summary>
     private void OnRunEvent(string roomId, Live live, RoomRun run, StreamEvent ev, Action<StreamEvent> view)
     {

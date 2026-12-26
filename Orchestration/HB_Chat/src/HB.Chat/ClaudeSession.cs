@@ -81,6 +81,9 @@ public sealed class ClaudeSession
     /// <summary>상한 시계의 최소 간격 — 시계가 시각보다 조금 먼저 울려도 헛돌지 않게.</summary>
     private static readonly TimeSpan MinCapWait = TimeSpan.FromMilliseconds(20);
 
+    /// <summary>상한 시계의 최대 간격 — 화면에 보인 시각은 벽시계라, PC가 자다 깨도 그 시각에 맞게 자주 다시 본다.</summary>
+    private static readonly TimeSpan MaxCapWait = TimeSpan.FromMinutes(1);
+
     /// <summary>끄지 못한 작업이 스스로 끝나 목록에서 빠지는지 더 보는 시간 — CLI도 명령을 최대 2시간에 끊어 두 제한이 겹칠 수 있다.</summary>
     private static readonly TimeSpan StopRecheck = TimeSpan.FromSeconds(1);
 
@@ -379,7 +382,7 @@ public sealed class ClaudeSession
             return;
         }
         var left = waiting.Min(c => c.At) - DateTimeOffset.Now;
-        _capTimer.Change(left > MinCapWait ? left : MinCapWait, Timeout.InfiniteTimeSpan);
+        _capTimer.Change(left < MinCapWait ? MinCapWait : left > MaxCapWait ? MaxCapWait : left, Timeout.InfiniteTimeSpan);
     }
 
     private void CapReached()
@@ -399,22 +402,24 @@ public sealed class ClaudeSession
     /// <summary>상한이 지난 작업 하나를 끈다. 못 껐는데 아직 돌면 프로세스를 닫는다 — 응답 중이면 턴을 자르지 않고 그 끝에 (<see cref="AfterResult"/>).</summary>
     private async Task StopCappedAsync(BackgroundTask task, TaskCap cap)
     {
-        if (await StopTaskAsync(task.TaskId))
-        {
-            Emit(new TaskCappedEvent(task));
-            return;
-        }
-        await Task.Delay(StopRecheck);
-        int left;
+        // 껐다는 답보다 목록이 먼저 온다 (2.1.355 실측) — 답은 성공인데 목록에 남았으면 못 끈 것으로 본다
+        var stopped = await StopTaskAsync(task.TaskId);
+        if (!stopped || Runs()) await Task.Delay(StopRecheck);
+        int? closing = null;
         lock (_gate)
         {
-            // 그사이 스스로 끝났다 (같은 ID로 다시 도는 작업은 새 상한을 갖는다)
-            if (_caps.GetValueOrDefault(task.TaskId) != cap) return;
-            cap.Stuck = true;
-            if (_state != SessionState.Idle) return;
-            left = MarkClosing("cap");
+            if (Runs())
+            {
+                cap.Stuck = true;
+                if (_state != SessionState.Idle) return;
+                closing = MarkClosing("cap");
+            }
         }
-        FinishClosing("cap", left);
+        if (closing is { } left) FinishClosing("cap", left);
+        else if (stopped) Emit(new TaskCappedEvent(task)); // 아니면 그사이 스스로 끝났다
+
+        // 같은 ID로 다시 도는 작업은 새 상한을 갖는다
+        bool Runs() { lock (_gate) return _caps.GetValueOrDefault(task.TaskId) == cap; }
     }
 
     private void IdleCheck()

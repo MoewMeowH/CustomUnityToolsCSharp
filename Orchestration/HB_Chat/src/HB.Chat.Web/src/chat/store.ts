@@ -69,6 +69,7 @@ export class ChatStore {
   private pumping = false;
   private seenLine = -1; // 서버가 말한 기록의 마지막 줄. 줄어들면 기록이 다시 쓰인 것
   private turn = 0; // 턴이 시작 · 끝 · 다시 붙을 때마다 오른다
+  private ended = false; // 이 턴의 end를 받았다. busy는 뒤따르는 idle에서야 꺼진다
   private turnLine = -1; // 이번 턴의 내 말 바로 앞 줄
   private talkLine = -1; // 진행 칸의 글과 견줄 기록은 이 줄 뒤부터
   private prompt: string | null = null; // 이번 턴의 말 가운데 기록에서 아직 못 본 것
@@ -148,8 +149,8 @@ export class ChatStore {
         if (!s.busy) { await this.sync(); return; }
         return this.set({ live: reduceLive(s.live, ev) });
       }
-      case "background-closed": // 답하는 중이 아니면 기록의 줄로 바로 보인다
-        if (!s.busy) { await this.sync(); return; }
+      case "background-closed": // 답하는 중이 아니면 기록의 줄로 바로 보인다 (답이 끝나고 idle이 오기 전에도)
+        if (!s.busy || this.ended) { await this.sync(); return; }
         return this.set({ live: reduceLive(s.live, ev) });
       default: {
         const live = reduceLive(s.live, ev);
@@ -163,6 +164,7 @@ export class ChatStore {
   private start(ev: LiveEvent) {
     const { live, lastLine } = this.state;
     const prompt = ev.prompt ?? null;
+    this.ended = false;
     if (prompt !== null) this.hideNextTurn(prompt);
     else this.hideStreaming("");
     this.turn++;
@@ -176,6 +178,7 @@ export class ChatStore {
 
   private async end(ev: LiveEvent) {
     this.turn++;
+    this.ended = true;
     const ok = ev.ok === true;
     const synced = await this.sync();
     if (synced && !ok) await this.pullBack(this.turnLine);
@@ -204,6 +207,7 @@ export class ChatStore {
   /** 처음 붙거나 다시 붙었다. 그 사이 끝난 턴이 있을 수 있어 기록부터 맞추고 진행 칸을 서버 상태로 새로 그린다. */
   private async reattach(ev: LiveEvent) {
     this.turn++;
+    this.ended = false;
     const before = this.state.lastLine;
     const started = this.turnLine;
     const lost = this.prompt;

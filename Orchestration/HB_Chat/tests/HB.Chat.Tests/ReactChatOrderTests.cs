@@ -93,6 +93,50 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         page.AssertNoErrors();
     }
 
+    private static string Closed => Ev(new { kind = "background-closed", text = "작업을 껐어요", logged = true });
+    private const string ClosedLines = "[...document.querySelectorAll('.feed .system, .feed .live-line')].filter((e) => e.textContent.includes('작업을 껐어요')).length";
+
+    /// <summary>작업은 답이 흐르는 아무 때나 꺼진다 — 그 줄이 쓰던 말풍선을 둘로 나누지 않고, 멈춘 턴의 글이 또 남지 않는다.</summary>
+    [ReactFact]
+    public async Task TaskClosedWhileWriting_KeepsOneBubble()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await EmitAsync(page, Start("go"), Delta("half of "), Closed, Delta("the answer"));
+        Assert.Equal(["q", "go", "half of the answer"], await SeenAsync(page));
+        Assert.Equal(1, await page.EvalAsync<int>(ClosedLines));
+        await RecordAsync(page, "say('user', 2, 'go'), say('conductor', 3, 'half of the answer')");
+        await EmitAsync(page, Stopped);
+        Assert.Equal(["q", "go", "half of the answer"], await SeenAsync(page));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>답이 끝나고 쉬기 전에 온 끈 줄은 기록에서 한 번만 보인다.</summary>
+    [ReactFact]
+    public async Task TaskClosedBetweenEndAndIdle_ShownOnce()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')");
+        await EmitAsync(page, Start("go"), Delta("a"));
+        await RecordAsync(page, "say('user', 2, 'go'), say('conductor', 3, 'a'), say('system', 4, '작업을 껐어요')");
+        await EmitAsync(page, Done, Closed, Ev(new { kind = "idle" }));
+        Assert.Equal(1, await page.EvalAsync<int>(ClosedLines));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>작업 설명이 길어도 꺼지는 시각은 잘리지 않는다.</summary>
+    [ReactFact]
+    public async Task LongTaskName_KeepsTheTimeVisible()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q')", null,
+            Ev(new { kind = "snapshot", busy = false, backgroundCount = 1, tasks = new[] { new { id = "b1", kind = "command", description = string.Concat(Enumerable.Repeat("긴 설명 ", 80)), since = "2099-01-01T00:00:00Z", until = "2099-01-01T02:00:00Z" } } }));
+        Assert.True(await page.EvalAsync<bool>("""
+            (() => {
+              const row = document.querySelector('.bg-task'), time = [...row.querySelectorAll('span')].find((e) => /에 꺼요$/.test(e.textContent));
+              return time.scrollWidth <= time.clientWidth + 1 && time.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1;
+            })()
+            """));
+        page.AssertNoErrors();
+    }
+
     /// <summary>Codex는 중간 글도 보통 글로 흘리고 기록에는 요약(narration)으로 남긴다.</summary>
     [ReactFact]
     public async Task Stop_RecordedNarrationIsNotShownAgain()

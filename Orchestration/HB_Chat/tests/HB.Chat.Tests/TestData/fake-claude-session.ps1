@@ -28,6 +28,8 @@
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   tail <file>           once stdin is closed, append one line to <file> (the real CLI writes to the transcript then) and stay until killed
 #   nostop                from now on the stop_task control answers error and the task lives on
+#   nostopend             the same, but the refused task ends by itself 300 ms later
+#   nostopok              from now on the stop_task control answers success but the task lives on
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
 # Controls: interrupt (ends the running turn with error_during_execution, tasks live on), stop_task, set_model, apply_flag_settings.
 # ASCII only - Windows PowerShell reads this file as ANSI.
@@ -49,7 +51,7 @@ $asks = @{}                  # request id -> $true while waiting for a control_r
 $answers = @{}               # request id -> response object
 $eof = $false
 $tail = $null                # 'tail' sets the file to append to after stdin is closed
-$refuseStop = $false         # 'nostop' turns this on (stop_task answers error)
+$refuseStop = $null          # 'nostop' / 'nostopend' / 'nostopok' set this (how stop_task fails)
 $refuseInterrupt = $false    # 'nointerrupt' turns this on (interrupt answers error)
 $autoPending = New-Object System.Collections.ArrayList   # ended task ids waiting for an automatic turn
 
@@ -133,7 +135,7 @@ function StartUserTurn {
             $script:turn.Wait = 'req_t'
         }
         'tail' { $script:tail = $words[1]; $script:turn.Text = 'tail set' }
-        'nostop' { $script:refuseStop = $true; $script:turn.Text = 'refusing stops' }
+        { $_ -in 'nostop', 'nostopend', 'nostopok' } { $script:refuseStop = $_; $script:turn.Text = 'refusing stops' }
         'nointerrupt' { $script:refuseInterrupt = $true; $script:turn.Text = 'refusing interrupts' }
         'leave' { LeaveOrphan; $script:turn.Text = ($body.Trim().Substring(5)).Trim() }
         'leavedie' { LeaveOrphan; [Console]::Error.WriteLine('fake died'); exit 3 }
@@ -182,8 +184,11 @@ function HandleLine([string]$line) {
             if ($tasks.Contains($t) -and -not $script:refuseStop) {
                 EndTask $t 'stopped'
                 Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + ',"response":{}}}')
+            } elseif ($script:refuseStop -eq 'nostopok') {
+                Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + ',"response":{}}}')
             } else {
                 Emit ('{"type":"control_response","response":{"subtype":"error","request_id":' + (J $id) + ',"error":"invalid_task_id"}}')
+                if ($script:refuseStop -eq 'nostopend' -and $tasks.Contains($t)) { $tasks[$t].End = (Now) + 300 }
             }
         }
         'interrupt' {

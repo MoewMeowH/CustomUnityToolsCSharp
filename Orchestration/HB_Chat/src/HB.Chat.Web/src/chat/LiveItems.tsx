@@ -134,7 +134,8 @@ function BgTask({ room, t }: { room: string; t: BgTaskView }) {
   const kind = t.kind === "agent" ? `서브에이전트${t.agent ? ` ${t.agent}` : ""}` : t.kind === "command" ? (t.fromAgent ? "서브에이전트의 명령" : "명령") : `작업 (${t.kind})`;
   return (
     <div className="bg-task">
-      <span className="cut">{kind}: {t.description || t.id} · {clock(t.since)}부터 · {clock(t.until)}에 꺼요</span>
+      <span className="cut">{kind}: {t.description || t.id}</span>
+      <span className="bg-when">{clock(t.since)}부터 · {clock(t.until)}에 꺼요</span>
       <button type="button" className="btn" disabled={busy} onClick={() => void run("StopTask", { task: t.id })}>끝내기</button>
       {error && <span className="error-line" role="alert">{error}</span>}
     </div>
