@@ -49,9 +49,10 @@
 .msg.unsaved .body, .msg.narration .body, .sub-line { color: var(--text-muted); font-size: 13px; }
 .sub-line.narration { font-style: italic; } .sub-line + .sub-line { margin-top: 4px; }
 .hit { outline: 2px solid var(--accent); outline-offset: 4px; }
-.reply, .copy-raw { padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 11.5px; cursor: pointer; opacity: 0; }
-:is(.msg, .relay):hover :is(.reply, .copy-raw), :is(.reply, .copy-raw):focus-visible { opacity: 1; } :is(.reply, .copy-raw):hover { color: var(--accent); }
-@media (hover: none) { .reply, .copy-raw { opacity: 1; } }
+.reply, .copy-raw, .undo { padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 11.5px; cursor: pointer; opacity: 0; }
+:is(.msg, .relay):hover :is(.reply, .copy-raw, .undo), :is(.reply, .copy-raw, .undo):focus-visible { opacity: 1; } :is(.reply, .copy-raw, .undo):hover { color: var(--accent); }
+@media (hover: none) { .reply, .copy-raw, .undo { opacity: 1; } }
+.undo-box { font-size: 13px; } .undo-box > .undo-files { min-height: 0; overflow-y: auto; } .undo-files ul { margin: 2px 0 8px; padding-left: 18px; } .undo-files li { overflow-wrap: anywhere; font-size: 12.5px; }
 .answer-q { font-size: 12px; color: var(--text-muted); } .answer-a { font-weight: 600; white-space: pre-wrap; } div + div > .answer-q { margin-top: 6px; }
 .long > summary { cursor: pointer; color: var(--text-muted); font-size: 12.5px; } .long > .body { margin-top: 6px; }
 .stream { white-space: pre-wrap; }

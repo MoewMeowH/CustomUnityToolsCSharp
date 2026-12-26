@@ -1,12 +1,12 @@
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
-import type { ChatJson, MessageJson } from "../api-types";
+import type { ChatJson, MessageJson, UndoOutcome, UndoPreview } from "../api-types";
 import type { Card } from "../cards/cards";
 import { TrustLine } from "../cards/TrustLine";
 import { post } from "../shared/api";
 import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
-import type { Quote } from "./draft";
+import { offerDraft, type Quote } from "./draft";
 import { MovedContext } from "./DocCard";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
@@ -14,6 +14,7 @@ import { BackgroundLine, Item, LiveItems, type People } from "./LiveItems";
 import { Message } from "./Messages";
 import { RunContext } from "./RunCmd";
 import type { ChatState, ChatStore, Kept } from "./store";
+import { askUndo, UndoDialog, UndoneLine } from "./Undo";
 
 const NearBottom = 120, NearTop = 300, HitMs = 2500, QuoteChars = 300;
 const NotYet = "아직 진행 중인 답 안에 있어요. 답이 끝난 뒤 다시 누르세요.";
@@ -40,6 +41,8 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
   const [target, setTarget] = useState<Spot | null>(null);
   const [missed, setMissed] = useState<string | null>(null); // 검색 결과의 말까지 가지 못한 까닭
   const [shot, setShot] = useState<{ src: string; label: string } | null>(null);
+  const [undoing, setUndoing] = useState<Promise<UndoPreview> | null>(null); // 되돌리기 확인 창
+  const [undoWarning, setUndoWarning] = useState<string | null>(null);
 
   const toEnd = useCallback((box: HTMLElement) => {
     box.scrollTop = box.scrollHeight;
@@ -93,7 +96,10 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     document.addEventListener("visibilitychange", markRead);
     return () => { document.removeEventListener("visibilitychange", markRead); clearTimeout(readTimer.current); };
   }, [markRead]);
-  useEffect(markRead, [markRead, s.lastLine]);
+  useEffect(() => {
+    if (s.lastLine < sent.current) sent.current = -1; // 답을 되돌렸다 — 다음 답은 앞서 보낸 줄보다 앞에 온다
+    markRead();
+  }, [markRead, s.lastLine]);
   const onScroll = () => {
     const box = feed.current!;
     // 스크롤 알림은 한 박자 늦게 온다 — 그 사이 글이 더 늘었을 수 있어, 위로 올렸을 때만 따라가기를 멈춘다
@@ -168,6 +174,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     if (copyCode(at)) return;
     const reply = at.closest(".reply")?.closest(".msg, .relay");
     if (reply) { const q = quoteOf(reply); if (q) onQuote(q); return; }
+    if (at.closest(".undo")) { setUndoing(askUndo(room)); return; }
     const run = at.closest<HTMLElement>("[data-run]")?.dataset.run;
     if (run) { onRun(run); return; }
     const file = fileAt(at);
@@ -183,6 +190,11 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     e.preventDefault();
   };
 
+  const undone = (done: UndoOutcome) => {
+    setUndoWarning(done.warning ?? null);
+    if (done.prompt) offerDraft(room, done.prompt);
+  };
+
   const people: People = chat;
   const last = s.live.at(-1);
   const typing = s.busy && !cards.some((c) => !c.done) && !(last?.kind === "talk" && last.text);
@@ -196,25 +208,30 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
         {s.hasMore && <button type="button" className="older" onClick={() => void store.loadOlder()}>{s.olderFailed ? "앞 말을 받지 못했어요 — 다시 받기" : "앞 말 50개 더 보기 (위로 올려도 돼요)"}</button>}
         {blank && cards.length === 0 && <p className="empty">아직 대화가 없어요. 아래에 첫 말을 쓰세요.</p>}
         <MovedContext value={onMoved}>
-          <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} /></RunContext>
+          <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} undoLine={s.busy ? null : s.undoLine} /></RunContext>
           <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
         </MovedContext>
+        {s.undone && !s.busy && <UndoneLine room={room} undone={s.undone} onDone={undone} />}
+        {undoWarning && <div className="banner warn undo-warning" role="alert">{undoWarning} <button type="button" className="btn" onClick={() => setUndoWarning(null)}>닫기</button></div>}
         {trust && <TrustLine room={room} />}
         {s.background.length > 0 && <BackgroundLine room={room} tasks={s.background} />}
       </div>
+      {undoing && <UndoDialog room={room} plan={undoing} onClose={() => setUndoing(null)} onDone={undone} />}
       {shot && <Shot src={shot.src} label={shot.label} onClose={() => setShot(null)} />}
     </div>
   );
 }
 
 /** 세션 기록 + 기록에 없는 말(그때 자리에). 글이 흐르는 동안에는 다시 그리지 않는다. */
-const History = memo(function History({ items, trailing, kept, room, people }: { items: MessageJson[]; trailing: MessageJson[]; kept: Kept[]; room: string; people: People }) {
+const History = memo(function History({ items, trailing, kept, room, people, undoLine }: { items: MessageJson[]; trailing: MessageJson[]; kept: Kept[]; room: string; people: People; undoLine: number | null }) {
   const left = [...kept];
+  // 되돌리기 단추는 마지막 답에, 답이 없으면(중지 · 실패) 그 내 말에
+  const undo = undoLine === null ? undefined : (items.findLast((m) => m.kind === "conductor" && !m.narration && (m.line ?? -1) > undoLine) ?? items.find((m) => m.line === undoLine))?.key;
   const rows: ReactNode[] = [];
   const put = (k: Kept) => rows.push(<Item key={k.item.key} i={k.item} room={room} people={people} />);
   for (const m of items) {
     while (left[0] && (m.line ?? -1) > left[0].after) put(left.shift()!);
-    rows.push(<Message key={m.key} m={m} room={room} />);
+    rows.push(<Message key={m.key} m={m} room={room} undo={m.key === undo} />);
   }
   trailing.forEach((m) => rows.push(<Message key={m.key} m={m} room={room} />));
   left.forEach(put);

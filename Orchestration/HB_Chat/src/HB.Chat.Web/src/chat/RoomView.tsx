@@ -75,7 +75,7 @@ export function RoomView({ room, row, missing, others, subs, reveal, onPick, onL
       clearTimeout(infoTimer.current);
       infoTimer.current = setTimeout(reloadInfo, 300);
     }
-    if (["snapshot", "end", "mcp", "profiles"].includes(ev.kind)) reloadChat();
+    if (["snapshot", "end", "mcp", "profiles", "reload"].includes(ev.kind)) reloadChat();
     if (ev.kind === "profiles") {
       onTheme();
       store.refresh();

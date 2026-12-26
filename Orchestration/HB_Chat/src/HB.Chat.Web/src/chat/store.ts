@@ -1,4 +1,4 @@
-import type { BgTaskView, LiveEvent, MessageJson, MessagesJson, QueuedMessage, RoomStatus, RunsJson } from "../api-types";
+import type { BgTaskView, LiveEvent, MessageJson, MessagesJson, QueuedMessage, RoomStatus, RunsJson, UndoneJson } from "../api-types";
 import { errorText, roomJson, roomUrl, getJson } from "../shared/api";
 import { afterTurn, filesKey, item, reduceLive, shortTool, splitAttached, type Kind, type LiveItem } from "./live";
 
@@ -28,10 +28,14 @@ export interface ChatState {
   notice: string | null;
   /** 답이 끝난 뒤에도 도는 백그라운드 작업. */
   background: BgTaskView[];
+  /** 되돌리면 이 줄(사용자 말)부터 걷어낸다. 되돌릴 수 없는 방이면 null. */
+  undoLine: number | null;
+  /** 방금 되돌린 답 — 새 말을 보내기 전까지 되살릴 수 있다. */
+  undone: UndoneJson | null;
 }
 
 const empty: ChatState = {
-  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [],
+  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [], undoLine: null, undone: null,
 };
 
 const Timeout = 20000, RunsWait = 1500;
@@ -304,7 +308,7 @@ export class ChatStore {
       if (page.reset || page.lastLine < this.seenLine) return page.reset ? this.replace(page) : await this.reload();
       this.seenLine = page.lastLine;
       const now = this.state.items; // 받는 동안 앞 쪽이 붙었을 수 있다
-      this.set({ items: [...now.filter((m) => (m.line ?? -1) <= base), ...reuse(now, page.items)], trailing: page.trailing, lastLine: page.lastLine, error: null });
+      this.set({ items: [...now.filter((m) => (m.line ?? -1) <= base), ...reuse(now, page.items)], trailing: page.trailing, lastLine: page.lastLine, error: null, ...undoOf(page) });
       return true;
     } catch { return false; }
   }
@@ -320,10 +324,15 @@ export class ChatStore {
   }
 
   private replace(page: MessagesJson): boolean {
+    const { kept, live } = this.state;
+    const shorter = page.lastLine < this.seenLine; // 답을 되돌렸거나 기록이 다시 쓰였다 — 없어진 말에 딸려 있던 것도 뺀다
     this.page++;
     this.stale = false;
     this.seenLine = page.lastLine;
-    this.set({ items: reuse(this.state.items, page.items), trailing: page.trailing, lastLine: page.lastLine, hasMore: page.hasMore, olderFailed: false, loaded: true, error: null });
+    this.set({
+      items: reuse(this.state.items, page.items), trailing: page.trailing, lastLine: page.lastLine, hasMore: page.hasMore, olderFailed: false, loaded: true, error: null, ...undoOf(page),
+      ...(shorter && !this.state.busy ? { kept: kept.filter((k) => k.after <= page.lastLine), live: live.filter((i) => i.kind === "shell") } : {}),
+    });
     return true;
   }
 
@@ -391,6 +400,8 @@ export class ChatStore {
     }
   }
 }
+
+const undoOf = (page: MessagesJson) => ({ undoLine: page.undoLine ?? null, undone: page.undone ?? null });
 
 const after = (items: MessageJson[], line: number) => items.filter((m) => (m.line ?? -1) > line);
 
