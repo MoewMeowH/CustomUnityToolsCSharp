@@ -45,6 +45,11 @@ public sealed class WorkCodexTests
         Assert.DoesNotContain("secret-value", line);
         Assert.Contains("--ephemeral", args);
         Assert.Contains("--ignore-user-config", args);
+        Assert.Contains("--no-subagents", args);
+        Assert.Contains("skills.include_instructions=false", args);
+        Assert.Contains("skills.bundled.enabled=false", args);
+        Assert.DoesNotContain("skills.config", line);
+        Assert.Contains("skills.config=[{name=\"pdf\",enabled=false}]", CodexArguments.Work(Settings, null, "", Spec(), skillRules: ["{name=\"pdf\",enabled=false}"]));
         Assert.Contains("--skip-git-repo-check", args);
         Assert.Equal("-", args[^1]);
 
@@ -92,11 +97,12 @@ public sealed class WorkCodexTests
         var client = new CodexCliChatClient(Settings, (_, _, _) => throw new InvalidOperationException(), null, (inv, events, _, _) =>
         {
             Assert.Equal("프롬프트", inv.Stdin);
+            Assert.Contains($"skills.config=[{Path.GetTempPath()}]", inv.Arguments); // 작업 폴더의 스킬까지 찾는다
             events.OnLine("""{"type":"item.completed","item":{"type":"agent_message","text":"## 한 일\n고침"}}""");
             events.OnLine("""{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":2,"output_tokens":3}}""");
             events.ProcessTreeEnded = true;
             return Task.FromResult(new CliProcessResult(0, "", ""));
-        });
+        }, workdir => [workdir!]);
         var spec = new WorkExecSpec(Path.GetTempPath(), [], new CodexEventCollector());
         var response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "프롬프트")],
             new ChatOptions { AdditionalProperties = new() { [CodexCliChatClient.WorkSpecKey] = spec } });
