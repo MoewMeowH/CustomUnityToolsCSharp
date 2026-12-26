@@ -164,6 +164,42 @@ switch ($mode) {
         Emit $res
         Emit '{"type":"result","subtype":"success","is_error":false,"result":"after review","total_cost_usd":0.001,"permission_denials":[]}'
     }
+    'edit' {
+        # undo tests (RoomUndoTests): 'edit a.txt=one b.txt=two' writes the files like the Edit tool, keeps what they were in file-history/<session>
+        # (fake-rewind.ps1 reads it) and appends the lines the real CLI records for one turn (2.1.355: queue lines, the user line with uuid + sessionId).
+        # 'edit' alone is a turn without files. 'todo:1=x' writes the todo file tasks/<session>/1.json instead.
+        $utf8 = New-Object Text.UTF8Encoding $false
+        $now = [DateTime]::UtcNow
+        $stamp = { param($i) $now.AddMilliseconds($i).ToString('o') }
+        $sidPart = '"sessionId":"' + $Sid + '",'
+        $history = Join-Path (Split-Path $TasksRoot) "file-history\$Sid"
+        New-Item -ItemType Directory -Force $history, (Split-Path $Transcript) | Out-Null
+        $kept = @()
+        $lines = @(
+            ('{"type":"queue-operation","operation":"enqueue","timestamp":"' + (& $stamp 0) + '",' + $sidPart + '"content":"x"}'),
+            ('{"type":"queue-operation","operation":"dequeue","timestamp":"' + (& $stamp 0) + '",' + $sidPart + '"x":1}'),
+            ('{"type":"user",' + $sidPart + '"uuid":"' + $user.uuid + '","timestamp":"' + (& $stamp 0) + '","message":{"role":"user","content":' + (ConvertTo-Json $body.Trim() -Compress) + '}}'))
+        foreach ($pair in @($body.Trim() -split '\s+' | Select-Object -Skip 1)) {
+            $name, $text = $pair -split '=', 2
+            if ($name -like 'todo:*') {
+                New-Item -ItemType Directory -Force (Join-Path $TasksRoot $Sid) | Out-Null
+                [IO.File]::WriteAllText((Join-Path $TasksRoot ($Sid + '\' + $name.Substring(5) + '.json')), '{"id":"' + $name.Substring(5) + '","subject":"' + $text + '","status":"pending"}', $utf8)
+                continue
+            }
+            $file = Join-Path (Get-Location).ProviderPath $name
+            $kept += @{ path = $file; was = $(if (Test-Path -LiteralPath $file) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) } else { $null }) }
+            # the real CLI keeps plain copies there - the app compares contents with them
+            if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file (Join-Path $history ([Guid]::NewGuid().ToString('N') + '@v1')) }
+            [IO.File]::WriteAllText($file, $text, $utf8)
+            $use = '{"type":"assistant",' + $sidPart + '"timestamp":"' + (& $stamp 1) + '","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_e' + $kept.Count + '","name":"Write","input":{"file_path":' + (ConvertTo-Json $file -Compress) + '}}]}}'
+            $lines += $use
+            Emit $use
+        }
+        $lines += '{"type":"assistant",' + $sidPart + '"timestamp":"' + (& $stamp 2) + '","message":{"role":"assistant","content":[{"type":"text","text":"edited"}]}}'
+        [IO.File]::WriteAllText((Join-Path $history ('{0:D3}.json' -f @(Get-ChildItem $history).Count)), (ConvertTo-Json @{ message = $user.uuid; files = @($kept) } -Depth 4), $utf8)
+        [IO.File]::AppendAllText($Transcript, (($lines -join "`n") + "`n"), $utf8)
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"edited","total_cost_usd":0.001,"permission_denials":[]}'
+    }
     'sleep' {
         Emit '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"wait"}}}'
         Start-Sleep -Seconds 60
@@ -470,6 +506,20 @@ switch ($mode) {
         TaskList ''
         Init $Sid
         Finish $d 'Bash' 'bg done'
+    }
+    'bgtodo' {
+        # undo tests: an automatic turn that has already changed the todo list when its first line (init) comes
+        $row = ',"sessionId":"' + $Sid + '","timestamp":"' + [DateTime]::UtcNow.ToString('o') + '","message":'
+        [IO.File]::AppendAllText($Transcript, '{"type":"user","uuid":"' + $user.uuid + '"' + $row + '{"role":"user","content":"bgtodo"}}' + "`n" + '{"type":"assistant"' + $row + '{"role":"assistant","content":[{"type":"text","text":"launched"}]}}' + "`n")
+        TaskList '{"task_id":"t_todo","task_type":"local_agent","subagent_type":"general-purpose","description":"Todo"}'
+        Emit '{"type":"system","subtype":"task_started","task_id":"t_todo","tool_use_id":"toolu_d","description":"Todo","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}'
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"launched","total_cost_usd":0.001,"permission_denials":[]}'
+        Start-Sleep -Seconds 1
+        Set-Content -Encoding ASCII (Join-Path $TasksRoot ($Sid + '\1.json')) '{"id":"1","subject":"changed","status":"pending"}'
+        Emit '{"type":"system","subtype":"task_notification","task_id":"t_todo","tool_use_id":"toolu_d","status":"completed","subagent_type":"general-purpose","summary":"ok"}'
+        TaskList ''
+        Init $Sid
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"todo done","total_cost_usd":0.001,"permission_denials":[]}'
     }
     'bghang' {
         # background subagent that never reports done (security review 42f9d47dc4 C2): the turn ends, the process rests until the cap / wrap-up / stop

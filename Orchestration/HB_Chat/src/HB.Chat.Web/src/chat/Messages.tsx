@@ -21,10 +21,10 @@ export const Chips = ({ chips }: { chips: ChipJson[] }) => chips.map((c, i) => (
   <span key={i} className={c.count === 0 ? "chip older-chips" : "chip"}>{c.count > 1 ? `${c.label} ×${c.count}` : c.label}</span>
 ));
 
-interface BubbleProps { cls: string; id?: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; raw?: string | null; link?: string | null; children: ReactNode }
+interface BubbleProps { cls: string; id?: string; who: PersonJson; name?: string; note?: ReactNode; at?: string | null; line?: number | null; reply?: boolean; undo?: boolean; raw?: string | null; link?: string | null; children: ReactNode }
 
 /** 말풍선 틀: 아바타 · 이름 줄 · 내용. data-line은 세션 기록에 자기 줄이 있는 말에만 단다 (검색 결과로 갈 자리). 줄이 없는 질문 답은 id(data-key)로 간다. */
-export function Bubble({ cls, id, who, name, note, at, line, reply, raw, link, children }: BubbleProps) {
+export function Bubble({ cls, id, who, name, note, at, line, reply, undo, raw, link, children }: BubbleProps) {
   return (
     <div className={`msg ${cls}`} data-line={line ?? undefined} data-key={id}>
       <Avatar who={who} />
@@ -36,6 +36,7 @@ export function Bubble({ cls, id, who, name, note, at, line, reply, raw, link, c
           {link && <a href={link} target="_blank" rel="noopener" title="호출 상세 (대시보드)">호출 상세</a>}
           {reply && <ReplyButton />}
           {raw && <CopyRaw raw={raw} />}
+          {undo && <button type="button" className="undo" title="이 답과 그 앞의 내 말을 대화에서 걷어내요 (파일도 되돌릴 수 있어요)">되돌리기</button>}
         </div>
         {children}
       </div>
@@ -93,8 +94,8 @@ export function Files({ id, who, at, note, files }: { id: string; who: PersonJso
   );
 }
 
-/** 세션 기록의 한 줄. 누르기(답장 · 복사 · 그림 · 방 열기)는 대화 칸이 한곳에서 받는다. */
-export const Message = memo(function Message({ m, room }: { m: MessageJson; room: string }) {
+/** 세션 기록의 한 줄. 누르기(답장 · 복사 · 되돌리기 · 그림 · 방 열기)는 대화 칸이 한곳에서 받는다. */
+export const Message = memo(function Message({ m, room, undo }: { m: MessageJson; room: string; undo?: boolean }) {
   switch (m.kind) {
     case "tools": return <div className="tools"><Chips chips={m.chips ?? []} /></div>;
     case "stopped": return <div className="system" data-line={m.line}><span>중지된 턴</span>{m.at && <span className="when">{clock(m.at)}</span>}</div>;
@@ -148,7 +149,7 @@ export const Message = memo(function Message({ m, room }: { m: MessageJson; room
       const relay = m.kind === "user" && relayName(m.head);
       if (relay) return <Relay name={relay} at={m.at} line={m.line} reply><Html className="body" html={m.html ?? ""} /></Relay>;
       return (
-        <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply raw={m.raw}>
+        <Bubble cls={`${m.kind}${m.narration ? " narration" : ""}`} who={m.who!} at={m.at} line={m.line} note={m.narration && <NarrationNote />} reply undo={undo} raw={m.raw}>
           {m.chips && <div className="chips"><Chips chips={m.chips} /></div>}
           {m.kind === "conductor" && !m.narration ? <ConductorBody html={m.html ?? ""} /> : <Html className="body" html={m.html ?? ""} />}
         </Bubble>

@@ -65,7 +65,7 @@ public sealed class RoomRemover(RoomStore store, IOptions<ChatOptions> options, 
         browser.Close(room.Id, "방 삭제");
         edits.Forget(room.Id);
         hub.ForgetCommands(room.Id);
-        transcripts.Forget(room.SessionId);
+        foreach (var session in room.Sessions) transcripts.Forget(session);
     }
 
     private IReadOnlyList<string> Announce(IReadOnlyList<string> removed)

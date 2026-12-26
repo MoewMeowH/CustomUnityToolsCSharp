@@ -21,7 +21,9 @@ public sealed partial class IndexModel
         var now = DateTimeOffset.Now;
         await shares.CountAsync(now);
         var rooms = store.All();
-        var claude = rooms.Where(r => !r.IsCodexConductor).ToLookup(r => r.SessionId, StringComparer.OrdinalIgnoreCase);
+        // 답을 되돌린 방은 앞 세션에서 쓴 것도 그 방 몫이다
+        var claude = rooms.Where(r => !r.IsCodexConductor).SelectMany(r => r.Sessions.Select(s => (Room: r, Session: s)))
+            .ToLookup(x => x.Session, x => x.Room, StringComparer.OrdinalIgnoreCase);
         var codex = rooms.Where(r => r.CodexThread is not null).ToLookup(r => r.CodexThread!, StringComparer.OrdinalIgnoreCase);
         return Json(new SharesJson([.. from s in new[] { (Name: "Claude", Codex: false, Rooms: claude), (Name: "Codex", Codex: true, Rooms: codex) }
                                        from hours in new[] { 5, 24 * 7 }
@@ -37,13 +39,9 @@ public sealed partial class IndexModel
             var (total, sub) = (of.Sum(u => u.Total), of.Sum(u => u.Sub));
             return new(room, title, total * 100 / all, total > 0 ? sub * 100 / total : 0);
         }
-        var known = used.Where(u => rooms.Contains(u.Session)).ToList();
-        var rows = known.Take(ShareRooms).Select(u =>
-        {
-            var room = rooms[u.Session].First();
-            return Row(room.Id, RoomList.TitleOf(room, transcripts.Read(room.SessionId)), u);
-        }).ToList();
-        if (known.Count > ShareRooms) rows.Add(Row(null, $"그 밖의 방 {known.Count - ShareRooms}개", known.Skip(ShareRooms)));
+        var known = used.Where(u => rooms.Contains(u.Session)).GroupBy(u => rooms[u.Session].First()).OrderByDescending(g => g.Sum(u => u.Total)).ToList();
+        var rows = known.Take(ShareRooms).Select(g => Row(g.Key.Id, RoomList.TitleOf(g.Key, transcripts.Read(g.Key.SessionId)), g)).ToList();
+        if (known.Count > ShareRooms) rows.Add(Row(null, $"그 밖의 방 {known.Count - ShareRooms}개", known.Skip(ShareRooms).SelectMany(g => g)));
         var others = used.Where(u => !rooms.Contains(u.Session)).ToList();
         if (others.Count > 0) rows.Add(Row(null, "방이 아닌 세션", others));
         return rows;

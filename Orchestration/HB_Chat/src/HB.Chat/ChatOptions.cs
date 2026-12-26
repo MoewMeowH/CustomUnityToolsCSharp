@@ -149,19 +149,21 @@ public sealed class ChatOptions
     /// 지휘자 할 일 폴더 (세션마다 <c>&lt;세션 ID&gt;/*.json</c>, 3차 b). 세션 기록 폴더(projects) 옆의 tasks — 기본 ~/.claude/tasks
     /// (CLAUDE_CONFIG_DIR를 쓰면 그 아래, ClaudeProjectsDir를 정하면 그 옆). 위치를 정하지 못하면 null — 단계 표시만 빠진다.
     /// </summary>
-    public string? TasksRoot
+    public string? TasksRoot => BesideProjects("tasks");
+
+    /// <summary>CLI가 고치기 전 파일 사본을 두는 폴더 (세션마다 <c>&lt;세션 ID&gt;/</c>) — 세션 기록 폴더 옆. 위치를 정하지 못하면 null.</summary>
+    public string? FileHistoryRoot => BesideProjects("file-history");
+
+    private string? BesideProjects(string name)
     {
-        get
+        try
         {
-            try
-            {
-                return Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(ProjectsRoot))) is { Length: > 0 } parent
-                    ? Path.Combine(parent, "tasks") : null;
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
-            {
-                return null;
-            }
+            return Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(ProjectsRoot))) is { Length: > 0 } parent
+                ? Path.Combine(parent, name) : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+        {
+            return null;
         }
     }
 

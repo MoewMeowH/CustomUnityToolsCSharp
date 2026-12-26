@@ -60,6 +60,15 @@ public sealed class RoomNotesTests : IDisposable
     }
 
     [Fact]
+    public void For_LeavesOutNotesOfUndoneAnswers()
+    {
+        foreach (var s in new[] { 5, 10, 20, 30 }) Append(Line("r1", "Bash", $"at {s}", "허용", s));
+        var transcript = new ChatTranscript { FilePath = "x.jsonl", Entries = [E(1, ChatSpeaker.User, "돌려", 0)] };
+        var placed = new RoomNotes(() => _dir).For("r1", transcript, [new HiddenSpan(T0.AddSeconds(10), T0.AddSeconds(20))]);
+        Assert.Equal(["승인 허용 — Bash: at 5", "승인 허용 — Bash: at 30"], placed.Trailing.Select(n => n.Text));
+    }
+
+    [Fact]
     public void Place_BetweenFirstAndSecondAnswer()
     {
         // 사용자 확인: 두 번째 답 아래로 몰리던 승인 · 정리 줄이 첫 답과 두 번째 답 사이에 와야 한다

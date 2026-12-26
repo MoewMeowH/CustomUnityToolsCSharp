@@ -25,7 +25,7 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
             const reset = after !== null && rec.filter((m) => m.line > +after).length > 50;
             const end = before === null ? rec.length : rec.filter((m) => m.line < +before).length;
             const start = after !== null && !reset ? rec.length - rec.filter((m) => m.line > +after).length : Math.max(0, end - 50);
-            return new Response(JSON.stringify({ items: rec.slice(start, end), trailing: [], lastLine: rec.at(-1)?.line ?? -1, hasMore: start > 0, reset }));
+            return new Response(JSON.stringify({ items: rec.slice(start, end), trailing: [], lastLine: rec.at(-1)?.line ?? -1, hasMore: start > 0, reset, session: window.session ?? 's' }));
           };
           window.EventSource = class { static CLOSED = 2; constructor(u) { this.url = u; if (u.includes('/events/')) window.es = this; setTimeout(() => this.onopen?.()); } close() {} };
           window.emit = (...list) => list.forEach((ev) => es.onmessage({ data: JSON.stringify(ev) }));
@@ -73,6 +73,17 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         await EmitAsync(page, Ev(new { kind = "snapshot", busy = true, prompt = "new" })); // 첫 답 전에 한 번 더 붙음
         await EmitAsync(page, Stopped);
         Assert.Equal(["q", "a", "new"], await SeenAsync(page));
+        page.AssertNoErrors();
+    }
+
+    /// <summary>다른 창에서 답을 되돌리고 더 길게 말했으면 줄 수로는 알 수 없다 — 세션이 바뀐 것을 보고 통째로 다시 받는다.</summary>
+    [ReactFact]
+    public async Task RecordOfAnotherSession_ReplacesTheWholePage()
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q'), say('conductor', 2, 'a'), say('user', 3, 'old'), say('conductor', 4, 'old a'), say('user', 5, 'older'), say('conductor', 6, 'older a')");
+        await page.EvalAsync("window.session = 't'; window.rec = [say('user', 1, 'q'), say('conductor', 2, 'a'), say('user', 3, 'new'), say('conductor', 7, 'new a')]");
+        await EmitAsync(page, Start("new"), Done);
+        Assert.Equal(["q", "a", "new", "new a"], await SeenAsync(page));
         page.AssertNoErrors();
     }
 

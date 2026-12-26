@@ -344,17 +344,17 @@ public sealed partial class RoomHub
     {
         if (store.Get(roomId) is not { } room) return new RunResult(false, false, "없는 방이에요.", null, null, null, 0, 0, null);
         // 턴 도중 앱이 꺼지면 다음 말에 "앞 실행이 앱 종료로 끊겼습니다"가 뜨게 (self C9)
-        MarkRunStarted(room.Id);
+        MarkRunStarted(room);
         TurnEndedEvent? ended;
         using (ct.Register(() => run.Proc.Stop()))
             ended = await wait.Ended.Task;
         return FinishTurn(room, live, generation, await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested));
     }
 
-    /// <summary>방 색인에 턴 시작 시각 — 저장 실패는 턴을 막지 않는다 (rooms.json이 잠깐 잠김, self C1).</summary>
-    private void MarkRunStarted(string roomId)
+    /// <summary>방 색인에 턴 시작 시각을 적는다 — 저장 실패는 턴을 막지 않는다 (rooms.json이 잠깐 잠김, self C1).</summary>
+    private void MarkRunStarted(Room room)
     {
-        try { store.Update(roomId, r => r with { RunStartedAt = DateTimeOffset.Now }); }
+        try { store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now }); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
     }
 
@@ -471,7 +471,8 @@ public sealed partial class RoomHub
                     if (run.Wait == wait) run.Wait = null;
                 return await RetireAsync(live, run, failed) ? null : NotSent(room, StillRunning);
             }
-            MarkRunStarted(room.Id);
+            MarkRunStarted(room);
+            live.TurnTodo = Steps.Files(options.Value.TasksRoot, room.SessionId);
             using (ct.Register(() => run.Proc.Stop()))
             {
                 sent = await run.Proc.SendAsync(prompt);

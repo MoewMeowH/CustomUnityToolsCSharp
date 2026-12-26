@@ -203,6 +203,7 @@ public sealed class AttachmentTests : IDisposable
         var sent = Make("20261027-100000_sent.png", TimeSpan.FromDays(2));
         var sentInFork = Make("20261027-100001_한글 이름.png", TimeSpan.FromDays(2));
         var unsent = Make("20261027-100002_unsent.png", TimeSpan.FromDays(2));
+        var undone = Make("20261027-100005_undone.png", TimeSpan.FromDays(2)); // 되돌린 답의 첨부 — 되살릴 수 있다
         var draft = Make("20261029-100003_draft.png", TimeSpan.FromHours(2));
         var part = Make(".abc.part", TimeSpan.FromDays(2));
         var gonePath = Make("20261027-100004_trash.png", TimeSpan.FromDays(2), Directory.CreateDirectory(Attachments.Folder(data, gone.Id)).FullName);
@@ -210,6 +211,9 @@ public sealed class AttachmentTests : IDisposable
         var transcripts = Path.Combine(_dir, "t");
         Directory.CreateDirectory(transcripts);
         File.WriteAllText(Path.Combine(transcripts, room.SessionId + ".jsonl"), $"{{\"x\":\"[첨부] {sent.Replace("\\", "\\\\")}\"}}\n");
+        var past = Guid.NewGuid().ToString("D");
+        store.Update(room.Id, r => r with { PastSessions = [past, Guid.NewGuid().ToString("D")] }); // 앞 세션 기록은 없어졌을 수 있다
+        File.WriteAllText(Path.Combine(transcripts, past + ".jsonl"), $"{{\"x\":\"[첨부] {undone.Replace("\\", "\\\\")}\"}}\n");
         // 갈래 기록은 JSON 이스케이프된 모양 (\uXXXX)
         File.WriteAllText(Path.Combine(transcripts, fork.SessionId + ".jsonl"), System.Text.Json.JsonSerializer.Serialize(new { x = "[첨부] " + sentInFork }) + "\n");
         string? Find(string sid) => File.Exists(Path.Combine(transcripts, sid + ".jsonl")) ? Path.Combine(transcripts, sid + ".jsonl") : null;
@@ -217,6 +221,7 @@ public sealed class AttachmentTests : IDisposable
         Assert.Equal(2, Attachments.CleanUnsent(data, store.All(), Find, now));
         Assert.True(File.Exists(sent));
         Assert.True(File.Exists(sentInFork));
+        Assert.True(File.Exists(undone));
         Assert.True(File.Exists(draft)); // 하루 안 — 입력칸에 올려 둔 초안
         Assert.False(File.Exists(unsent));
         Assert.False(File.Exists(part));

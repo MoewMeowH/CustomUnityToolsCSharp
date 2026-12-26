@@ -143,21 +143,20 @@ public static partial class Attachments
                 if (old.Count == 0) continue;
                 // 그 방과 그 방 첨부를 이어받은 갈래 방들의 기록 (갈래 기록에도 원래 방 [첨부] 줄이 들어 있다)
                 var related = rooms.Where(r => r.Id == room.Id || r.AttachFrom.Contains(room.Id)).ToList();
-                var text = new StringBuilder();
+                old.RemoveAll(f => f.Name.StartsWith('.'));
                 var missing = false;
-                foreach (var r in related)
+                foreach (var (r, session) in related.SelectMany(r => r.Sessions.Select(s => (r, s))))
                 {
-                    if (transcriptPath(r.SessionId) is { } path)
+                    if (transcriptPath(session) is { } path)
                     {
                         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                         using var reader = new StreamReader(stream);
-                        text.Append(reader.ReadToEnd());
+                        var text = reader.ReadToEnd(); // 기록은 수백 MB일 수 있다 — 하나씩 본다
+                        old.RemoveAll(f => Mentioned(text, f.Name));
                     }
-                    else if (r.LastRunAt is not null || r.KnownSize is not null) missing = true; // 대화했는데 기록이 없다 — 모르면 지우지 않는다
+                    else if (session == r.SessionId && (r.LastRunAt is not null || r.KnownSize is not null)) missing = true; // 대화했는데 기록이 없다 — 모르면 지우지 않는다
                 }
-                if (missing) continue;
-                var all = text.ToString();
-                Remove(old.Where(f => !f.Name.StartsWith('.') && !Mentioned(all, f.Name)));
+                if (!missing) Remove(old);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { } // 그 방은 다음에
         }

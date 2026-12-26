@@ -78,6 +78,9 @@ public sealed class ChatApp : IDisposable
                     ProcessFactory = (room, spec, workspace) => new ProcessSpec("powershell.exe",
                         ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, spec.SessionId,
                             Path.Combine(Dir, "tasks"), TranscriptPath(spec.SessionId)], workspace),
+                    RewindFactory = (room, workspace) => new ProcessSpec("powershell.exe",
+                        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(AppContext.BaseDirectory, "TestData", "fake-rewind.ps1"),
+                            room.SessionId, Dir, TranscriptPath(room.SessionId)], workspace),
                 };
             }));
         });

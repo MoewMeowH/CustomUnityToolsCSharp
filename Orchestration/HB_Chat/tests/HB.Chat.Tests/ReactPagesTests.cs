@@ -147,7 +147,11 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
     public async Task Shares_CountWhenOpened_GroupRest()
     {
         var now = DateTimeOffset.Now;
-        var rooms = Enumerable.Range(1, 10).Select(i => app.Room($"몫 {i}", ChatApp.User("q", 0), UsageSharesTests.Said($"share-{i}", now, input: 1100 - i * 100).TrimEnd())).ToList(); // 1000 … 100
+        var rooms = Enumerable.Range(1, 10).Select(i => app.Room($"몫 {i}", ChatApp.User("q", 0), UsageSharesTests.Said($"share-{i}", now, input: i == 1 ? 600 : 1100 - i * 100).TrimEnd())).ToList(); // 1000 … 100
+        // 첫 방의 나머지 400은 답을 되돌리기 전 세션에서 썼다
+        var past = Guid.NewGuid().ToString("D");
+        app.Store.Update(rooms[0].Id, r => r with { PastSessions = [past] });
+        File.WriteAllText(app.TranscriptPath(past), UsageSharesTests.Said("share-past", now, input: 400));
         File.WriteAllText(app.TranscriptPath("11111111-2222-3333-4444-555555555555"), UsageSharesTests.Said("share-out", now, input: 4500));
         Directory.CreateDirectory(Path.Combine(app.Dir, "projects", "F--ws", rooms[0].SessionId, "subagents"));
         File.WriteAllText(Path.Combine(app.Dir, "projects", "F--ws", rooms[0].SessionId, "subagents", "agent-a.jsonl"), UsageSharesTests.Said("share-sub", now.AddDays(-1), input: 1000));

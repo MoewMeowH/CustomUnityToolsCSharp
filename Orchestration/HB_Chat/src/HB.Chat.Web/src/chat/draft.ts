@@ -61,9 +61,15 @@ export function giveBack(room: string, prompt: string): boolean {
   const mine = sent.find((s) => s.key === key || (s.draft.request && key.startsWith("[외부 요청]") && key.endsWith(s.key))); // 서버가 요청 줄을 앞에 붙인다
   if (!mine) return false;
   put(room, { sent: sent.filter((s) => s !== mine) });
-  if (draft.text || draft.quote || draft.attached.length > 0 || draft.request) return false;
+  if (filled(draft)) return false;
   changeDraft(room, () => mine.draft);
   return true;
+}
+const filled = (d: Draft) => !!d.text || !!d.quote || d.attached.length > 0 || !!d.request;
+
+/** 되돌린 내 말을 입력칸에 — 쓰던 것이 있으면 두고 건드리지 않는다. */
+export function offerDraft(room: string, text: string) {
+  if (!filled(boxOf(room).draft)) changeDraft(room, () => ({ text }));
 }
 
 export const quoteBlock = (q: Quote) => `> ${q.who}${q.when ? ` (${q.when})` : ""}:\n${q.text.split("\n").map((l) => `> ${l}`).join("\n")}`;
