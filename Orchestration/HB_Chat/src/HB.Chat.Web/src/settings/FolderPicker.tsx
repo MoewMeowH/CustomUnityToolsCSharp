@@ -25,6 +25,7 @@ export function FolderPicker({ use, title, from, pickText = "이 폴더 고르�
   const list = useRef<HTMLUListElement>(null);
   const asked = useRef(0);
   const picked = useRef(false);
+  const typing = useRef(false); // 폴더를 여는 사이 주소 칸을 고쳤다 — 늦게 온 답이 덮지 않게
   const [now, setNow] = useState<FoldersJson | null>(null);
   const [address, setAddress] = useState(from);
   const [filter, setFilter] = useState("");
@@ -41,10 +42,10 @@ export function FolderPicker({ use, title, from, pickText = "이 폴더 고르�
       setNow(got);
       const file = exe && (got.files.find((f) => f.toLowerCase() === exe[2]!.toLowerCase()) ?? (got.more ? exe[2]! : null)); // 목록이 잘렸으면 적은 대로 두고 서버 검사에 맡긴다
       setFile(file);
-      setAddress(got.path);
+      if (!typing.current) setAddress(got.path);
       setFilter("");
       setError(exe && !file ? `이 폴더에 그 파일이 없어요: ${exe[2]}` : note);
-      list.current?.focus(); // 누른 줄이 사라져도 키보드로 이어 가게
+      if (!typing.current) list.current?.focus(); // 누른 줄이 사라져도 키보드로 이어 가게
       list.current?.scrollTo(0, 0);
       return null;
     } catch (e) {
@@ -60,6 +61,7 @@ export function FolderPicker({ use, title, from, pickText = "이 폴더 고르�
       if (why) await open("", from && `${from} — ${why}`); // 칸에 적어 둔 폴더를 못 열면 드라이브부터
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (path: string) => { typing.current = false; void open(path); };
   const inside = (name: string) => (now!.path === "" ? name : now!.path.endsWith("\\") ? now!.path + name : `${now!.path}\\${name}`);
   const pick = (to: (picked: FoldersJson) => void) => {
     picked.current = true;
@@ -87,9 +89,9 @@ export function FolderPicker({ use, title, from, pickText = "이 폴더 고르�
       </div>
       {children}
       {/* 창은 body에 붙지만 React의 submit은 연 양식까지 올라간다 — 여기서 멈춘다 */}
-      <form className="picker-row" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void open(typed(address)); }}>
-        <button type="button" className="btn" disabled={now?.parent == null} onClick={() => void open(now!.parent!)}><Icon name="chevronUp" />위로</button>
-        <input className="field mono grow" aria-label="폴더 주소" placeholder={use === "exe" ? "파일 경로를 붙여 넣고 Enter" : "경로를 붙여 넣고 Enter (예: F:/AI)"} maxLength={400} value={address} onChange={(e) => setAddress(e.target.value)} />
+      <form className="picker-row" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); go(typed(address)); }}>
+        <button type="button" className="btn" disabled={now?.parent == null} onClick={() => go(now!.parent!)}><Icon name="chevronUp" />위로</button>
+        <input className="field mono grow" aria-label="폴더 주소" placeholder={use === "exe" ? "파일 경로를 붙여 넣고 Enter" : "경로를 붙여 넣고 Enter (예: F:/AI)"} maxLength={400} value={address} onChange={(e) => { typing.current = true; setAddress(e.target.value); }} />
         <button type="submit" className="btn">이동</button>
       </form>
       {error && <p className="error-line" role="alert">{error}</p>}
@@ -97,7 +99,7 @@ export function FolderPicker({ use, title, from, pickText = "이 폴더 고르�
       <ul ref={list} className="picker-list" tabIndex={-1} aria-label="하위 폴더" onKeyDown={onKey}>
         {!now && !error && <li className="muted note">받는 중…</li>}
         {now && shown.length + files.length === 0 && <li className="muted note">{now.folders.length + now.files.length > 0 ? "맞는 이름이 없어요." : use === "exe" ? "하위 폴더도 .exe 파일도 없어요." : "하위 폴더가 없어요."}</li>}
-        {shown.map((f) => <li key={f}><button type="button" onClick={() => void open(inside(f))}><span className="grow wrap">{f}</span><Icon name="chevronRight" size={14} /></button></li>)}
+        {shown.map((f) => <li key={f}><button type="button" onClick={() => go(inside(f))}><span className="grow wrap">{f}</span><Icon name="chevronRight" size={14} /></button></li>)}
         {files.map((f) => <li key={`file ${f}`}><button type="button" className="mono" aria-pressed={f === file} onClick={() => setFile(f)}><span className="grow wrap">{f}</span>{f === file && <Icon name="check" size={14} />}</button></li>)}
       </ul>
       {now?.more && <p className="muted note">많아서 앞 {Math.max(now.folders.length, now.files.length).toLocaleString()}개만 보여요. 나머지는 주소 칸에 적어 들어가요.</p>}

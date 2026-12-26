@@ -76,6 +76,20 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         page.AssertNoErrors();
     }
 
+    /// <summary>답이 기록에는 다 써졌는데 서버가 그 줄을 아직 처리하지 못한 순간에 열어도 내 말은 한 번 — 같은 말을 다시 보낸 것이면 둘 다 보인다.</summary>
+    [ReactTheory]
+    [InlineData("2025-12-31T23:59:59.9999999+00:00", new[] { "q", "a" })]
+    [InlineData("2026-01-01T09:00:00.0000001+09:00", new[] { "q", "a" })]
+    [InlineData("2026-01-01T00:00:01+00:00", new[] { "q", "a", "q" })]
+    [InlineData(null, new[] { "q", "a", "q" })]
+    public async Task OpenWhileAnswerIsRecorded_MyWordsOnce(string? startedAt, string[] seen)
+    {
+        await using var page = await OpenAsync("say('user', 1, 'q'), say('conductor', 2, 'a')", null,
+            Ev(new { kind = "snapshot", busy = true, prompt = "q", text = startedAt?.StartsWith("2026-01-01T00:00:01") == false ? "a" : "", startedAt }));
+        Assert.Equal(seen, await SeenAsync(page));
+        page.AssertNoErrors();
+    }
+
     /// <summary>'/' 명령 · '!' 결과는 기록에 다른 모양으로 남는다 (`/이름` 인자 · `! 명령` + 출력).</summary>
     [ReactFact]
     public async Task SlashAndShellWords_MatchTheirRecordedShape()

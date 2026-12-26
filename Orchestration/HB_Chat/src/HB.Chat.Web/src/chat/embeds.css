@@ -2,9 +2,11 @@
 .widget { margin: 6px 0; width: 560px; max-width: 100%; }
 .widget-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 /* 틀 밖(앱 쪽) 표시: 위젯 안 단추 · 입력칸이 앱 기능처럼 보이지 않게 */
-.widget-bar::before { content: "지휘자가 만든 위젯 · 안의 단추 · 입력칸은 앱 기능이 아닙니다"; }
-.widget.running .widget-bar::before { content: "지휘자가 만든 위젯 (실행 중) · 안의 단추 · 입력칸은 앱 기능이 아닙니다"; }
-.widget-run { font-size: 12px; padding: 1px 10px; border-radius: 6px; }
+.widget-bar::before { content: "지휘자가 만든 위젯 · 안의 단추 · 입력칸은 앱 기능이 아니에요"; }
+.widget.running .widget-bar::before { content: "지휘자가 만든 위젯 (실행 중) · 안의 단추 · 입력칸은 앱 기능이 아니에요"; }
+/* 단추 모양은 .btn과 같게 */
+.widget-run { flex: none; padding: 1px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-primary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.widget-run:hover { background: var(--bg-hover); }
 .widget-run::after { content: "▶ 실행"; }
 /* 높이는 안쪽 높이 — 테두리를 빼면 2px 모자라 스크롤 막대가 생겼다 */
 .widget-frame { display: block; box-sizing: content-box; width: calc(100% - 2px); height: 240px; border: 1px solid var(--line);
