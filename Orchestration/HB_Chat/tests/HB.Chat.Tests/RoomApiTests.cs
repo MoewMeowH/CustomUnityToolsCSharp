@@ -1,3 +1,4 @@
+using System.Net;
 using HB.Chat;
 
 namespace HB.Chat.Tests;
@@ -34,5 +35,21 @@ public sealed class RoomApiTests
         // 한글은 \uXXXX로 나가므로 다시 읽어 본다 — 데스크톱 RoomStates가 "preview"로 읽는 이름
         using var doc = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(withPreview, RoomApi.Json));
         Assert.Equal("본문 미리보기", doc.RootElement[0].GetProperty("preview").GetString());
+    }
+
+    /// <summary>돌고 있는 실행마다 출력 읽기가 풀 스레드 둘을 내내 막는다 — 여러 방이 돌아도 목록이 바로 나와야 한다.</summary>
+    [Fact]
+    public async Task List_AnswersWhileManyRunsBlockPoolThreads()
+    {
+        using var app = new ChatApp();
+        app.Store.Create("ws", PermissionLevel.Read, "haiku", "방");
+        using var http = new HttpClient { BaseAddress = app.BaseAddress };
+        var stop = new ManualResetEventSlim(); // 치우지 않는다 — 늦게 도는 것이 치운 뒤에 기다리면 시험 프로세스가 죽는다
+        try
+        {
+            for (var i = 0; i < Environment.ProcessorCount * 6; i++) ThreadPool.QueueUserWorkItem(_ => stop.Wait());
+            Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/api/rooms").WaitAsync(TimeSpan.FromSeconds(20))).StatusCode);
+        }
+        finally { stop.Set(); }
     }
 }
