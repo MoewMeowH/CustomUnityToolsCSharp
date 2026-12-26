@@ -27,11 +27,11 @@ export interface ChatState {
   status: RoomStatus | null;
   notice: string | null;
   /** 답이 끝난 뒤에도 도는 백그라운드 작업. */
-  background: { count: number; until: string; tasks: BgTaskView[] } | null;
+  background: BgTaskView[];
 }
 
 const empty: ChatState = {
-  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: null,
+  items: [], trailing: [], lastLine: -1, hasMore: false, olderFailed: false, loaded: false, error: null, kept: [], live: [], busy: false, ran: false, queue: [], unsent: [], face: null, status: null, notice: null, background: [],
 };
 
 const Timeout = 20000, RunsWait = 1500;
@@ -69,6 +69,7 @@ export class ChatStore {
   private pumping = false;
   private seenLine = -1; // 서버가 말한 기록의 마지막 줄. 줄어들면 기록이 다시 쓰인 것
   private turn = 0; // 턴이 시작 · 끝 · 다시 붙을 때마다 오른다
+  private ended = false; // 이 턴의 end를 받았다. busy는 뒤따르는 idle에서야 꺼진다
   private turnLine = -1; // 이번 턴의 내 말 바로 앞 줄
   private talkLine = -1; // 진행 칸의 글과 견줄 기록은 이 줄 뒤부터
   private prompt: string | null = null; // 이번 턴의 말 가운데 기록에서 아직 못 본 것
@@ -140,7 +141,7 @@ export class ChatStore {
       case "notice": return this.set({ notice: ev.text ?? null });
       case "status": return this.set({ status: ev.status ?? null });
       case "face": return this.set({ face: { name: ev.face ?? "Idle", tool: ev.face === "Tool" && ev.text ? shortTool(ev.text) : undefined, first: false } });
-      case "background": return this.set({ background: background(ev) });
+      case "background": return this.set({ background: ev.tasks ?? [] });
       case "runs": void this.loadRuns(4); return;
       case "files": { // 방금 받은 기록에 이미 있거나 턴 밖이면 기록의 말풍선으로 보인다
         const key = filesKey(ev);
@@ -148,6 +149,9 @@ export class ChatStore {
         if (!s.busy) { await this.sync(); return; }
         return this.set({ live: reduceLive(s.live, ev) });
       }
+      case "background-closed": // 답하는 중이 아니면 기록의 줄로 바로 보인다 (답이 끝나고 idle이 오기 전에도)
+        if (!s.busy || this.ended) { await this.sync(); return; }
+        return this.set({ live: reduceLive(s.live, ev) });
       default: {
         const live = reduceLive(s.live, ev);
         if (live !== s.live) this.set({ live });
@@ -160,6 +164,7 @@ export class ChatStore {
   private start(ev: LiveEvent) {
     const { live, lastLine } = this.state;
     const prompt = ev.prompt ?? null;
+    this.ended = false;
     if (prompt !== null) this.hideNextTurn(prompt);
     else this.hideStreaming("");
     this.turn++;
@@ -173,6 +178,7 @@ export class ChatStore {
 
   private async end(ev: LiveEvent) {
     this.turn++;
+    this.ended = true;
     const ok = ev.ok === true;
     const synced = await this.sync();
     if (synced && !ok) await this.pullBack(this.turnLine);
@@ -195,12 +201,13 @@ export class ChatStore {
       this.onReturned(ev.prompt, ev.unsent?.at(-1)?.id);
     }
     this.prompt = null;
-    this.set({ live: rest, kept: [...this.state.kept, ...kept], unsent: ev.unsent ?? [], background: null, ...(ev.face ? { face: { name: ev.face, first: false } } : {}) });
+    this.set({ live: rest, kept: [...this.state.kept, ...kept], unsent: ev.unsent ?? [], background: [], ...(ev.face ? { face: { name: ev.face, first: false } } : {}) });
   }
 
   /** 처음 붙거나 다시 붙었다. 그 사이 끝난 턴이 있을 수 있어 기록부터 맞추고 진행 칸을 서버 상태로 새로 그린다. */
   private async reattach(ev: LiveEvent) {
     this.turn++;
+    this.ended = false;
     const before = this.state.lastLine;
     const started = this.turnLine;
     const lost = this.prompt;
@@ -236,7 +243,7 @@ export class ChatStore {
     let shown = reduceLive(next, { kind: "subagents", subagents: ev.subagents ?? [] });
     if (ev.shell) shown = reduceLive(shown, { kind: "shell-start", shell: ev.shell });
     this.set({
-      live: shown, kept: left, busy, queue: (busy && ev.pendingItems) || [], unsent: ev.unsent ?? [], status: ev.status ?? null, background: background(ev),
+      live: shown, kept: left, busy, queue: (busy && ev.pendingItems) || [], unsent: ev.unsent ?? [], status: ev.status ?? null, background: ev.tasks ?? [],
       face: ev.face ? { name: ev.face, first: this.state.face === null } : this.state.face,
     });
     if (busy) void this.loadRuns(1);
@@ -382,8 +389,6 @@ export class ChatStore {
     }
   }
 }
-
-const background = (ev: LiveEvent) => (ev.backgroundUntil ? { count: ev.backgroundCount ?? 0, until: ev.backgroundUntil, tasks: ev.tasks ?? [] } : null);
 
 const after = (items: MessageJson[], line: number) => items.filter((m) => (m.line ?? -1) > line);
 

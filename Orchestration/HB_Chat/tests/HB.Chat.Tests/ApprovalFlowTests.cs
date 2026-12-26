@@ -339,22 +339,22 @@ public sealed class ApprovalFlowTests : IDisposable
     [Fact]
     public async Task BackgroundSubagent_NeverDone_ClosedAtCap()
     {
-        // 끝 알림이 오지 않아도 쉬는 실행 상한 뒤에는 정리한다 — 승인 통로가 계속 열려 있지 않게 (/self-review security 42f9d47dc4 C2).
+        // 끝 알림이 오지 않고 하나씩 끄기에도 답하지 않으면 상한 뒤에 통째로 정리한다 — 승인 통로가 계속 열려 있지 않게 (/self-review security 42f9d47dc4 C2).
         // 답은 바로 끝나고 작업만 남아 쉰다 (2.1.316). 상한은 이 허브에만 줄인다
-        _hub.SessionTimings = new() { Cap = TimeSpan.FromSeconds(1), CloseGrace = TimeSpan.FromSeconds(1) };
+        _hub.SessionTimings = new() { Cap = TimeSpan.FromSeconds(1), CloseGrace = TimeSpan.FromSeconds(1), ControlTimeout = TimeSpan.FromSeconds(1) };
         var room = CommandRoom();
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "bghang please");
         var seen = await UntilAll(ch, e => e.Kind == "idle", e => e.Kind == "background" && e.BackgroundCount == 1);
         Assert.True(seen.Single(e => e.Kind == "end").Ok);
         await Until(ch, e => e.Kind == "background" && e.BackgroundCount == 0);
-        Assert.Contains("기다림 상한이 지나 백그라운드 작업 1개를 정리했습니다", Log());
+        Assert.Contains("백그라운드 작업 1개를 모두 껐어요: 서브에이전트 'Never ends'", Log());
     }
 
     [Fact]
     public async Task BackgroundBash_TurnEnds_ThenAutoTurnAnswers()
     {
-        // 2.1.316: 답은 바로 끝나고(작업 1개로 쉼 · 상한 시각), 작업이 끝나면 CLI가 스스로 이어 답한다 — 사용자 말 없는 화면 턴(start Prompt 없음)
+        // 2.1.316: 답은 바로 끝나고(작업 1개로 쉼), 작업이 끝나면 CLI가 스스로 이어 답한다 — 사용자 말 없는 화면 턴(start Prompt 없음)
         _hub.SessionTimings = new() { IdleGrace = TimeSpan.FromSeconds(2) };
         var room = CommandRoom();
         var ch = _hub.Subscribe(room.Id);
@@ -364,7 +364,8 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.Null(_hub.Decide(room.Id, card.Id, ApprovalChoice.Allow, null));
         var first = await UntilAll(ch, e => e.Kind == "idle", e => e.Kind == "background" && e.BackgroundCount == 1);
         Assert.True(first.Single(e => e.Kind == "end").Ok);
-        Assert.NotNull(first.First(e => e.Kind == "background" && e.BackgroundCount == 1).BackgroundUntil); // 쉼 알림 · 턴 끝 뒤 다시 알림 — 둘 다 올 수 있다
+        var job = Assert.Single(first.First(e => e.Kind == "background" && e.BackgroundCount == 1).Tasks!);
+        Assert.Equal(TimeSpan.FromMinutes(ClaudeSession.RestCapMinutes), job.Until - job.Since); // 쉼 알림 · 턴 끝 뒤 다시 알림 — 둘 다 올 수 있다
         Assert.Contains(first, e => e.Kind == "agent" && e.Task!.Kind == TaskEvent.BashKind);
 
         var auto = await UntilAll(ch, e => e.Kind == "idle", e => e.Kind == "background" && e.BackgroundCount == 0);
@@ -377,14 +378,14 @@ public sealed class ApprovalFlowTests : IDisposable
     [Fact]
     public async Task BackgroundServer_ClosedAtCap_KilledAfterGrace()
     {
-        // 안 끝나는 백그라운드 명령: 상한 뒤 stdin을 닫아도 CLI가 안 끝난다 → 유예 뒤 정리 (멈춤 결함, 실제 확인). 정리 표시는 방 기록 줄로
-        _hub.SessionTimings = new() { Cap = TimeSpan.FromSeconds(1), CloseGrace = TimeSpan.FromSeconds(1) };
+        // 안 끝나고 하나씩 끄기에도 답하지 않는 백그라운드 명령: 상한 뒤 stdin을 닫아도 CLI가 안 끝난다 → 유예 뒤 정리 (멈춤 결함, 실제 확인). 정리 표시는 방 기록 줄로
+        _hub.SessionTimings = new() { Cap = TimeSpan.FromSeconds(1), CloseGrace = TimeSpan.FromSeconds(1), ControlTimeout = TimeSpan.FromSeconds(1) };
         var room = CommandRoom();
         var ch = _hub.Subscribe(room.Id);
         _hub.Send(room.Id, "bgserver please");
         Assert.True((await Until(ch, e => e.Kind == "idle")).Single(e => e.Kind == "end").Ok);
         await Until(ch, e => e.Kind == "background" && e.BackgroundCount == 0);
-        Assert.Contains("기다림 상한이 지나 백그라운드 작업 1개를 정리했습니다", Log());
+        Assert.Contains("백그라운드 작업 1개를 모두 껐어요: 명령 'Serve'", Log());
     }
 
     [Fact]
@@ -398,7 +399,7 @@ public sealed class ApprovalFlowTests : IDisposable
         await UntilAll(ch, e => e.Kind == "idle", e => e.Kind == "background" && e.BackgroundCount == 1);
         _hub.WrapUp(room.Id);
         await Until(ch, e => e.Kind == "background" && e.BackgroundCount == 0);
-        Assert.Contains("백그라운드 작업 1개를 '지금 끝내기'로 정리했습니다", Log());
+        Assert.Contains("'지금 끝내기'로 백그라운드 작업 1개를 껐어요: 명령 'Serve'", Log());
     }
 
     [Fact]
@@ -439,7 +440,7 @@ public sealed class ApprovalFlowTests : IDisposable
         Assert.True(seen.Single(e => e.Kind == "end").Ok);
         _hub.Stop(room.Id);
         await Until(ch, e => e.Kind == "background" && e.BackgroundCount == 0);
-        Assert.Contains("기다리는 중 멈춰 백그라운드 작업 1개를 정리했습니다", Log());
+        Assert.Contains("실행을 멈추면서 백그라운드 작업 1개를 껐어요: 명령 'Serve'", Log());
     }
 
     [Fact]

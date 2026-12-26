@@ -85,7 +85,6 @@ public sealed class ClaudeSessionTests : IDisposable
         var first = await Next<TurnEndedEvent>();
         Assert.Equal((true, "started b1", SessionState.Idle), (first.User, first.Result.Text, first.Next));
         Assert.Equal("b1", Assert.Single((await Next<SessionIdleEvent>()).Tasks).TaskId);
-        Assert.NotNull(session.CapAt);
 
         Assert.Equal(SendStatus.Sent, await session.SendAsync("say hi"));
         Assert.False((await Next<TurnBeganEvent>()).Auto);
@@ -98,7 +97,7 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal((false, "auto b1"), (auto.User, auto.Result.Text));
         Assert.Equal("done", (await Next<SessionClosingEvent>()).By);
         var exit = await Exit();
-        Assert.Equal((false, "done", 0, 0), (exit.Cut, exit.ClosedBy, exit.Left, exit.ExitCode));
+        Assert.Equal((false, "done", 0, 0), (exit.Cut, exit.ClosedBy, exit.Left.Count, exit.ExitCode));
         Assert.Equal(SendStatus.Closed, await session.SendAsync("say late"));
     }
 
@@ -185,7 +184,7 @@ public sealed class ClaudeSessionTests : IDisposable
         await Next<SessionIdleEvent>();
         Assert.True(session.WrapUp());
         Assert.False(session.WrapUp());
-        Assert.Equal(("wrapup", 1), ((await Next<SessionClosingEvent>()).By, (await Exit()).Left));
+        Assert.Equal(("wrapup", 1), ((await Next<SessionClosingEvent>()).By, (await Exit()).Left.Count));
         Assert.Equal("wrapup", (await session.Completion).ClosedBy);
         Assert.False((await session.Completion).Cut);
     }
@@ -203,7 +202,7 @@ public sealed class ClaudeSessionTests : IDisposable
         var fg = await Next<TurnEndedEvent>(e => e.User);
         Assert.Equal(("fg done", SessionState.Closing), (fg.Result.Text, fg.Next));
         Assert.Equal("wrapup", (await Next<SessionClosingEvent>()).By);
-        Assert.Equal(("wrapup", 1), ((await Exit()).ClosedBy, (await session.Completion).Left));
+        Assert.Equal(("wrapup", 1), ((await Exit()).ClosedBy, (await session.Completion).Left.Count));
     }
 
     /// <summary>설정 확인 · 권한 낮춤의 끝내기: 응답 중이면 쓰던 답을 끝까지 받고 그 턴 끝에 닫는다 (/self-review af6ffa3da5 C1).</summary>
@@ -219,7 +218,7 @@ public sealed class ClaudeSessionTests : IDisposable
         var fg = await Next<TurnEndedEvent>(e => e.User);
         Assert.Equal(("fg done", true, SessionState.Closing), (fg.Result.Text, fg.Result.Ok, fg.Next));
         var exit = await Exit();
-        Assert.Equal(("settings", 1, false), (exit.ClosedBy, exit.Left, exit.Cut));
+        Assert.Equal(("settings", 1, false), (exit.ClosedBy, exit.Left.Count, exit.Cut));
     }
 
     /// <summary>쉬는 중이면 끝내기는 바로 정리.</summary>
@@ -232,31 +231,107 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal(("settings", false), ((await Exit(10)).ClosedBy, (await session.Completion).Cut));
     }
 
-    /// <summary>상한: 쉬는 중이면 바로 닫는다.</summary>
-    [Fact]
-    public async Task Cap_WhileIdle_Closes()
+    /// <summary>지금 도는 작업이 이 목록이 될 때까지.</summary>
+    private async Task Running(params string[] ids)
     {
-        _timings = _timings with { Cap = TimeSpan.FromSeconds(1.5) };
-        var session = await Start("server s3");
-        await Next<SessionIdleEvent>();
-        Assert.Equal("cap", (await Next<SessionClosingEvent>()).By);
-        var exit = await Exit();
-        Assert.Equal(("cap", 1, false), (exit.ClosedBy, exit.Left, exit.Cut));
+        for (var i = 0; i < 1000 && !_session!.Tasks.Select(t => t.TaskId).SequenceEqual(ids); i++) await Task.Delay(20);
+        Assert.Equal(ids, _session!.Tasks.Select(t => t.TaskId));
     }
 
-    /// <summary>상한이 응답 중에 지나면 턴을 자르지 않고 그 턴 끝에 닫는다.</summary>
+    /// <summary>상한은 작업마다: 시간이 다 된 작업만 끄고, 나중에 띄운 작업과 프로세스는 산다. 다 꺼지면 스스로 닫는다.</summary>
     [Fact]
-    public async Task Cap_WhileResponding_ClosesAtTurnEnd()
+    public async Task Cap_WhileIdle_StopsOnlyThatTask()
     {
-        // 상한은 첫 작업을 본 때부터 — 쉼에 들어선 뒤 바로 보낸 긴 턴 도중에 지나가게. 전체 시험 부하에서도 보내기 전에 지나지 않게 넉넉히
-        _timings = _timings with { Cap = TimeSpan.FromSeconds(5) };
-        var session = await Start("server s4");
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(6) };
+        var session = await Start("server old");
         await Next<SessionIdleEvent>();
-        Assert.Equal(SendStatus.Sent, await session.SendAsync("fg 9000"));
-        var fg = await Next<TurnEndedEvent>(e => e.User && e.Result.Text == "fg done");
-        Assert.Equal(SessionState.Closing, fg.Next);
-        Assert.Equal("cap", (await Next<SessionClosingEvent>()).By);
-        Assert.False((await Exit()).Cut);
+        await Task.Delay(3000);
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("server new"));
+        await Next<TurnEndedEvent>(e => e.User);
+        await Running("new");
+        Assert.Equal(SessionState.Idle, session.State);
+        await Running();
+        Assert.Equal("done", (await Next<SessionClosingEvent>()).By);
+        await Exit();
+    }
+
+    /// <summary>답하는 중에 시간이 다 돼도 그 작업만 바로 끈다 — 답은 이어지고 프로세스도 닫지 않는다.</summary>
+    [Fact]
+    public async Task Cap_WhileResponding_KeepsAnswer()
+    {
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(4) };
+        var session = await Start("server old");
+        await Next<SessionIdleEvent>();
+        Assert.Equal(SendStatus.Sent, await session.SendAsync($"fgfile {Gate("fg")}"));
+        await Next<TurnBeganEvent>();
+        await Running();
+        Assert.Equal(SessionState.Responding, session.State);
+        Open("fg");
+        var fg = await Next<TurnEndedEvent>(e => e.User);
+        Assert.Equal(("fg done", SessionState.Idle), (fg.Result.Text, fg.Next));
+    }
+
+    /// <summary>끄지 못하는 작업이 남으면 프로세스를 닫는다 — 안 끝나는 작업이 프로세스를 영원히 잡지 않게.</summary>
+    [Theory]
+    [InlineData("nostop")]
+    [InlineData("nostopok")] // 껐다고 답했는데 목록에 남음
+    public async Task Cap_CannotStop_WhileIdle_Closes(string how)
+    {
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(1), IdleGrace = TimeSpan.FromSeconds(10) };
+        var session = await Start(how);
+        await Next<TurnEndedEvent>();
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("server stuck"));
+        Assert.Equal(("cap", 1), ((await Next<SessionClosingEvent>()).By, (await Exit()).Left.Count));
+        Assert.DoesNotContain(_events, e => e is TaskCappedEvent);
+    }
+
+    /// <summary>답하는 중이면 끄지 못해도 답을 자르지 않고 그 턴 끝에 닫는다.</summary>
+    [Fact]
+    public async Task Cap_CannotStop_WhileResponding_ClosesAtTurnEnd()
+    {
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(3), IdleGrace = TimeSpan.FromSeconds(10) };
+        var session = await Start("nostop");
+        await Next<TurnEndedEvent>();
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("server stuck"));
+        await Next<TurnEndedEvent>();
+        Assert.Equal(SendStatus.Sent, await session.SendAsync($"fgfile {Gate("fg")}"));
+        await Next<TurnBeganEvent>();
+        await Task.Delay(6000); // 상한 3초 + 다시 보기 1초를 넘긴다
+        Assert.Equal(SessionState.Responding, session.State);
+        Open("fg");
+        var fg = await Next<TurnEndedEvent>(e => e.User);
+        Assert.Equal(("fg done", true, SessionState.Closing), (fg.Result.Text, fg.Result.Ok, fg.Next));
+        Assert.Equal("cap", (await Exit()).ClosedBy);
+    }
+
+    /// <summary>끄기가 거절됐어도 곧 스스로 끝난 작업이면 닫지 않는다 — 작업이 끝난 뒤의 자동 턴을 받는다.</summary>
+    [Fact]
+    public async Task Cap_CannotStop_ButTaskEndsItself_KeepsRunning()
+    {
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(1), IdleGrace = TimeSpan.FromSeconds(3) };
+        var session = await Start("nostopend");
+        await Next<TurnEndedEvent>();
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("server b1"));
+        await Next<TurnEndedEvent>();
+        Assert.Equal("auto b1", (await Next<TurnEndedEvent>(e => !e.User)).Result.Text);
+        Assert.Equal("done", (await Exit()).ClosedBy);
+    }
+
+    /// <summary>작업이 다 끝난 뒤 새로 띄운 작업은 제 시각부터 센다.</summary>
+    [Fact]
+    public async Task Cap_NewTaskAfterAllEnded_HasItsOwnTime()
+    {
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(6), IdleGrace = TimeSpan.FromSeconds(10) };
+        var session = await Start($"bgfile {Gate("b1")} b1");
+        var started = DateTime.UtcNow;
+        await Next<SessionIdleEvent>();
+        Open("b1");
+        await Next<TurnEndedEvent>(e => !e.User);
+        await Task.Delay(3000);
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("server b2"));
+        await Next<TurnEndedEvent>(e => e.User);
+        await Task.Delay(started.AddSeconds(7.5) - DateTime.UtcNow is { Ticks: > 0 } left ? left : TimeSpan.Zero);
+        Assert.Equal(("b2", SessionState.Idle), (Assert.Single(session.Tasks).TaskId, session.State));
     }
 
     /// <summary>쉬는 중 모델 · 강도 변경 (set_model · apply_flag_settings): 프로세스와 작업을 살린 채.</summary>

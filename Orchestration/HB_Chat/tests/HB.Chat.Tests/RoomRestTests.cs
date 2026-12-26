@@ -362,7 +362,50 @@ public sealed class RoomRestTests : IDisposable
         _hub.EndRest(room.Id);
         await UntilAll(ch, Tasks(0));
         Assert.False(_hub.IsResting(room.Id));
-        Assert.Contains("기다리는 중 멈춰 백그라운드 작업 1개를 정리했습니다", File.ReadAllText(Path.Combine(_options.DataFolder, "approvals.jsonl")));
+        Assert.Contains("실행을 멈추면서 백그라운드 작업 1개를 껐어요: 명령 'task s4'", File.ReadAllText(Path.Combine(_options.DataFolder, "approvals.jsonl")));
+    }
+
+    /// <summary>상한이 지난 작업만 꺼지고, 무엇을 껐는지 기록 · 열린 화면에 한 줄 남는다. 나중에 띄운 작업은 돈다.</summary>
+    [Fact]
+    public async Task Cap_StopsOnlyOldTask_AndSaysWhich()
+    {
+        var cap = TimeSpan.FromSeconds(6);
+        _hub.SessionTimings = _hub.SessionTimings! with { Cap = cap };
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "server old");
+        await UntilAll(ch, Idle, Tasks(1));
+        await Task.Delay(3000);
+        _hub.Send(room.Id, "server new");
+        var two = (await UntilAll(ch, Idle, Tasks(2))).Last(e => e.BackgroundCount == 2).Tasks!;
+        Assert.All(two, t => Assert.Equal(cap, t.Until - t.Since));
+        Assert.True(two[0].Until < two[1].Until);
+        var seen = await UntilAll(ch, Tasks(1), e => e.Kind == "background-closed");
+        Assert.Equal("new", Assert.Single(seen.Last(e => e.Kind == "background").Tasks!).Id);
+        var note = seen.Single(e => e.Kind == "background-closed");
+        Assert.EndsWith("백그라운드 작업 1개를 껐어요: 명령 'task old'", note.Text);
+        Assert.Contains("명령 'task old'", File.ReadAllText(Path.Combine(_options.DataFolder, "approvals.jsonl")));
+        Assert.True(_hub.IsResting(room.Id));
+        Assert.Equal(1, _launched);
+    }
+
+    /// <summary>닫기로 정한 실행이 더 내는 진행 알림은 화면에 보내지 않는다 — 비운 진행 칸에 "진행 중" 줄이 새로 생겨 남았다.</summary>
+    [Fact]
+    public async Task ClosingRun_LateProgress_NotShown()
+    {
+        var room = CommandRoom();
+        var ch = _hub.Subscribe(room.Id);
+        _hub.Send(room.Id, "agent a1");
+        await UntilAll(ch, Idle, Tasks(1), e => e.Kind == "agent" && e.Task!.Phase == "progress");
+        var gate = Path.Combine(_dir, "fg-end");
+        _hub.Send(room.Id, $"fgfile {gate}");
+        for (var i = 0; i < 1000 && !_hub.AnsweringUser(room.Id); i++) await Task.Delay(20);
+        _hub.EndRest(room.Id, "settings", afterTurn: true); // 답하는 중이라 그 턴 끝에 닫는다
+        File.WriteAllText(gate, "");
+        var after = await UntilAll(ch, e => e.Kind == "end", e => e.Kind == "background-closed");
+        after = after[after.FindIndex(e => e.Kind == "end")..];
+        Assert.DoesNotContain(after, e => e.Kind == "agent");
+        Assert.DoesNotContain(after, e => e.Kind == "background" && e.BackgroundCount > 0);
     }
 
     /// <summary>작업 줄에 작업 목록이 실리고, 하나만 끝내면 프로세스는 살고 자동 턴도 없다 (stop_task). 방 목록 수도 따라간다.</summary>
@@ -446,7 +489,7 @@ public sealed class RoomRestTests : IDisposable
         await UntilAll(ch, Idle, Tasks(1));
         _hub.WrapUp(room.Id);
         await UntilAll(ch, Tasks(0));
-        Assert.Contains("'지금 끝내기'로 정리했습니다", File.ReadAllText(Path.Combine(_options.DataFolder, "approvals.jsonl")));
+        Assert.Contains("'지금 끝내기'로 백그라운드 작업 1개를 껐어요: 명령 'task s3'", File.ReadAllText(Path.Combine(_options.DataFolder, "approvals.jsonl")));
         _hub.Send(room.Id, "say next");
         Assert.True((await UntilAll(ch, Idle)).Single(e => e.Kind == "end").Ok);
         Assert.Equal(2, _launched);

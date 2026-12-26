@@ -13,6 +13,7 @@
 #   bgfile <file> <id>    start background task <id> that ends once <file> exists (the test decides when, so load cannot change the order)
 #   bgnow <id>            start background task <id> that ends when the next user message arrives
 #   server <id>           start a background task that never ends
+#   agent <id>            start a background subagent that never ends and reports progress all the time, also after stdin is closed (2.1.355 probe 2026-12-26)
 #   fg <ms>               a turn that takes <ms> (foreground command)
 #   fgfile <file>         a turn that ends once <file> exists
 #   ask                   a permission request inside the turn; answer 'allow' -> result 'allowed', else 'denied'
@@ -26,6 +27,9 @@
 #   sayquit <text>        answer <text> and exit at once
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   tail <file>           once stdin is closed, append one line to <file> (the real CLI writes to the transcript then) and stay until killed
+#   nostop                from now on the stop_task control answers error and the task lives on
+#   nostopend             the same, but the refused task ends by itself 300 ms later
+#   nostopok              from now on the stop_task control answers success but the task lives on
 #   nointerrupt           from now on the interrupt control answers error (the app must fall back)
 # Controls: interrupt (ends the running turn with error_during_execution, tasks live on), stop_task, set_model, apply_flag_settings.
 # ASCII only - Windows PowerShell reads this file as ANSI.
@@ -47,12 +51,13 @@ $asks = @{}                  # request id -> $true while waiting for a control_r
 $answers = @{}               # request id -> response object
 $eof = $false
 $tail = $null                # 'tail' sets the file to append to after stdin is closed
+$refuseStop = $null          # 'nostop' / 'nostopend' / 'nostopok' set this (how stop_task fails)
 $refuseInterrupt = $false    # 'nointerrupt' turns this on (interrupt answers error)
 $autoPending = New-Object System.Collections.ArrayList   # ended task ids waiting for an automatic turn
 
 function TaskList {
     $items = @()
-    foreach ($k in $tasks.Keys) { $items += '{"task_id":' + (J $k) + ',"task_type":"local_bash","description":' + (J ('task ' + $k)) + '}' }
+    foreach ($k in $tasks.Keys) { $items += '{"task_id":' + (J $k) + ',"task_type":' + $(if ($tasks[$k].Beat) { '"local_agent","subagent_type":"general-purpose"' } else { '"local_bash"' }) + ',"description":' + (J ('task ' + $k)) + '}' }
     Emit ('{"type":"system","subtype":"background_tasks_changed","tasks":[' + ($items -join ',') + ']}')
 }
 
@@ -110,6 +115,12 @@ function StartUserTurn {
             TaskList
             $script:turn.Text = 'server ' + $words[1]
         }
+        'agent' {
+            $tasks[$words[1]] = @{ End = -1; Ask = $null; Asked = $false; Beat = (Now) }
+            TaskList
+            Emit ('{"type":"system","subtype":"task_started","task_id":' + (J $words[1]) + ',"tool_use_id":' + (J ('toolu_' + $words[1])) + ',"description":' + (J ('task ' + $words[1])) + ',"subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}')
+            $script:turn.Text = 'agent ' + $words[1]
+        }
         'bgask' {
             $tasks[$words[2]] = @{ End = -1; Ask = $words[1]; Asked = $false }
             TaskList
@@ -124,6 +135,7 @@ function StartUserTurn {
             $script:turn.Wait = 'req_t'
         }
         'tail' { $script:tail = $words[1]; $script:turn.Text = 'tail set' }
+        { $_ -in 'nostop', 'nostopend', 'nostopok' } { $script:refuseStop = $_; $script:turn.Text = 'refusing stops' }
         'nointerrupt' { $script:refuseInterrupt = $true; $script:turn.Text = 'refusing interrupts' }
         'leave' { LeaveOrphan; $script:turn.Text = ($body.Trim().Substring(5)).Trim() }
         'leavedie' { LeaveOrphan; [Console]::Error.WriteLine('fake died'); exit 3 }
@@ -169,11 +181,14 @@ function HandleLine([string]$line) {
         'apply_flag_settings' { Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + '}}') }
         'stop_task' {
             $t = [string]$msg.request.task_id
-            if ($tasks.Contains($t)) {
+            if ($tasks.Contains($t) -and -not $script:refuseStop) {
                 EndTask $t 'stopped'
+                Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + ',"response":{}}}')
+            } elseif ($script:refuseStop -eq 'nostopok') {
                 Emit ('{"type":"control_response","response":{"subtype":"success","request_id":' + (J $id) + ',"response":{}}}')
             } else {
                 Emit ('{"type":"control_response","response":{"subtype":"error","request_id":' + (J $id) + ',"error":"invalid_task_id"}}')
+                if ($script:refuseStop -eq 'nostopend' -and $tasks.Contains($t)) { $tasks[$t].End = (Now) + 300 }
             }
         }
         'interrupt' {
@@ -208,6 +223,11 @@ while ($true) {
     # background tasks: permission asks and ends
     foreach ($k in @($tasks.Keys)) {
         $t = $tasks[$k]
+        if ($t.Beat -and $now -ge $t.Beat) {
+            # no task_type on progress lines (2.1.355 probe)
+            $t.Beat = $now + 100
+            Emit ('{"type":"system","subtype":"task_progress","task_id":' + (J $k) + ',"tool_use_id":' + (J ('toolu_' + $k)) + ',"description":"Running step","subagent_type":"general-purpose","usage":{"tool_uses":3}}')
+        }
         if ($null -ne $t.Ask -and -not $t.Asked -and (Test-Path -LiteralPath $t.Ask)) {
             $t.Asked = $true
             $asks[('req_' + $k)] = $true

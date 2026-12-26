@@ -1,7 +1,7 @@
 namespace HB.Chat;
 
-/// <summary>화면 작업 줄의 백그라운드 작업 하나: Kind command · agent, FromAgent = 서브에이전트가 띄운 명령, Since = 처음 본 시각.</summary>
-public sealed record BgTaskView(string Id, string Kind, string? Description, string? Agent, bool FromAgent, DateTimeOffset Since);
+/// <summary>화면 작업 줄의 백그라운드 작업 하나: Kind command · agent, FromAgent = 서브에이전트가 띄운 명령, Since = 처음 본 시각, Until = 상한이 지나 끄는 시각.</summary>
+public sealed record BgTaskView(string Id, string Kind, string? Description, string? Agent, bool FromAgent, DateTimeOffset Since, DateTimeOffset Until);
 
 /// <summary>
 /// 쉬는 실행 (백그라운드 명령 — Claude 앱처럼): 답 뒤에도 백그라운드 작업이 남으면 claude 프로세스를 닫지 않고 방을 쉬게 둔다.
@@ -11,6 +11,9 @@ public sealed partial class RoomHub
 {
     /// <summary>쉬는 실행 시간 값 (시험이 바꾼다). null이면 <see cref="ClaudeSession.DefaultTimings"/>.</summary>
     internal ClaudeSession.SessionTimings? SessionTimings { get; set; }
+
+    /// <summary>백그라운드 작업 하나의 상한.</summary>
+    private TimeSpan TaskCap => (SessionTimings ?? ClaudeSession.DefaultTimings).Cap;
 
     /// <summary>이 방 실행 준비 중 규칙 글을 만드는 재료 — 이어 쓰는 턴이 같은 규칙을 다시 만든다.</summary>
     internal sealed record RunSetup(bool Terminal, string? Unity, IReadOnlyList<string> Extras, bool McpOn, bool AskWrites,
@@ -105,13 +108,13 @@ public sealed partial class RoomHub
     /// <summary>쉬는 실행이면 지금 작업 줄을 다시 알린다 (잠금 안에서 — 턴 시작 · 끝 알림 바로 뒤).</summary>
     private void RestLine(Live live)
     {
-        if (Resting(live) && live.BackgroundUntil is not null)
+        if (Resting(live) && live.BgTasks.Count > 0)
             Broadcast(live, TasksEvent(live));
     }
 
     /// <summary>작업 줄 알림 (잠금 안에서).</summary>
     private static LiveEvent TasksEvent(Live live) =>
-        new("background") { BackgroundCount = live.BackgroundCount, BackgroundUntil = live.BackgroundUntil, Tasks = live.BgTasks };
+        new("background") { BackgroundCount = live.BgTasks.Count, Tasks = live.BgTasks };
 
     /// <summary>쉬는 중(화면 턴 없음)인 방의 백그라운드 작업 수 — 방 목록 "백그라운드 N". 아니면 0.</summary>
     public int RestingTasks(string roomId)
@@ -176,14 +179,14 @@ public sealed partial class RoomHub
     private const string AgentKind = "local_agent";
 
     /// <summary>CLI 작업 목록 → 화면 작업 줄 (처음 본 시각을 붙인다, 읽기 고리에서만).</summary>
-    private static IReadOnlyList<BgTaskView> TaskViews(RoomRun run, IReadOnlyList<BackgroundTask> tasks)
+    private IReadOnlyList<BgTaskView> TaskViews(RoomRun run, IReadOnlyList<BackgroundTask> tasks)
     {
         var now = DateTimeOffset.Now;
         foreach (var t in tasks) run.Seen.TryAdd(t.TaskId, now);
         foreach (var gone in run.Seen.Keys.Where(k => tasks.All(t => t.TaskId != k)).ToList()) run.Seen.Remove(gone);
         // 모르는 종류는 그 이름 그대로 (서브에이전트로 잘못 보이지 않게, af6ffa3da5 C7)
         return [.. tasks.Select(t => new BgTaskView(t.TaskId, t.Kind switch { TaskEvent.BashKind => "command", AgentKind => "agent", { Length: > 0 } k => k, _ => "task" },
-            t.Description, t.Agent, t.ParentTaskId is not null, run.Seen[t.TaskId]))];
+            t.Description, t.Agent, t.ParentTaskId is not null, run.Seen[t.TaskId], run.Seen[t.TaskId] + TaskCap))];
     }
 
     /// <summary>쉬는 실행이 살아 있나 (잠금 안에서).</summary>
@@ -205,7 +208,7 @@ public sealed partial class RoomHub
 
     /// <summary>
     /// 쉬는 실행을 백그라운드 작업째 끝낸다 (휴지통 · 권한 낮춤 · 설정 바꾸기 확인). 화면 턴은 건드리지 않는다 — 턴째 멈추려면 <see cref="StopTurn"/>.
-    /// by는 기록 줄의 까닭 (stop = "기다리는 중 멈춰", settings = "방 설정이 바뀌어").
+    /// by는 기록 줄의 까닭 (stop = "실행을 멈추면서", settings = "방 설정이 바뀌어").
     /// </summary>
     public void EndRest(string roomId, string by = "stop", bool afterTurn = false)
     {
@@ -231,7 +234,7 @@ public sealed partial class RoomHub
 
     /// <summary>
     /// 쉬는 실행의 줄 하나: 턴 경계(자동 턴 시작 · 턴 끝)와 작업 목록은 여기서, 나머지는 실행을 띄울 때 만든 화면 처리(view)로.
-    /// 읽기 고리 한 곳에서 차례로 온다 (닫기 알림만 다른 스레드).
+    /// 읽기 고리 한 곳에서 차례로 온다 (닫기 알림과 상한이 지나 끈 알림만 다른 스레드).
     /// </summary>
     private void OnRunEvent(string roomId, Live live, RoomRun run, StreamEvent ev, Action<StreamEvent> view)
     {
@@ -259,12 +262,18 @@ public sealed partial class RoomHub
                 // 아니면 보낸 말 앞에 끼어든 턴(이어 가기 앞의 빈 결과 · 자동 턴) — 그 말의 턴을 계속 기다린다
                 return;
             case SessionIdleEvent idle:
-                PublishTasks(live, run, idle.Tasks, idle.CapAt);
+                PublishTasks(live, run, idle.Tasks);
                 return;
             case BackgroundTasksEvent changed:
                 // 응답 중에도 목록이 바뀌면 작업 줄을 고친다 (쉬기 시작 · 쉬는 중에는 SessionIdleEvent가 같은 값으로 한 번 더 온다)
-                PublishTasks(live, run, changed.Tasks, run.Proc.CapAt);
+                PublishTasks(live, run, changed.Tasks);
                 break;
+            case TaskCappedEvent capped:
+                NoteClosed(live, BackgroundNote("task", [capped.Task], TaskCap)!);
+                return;
+            case TaskEvent { Phase: not "done" } when run.Proc.State == SessionState.Closing:
+                // 닫기로 정한 뒤에도 서브에이전트는 유예 동안 진행 알림을 낸다 — 화면은 이미 비운 진행 칸에 "진행 중" 줄을 새로 만들고, 끝 알림은 오지 않는다
+                return;
             case SessionClosingEvent:
                 return; // 끝은 WatchRunAsync가 알린다
         }
@@ -272,17 +281,16 @@ public sealed partial class RoomHub
         view(ev);
     }
 
-    /// <summary>작업 목록을 방에 남기고 작업 줄을 알린다. 작업이 없으면 줄을 지운다 — 상한 시각만 남아 "이어 답하는 중 · 지금 끝내기"가 잠깐 뜨지 않게 (self C6).</summary>
-    private void PublishTasks(Live live, RoomRun run, IReadOnlyList<BackgroundTask> tasks, DateTimeOffset? capAt)
+    /// <summary>작업 목록을 방에 남기고 작업 줄을 알린다. 작업이 없으면 줄을 지운다.</summary>
+    private void PublishTasks(Live live, RoomRun run, IReadOnlyList<BackgroundTask> tasks)
     {
         var views = TaskViews(run, tasks);
         lock (live.Gate)
         {
             if (live.Session != run || live.Generation != run.Generation) return;
-            if (views.Count == 0 && live.BgTasks.Count == 0 && live.BackgroundUntil is null) return; // 작업이 없던 실행 — 알릴 것 없음
+            // 작업이 없던 실행 · 닫는 중이라 이미 지운 줄 — 알릴 것 없음
+            if (live.BgTasks.Count == 0 && (views.Count == 0 || !Resting(live))) return;
             live.BgTasks = views;
-            live.BackgroundCount = views.Count;
-            live.BackgroundUntil = views.Count > 0 ? capAt : null;
             Broadcast(live, TasksEvent(live));
         }
     }
@@ -536,9 +544,7 @@ public sealed partial class RoomHub
         var exit = await run.Proc.Completion;
         run.Resources?.Release();
         // 작업이 남은 채 정리했으면 방 기록 줄 ("지금 끝내기" · 상한 · 멈춤 · 설정 바뀜) — 화면이 작업 줄이 지워진 알림을 받기 전에 남긴다
-        if (exit.Left > 0 && exit.ClosedBy is "wrapup" or "cap" or "stop" or "settings"
-            && BackgroundNote(exit.ClosedBy, exit.Left) is { } note)
-            Log?.Note(roomId, RoomNotes.BackgroundTool, note);
+        if (BackgroundNote(exit.ClosedBy, exit.Left, TaskCap) is { } note) NoteClosed(live, note);
         // 쉬는 실행은 마지막 화면 턴이 끝난 뒤(IdleGrace · 작업 끝)에야 프로세스가 끝나고, CLI는 끝날 때 세션 기록에 줄을 더 쓴다 —
         // 턴 끝에 적은 크기와 달라져 다음 말에 "이 앱 밖에서 바뀌었습니다" 경고가 잘못 떴다 (사용자 화면 2026-11-04: 223,272 → 224,183).
         // 화면 턴이 돌지 않을 때 끝났으면 지금 크기를 이 앱이 본 크기로 (돌고 있으면 그 턴 끝 Record가 적는다). 앱을 끄느라 끝난 것은 그대로 둔다.
@@ -569,10 +575,8 @@ public sealed partial class RoomHub
                     live.Cards.SetTrust(false);
                 }
                 // 작업 줄이 떠 있었으면 지운다 — 중지로 세대가 바뀌었어도 (지우기만 하는 알림). 작업이 없던 실행은 알리지 않는다
-                if (live.BackgroundCount > 0 || live.BackgroundUntil is not null)
+                if (live.BgTasks.Count > 0)
                     Broadcast(live, new LiveEvent("background") { BackgroundCount = 0 });
-                live.BackgroundCount = 0;
-                live.BackgroundUntil = null;
                 live.BgTasks = [];
                 EndVisits(live, keepBackground: false); // 백그라운드로 넘어간 외부 에이전트 호출도 프로세스와 함께 끝났다
                 // 프로세스와 함께 끝난 서브에이전트 말풍선: 화면 턴이 돌면 그 끝이 정리한다, 아니면 지금 비운다
@@ -586,6 +590,37 @@ public sealed partial class RoomHub
         wait?.Ended.TrySetResult(null);
         run.Done.TrySetResult();
     }
+
+    /// <summary>앱이 백그라운드 작업을 끈 줄: 방 기록에 남기고, 열린 화면에도 바로 보인다.</summary>
+    private void NoteClosed(Live live, string text)
+    {
+        Log?.Note(live.Id, RoomNotes.BackgroundTool, text);
+        lock (live.Gate) Broadcast(live, new LiveEvent("background-closed") { Text = text, Logged = true });
+    }
+
+    /// <summary>
+    /// 백그라운드 작업을 끈 줄의 글. 앱이 끈 것이 아니거나 남은 작업이 없었으면 null. by는 <see cref="SessionExit.ClosedBy"/>, 또는 상한이 지난 작업만 끈 "task".
+    /// "stop"은 중지 · 끼어들기 · 휴지통이 함께 쓴다.
+    /// </summary>
+    public static string? BackgroundNote(string? by, IReadOnlyList<BackgroundTask> tasks, TimeSpan cap)
+    {
+        var what = $"백그라운드 작업 {tasks.Count}개를";
+        var why = tasks.Count == 0 ? null : by switch
+        {
+            "task" => $"띄운 지 {cap.TotalMinutes:0}분이 지나 {what} 껐어요",
+            "cap" => $"띄운 지 {cap.TotalMinutes:0}분이 지난 작업이 꺼지지 않아 {what} 모두 껐어요",
+            "wrapup" => $"'지금 끝내기'로 {what} 껐어요",
+            "stop" => $"실행을 멈추면서 {what} 껐어요",
+            "settings" => $"방 설정이 바뀌어 {what} 껐어요",
+            _ => null,
+        };
+        if (why is null) return null;
+        var names = tasks.Take(MaxNamed).Select(t => (t.Kind switch { TaskEvent.BashKind => "명령", AgentKind => "서브에이전트", _ => "작업" }) + $" '{RoomRelay.OneLine(t.Description ?? t.TaskId)}'");
+        return $"{why}: {string.Join(", ", names)}{(tasks.Count > MaxNamed ? $" 외 {tasks.Count - MaxNamed}개" : "")}";
+    }
+
+    /// <summary>끈 줄에 이름을 적을 작업 수.</summary>
+    private const int MaxNamed = 3;
 
     /// <summary>방 규칙 글 (실행 준비 값으로) — 처음 띄울 때와 이어 쓰는 턴이 같은 값을 만든다.</summary>
     // 실측 전용 표시는 스티커처럼 지금 값으로 읽는다 — 쉬는 실행이 띄울 때 값에 묶이면 작업용으로 돌린 것이 지휘자에게 안 간다

@@ -65,9 +65,8 @@ public sealed record LiveEvent(string Kind)
     /// <summary>agent 알림: 서브에이전트 · 백그라운드 명령 진행 (Claude 앱 기능 D — task_started · task_progress · task_notification).</summary>
     public TaskEvent? Task { get; init; }
 
-    /// <summary>background 알림 · snapshot: 메인 답 뒤 기다리는 백그라운드 작업 수와 정리 시각 (0이면 기다림 끝 — 화면 "지금 끝내기" 줄).</summary>
+    /// <summary>background 알림 · snapshot: 메인 답 뒤 기다리는 백그라운드 작업 수 (0이면 기다림 끝 — 화면 "지금 끝내기" 줄).</summary>
     public int? BackgroundCount { get; init; }
-    public DateTimeOffset? BackgroundUntil { get; init; }
 
     /// <summary>background 알림 · snapshot: 쉬는 실행의 백그라운드 작업 목록 (화면 작업 줄 · 하나씩 끝내기).</summary>
     public IReadOnlyList<BgTaskView>? Tasks { get; init; }
@@ -182,9 +181,6 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public QueuedMessage? Running;
         public CancellationTokenSource? Cts;
 
-        /// <summary>답 뒤에 남은 백그라운드 작업 수 · 정리 시각 (snapshot용).</summary>
-        public int BackgroundCount;
-        public DateTimeOffset? BackgroundUntil;
         public string? Current;
         public readonly System.Text.StringBuilder Partial = new();
 
@@ -262,7 +258,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public bool RunAlive(int generation) => RoomHub.RunAlive(live, generation);
         public bool InTurn => live.Cts is not null;
         public PermissionLevel? Level => hub.store.Get(live.Id)?.Level;
-        public int RestMinutes => (int)(hub.SessionTimings ?? ClaudeSession.DefaultTimings).Cap.TotalMinutes;
+        public int RestMinutes => (int)hub.TaskCap.TotalMinutes;
         public string? CheckRoomOpen(RoomOpenSpec pick) => RoomOpen.Check(pick, hub.options.Value) ?? RoomOpen.WhyNot(pick, hub.store.Get(live.Id));
         public TimeSpan Timeout => TimeSpan.FromSeconds(Math.Max(1, hub.options.Value.ApprovalTimeoutSeconds));
         public ApprovalLog? Log => hub.Log;
@@ -766,9 +762,8 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 Steps = live.Steps,
                 Status = room?.Status,
                 // 쉬는 실행이면 답이 끝난 뒤(Busy 아님)에도 작업 줄을 보인다
-                BackgroundCount = (live.Busy || Resting(live)) && live.BackgroundUntil is not null ? live.BackgroundCount : null,
-                BackgroundUntil = live.Busy || Resting(live) ? live.BackgroundUntil : null,
-                Tasks = Resting(live) && live.BackgroundUntil is not null ? live.BgTasks : null,
+                BackgroundCount = Resting(live) && live.BgTasks.Count > 0 ? live.BgTasks.Count : null,
+                Tasks = Resting(live) && live.BgTasks.Count > 0 ? live.BgTasks : null,
                 Subagents = SnapshotSubagents(live),
                 Trust = live.Cards.Trusted,
                 Terminals = _terminals?.List(roomId), // 곁칸 터미널 탭 — 출력은 탭을 열 때 버퍼로 받는다
@@ -859,9 +854,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 // 쉬는 실행의 작업 줄 · 도는 서브에이전트 말풍선은 턴 사이에도 남긴다
                 if (!Resting(live))
                 {
-                    live.BackgroundCount = 0;
                     live.BgTasks = [];
-                    live.BackgroundUntil = null;
                     live.Subagents.Clear();
                 }
                 Broadcast(live, QueueEvent("start", live) with { Prompt = text });
@@ -912,9 +905,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
                 else ClearRunning(live);
                 if (!Resting(live))
                 {
-                    live.BackgroundCount = 0;
                     live.BgTasks = [];
-                    live.BackgroundUntil = null;
                     live.Subagents.Clear();
                     live.Cards.End("실행 끝남");
                 }
@@ -1536,22 +1527,6 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
             if (live.Generation == generation) Broadcast(live, new LiveEvent("repeat") { Text = text, Logged = true });
         }
     }
-
-    /// <summary>
-    /// 정리 표시 글 (방 기록 줄). 정리하지 않았으면 null. 남은 작업이 0개면 작업이 다 끝나고 지휘자가 이어 답하던 중이다.
-    /// "stop"은 중지 · 끼어들기 둘 다라 "멈춰"로.
-    /// </summary>
-    public static string? BackgroundNote(string? closedBy, int left) => (closedBy, left > 0) switch
-    {
-        ("wrapup", true) => $"백그라운드 작업 {left}개를 '지금 끝내기'로 정리했습니다",
-        ("wrapup", false) => "지휘자가 이어 답하던 중 '지금 끝내기'로 정리했습니다",
-        ("cap", true) => $"기다림 상한이 지나 백그라운드 작업 {left}개를 정리했습니다",
-        ("cap", false) => "지휘자가 이어 답하던 중 기다림 상한이 지나 정리했습니다",
-        ("stop", true) => $"기다리는 중 멈춰 백그라운드 작업 {left}개를 정리했습니다",
-        ("stop", false) => "지휘자가 이어 답하던 중 멈췄습니다",
-        ("settings", true) => $"방 설정이 바뀌어 백그라운드 작업 {left}개를 정리했습니다",
-        _ => null,
-    };
 
     private int? ForkReadUpTo(string sessionId) => RoomList.ReadUpToBeforeLastUser(transcripts.Read(sessionId));
 
