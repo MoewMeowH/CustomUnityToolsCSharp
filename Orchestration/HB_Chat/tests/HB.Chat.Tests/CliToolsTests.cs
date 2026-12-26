@@ -371,18 +371,20 @@ public sealed class CliToolsPageTests(ChatApp app) : IClassFixture<ChatApp>, IDi
     {
         var room = app.Room("도는 방", ChatApp.User("안녕", 0));
         var hub = app.Services.GetRequiredService<RoomHub>();
-        await _client.TokenAsync(); // 도는 사이에 바로 보내게 미리 받는다
         var ran = app.Cli.Commands.Count;
-        Assert.Null(hub.Send(room.Id, "say 1"));
-        Assert.Null(hub.TryHoldStarts(out var active)); // 보낸 직후 — 실행이 끝나기 전
-        Assert.Equal(1, active);
-        if (hub.IsBusy(room.Id))
+        Assert.Null(hub.Send(room.Id, "sleep")); // 멈출 때까지 끝나지 않는 답
+        try
         {
-            var (_, text) = await UpdateAsync(CliTools.Unity);
-            // 요청이 닿기 전에 가짜 실행이 끝났으면 올리기가 돌았을 수 있다 — 그때는 거절 문구를 볼 수 없다
-            if (app.Cli.Commands.Count == ran) Assert.Contains("방 1개가 도는 중이에요 (백그라운드 작업 포함) — 끝난 뒤 올리세요.", text);
+            Assert.Null(hub.TryHoldStarts(out var active));
+            Assert.Equal(1, active);
+            Assert.Contains("방 1개가 도는 중이에요 (백그라운드 작업 포함) — 끝난 뒤 올리세요.", (await UpdateAsync(CliTools.Unity)).Text);
+            Assert.Equal(ran, app.Cli.Commands.Count);
         }
-        for (var i = 0; i < 200 && hub.IsBusy(room.Id); i++) await Task.Delay(50);
+        finally
+        {
+            hub.Stop(room.Id);
+            for (var i = 0; i < 200 && hub.IsBusy(room.Id); i++) await Task.Delay(50);
+        }
     }
 
     /// <summary>올리는 동안(새 실행 막힘) 방은 새 말을 받지 않고, 풀리면 다시 받는다. 막힌 동안 두 번째 올리기도 시작하지 않는다.</summary>

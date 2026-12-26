@@ -270,6 +270,22 @@ public sealed class TerminalsTests : IDisposable
         Assert.EndsWith("2999 " + line + "\r\n", r.Out);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Output_ReadOffThePool(bool console)
+    {
+        // 스레드 풀이 바쁘면 풀에서 읽는 출력은 읽기 전에 명령이 끝나 통째로 빠졌다 — 풀을 막아 보면 다른 시험이 흔들리므로 읽는 스레드를 본다
+        using ITerminalProcess p = console ? PseudoConsole.Start("cmd.exe /d /c echo hi", _dir, 80, 24) : PipedProcess.Start("echo hi", _dir);
+        var fromPool = new System.Collections.Concurrent.ConcurrentBag<bool>();
+        var pump = Task.Run(() => p.PumpAsync(_ => fromPool.Add(Thread.CurrentThread.IsThreadPoolThread))); // 시험의 동기화 문맥 밖에서
+        await p.WaitForExitAsync().WaitAsync(Wait);
+        p.Finish();
+        await pump.WaitAsync(Wait);
+        Assert.NotEmpty(fromPool);
+        Assert.DoesNotContain(true, fromPool);
+    }
+
     [Fact]
     public async Task Piped_InputIsClosed_NotWaiting()
     {

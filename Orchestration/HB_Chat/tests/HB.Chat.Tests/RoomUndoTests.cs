@@ -405,10 +405,10 @@ public sealed class RoomUndoTests : IDisposable
         Assert.Equal(["edit a.txt=one"], Said(room));
         Assert.Equal(2, Now(room).Undone!.Count);
 
-        Assert.Null((await Redo(room)).Warning);
+        Assert.Equal(new UndoOutcome("edit a.txt=two", null), await Redo(room)); // 되살린 말을 알려 준다 — 화면이 입력칸에 넣어 둔 것을 비우게
         Assert.Equal("two", Text("a.txt"));
         Assert.Equal(["edit a.txt=one", "edit a.txt=two"], Said(room));
-        await Redo(room);
+        Assert.Equal("edit a.txt=three", (await Redo(room)).Prompt);
         Assert.Equal("three", Text("a.txt"));
         var back = Now(room);
         Assert.Equal((room.SessionId, null, null, null), (back.SessionId, back.Undone, back.Hidden, back.PastSessions));

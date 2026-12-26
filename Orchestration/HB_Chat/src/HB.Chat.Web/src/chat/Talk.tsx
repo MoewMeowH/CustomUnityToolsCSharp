@@ -6,7 +6,7 @@ import { post } from "../shared/api";
 import { copyCode } from "../shared/copyCode";
 import { Shot } from "../shared/Shot";
 import { goHeading } from "../side/docLinks";
-import { offerDraft, type Quote } from "./draft";
+import { clearOffered, offerDraft, type Quote } from "./draft";
 import { MovedContext } from "./DocCard";
 import { fileAt, useFileRefs, type FileAt } from "./fileRefs";
 import { paint, unpaint, type Spot } from "./Find";
@@ -194,6 +194,10 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
     setUndoWarning(done.warning ?? null);
     if (done.prompt) offerDraft(room, done.prompt);
   };
+  const redone = (done: UndoOutcome) => {
+    setUndoWarning(done.warning ?? null);
+    if (done.prompt) clearOffered(room, done.prompt);
+  };
 
   const people: People = chat;
   const last = s.live.at(-1);
@@ -211,7 +215,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
           <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} undoLine={s.busy ? null : s.undoLine} /></RunContext>
           <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
         </MovedContext>
-        {s.undone && !s.busy && <UndoneLine room={room} undone={s.undone} onDone={undone} />}
+        {s.undone && !s.busy && <UndoneLine room={room} undone={s.undone} onDone={redone} />}
         {undoWarning && <div className="banner warn undo-warning" role="alert">{undoWarning} <button type="button" className="btn" onClick={() => setUndoWarning(null)}>닫기</button></div>}
         {trust && <TrustLine room={room} />}
         {s.background.length > 0 && <BackgroundLine room={room} tasks={s.background} />}

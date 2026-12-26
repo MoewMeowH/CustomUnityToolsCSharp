@@ -72,4 +72,10 @@ export function offerDraft(room: string, text: string) {
   if (!filled(boxOf(room).draft)) changeDraft(room, () => ({ text }));
 }
 
+/** 되살린 내 말이 입력칸에 그대로 있으면 비운다 — 고쳤거나 첨부 · 인용을 더했으면 둔다. */
+export function clearOffered(room: string, text: string) {
+  const { draft } = boxOf(room);
+  if (draft.text === text && !filled({ ...draft, text: "" })) changeDraft(room, () => none);
+}
+
 export const quoteBlock = (q: Quote) => `> ${q.who}${q.when ? ` (${q.when})` : ""}:\n${q.text.split("\n").map((l) => `> ${l}`).join("\n")}`;

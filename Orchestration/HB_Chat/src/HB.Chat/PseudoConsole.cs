@@ -116,15 +116,7 @@ public sealed class PseudoConsole : ITerminalProcess
         return done.Task;
     }
 
-    public async Task PumpAsync(Action<byte[]> onChunk)
-    {
-        var buffer = new byte[16 * 1024];
-        try
-        {
-            while (await Output.ReadAsync(buffer) is > 0 and var n) onChunk(buffer[..n]);
-        }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-    }
+    public Task PumpAsync(Action<byte[]> onChunk) => OutputPipe.PumpAsync(Output, onChunk);
 
     public bool Write(ReadOnlySpan<byte> data)
     {

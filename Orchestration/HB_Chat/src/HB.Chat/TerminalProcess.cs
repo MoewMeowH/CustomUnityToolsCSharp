@@ -28,6 +28,23 @@ public interface ITerminalProcess : IDisposable
     void Finish();
 }
 
+/// <summary>
+/// 프로세스 출력 파이프 읽기. 파이프 읽기는 글이 올 때까지 스레드를 붙잡으므로 전용 스레드에서 한다 — 스레드 풀에서 읽으면 풀이 바쁠 때
+/// 읽기가 시작되기 전에 명령이 끝나 출력이 통째로 빠지고, 도는 터미널마다 풀 스레드를 차지한다.
+/// </summary>
+internal static class OutputPipe
+{
+    public static Task PumpAsync(Stream stream, Action<byte[]> onChunk) => Task.Factory.StartNew(() =>
+    {
+        var buffer = new byte[16 * 1024];
+        try
+        {
+            while (stream.Read(buffer) is > 0 and var n) onChunk(buffer[..n]);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+}
+
 /// <summary>터미널 프로세스 환경: 앱 환경에서 이 앱의 주소 설정만 뺀다 — 터미널로 띄운 다른 ASP.NET 서버가 같은 포트에 붙지 않게.</summary>
 public static class TerminalEnvironment
 {
@@ -188,17 +205,11 @@ public sealed class PipedProcess : ITerminalProcess
     public Task PumpAsync(Action<int, byte[]> onChunk)
     {
         var gate = new Lock();
-        async Task Read(Stream stream, int index)
+        Task Read(int index) => OutputPipe.PumpAsync(_outputs[index], chunk =>
         {
-            var buffer = new byte[16 * 1024];
-            try
-            {
-                while (await stream.ReadAsync(buffer) is > 0 and var n)
-                    lock (gate) onChunk(index, buffer[..n]);
-            }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
-        }
-        return Task.WhenAll(Read(_outputs[0], 0), Read(_outputs[1], 1));
+            lock (gate) onChunk(index, chunk);
+        });
+        return Task.WhenAll(Read(0), Read(1));
     }
 
     public async Task<int> WaitForExitAsync()

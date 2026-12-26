@@ -597,8 +597,8 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync($"document.querySelector('[data-room=\"{other.Id}\"]')", "방 목록");
         await ClickAsync(page, $"[data-room=\"{other.Id}\"]");
         await page.WaitForAsync("document.querySelector('#panel-term .error-line')?.textContent.includes('셸 목록')", "까닭");
-        await page.EvalAsync("window.broken = false");
-        await ClickAsync(page, "#panel-term .error-line .btn", "다시");
+        // 풀기와 누르기를 한 번에 — 화면이 방 정보를 스스로 다시 받기도 해서, 사이가 벌어지면 단추가 먼저 사라진다
+        await page.EvalAsync("window.broken = false; [...document.querySelectorAll('#panel-term .error-line .btn')].find(b => b.textContent.trim() === '다시').click()");
         await page.WaitForAsync("document.querySelector('[data-shell]') && !document.querySelector('#panel-term .error-line')", "셸 단추");
         Assert.Null(terminals.Stop(room.Id, first.Id, "시험"));
         Assert.Null(terminals.Stop(room.Id, second!.Id, "시험"));

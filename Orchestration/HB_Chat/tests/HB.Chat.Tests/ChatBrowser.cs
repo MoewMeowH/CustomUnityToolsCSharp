@@ -213,9 +213,21 @@ public sealed class ChatPage : IAsyncDisposable
     /// <summary>틀을 못 찾았을 때의 틀 목록 (실패 메시지용).</summary>
     public string? LastFrameTree { get; private set; }
 
-    /// <summary>창 크기 바꾸기 (미니 창 · 좁은 창 흉내).</summary>
-    public Task ResizeAsync(int width, int height) =>
-        _cdp.CallAsync("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = width, ["height"] = height, ["deviceScaleFactor"] = 1, ["mobile"] = false });
+    /// <summary>
+    /// 창 크기 바꾸기 (미니 창 · 좁은 창 흉내). 화면이 새 너비를 알아챌 때까지 기다린다 — CSS는 바로 바뀌어도 matchMedia 알림은 다음 화면 그리기에 오므로,
+    /// 그 사이에 누르면 화면 스크립트는 아직 옛 너비로 안다. 안 보이는 탭은 그리기가 멈추므로 2초까지만.
+    /// </summary>
+    public async Task ResizeAsync(int width, int height)
+    {
+        await _cdp.CallAsync("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = width, ["height"] = height, ["deviceScaleFactor"] = 1, ["mobile"] = false });
+        await EvalAsync($$"""
+            new Promise(done => {
+              const giveUp = setTimeout(done, 2000);
+              const see = () => innerWidth === {{width}} ? requestAnimationFrame(() => setTimeout(() => { clearTimeout(giveUp); done(); })) : requestAnimationFrame(see);
+              requestAnimationFrame(see);
+            })
+            """);
+    }
 
     /// <summary>
     /// 격리 틀(srcdoc, 다른 출처라 페이지 스크립트로는 안을 못 봄) 안에서 식을 실행한다. Chrome은 sandbox 틀을 따로 떨어진 대상(OOPIF)으로 띄워
