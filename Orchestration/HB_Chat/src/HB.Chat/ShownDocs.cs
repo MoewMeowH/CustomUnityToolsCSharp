@@ -29,17 +29,18 @@ public static class ShownDocs
     /// <summary>path의 글. 종류는 name으로 — 사본 파일 이름에는 확장자가 없다.</summary>
     public static ShownDocJson Read(string path, string name)
     {
-        if (KindOf(name) == Kind.Word)
-            return Docx.ToHtml(path, MaxChars) is var (doc, part) ? new(doc, null, null, part) : new(null, null, "워드 문서로 열지 못했어요 (암호가 걸렸거나 깨진 파일).", false);
+        if (KindOf(name) == Kind.Word) return Docx.Read(path, MaxChars);
         var (text, why) = WorkspaceFiles.Read(new FileInfo(path));
         if (text is null) return new(null, null, why, false);
         var cut = text.Length > MaxChars;
         if (cut) text = Head(text);
         switch (KindOf(name))
         {
-            case Kind.Markdown: return new(SafeMarkdown.ToHtml(text, SafeMarkdown.Default), null, null, cut);
+            case Kind.Markdown:
+                try { return new(SafeMarkdown.ToHtml(text, SafeMarkdown.Default), null, null, cut); }
+                catch (ArgumentException) { return new(null, text, null, cut); } // 인용 · 목록이 너무 깊이 겹친 글은 Markdig가 그만둔다 — 글자 그대로 보인다
             case Kind.Table:
-                var (table, more) = Table(text);
+                var (table, more) = Table(text, Path.GetExtension(name).Equals(".tsv", StringComparison.OrdinalIgnoreCase) ? '\t' : Separator(text));
                 return new(table, null, null, cut || more);
             default: return new(null, text, null, cut);
         }
@@ -53,10 +54,10 @@ public static class ShownDocs
         return text[..(char.IsHighSurrogate(text[MaxChars - 1]) ? MaxChars - 1 : MaxChars)];
     }
 
-    /// <summary>쉼표 · 탭 · 세미콜론으로 나눈 글 → 표 (첫 줄이 머리). More는 줄이나 칸이 많아 뒤를 뺀 것.</summary>
-    internal static (string Html, bool More) Table(string text)
+    /// <summary>separator로 나눈 글 → 표 (첫 줄이 머리). More는 줄이나 칸이 많아 뒤를 뺀 것.</summary>
+    private static (string Html, bool More) Table(string text, char separator)
     {
-        var rows = Rows(text, Separator(text)).Take(MaxRows + 1).ToList();
+        var rows = Rows(text, separator).Take(MaxRows + 1).ToList();
         var more = rows.Count > MaxRows || rows.Any(r => r.Count > MaxColumns);
         if (rows.Count > MaxRows) rows.RemoveAt(MaxRows);
         if (rows.Count == 0) return ("", false);
@@ -73,17 +74,17 @@ public static class ShownDocs
         return (html.Append(rows.Count > 1 ? "</tbody></table>" : "</table>").ToString(), more);
     }
 
-    /// <summary>첫 줄에서 따옴표 밖에 가장 많은 것. 하나도 없으면 쉼표.</summary>
+    /// <summary>쉼표 · 탭 · 세미콜론 가운데 첫 줄에서 따옴표 밖에 가장 많은 것. 하나도 없으면 쉼표.</summary>
     private static char Separator(string text)
     {
         Dictionary<char, int> found = new() { [','] = 0, ['\t'] = 0, [';'] = 0 };
-        var quoted = false;
+        var (quoted, start) = (false, true); // 칸을 시작하는 따옴표만 따옴표다 — 5" 화면처럼 가운데의 것은 글자
         foreach (var c in text)
         {
-            if (c == '"') quoted = !quoted;
+            if (c == '"' && (quoted || start)) (quoted, start) = (!quoted, quoted); // ""는 닫았다가 바로 다시 연다
             else if (quoted) continue;
             else if (c == '\n') break;
-            else if (found.TryGetValue(c, out var n)) found[c] = n + 1;
+            else if (start = found.TryGetValue(c, out var n)) found[c] = n + 1;
         }
         return found.MaxBy(f => f.Value).Key;
     }

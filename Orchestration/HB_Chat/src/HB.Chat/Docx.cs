@@ -13,28 +13,53 @@ namespace HB.Chat;
 /// </summary>
 internal static class Docx
 {
-    /// <summary>XML 한 조각의 글자 수 · 겹침 (XElement는 6만 겹에서 수십 초가 걸린다) · 문단과 표 안의 겹침 · 만든 HTML 길이.</summary>
-    private const int MaxXml = 8 * 1024 * 1024, MaxXmlDepth = 200, MaxNesting = 32, MaxHtml = 2_000_000;
+    /// <summary>XML 한 조각의 크기 · 태그 · 글 · 속성 수 (하나에 60바이트쯤 — 워드가 만든 것은 8MB여도 80만 개 남짓) · 겹침 (6만 겹에서 수십 초가 걸린다) · 문단과 표 안의 겹침 · 만든 HTML 길이.</summary>
+    private const int MaxXml = 8 * 1024 * 1024, MaxNodes = 1_000_000, MaxXmlDepth = 200, MaxNesting = 32, MaxHtml = 2_000_000;
 
-    /// <summary>글이 maxChars를 넘으면 앞부분만 (Cut). 워드 문서로 못 열면 null.</summary>
-    public static (string Html, bool Cut)? ToHtml(string path, int maxChars)
+    private sealed class TooBigException : Exception;
+
+    /// <summary>글이 maxChars를 넘으면 앞부분만 (Cut). 못 열면 Why.</summary>
+    public static ShownDocJson Read(string path, int maxChars)
     {
         try
         {
             using var zip = ZipFile.OpenRead(path);
-            if (Load(zip, "word/document.xml") is not { } doc) return null;
-            var writer = new Writer(Load(zip, "word/styles.xml"), Load(zip, "word/numbering.xml"), Load(zip, "word/_rels/document.xml.rels"), maxChars);
-            return (writer.Write(doc), writer.Cut);
+            var main = Target(Side(zip, "_rels/.rels"), "", "officeDocument") ?? "word/document.xml";
+            if (Load(zip, main) is { } doc)
+            {
+                var folder = main[..(main.LastIndexOf('/') + 1)];
+                var rels = Side(zip, $"{folder}_rels/{main[folder.Length..]}.rels");
+                var writer = new Writer(Side(zip, Target(rels, folder, "styles") ?? folder + "styles.xml"), Side(zip, Target(rels, folder, "numbering") ?? folder + "numbering.xml"), rels, maxChars);
+                return new(writer.Write(doc), null, null, writer.Cut);
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or XmlException) { return null; }
+        catch (TooBigException) { return new(null, null, "워드 문서가 너무 커서 여기서 열지 않아요.", false); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or XmlException) { }
+        return new(null, null, "워드 문서로 열지 못했어요 (암호가 걸렸거나 깨진 파일).", false);
+    }
+
+    /// <summary>관계 파일에서 그 종류(…/styles 등)의 조각 이름 — folder 기준이고, /로 시작하면 맨 위부터.</summary>
+    private static string? Target(XElement? rels, string folder, string type) =>
+        Attr(rels?.Elements().FirstOrDefault(e => Attr(e, "Type")?.EndsWith("/" + type, StringComparison.Ordinal) == true), "Target") is { } target
+            ? target.StartsWith('/') ? target[1..] : folder + target : null;
+
+    /// <summary>딸린 조각 — 못 읽으면 없는 것으로 보고 본문은 보인다.</summary>
+    private static XElement? Side(ZipArchive zip, string name)
+    {
+        try { return Load(zip, name); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or XmlException or TooBigException) { return null; }
     }
 
     private static XElement? Load(ZipArchive zip, string name)
     {
         if (zip.GetEntry(name) is not { } entry) return null;
+        if (entry.Length > MaxXml) throw new TooBigException();
         using (var first = Reader(entry))
-            while (first.Read())
+            for (var nodes = 0; first.Read();)
+            {
                 if (first.Depth > MaxXmlDepth) throw new XmlException("너무 깊이 겹친 문서");
+                if ((nodes += 1 + first.AttributeCount) > MaxNodes) throw new TooBigException();
+            }
         using var reader = Reader(entry);
         return XElement.Load(reader);
     }
@@ -49,7 +74,7 @@ internal static class Docx
     /// <summary>&lt;w:이름 w:val="…"/&gt;의 값.</summary>
     private static string? Val(XElement? e, string child) => Attr(Child(e, child), "val");
 
-    private static bool On(XElement? props, string name) => Child(props, name) is { } e && Attr(e, "val") is not ("0" or "false" or "none");
+    private static bool On(XElement? props, string name) => Child(props, name) is { } e && Attr(e, "val") is not ("0" or "false" or "off" or "none");
 
     private static int? Number(string? text) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
 
@@ -57,11 +82,13 @@ internal static class Docx
     {
         private readonly StringBuilder _out = new();
         private int _chars;
-        private readonly Stack<(bool Ordered, int Level)> _lists = new(); // 열린 목록 — 안쪽이 위
-        private readonly Dictionary<string, int[]> _counts = []; // 번호 묶음 → 단계마다 지금 번호 (사이에 문단이 끼어도 이어 센다)
+        private readonly Stack<(bool Ordered, int Level, int Last)> _lists = new(); // 열린 목록 — 안쪽이 위. Last는 마지막 번호
+        private readonly Dictionary<string, int?[]> _counts = []; // 목록 바탕 → 단계마다 지금 번호 (사이에 문단이 끼어도, 번호 묶음이 달라도 이어 센다)
+        private readonly HashSet<(string Num, int Level)> _restarted = []; // 다시 시작하라는 번호를 이미 쓴 것
         private readonly Dictionary<string, Look> _styles = Index(styles, "style", "styleId", e => LookOf(Child(e, "pPr"), Val(e, "basedOn"), Val(e, "name") ?? ""));
-        private readonly Dictionary<string, string?> _nums = Index(numbering, "num", "numId", e => Val(e, "abstractNumId"));
-        private readonly Dictionary<string, bool[]> _ordered = Index(numbering, "abstractNum", "abstractNumId", OrderedLevels);
+        private readonly Dictionary<string, (string? List, int?[] Restarts)> _nums = Index(numbering, "num", "numId", e => (Val(e, "abstractNumId"), Levels(e, "lvlOverride", o => Number(Val(o, "startOverride")))));
+        private readonly Dictionary<string, (bool Ordered, int Start)[]> _levels = Index(numbering, "abstractNum", "abstractNumId",
+            e => Levels(e, "lvl", l => (Val(l, "numFmt") is not (null or "bullet" or "none"), Number(Val(l, "start")) ?? 0)));
         private readonly Dictionary<string, string?> _links = Index(rels, "Relationship", "Id", e => HttpUrl(Attr(e, "Target")));
 
         /// <summary>상한에 걸려 뒤를 뺐다.</summary>
@@ -115,20 +142,26 @@ internal static class Docx
             }
         }
 
+        /// <summary>번호는 워드처럼 센다: 바탕이 같은 묶음끼리 잇고, 묶음에 다시 시작할 번호가 있으면 그 묶음을 처음 쓸 때 한 번만 거기서 다시 시작한다.</summary>
         private void ListItem(string num, int level, StringBuilder text)
         {
-            var ordered = _nums.GetValueOrDefault(num) is { } id && _ordered.TryGetValue(id, out var levels) && levels[level];
-            CloseLists(level);
-            if (_lists.TryPeek(out var open) && open.Level == level && open.Ordered != ordered) CloseLists(level - 1);
-            if (!_counts.TryGetValue(num, out var counts)) _counts[num] = counts = new int[9];
-            var n = ++counts[level];
+            var (list, restarts) = _nums.GetValueOrDefault(num);
+            var (ordered, start) = list is not null && _levels.TryGetValue(list, out var levels) ? levels[level] : default;
+            if (!_counts.TryGetValue(list ?? "", out var counts)) _counts[list ?? ""] = counts = new int?[9];
+            var restart = restarts?[level];
+            if (restart is not null && _restarted.Add((num, level))) counts[level] = null;
+            var n = counts[level] + 1 ?? restart ?? start;
+            counts[level] = n;
             Array.Clear(counts, level + 1, counts.Length - level - 1);
-            if (_lists.TryPeek(out open) && open.Level == level) _out.Append("</li>\n");
-            else
+            CloseLists(level);
+            if (_lists.TryPeek(out var open) && open.Level == level && (open.Ordered != ordered || ordered && open.Last + 1 != n)) CloseLists(level - 1);
+            if (_lists.TryPeek(out open) && open.Level == level)
             {
-                _out.Append(!ordered ? "<ul>" : n > 1 ? $"<ol start=\"{n}\">" : "<ol>");
-                _lists.Push((ordered, level));
+                _out.Append("</li>\n");
+                _lists.Pop();
             }
+            else _out.Append(!ordered ? "<ul>" : n != 1 ? $"<ol start=\"{n}\">" : "<ol>");
+            _lists.Push((ordered, level, n));
             _out.Append("<li>").Append(text);
         }
 
@@ -142,10 +175,10 @@ internal static class Docx
         {
             CloseLists(-1);
             _out.Append("<table>");
-            foreach (var row in table.Elements().Where(e => e.Name.LocalName == "tr").TakeWhile(_ => !Full()))
+            foreach (var row in Parts(table, "tr").TakeWhile(_ => !Full()))
             {
                 _out.Append("<tr>");
-                foreach (var cell in row.Elements().Where(e => e.Name.LocalName == "tc").TakeWhile(_ => !Full()))
+                foreach (var cell in Parts(row, "tc").TakeWhile(_ => !Full()))
                 {
                     _out.Append(Number(Val(Child(cell, "tcPr"), "gridSpan")) is { } span and > 1 and < 100 ? $"<td colspan=\"{span}\">" : "<td>");
                     Blocks(cell, depth + 1);
@@ -156,6 +189,10 @@ internal static class Docx
             }
             _out.Append("</table>\n");
         }
+
+        /// <summary>표의 줄이나 칸 — 내용 컨트롤(sdt) · customXml로 감싼 것도.</summary>
+        private static IEnumerable<XElement> Parts(XElement at, string name, int depth = 0) => depth > MaxNesting ? [] : at.Elements().SelectMany(e =>
+            e.Name.LocalName == name ? [e] : e.Name.LocalName is "sdt" or "sdtContent" or "customXml" ? Parts(e, name, depth + 1) : []);
 
         private void Inline(XElement at, StringBuilder to, int depth)
         {
@@ -231,13 +268,13 @@ internal static class Docx
         return new(@base, heading, Val(list, "numId"), Number(Val(list, "ilvl")));
     }
 
-    /// <summary>목록 단계(0~8)마다 번호를 매기는지 (아니면 점).</summary>
-    private static bool[] OrderedLevels(XElement list)
+    /// <summary>목록 단계(0~8)마다 element에 적힌 값.</summary>
+    private static T[] Levels<T>(XElement list, string element, Func<XElement, T> value)
     {
-        var ordered = new bool[9];
-        foreach (var e in list.Elements().Where(e => e.Name.LocalName == "lvl"))
-            if (Number(Attr(e, "ilvl")) is < 9 and var level) ordered[level] = Val(e, "numFmt") is not (null or "bullet" or "none");
-        return ordered;
+        var levels = new T[9];
+        foreach (var e in list.Elements().Where(e => e.Name.LocalName == element))
+            if (Number(Attr(e, "ilvl")) is < 9 and var level) levels[level] = value(e);
+        return levels;
     }
 
     private static string? HttpUrl(string? target) => Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? target : null;

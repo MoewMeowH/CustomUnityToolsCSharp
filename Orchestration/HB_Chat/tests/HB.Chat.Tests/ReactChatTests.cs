@@ -889,6 +889,53 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>맨 아래에서 펼쳤다 접으면 다시 새 말을 따라간다. 막힌 링크는 펼치지 않고, 접힌 글 속으로 키보드 초점이 들어가면 펼쳐 그 자리를 보인다.</summary>
+    [ReactFact]
+    public async Task ShownDoc_FollowsAfterClosing_KeyboardOpens()
+    {
+        const string Left = "(f => f.scrollHeight - f.scrollTop - f.clientHeight)(document.querySelector('.feed'))";
+        static string Lines(int n) => string.Concat(Enumerable.Range(0, n).Select(i => $"문단 {i}\n\n"));
+        var room = app.Room("문서 따라가기", ChatApp.User("q", 0), ChatApp.Conductor(Lines(40), 1)); // 스크롤이 생기게
+        await using var page = await OpenAsync(room);
+        ChatLines.ShowText(app, room, null, ("막힌.md", "[막힌 링크](javascript:alert(1))\n\n" + Lines(60)));
+        await page.WaitForAsync($"document.querySelector('.doc-more') && {Left} < 5", "문서");
+        await ClickAsync(page, ".doc-card .md a", "막힌 링크");
+        await Task.Delay(100);
+        Assert.False(await page.EvalAsync<bool>("!!document.querySelector('.doc-card.open')"));
+
+        await ClickAsync(page, ".doc-more", "펼치기");
+        await page.WaitForAsync($"document.querySelector('.doc-card.open') && {Left} > 1000", "펼침");
+        await ClickAsync(page, ".doc-more", "접기");
+        await page.WaitForAsync($"!document.querySelector('.doc-card.open') && {Left} < 5", "접음");
+        ChatLines.ShowText(app, room, null, ("아래.md", Lines(40) + "[아래 링크](https://example.invalid/)\n\n" + Lines(40)));
+        await page.WaitForAsync(Count(".doc-more", 2), "다음 문서");
+        await page.WaitForAsync($"{Left} < 5", "접은 뒤에도 새 말을 따라간다");
+
+        await page.EvalAsync("[...document.querySelectorAll('.doc-head .link')].at(-1).focus()");
+        await page.PressTabAsync();
+        Assert.Equal("아래 링크", await page.EvalAsync<string>("document.activeElement.textContent"));
+        await Task.Delay(200);
+        Assert.True(await page.EvalAsync<bool>("(r => document.elementFromPoint(r.left + 5, r.top + 2) === document.activeElement && document.elementFromPoint(r.left + 5, r.bottom - 2) === document.activeElement)(document.activeElement.getBoundingClientRect())"), "초점 자리가 보인다 (접기 단추에 가리지 않고)");
+        Assert.True(await page.EvalAsync<bool>("[...document.querySelectorAll('.doc-card')].at(-1).matches('.open')"), "펼친다");
+        page.AssertNoErrors();
+    }
+
+    /// <summary>펼친 문서의 '접기'는 창 폭이 달라도 대화 칸 맨 아래에 꼭 맞게 붙는다.</summary>
+    [ReactTheory]
+    [InlineData("", 1440, 900)]
+    [InlineData("", 400, 800)]
+    [InlineData("?view=mini", 380, 560)]
+    public async Task ShownDoc_CloseButtonSitsAtBottom(string view, int width, int height)
+    {
+        var room = app.Room("접기 자리", ChatApp.User("q", 0));
+        ChatLines.ShowText(app, room, null, ("긴.md", string.Concat(Enumerable.Range(0, 80).Select(i => $"문단 {i}\n\n"))));
+        await using var page = await browser.OpenAsync(app.NewUrl("/Room/" + room.Id + view), width, height, ".doc-more");
+        await ClickAsync(page, ".doc-more", "펼치기");
+        await page.WaitForAsync("document.querySelector('.doc-card.open')", "펼침");
+        Assert.InRange(await page.EvalAsync<double>("document.querySelector('.feed').getBoundingClientRect().bottom - document.querySelector('.doc-more').getBoundingClientRect().bottom"), -1, 1);
+        page.AssertNoErrors();
+    }
+
     /// <summary>답하는 중에 끊겼다 다시 붙음: 흐르는 글이 이미 기록에 있어 그 줄을 가려도, 그 앞뒤에 보인 파일은 남는다 (알림이 다시 오지 않는다).</summary>
     [ReactFact]
     public async Task ShownFiles_StayAfterReconnectMidTurn()
