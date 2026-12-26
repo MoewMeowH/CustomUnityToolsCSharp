@@ -72,7 +72,7 @@ export const Item = memo(function Item({ i, room, people, open = false }: { i: L
   }
 });
 
-const ended = (status: string | null | undefined) => (status === "completed" ? "끝" : `끝남(${status || "?"})`);
+const ended = (status: string | null | undefined) => (status === "completed" ? "끝" : status === "stopped" || status === "killed" ? "꺼짐" : `끝남(${status || "?"})`);
 
 function TaskLine({ t }: { t: TaskEvent }) {
   const bash = t.kind === "local_bash"; // 지휘자의 백그라운드 명령
@@ -116,17 +116,14 @@ function ShellRun({ i, room }: { i: Kind<"shell">; room: string }) {
   );
 }
 
-/** 답이 끝난 뒤에도 도는 백그라운드 작업. 정리 시각이 있는 동안 보인다 — 작업이 0개여도 지휘자가 이어 답하는 중일 수 있다. */
-export function BackgroundLine({ room, bg }: { room: string; bg: { count: number; until: string; tasks: BgTaskView[] } }) {
+/** 답이 끝난 뒤에도 도는 백그라운드 작업. */
+export function BackgroundLine({ room, tasks }: { room: string; tasks: BgTaskView[] }) {
   const { busy, error, run } = useAction(room);
   return (
     <div className="bg-wait" role="status">
-      <span>
-        {bg.count ? `백그라운드 작업 ${bg.count}개가 돌고 있어요. 그동안 말을 보낼 수 있고, 끝나면 지휘자가 이어 답해요` : "백그라운드 작업이 끝나 지휘자가 이어 답하는 중이에요"}
-        {` — ${clock(bg.until)}까지 안 끝나면 정리해요`}
-      </span>
+      <span>백그라운드 작업 {tasks.length}개가 돌고 있어요. 그동안 말을 보낼 수 있고, 끝나면 지휘자가 이어 답해요</span>
       <button type="button" className="btn" disabled={busy} onClick={() => void run("WrapUp")}>지금 끝내기</button>
-      {bg.tasks.map((t) => <BgTask key={t.id} room={room} t={t} />)}
+      {tasks.map((t) => <BgTask key={t.id} room={room} t={t} />)}
       {error && <span className="error-line" role="alert">{error}</span>}
     </div>
   );
@@ -137,7 +134,7 @@ function BgTask({ room, t }: { room: string; t: BgTaskView }) {
   const kind = t.kind === "agent" ? `서브에이전트${t.agent ? ` ${t.agent}` : ""}` : t.kind === "command" ? (t.fromAgent ? "서브에이전트의 명령" : "명령") : `작업 (${t.kind})`;
   return (
     <div className="bg-task">
-      <span className="cut">{kind}: {t.description || t.id} · {clock(t.since)}부터</span>
+      <span className="cut">{kind}: {t.description || t.id} · {clock(t.since)}부터 · {clock(t.until)}에 꺼요</span>
       <button type="button" className="btn" disabled={busy} onClick={() => void run("StopTask", { task: t.id })}>끝내기</button>
       {error && <span className="error-line" role="alert">{error}</span>}
     </div>

@@ -907,6 +907,32 @@ public sealed class ReactChatTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
+    /// <summary>상한이 지나 꺼진 작업: 안내 줄이 바로 뜨고, 뒤늦은 진행 알림이 "진행 중" 줄을 다시 만들지 않는다.</summary>
+    [ReactFact]
+    public async Task BackgroundCap_SaysClosed_NoGhostLine()
+    {
+        const string notes = "[...document.querySelectorAll('.system')].filter(e => e.textContent.includes(\"모두 껐어요: 서브에이전트 'Fresh review'\")).length";
+        var hub = app.Services.GetRequiredService<RoomHub>();
+        var before = hub.SessionTimings;
+        hub.SessionTimings = new() { Cap = TimeSpan.FromSeconds(4), CloseGrace = TimeSpan.FromSeconds(3), ControlTimeout = TimeSpan.FromSeconds(1) };
+        try
+        {
+            var room = app.Room("상한", ChatApp.User("q", 0), ChatApp.Conductor("a", 1));
+            await using var page = await OpenAsync(room);
+            await SendAsync(page, "bgcap");
+            await page.WaitForAsync("/부터 · .*에 꺼요/.test(document.querySelector('.bg-task')?.textContent)", "작업 줄과 끄는 시각", ChatPage.TurnWait);
+            await page.WaitForAsync(notes + " === 1", "안내 줄", ChatPage.TurnWait);
+            await page.WaitForAsync("!document.querySelector('.bg-wait')", "작업 줄 사라짐", ChatPage.TurnWait);
+            await Task.Delay(1500);
+            Assert.Equal(0, await page.EvalAsync<int>("document.querySelectorAll('.live-sub, .live-line').length"));
+            Assert.Equal(1, await page.EvalAsync<int>(notes));
+            await using var again = await OpenAsync(room);
+            await again.WaitForAsync(notes + " === 1", "새로 열어도 한 줄");
+            page.AssertNoErrors();
+        }
+        finally { hub.SessionTimings = before; }
+    }
+
     // ---- 기록 ----
 
     [ReactFact]

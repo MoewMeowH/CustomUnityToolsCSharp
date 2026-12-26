@@ -191,7 +191,7 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
         <RunContext value={runs}><History items={s.items} trailing={s.trailing} kept={s.kept} room={room} people={people} /></RunContext>
         <LiveItems room={room} items={s.live} cards={cards} people={people} busy={s.busy} typing={typing} onClose={onClose} />
         {trust && <TrustLine room={room} />}
-        {s.background && <BackgroundLine room={room} bg={s.background} />}
+        {s.background.length > 0 && <BackgroundLine room={room} tasks={s.background} />}
       </div>
       {shot && <Shot src={shot.src} label={shot.label} onClose={() => setShot(null)} />}
     </div>

@@ -16,17 +16,20 @@ public sealed record TurnBeganEvent(int Turn, bool Auto) : StreamEvent;
 /// </summary>
 public sealed record TurnEndedEvent(int Turn, bool User, ResultEvent Result, SessionState Next) : StreamEvent;
 
-/// <summary>쉬는 중 작업 목록 (쉬기 시작 · 쉬는 중 목록이 바뀔 때). CapAt은 상한 시각(첫 작업부터).</summary>
-public sealed record SessionIdleEvent(IReadOnlyList<BackgroundTask> Tasks, DateTimeOffset? CapAt) : StreamEvent;
+/// <summary>쉬는 중 작업 목록 (쉬기 시작 · 쉬는 중 목록이 바뀔 때).</summary>
+public sealed record SessionIdleEvent(IReadOnlyList<BackgroundTask> Tasks) : StreamEvent;
 
-/// <summary>쉬는 실행을 닫기 시작함 — By: wrapup(모두 끝내기) · cap(상한) · done(작업이 다 끝나 할 일 없음). Left는 그때 남은 작업 수.</summary>
+/// <summary>상한이 지나 앱이 끈 작업 (프로세스 · 다른 작업은 산다).</summary>
+public sealed record TaskCappedEvent(BackgroundTask Task) : StreamEvent;
+
+/// <summary>쉬는 실행을 닫기 시작함 — By: wrapup(모두 끝내기) · cap(상한이 지난 작업을 따로 끄지 못함) · done(작업이 다 끝나 할 일 없음). Left는 그때 남은 작업 수.</summary>
 public sealed record SessionClosingEvent(string By, int Left) : StreamEvent;
 
 /// <summary>
 /// 프로세스가 끝남. Cut은 응답 중(턴 도중 · 보낸 말이 턴을 받기 전)에 끝났다는 뜻 — 그 말의 턴은 결과가 없다.
-/// ClosedBy는 <see cref="SessionClosingEvent.By"/> 또는 stop(중지) · null(스스로 끝남), Left는 그때 남은 작업 수.
+/// ClosedBy는 <see cref="SessionClosingEvent.By"/> 또는 stop(중지) · null(스스로 끝남), Left는 그때 남은 작업.
 /// </summary>
-public sealed record SessionExit(int? ExitCode, string? Error, string? Stderr, bool Cut, string? ClosedBy, int Left);
+public sealed record SessionExit(int? ExitCode, string? Error, string? Stderr, bool Cut, string? ClosedBy, IReadOnlyList<BackgroundTask> Left);
 
 /// <summary>말 보내기 결과: 보냄 · 응답 중이라 못 보냄(앱 대기열로) · 닫혔음(새 프로세스로).</summary>
 public enum SendStatus { Sent, Busy, Closed }
@@ -39,11 +42,12 @@ public enum SendStatus { Sent, Busy, Closed }
 /// 자동 턴 뒤에 따로 돈다 (2.1.316 실측) — 그래서 result 수 · 보낸 말 수로 가르지 않는다.</item>
 /// <item>작업 수는 CLI의 작업 목록(background_tasks_changed)을 따른다. result 뒤 작업이 남으면 쉰다. 작업이 없으면(끝났거나 원래 없음)
 /// <see cref="SessionTimings.IdleGrace"/> 동안 자동 턴이 시작되지 않을 때 닫는다 — 끝 알림 뒤 init이 곧 온다 (실측 약 0.1초).</item>
-/// <item>상한은 첫 작업을 본 때부터 <see cref="SessionTimings.Cap"/> (새 작업으로 늘지 않음). 넘으면 쉬는 중이면 바로, 응답 중이면 그 턴 끝에 닫는다.</item>
+/// <item>상한은 작업마다 처음 본 때부터 <see cref="SessionTimings.Cap"/>. 넘은 작업만 끈다(stop_task) — 답 · 다른 작업은 이어진다.
+/// 끄지 못했는데 아직 돌면 프로세스를 닫는다 (쉬는 중이면 바로, 응답 중이면 그 턴 끝에) — 안 끝나는 작업이 프로세스를 영원히 잡지 않게.</item>
 /// <item>닫기 결정과 말 받기는 같은 잠금 아래 — 닫기로 정한 뒤의 말은 <see cref="SendStatus.Closed"/>로 돌려 새 프로세스로 가게 한다.</item>
 /// <item>stdin을 닫은 뒤 <see cref="SessionTimings.CloseGrace"/> 안에 안 끝나면 트리를 정리한다 (안 끝나는 백그라운드 명령이 있으면 CLI가 안 끝난다, 실측).</item>
 /// </list>
-/// 콜백(onEvent)은 읽기 고리 한 곳에서 차례로 부른다 (닫기 알림만 다른 스레드). 예외를 던지지 않는다.
+/// 콜백(onEvent)은 읽기 고리 한 곳에서 차례로 부른다 (닫기 · 상한으로 끔 알림만 다른 스레드). 예외를 던지지 않는다.
 /// </summary>
 public sealed class ClaudeSession
 {
@@ -54,7 +58,7 @@ public sealed class ClaudeSession
     internal static SessionTimings DefaultTimings { get; set; } = new();
 
     /// <summary>
-    /// 시간 값. Cap = 쉬는 실행 전체 상한(결정 "2시간"), IdleGrace = 작업이 없을 때 자동 턴을 기다렸다 닫는 시간(0 이하면 result에서 바로 닫음),
+    /// 시간 값. Cap = 백그라운드 작업 하나의 상한, IdleGrace = 작업이 없을 때 자동 턴을 기다렸다 닫는 시간(0 이하면 result에서 바로 닫음),
     /// WriteTimeout = stdin 한 줄 쓰기 제한(넘으면 CLI가 입력을 안 읽는 것으로 보고 트리 정리 — design_main dbeb07f870),
     /// CloseGrace = stdin을 닫은 뒤 스스로 끝나기를 기다리는 시간, ControlTimeout = 제어 요청 답 기다림,
     /// DrainQuiet = 프로세스가 끝난 뒤 남은 출력이 이만큼 조용하면 더 기다리지 않음 (남은 자식이 출력을 쥐고 있을 수 있다),
@@ -74,7 +78,13 @@ public sealed class ClaudeSession
     /// <summary>작업이 다 끝난 뒤 자동 턴(init)을 기다리는 최소 시간.</summary>
     private static readonly TimeSpan AutoTurnWait = TimeSpan.FromSeconds(1);
 
-    /// <summary>쉬는 실행 상한 (분, 결정 "2시간") — 방 규칙 · 승인 카드에도 보인다.</summary>
+    /// <summary>상한 시계의 최소 간격 — 시계가 시각보다 조금 먼저 울려도 헛돌지 않게.</summary>
+    private static readonly TimeSpan MinCapWait = TimeSpan.FromMilliseconds(20);
+
+    /// <summary>끄지 못한 작업이 스스로 끝나 목록에서 빠지는지 더 보는 시간 — CLI도 명령을 최대 2시간에 끊어 두 제한이 겹칠 수 있다.</summary>
+    private static readonly TimeSpan StopRecheck = TimeSpan.FromSeconds(1);
+
+    /// <summary>백그라운드 작업 하나의 상한 (분) — 방 규칙 · 승인 카드에도 보인다.</summary>
     public const int RestCapMinutes = 120;
 
     private readonly SessionTimings _t;
@@ -97,11 +107,10 @@ public sealed class ClaudeSession
     private bool _inTurn;
     private bool _turnUser;
     private IReadOnlyList<BackgroundTask> _tasks = [];
-    private DateTimeOffset? _capAt;
-    private bool _capPassed;
+    private readonly Dictionary<string, TaskCap> _caps = new(StringComparer.Ordinal); // 도는 작업마다
     private string? _closeAtTurnEnd; // 응답 중 받은 닫기 (지금 끝내기 · 설정 바뀜) — 그 턴 끝에
     private string? _closedBy;
-    private int _closedLeft;
+    private IReadOnlyList<BackgroundTask> _closedLeft = [];
     private int _controlSeq;
 
     /// <summary>줄 처리와 "더 받지 않기로 함"을 가른다 — 끝을 알린 뒤 늦은 줄이 상태 · 화면을 바꾸지 않게.</summary>
@@ -131,8 +140,13 @@ public sealed class ClaudeSession
     /// <summary>지금 백그라운드 작업 목록 (CLI가 마지막으로 알린 것).</summary>
     public IReadOnlyList<BackgroundTask> Tasks { get { lock (_gate) return _tasks; } }
 
-    /// <summary>상한 시각 (작업을 본 적이 없으면 null).</summary>
-    public DateTimeOffset? CapAt { get { lock (_gate) return _capAt; } }
+    /// <summary>작업 하나의 상한. Stopping = 끄기를 보냄, Stuck = 끄지 못했는데 아직 돈다.</summary>
+    private sealed class TaskCap(DateTimeOffset at)
+    {
+        public readonly DateTimeOffset At = at;
+        public bool Stopping;
+        public bool Stuck;
+    }
 
     /// <summary>프로세스가 끝나면 완료된다.</summary>
     public Task<SessionExit> Completion => _exit.Task;
@@ -306,7 +320,7 @@ public sealed class ClaudeSession
             if (_closedBy is null)
             {
                 _closedBy = by;
-                _closedLeft = _tasks.Count;
+                _closedLeft = _tasks;
             }
             if (_state != SessionState.Responding) _state = SessionState.Closing;
         }
@@ -331,10 +345,10 @@ public sealed class ClaudeSession
     {
         _state = SessionState.Closing;
         _closedBy ??= by;
-        _closedLeft = _tasks.Count;
+        _closedLeft = _tasks;
         _idleTimer.Change(Timeout.Infinite, Timeout.Infinite);
         _capTimer.Change(Timeout.Infinite, Timeout.Infinite);
-        return _closedLeft;
+        return _tasks.Count;
     }
 
     private void FinishClosing(string by, int left)
@@ -355,17 +369,48 @@ public sealed class ClaudeSession
         catch (OperationCanceledException) { } // 그 전에 끝남
     }
 
-    // 판정과 닫기 결정은 한 잠금 안에서 — 잠금을 놓은 사이 말 · 자동 턴이 응답 중으로 바꾸면 상한이 사라졌다
+    /// <summary>가장 먼저 다 되는 작업에 시계를 맞춘다 (잠금 안에서).</summary>
+    private void ArmCap()
+    {
+        var waiting = _caps.Values.Where(c => !c.Stopping).ToList();
+        if (waiting.Count == 0)
+        {
+            _capTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+        var left = waiting.Min(c => c.At) - DateTimeOffset.Now;
+        _capTimer.Change(left > MinCapWait ? left : MinCapWait, Timeout.InfiniteTimeSpan);
+    }
+
     private void CapReached()
     {
+        List<(BackgroundTask Task, TaskCap Cap)> due;
+        lock (_gate)
+        {
+            if (_state is SessionState.Closing or SessionState.Exited) return;
+            var now = DateTimeOffset.Now;
+            due = [.. _tasks.Select(t => (Task: t, Cap: _caps[t.TaskId])).Where(d => !d.Cap.Stopping && d.Cap.At <= now)];
+            foreach (var d in due) d.Cap.Stopping = true;
+            ArmCap();
+        }
+        foreach (var d in due) _ = StopCappedAsync(d.Task, d.Cap);
+    }
+
+    /// <summary>상한이 지난 작업 하나를 끈다. 못 껐는데 아직 돌면 프로세스를 닫는다 — 응답 중이면 턴을 자르지 않고 그 끝에 (<see cref="AfterResult"/>).</summary>
+    private async Task StopCappedAsync(BackgroundTask task, TaskCap cap)
+    {
+        if (await StopTaskAsync(task.TaskId))
+        {
+            Emit(new TaskCappedEvent(task));
+            return;
+        }
+        await Task.Delay(StopRecheck);
         int left;
         lock (_gate)
         {
-            if (_state == SessionState.Responding)
-            {
-                _capPassed = true; // 이 턴 끝에 닫는다 (턴 도중 자르지 않는다)
-                return;
-            }
+            // 그사이 스스로 끝났다 (같은 ID로 다시 도는 작업은 새 상한을 갖는다)
+            if (_caps.GetValueOrDefault(task.TaskId) != cap) return;
+            cap.Stuck = true;
             if (_state != SessionState.Idle) return;
             left = MarkClosing("cap");
         }
@@ -470,7 +515,7 @@ public sealed class ClaudeSession
         var stderr = errors.Text;
         bool cut;
         string? by;
-        int left;
+        IReadOnlyList<BackgroundTask> left;
         lock (_gate)
         {
             cut = _state == SessionState.Responding && (_inTurn || _pending is not null);
@@ -536,35 +581,31 @@ public sealed class ClaudeSession
                 return true;
             case BackgroundTasksEvent list:
                 IReadOnlyList<BackgroundTask> tasks;
-                DateTimeOffset? capAt;
                 bool idle;
                 lock (_gate)
                 {
                     _tasks = list.Tasks;
-                    if (_capAt is null && list.Tasks.Count > 0)
-                    {
-                        _capAt = DateTimeOffset.Now + _t.Cap;
-                        _capTimer.Change(_t.Cap, Timeout.InfiniteTimeSpan);
-                    }
-                    (tasks, capAt, idle) = (_tasks, _capAt, _state == SessionState.Idle);
+                    foreach (var gone in _caps.Keys.Except(_tasks.Select(t => t.TaskId)).ToList()) _caps.Remove(gone);
+                    foreach (var t in _tasks) _caps.TryAdd(t.TaskId, new TaskCap(DateTimeOffset.Now + _t.Cap));
+                    if (_state is not (SessionState.Closing or SessionState.Exited)) ArmCap();
+                    (tasks, idle) = (_tasks, _state == SessionState.Idle);
                     // 쉬는 중 작업이 다 빠졌다 = 끝 알림 — 곧 자동 턴이 온다 (실측 약 0.1초). IdleGrace가 0이어도 그만큼은 기다린다
                     if (idle && tasks.Count == 0) _idleTimer.Change(_t.IdleGrace > AutoTurnWait ? _t.IdleGrace : AutoTurnWait, Timeout.InfiniteTimeSpan);
                 }
-                if (idle) Emit(new SessionIdleEvent(tasks, capAt));
+                if (idle) Emit(new SessionIdleEvent(tasks));
                 return true;
             default:
                 return true;
         }
     }
 
-    /// <summary>result 뒤: 보낸 말이 아직 턴을 못 받았으면 응답 중 그대로, 상한이 지났으면 닫기, 아니면 쉼 (작업이 없으면 자동 턴을 잠깐 기다렸다 닫음).</summary>
+    /// <summary>result 뒤: 보낸 말이 아직 턴을 못 받았으면 응답 중 그대로, 상한이 지난 작업을 끄지 못했으면 닫기, 아니면 쉼 (작업이 없으면 자동 턴을 잠깐 기다렸다 닫음).</summary>
     private void AfterResult(ResultEvent result)
     {
         int turn;
         bool user;
         SessionState next;
         IReadOnlyList<BackgroundTask> tasks;
-        DateTimeOffset? capAt;
         string? closeBy = null;
         var left = 0;
         lock (_gate)
@@ -577,7 +618,7 @@ public sealed class ClaudeSession
             {
                 // 닫기는 TurnEnded를 내기 전에 정한다 — 그 알림을 받고 바로 보낸 말이 닫히는 프로세스로 가지 않게
                 if (_closeAtTurnEnd is { } pendingBy) closeBy = pendingBy;
-                else if (_capPassed) closeBy = "cap";
+                else if (_caps.Values.Any(c => c.Stuck)) closeBy = "cap";
                 else if (_tasks.Count == 0 && _t.IdleGrace <= TimeSpan.Zero) closeBy = "done";
                 else
                 {
@@ -587,10 +628,10 @@ public sealed class ClaudeSession
                 if (closeBy is not null) left = MarkClosing(closeBy);
             }
             next = _state;
-            (tasks, capAt) = (_tasks, _capAt);
+            tasks = _tasks;
         }
         Emit(new TurnEndedEvent(turn, user, result, next));
         if (closeBy is not null) FinishClosing(closeBy, left);
-        else if (next == SessionState.Idle) Emit(new SessionIdleEvent(tasks, capAt));
+        else if (next == SessionState.Idle) Emit(new SessionIdleEvent(tasks));
     }
 }

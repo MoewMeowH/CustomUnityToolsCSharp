@@ -72,19 +72,28 @@ public sealed class RoomNotesTests : IDisposable
     }
 
     [Theory]
-    [InlineData("wrapup", 1, "백그라운드 작업 1개를 '지금 끝내기'로 정리했습니다")]
-    [InlineData("wrapup", 0, "지휘자가 이어 답하던 중 '지금 끝내기'로 정리했습니다")]
-    [InlineData("cap", 2, "기다림 상한이 지나 백그라운드 작업 2개를 정리했습니다")]
-    [InlineData("stop", 1, "기다리는 중 멈춰 백그라운드 작업 1개를 정리했습니다")]
-    // 남은 작업 0개 = 작업이 다 끝나고 지휘자가 이어 답하던 중 (/self-review e464ec29ba C1)
-    [InlineData("cap", 0, "지휘자가 이어 답하던 중 기다림 상한이 지나 정리했습니다")]
-    [InlineData("stop", 0, "지휘자가 이어 답하던 중 멈췄습니다")]
-    public void BackgroundNote_Texts(string by, int left, string text) =>
-        Assert.Equal(text, RoomHub.BackgroundNote(by, left));
+    [InlineData("task", 1, "띄운 지 120분이 지나 백그라운드 작업 1개를 껐어요: 명령 '작업 1'")]
+    [InlineData("cap", 2, "띄운 지 120분이 지난 작업이 꺼지지 않아 백그라운드 작업 2개를 모두 껐어요: 명령 '작업 1', 서브에이전트 '작업 2'")]
+    [InlineData("wrapup", 4, "'지금 끝내기'로 백그라운드 작업 4개를 껐어요: 명령 '작업 1', 서브에이전트 '작업 2', 작업 't3' 외 1개")]
+    [InlineData("stop", 1, "실행을 멈추면서 백그라운드 작업 1개를 껐어요: 명령 '작업 1'")]
+    [InlineData("settings", 1, "방 설정이 바뀌어 백그라운드 작업 1개를 껐어요: 명령 '작업 1'")]
+    [InlineData("cap", 0, null)] // 끈 작업이 없다
+    [InlineData("done", 1, null)]
+    [InlineData(null, 1, null)] // 스스로 끝남 · 앱을 끔
+    public void BackgroundNote_Texts(string? by, int left, string? text)
+    {
+        BackgroundTask[] tasks = [new("t1", "local_bash", "작업 1", null, null), new("t2", "local_agent", "작업 2", "Plan", null), new("t3", "other", null, null, null), new("t4", "local_bash", "작업 4", null, null)];
+        Assert.Equal(text, RoomHub.BackgroundNote(by, tasks[..left], TimeSpan.FromMinutes(120)));
+    }
 
     [Fact]
-    public void BackgroundNote_NoneWhenNotClosed() =>
-        Assert.Null(RoomHub.BackgroundNote(null, 0));
+    public void BackgroundNote_LongName_IsCutToOneLine()
+    {
+        var note = RoomHub.BackgroundNote("stop", [new BackgroundTask("t1", "local_bash", "첫 줄\n" + new string('가', 100), null, null)], TimeSpan.FromMinutes(120))!;
+        Assert.EndsWith("…'", note);
+        Assert.DoesNotContain('\n', note);
+        Assert.True(note.Length < 120, note);
+    }
 
     [Fact]
     public void Export_IncludesNotesInPlace()

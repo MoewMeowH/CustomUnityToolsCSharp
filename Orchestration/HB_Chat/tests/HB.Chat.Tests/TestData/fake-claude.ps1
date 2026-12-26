@@ -477,6 +477,13 @@ switch ($mode) {
         Emit '{"type":"system","subtype":"task_started","task_id":"t_hang","tool_use_id":"toolu_c","description":"Never ends","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}'
         Emit '{"type":"result","subtype":"success","is_error":false,"result":"launched","total_cost_usd":0.001,"permission_denials":[]}'
     }
+    'bgcap' {
+        # like bghang, but the subagent keeps reporting progress for a while, also after stdin is closed (2.1.355 probe; no task_type on progress lines)
+        TaskList '{"task_id":"t_cap","task_type":"local_agent","subagent_type":"general-purpose","description":"Fresh review"}'
+        Emit '{"type":"system","subtype":"task_started","task_id":"t_cap","tool_use_id":"toolu_cap","description":"Fresh review","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent"}'
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"launched","total_cost_usd":0.001,"permission_denials":[]}'
+        foreach ($n in 1..60) { Start-Sleep -Milliseconds 200; Emit ('{"type":"system","subtype":"task_progress","task_id":"t_cap","tool_use_id":"toolu_cap","description":"Running step ' + $n + '","subagent_type":"general-purpose","usage":{"tool_uses":' + $n + '}}') }
+    }
     'bgmisc' {
         # C2: a task without subagent_type is not waited for, and a late progress line after done does not re-open the task
         Emit '{"type":"system","subtype":"task_started","task_id":"t_plain","description":"plain task"}'

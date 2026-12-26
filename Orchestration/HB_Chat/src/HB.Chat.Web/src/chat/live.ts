@@ -71,6 +71,7 @@ export function reduceLive(items: LiveItem[], ev: LiveEvent): LiveItem[] {
     }
     case "narration": return [...items, item({ kind: "talk", text: ev.text ?? "", chips: [], narration: true })];
     case "denied": return [...items, item({ kind: "line", text: `거절됨 — ${ev.text ?? ""}`, warn: true, recorded: !!ev.logged })];
+    case "background-closed":
     case "repeat": return [...items, item({ kind: "line", text: ev.text ?? "", warn: true, recorded: !!ev.logged })];
     case "retry": return [...items, item({ kind: "line", text: ev.text ?? "" })];
     case "room-opened": return [...items, item({ kind: "line", text: ev.text ?? "", recorded: true, room: ev.detail ?? "" })];

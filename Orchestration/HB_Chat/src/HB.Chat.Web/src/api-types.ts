@@ -84,6 +84,7 @@ export interface BgTaskView {
   agent?: string | null;
   fromAgent: boolean;
   since: string;
+  until: string;
 }
 
 export interface BrowserView {
@@ -493,7 +494,6 @@ export interface LiveEvent {
   status?: RoomStatus | null;
   task?: TaskEvent | null;
   backgroundCount?: number | null;
-  backgroundUntil?: string | null;
   tasks?: BgTaskView[] | null;
   logged?: boolean | null;
   terminals?: TerminalView[] | null;

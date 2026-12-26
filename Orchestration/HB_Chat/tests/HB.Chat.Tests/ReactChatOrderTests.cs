@@ -250,7 +250,7 @@ public sealed class ReactChatOrderTests(ChatApp app, ChatBrowser browser) : ICla
         var room = app.Store.Create("ws", PermissionLevel.App, "opus", "스위치");
         app.Store.Update(room.Id, r => r with { AskRunMode = true });
         await using var page = await OpenAsync("say('user', 1, 'q')", room,
-            Ev(new { kind = "snapshot", busy = false, backgroundCount = 1, backgroundUntil = "2099-01-01T00:00:00Z", tasks = new[] { new { id = "b1", kind = "local_bash", description = "job" } } }));
+            Ev(new { kind = "snapshot", busy = false, backgroundCount = 1, tasks = new[] { new { id = "b1", kind = "command", description = "job", since = "2099-01-01T00:00:00Z", until = "2099-01-01T02:00:00Z" } } }));
         await page.EvalAsync("(() => { window.confirm = () => true; window.failing = 'handler=EndRest'; })()");
         await page.WaitForAsync(on + "'true'", "켜져 있음");
         await ClickAsync(page, ".switch-chip", "외부 요청 전에 묻기");

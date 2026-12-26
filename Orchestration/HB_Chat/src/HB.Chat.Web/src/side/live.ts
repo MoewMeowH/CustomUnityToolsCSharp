@@ -6,7 +6,7 @@ export interface SideLive { steps: StepItem[]; terminals: TerminalView[]; browse
 export const noSideLive: SideLive = { steps: [], terminals: [], browser: null, tasks: [] };
 
 export function sideLiveReducer(s: SideLive, ev: LiveEvent): SideLive {
-  const tasks = ev.backgroundUntil ? (ev.tasks ?? []) : [];
+  const tasks = ev.tasks ?? [];
   switch (ev.kind) {
     case "snapshot": return { steps: ev.steps ?? [], terminals: ev.terminals ?? [], browser: ev.browser ?? null, tasks };
     case "steps": return { ...s, steps: ev.steps ?? [] };
