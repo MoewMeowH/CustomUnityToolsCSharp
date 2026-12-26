@@ -27,9 +27,9 @@ public static class Appearance
         OnAccent: Color.FromArgb(0x1d, 0x12, 0x0d), Page: Color.FromArgb(0x17, 0x16, 0x14));
 
     public static readonly FrameColors Light = new(
-        Back: Color.FromArgb(0xf3, 0xf0, 0xe9), Text: Color.FromArgb(0x1f, 0x1d, 0x1a), Muted: Color.FromArgb(0x5a, 0x54, 0x4a),
-        Hover: Color.FromArgb(0xea, 0xe5, 0xdb), Selected: Color.FromArgb(0xe4, 0xdf, 0xd4), Accent: Color.FromArgb(0xb5, 0x53, 0x2f),
-        OnAccent: Color.FromArgb(0xff, 0xff, 0xff), Page: Color.FromArgb(0xfa, 0xf8, 0xf4));
+        Back: Color.FromArgb(0xe4, 0xd9, 0xc5), Text: Color.FromArgb(0x1f, 0x1d, 0x1a), Muted: Color.FromArgb(0x5a, 0x54, 0x4a),
+        Hover: Color.FromArgb(0xdb, 0xcf, 0xb8), Selected: Color.FromArgb(0xd2, 0xc5, 0xab), Accent: Color.FromArgb(0x98, 0x46, 0x27),
+        OnAccent: Color.FromArgb(0xff, 0xff, 0xff), Page: Color.FromArgb(0xed, 0xe4, 0xd3));
 
     /// <summary>`/api/appearance` 응답 `{ "theme": "discord" }` → 테마. 모양이 틀리거나 모르는 이름이면 null (앞 값을 그대로 둔다).</summary>
     public static AppTheme? Parse(string? json)
