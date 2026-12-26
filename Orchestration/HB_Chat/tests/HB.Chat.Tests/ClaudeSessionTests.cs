@@ -302,6 +302,19 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal("cap", (await Exit()).ClosedBy);
     }
 
+    /// <summary>끄기가 거절됐어도 곧 스스로 끝난 작업이면 닫지 않는다 — 작업이 끝난 뒤의 자동 턴을 받는다.</summary>
+    [Fact]
+    public async Task Cap_CannotStop_ButTaskEndsItself_KeepsRunning()
+    {
+        _timings = _timings with { Cap = TimeSpan.FromSeconds(2), IdleGrace = TimeSpan.FromSeconds(3) };
+        var session = await Start("nostop");
+        await Next<TurnEndedEvent>();
+        Assert.Equal(SendStatus.Sent, await session.SendAsync("bg 2400 b1"));
+        await Next<TurnEndedEvent>();
+        Assert.Equal("auto b1", (await Next<TurnEndedEvent>(e => !e.User)).Result.Text);
+        Assert.Equal("done", (await Exit()).ClosedBy);
+    }
+
     /// <summary>작업이 다 끝난 뒤 새로 띄운 작업은 제 시각부터 센다.</summary>
     [Fact]
     public async Task Cap_NewTaskAfterAllEnded_HasItsOwnTime()
