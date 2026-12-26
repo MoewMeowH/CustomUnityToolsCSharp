@@ -51,10 +51,11 @@ public sealed record MessageJson(string Key, string Kind, int? Line, DateTimeOff
 
 /// <summary>
 /// 대화 한 쪽. Trailing은 마지막 말보다 늦은 것 (앞 말 받기에는 없다). Reset이면 붙이지 말고 통째로 바꾼다.
+/// Session은 기록의 세션 ID — 바뀌었으면 줄 번호가 이어지지 않는다.
 /// UndoLine은 마지막 내 말의 줄 — 그 뒤의 답을 되돌릴 수 있다 (되돌릴 수 없는 방이면 null). Undone은 되살릴 수 있는 되돌리기.
 /// </summary>
 public sealed record MessagesJson(IReadOnlyList<MessageJson> Items, IReadOnlyList<MessageJson> Trailing, int LastLine, bool HasMore, bool Reset,
-    int? UndoLine, UndoneJson? Undone);
+    string Session, int? UndoLine, UndoneJson? Undone);
 
 /// <summary>대화 끝의 "되돌렸어요" 줄. Id는 되살리기를 부를 때 그대로 돌려준다.</summary>
 public sealed record UndoneJson(string Id, string Text);
@@ -98,7 +99,7 @@ public sealed partial class RoomModel
             Add(Message(e, inBubble, profiles));
         }
         var trailing = before is null || page.Reset ? Placed(null, profiles).ToList() : [];
-        return Json(new MessagesJson(items, trailing, LastLine, page.HasMore, page.Reset, UndoLine, UndoneLine));
+        return Json(new MessagesJson(items, trailing, LastLine, page.HasMore, page.Reset, Room.SessionId, UndoLine, UndoneLine));
     }
 
     /// <summary>답하는 중인 글을 그려 준다 (저장하지 않음). open: 글이 더 이어질 때.</summary>

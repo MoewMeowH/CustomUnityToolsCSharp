@@ -556,6 +556,7 @@ export interface MessagesJson {
   lastLine: number;
   hasMore: boolean;
   reset: boolean;
+  session: string;
   undoLine?: number | null;
   undone?: UndoneJson | null;
 }

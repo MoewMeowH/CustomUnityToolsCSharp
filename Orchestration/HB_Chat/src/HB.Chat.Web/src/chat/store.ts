@@ -72,6 +72,7 @@ export class ChatStore {
   private readonly events: LiveEvent[] = [];
   private pumping = false;
   private seenLine = -1; // 서버가 말한 기록의 마지막 줄. 줄어들면 기록이 다시 쓰인 것
+  private session: string | null = null; // 그 기록의 세션. 바뀌면(답을 되돌림 · 되살림) 줄 번호가 이어지지 않는다
   private turn = 0; // 턴이 시작 · 끝 · 다시 붙을 때마다 오른다
   private ended = false; // 이 턴의 end를 받았다. busy는 뒤따르는 idle에서야 꺼진다
   private turnLine = -1; // 이번 턴의 내 말 바로 앞 줄
@@ -305,13 +306,15 @@ export class ChatStore {
     try {
       const page = await this.fetch(`&after=${base}`);
       if (this.closed) return false;
-      if (page.reset || page.lastLine < this.seenLine) return page.reset ? this.replace(page) : await this.reload();
+      if (page.reset || this.rewritten(page)) return page.reset ? this.replace(page) : await this.reload();
       this.seenLine = page.lastLine;
       const now = this.state.items; // 받는 동안 앞 쪽이 붙었을 수 있다
       this.set({ items: [...now.filter((m) => (m.line ?? -1) <= base), ...reuse(now, page.items)], trailing: page.trailing, lastLine: page.lastLine, error: null, ...undoOf(page) });
       return true;
     } catch { return false; }
   }
+
+  private rewritten(page: MessagesJson) { return page.lastLine < this.seenLine || (this.session !== null && page.session !== this.session); }
 
   private async reload(): Promise<boolean> {
     try {
@@ -325,13 +328,14 @@ export class ChatStore {
 
   private replace(page: MessagesJson): boolean {
     const { kept, live } = this.state;
-    const shorter = page.lastLine < this.seenLine; // 답을 되돌렸거나 기록이 다시 쓰였다 — 없어진 말에 딸려 있던 것도 뺀다
+    const rewritten = this.rewritten(page); // 답을 되돌렸거나 기록이 다시 쓰였다 — 없어진 말에 딸려 있던 것도 뺀다
     this.page++;
     this.stale = false;
     this.seenLine = page.lastLine;
+    this.session = page.session;
     this.set({
       items: reuse(this.state.items, page.items), trailing: page.trailing, lastLine: page.lastLine, hasMore: page.hasMore, olderFailed: false, loaded: true, error: null, ...undoOf(page),
-      ...(shorter && !this.state.busy ? { kept: kept.filter((k) => k.after <= page.lastLine), live: live.filter((i) => i.kind === "shell") } : {}),
+      ...(rewritten && !this.state.busy ? { kept: kept.filter((k) => k.after <= page.lastLine), live: live.filter((i) => i.kind === "shell") } : {}),
     });
     return true;
   }
@@ -346,7 +350,7 @@ export class ChatStore {
     try {
       const got = await this.fetch(`&before=${first}`);
       if (this.closed || page !== this.page) return false;
-      if (got.lastLine < this.seenLine) { // 기록이 다시 쓰였다 — 옛 쪽과 섞지 않는다
+      if (this.rewritten(got)) { // 기록이 다시 쓰였다 — 옛 쪽과 섞지 않는다
         this.push({ kind: Reload });
         return false;
       }
