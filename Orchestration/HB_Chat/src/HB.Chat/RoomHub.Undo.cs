@@ -8,10 +8,10 @@ public sealed record UndoPreview(string Ask, bool CanFiles, string? WhyNoFiles, 
     IReadOnlyList<string> AgentFiles, int Commands);
 
 /// <summary>
-/// 되돌리기 · 되살리기 결과. Prompt는 걷어낸 (되살리기면 다시 가져온) 사용자 말 — 입력칸에 돌려놓을 (그대로 있으면 비울) 글이고 앱이 전한 글이면 null.
-/// Warning은 못 돌린 것 알림.
+/// 되돌리기 · 되살리기 결과. Step은 그 되돌리기 (<see cref="UndoneAnswer.Id"/>) — 화면이 입력칸에 넣어 둔 말이 어느 되돌리기 것인지 안다.
+/// Prompt는 걷어낸 사용자 말 (입력칸에 돌려놓을 글 — 되살리기거나 앱이 전한 글이면 null), Warning은 못 돌린 것 알림.
 /// </summary>
-public sealed record UndoOutcome(string? Prompt, string? Warning);
+public sealed record UndoOutcome(string Step, string? Prompt, string? Warning);
 
 /// <summary>
 /// 마지막 답 되돌리기 · 되살리기. 원래 세션 기록은 고치지 않는다 — 걷어낼 사용자 말 앞까지를 새 세션으로 옮기고 방이 그쪽을 쓴다 (<see cref="TranscriptCut"/>).
@@ -143,8 +143,6 @@ public sealed partial class RoomHub
         return path.Length > 0 && transcripts.Read(room.SessionId) is { FormatError: null } chat ? TranscriptCut.Find(path, chat.Entries) : null;
     }
 
-    private string AskText(Room room, TranscriptCut.Point cut) => transcripts.Read(room.SessionId)!.Entries.First(e => e.Line == cut.Line).Text;
-
     /// <summary>걷어낼 턴들(그 말 뒤에 끝난 것) · 남는 턴들 · 걷어낼 턴이 남긴 파일별 마지막 지문.</summary>
     private (IReadOnlyList<TurnMark> Undone, IReadOnlyList<TurnMark> Kept, IReadOnlyDictionary<string, string> Last) Marks(string roomId, TranscriptCut.Point cut)
     {
@@ -205,7 +203,7 @@ public sealed partial class RoomHub
     {
         if (LastAsk(room, out var path) is not { } cut) return (null, NothingToUndo);
         if (cut.Uuid != ask) return (null, "그 사이 대화가 바뀌었어요 — 다시 눌러 주세요.");
-        var prompt = AskText(room, cut);
+        var prompt = transcripts.Read(room.SessionId)!.Entries.First(e => e.Line == cut.Line).Text;
         var session = Guid.NewGuid().ToString("D");
         // 새 세션을 먼저 만든다 — 파일을 고친 뒤에 실패할 일을 줄인다
         if (cut.HasTalk) CopySession(path, cut.Offset, room.SessionId, session);
@@ -258,7 +256,7 @@ public sealed partial class RoomHub
             var (draft, lost) = Draft(prompt);
             var stuck = result is { Stuck.Count: > 0 } r2 ? $"CLI가 돌리지 못한 파일이 있어요 (잠겼거나 읽기 전용): {string.Join(", ", r2.Stuck.Select(f => ShortPath(room, f)))}." : "";
             var warning = $"{stuck}{RoomUndo.LeftText(result?.Left ?? [], "되돌리기 전 내용")} {lost}".Trim();
-            return (new(draft, warning.Length > 0 ? warning : null), null);
+            return (new(id, draft, warning.Length > 0 ? warning : null), null);
         }
         finally
         {
@@ -350,8 +348,6 @@ public sealed partial class RoomHub
                 return Task.FromResult(Refuse($"쓸 수 없는 파일이 있어서 되살리지 않았어요 (다른 프로그램이 쓰는 중이거나 읽기 전용): {string.Join(", ", held.Select(f => ShortPath(room, f)))}"));
         }
 
-        var before = room with { SessionId = last.SessionId };
-        var prompt = LastAsk(before, out _) is { } cut ? Draft(AskText(before, cut)).Text : null;
         // 방을 먼저 바꾸고 파일을 놓는다 — 사이에 앱이 꺼지면 다음에 켤 때 남은 파일을 마저 놓는다
         if (saved is not null) _undo.BeginRedo(roomId, last.Id);
         store.Update(roomId, r => r with
@@ -366,7 +362,7 @@ public sealed partial class RoomHub
         DeleteCopy(room.SessionId); // 새 말이 없던 복사본은 앞 기록에 다 있다
         Reloaded(live, last.SessionId, last.Status);
         var warning = saved is null ? "떠 둔 파일이 없어 대화만 되살렸어요." : left.Count > 0 ? RoomUndo.LeftText(left, "답이 쓴 내용").Trim() : null;
-        return Task.FromResult<(UndoOutcome?, string?)>((new(prompt, warning), null));
+        return Task.FromResult<(UndoOutcome?, string?)>((new(last.Id, null, warning), null));
     });
 
     /// <summary>그 세션 기록에 kept줄 뒤로 말이 있는지 (모양을 모르면 있는 것으로).</summary>

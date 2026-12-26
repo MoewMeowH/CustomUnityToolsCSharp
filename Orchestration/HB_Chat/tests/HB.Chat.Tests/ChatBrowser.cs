@@ -222,9 +222,10 @@ public sealed class ChatPage : IAsyncDisposable
         await _cdp.CallAsync("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = width, ["height"] = height, ["deviceScaleFactor"] = 1, ["mobile"] = false });
         await EvalAsync($$"""
             new Promise(done => {
-              const giveUp = setTimeout(done, 2000);
-              const see = () => innerWidth === {{width}} ? requestAnimationFrame(() => setTimeout(() => { clearTimeout(giveUp); done(); })) : requestAnimationFrame(see);
-              requestAnimationFrame(see);
+              let next;
+              const giveUp = setTimeout(() => { cancelAnimationFrame(next); done(); }, 2000);
+              const see = () => next = requestAnimationFrame(innerWidth === {{width}} ? () => setTimeout(() => { clearTimeout(giveUp); done(); }) : see);
+              next = requestAnimationFrame(see);
             })
             """);
     }

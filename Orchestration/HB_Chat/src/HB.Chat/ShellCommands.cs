@@ -187,7 +187,12 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
         // 띄우는 사이 중지 · 앱 종료면 바로 끈다 (결과는 그대로 따라간다)
         if (run.Stopped || _disposed) process.Kill();
         rooms.InRoom(roomId, () => new LiveEvent("shell-start") { Shell = new ShellView(command, run.StartedAt, "") });
-        _ = Task.Run(() => FollowAsync(roomId, run, process));
+        var pump = process.PumpAsync((index, bytes) => // 스레드 풀이 바빠도 바로 읽는다 — 출력이 많은 명령이 파이프가 차서 멈추지 않게
+        {
+            var text = run.Streams[index].Feed(bytes);
+            lock (run.Sync) run.Keep(text);
+        });
+        _ = Task.Run(() => FollowAsync(roomId, run, process, pump));
         return null;
     }
 
@@ -214,7 +219,7 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
         foreach (var run in _runs.Values) Stop(run);
     }
 
-    private async Task FollowAsync(string roomId, ShellRun run, PipedProcess process)
+    private async Task FollowAsync(string roomId, ShellRun run, PipedProcess process, Task pump)
     {
         void Flush()
         {
@@ -223,12 +228,6 @@ internal sealed partial class ShellCommands(IShellRooms rooms, Func<ApprovalLog?
             if (chunk.Length > 0) rooms.InRoom(roomId, () => new LiveEvent("shell-output") { Text = chunk });
         }
 
-        var pump = process.PumpAsync((index, bytes) =>
-        {
-            var stream = run.Streams[index];
-            var text = stream.Feed(bytes);
-            lock (run.Sync) run.Keep(text);
-        });
         using var done = new CancellationTokenSource();
         var ticker = Task.Run(async () =>
         {

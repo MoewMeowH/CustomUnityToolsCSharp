@@ -192,11 +192,11 @@ export function Talk({ store, room, chat, cards, trust, reveal, feed, children, 
 
   const undone = (done: UndoOutcome) => {
     setUndoWarning(done.warning ?? null);
-    if (done.prompt) offerDraft(room, done.prompt);
+    if (done.prompt) offerDraft(room, done.prompt, done.step);
   };
   const redone = (done: UndoOutcome) => {
     setUndoWarning(done.warning ?? null);
-    if (done.prompt) clearOffered(room, done.prompt);
+    clearOffered(room, done.step);
   };
 
   const people: People = chat;

@@ -190,6 +190,7 @@ Python 3.9 이상이 필요합니다. xlsx · 이미지 스크립트를 쓰려�
 | `image_prep.py` | `/image-prep`의 이미지 뽑기 · 줄이기. `pillow`와 `openpyxl`이 필요합니다 |
 | `check_agents.py` | 서브에이전트 정의와 훅 등록 검사 |
 | `hook_common.py` | 훅이 함께 쓰는 셸 명령 해석 |
+| `temp_tree.py` | 임시 폴더 지우기 (`review_prep.py`와 시험이 함께 씀) |
 | `test_*.py` | 위 스크립트의 시험. 훅 시험은 `test_hooks.py`(하나만은 `--part H14`). `test_backslash.py`는 Claude Code 판이 바뀌었을 때 지휘자가 돌립니다 |
 
 **서브에이전트 (`.claude/agents/*.md`)**

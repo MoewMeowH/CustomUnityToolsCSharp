@@ -98,27 +98,27 @@ public sealed class ReactUndoTests(ChatApp app, ChatBrowser browser) : IClassFix
         page.AssertNoErrors();
     }
 
-    /// <summary>되돌릴 때 앱이 입력칸에 넣은 말은 그 말을 되살리면 비운다. 아직 되돌린 채인 말이거나 고쳐 쓴 글이면 둔다.</summary>
+    /// <summary>되돌릴 때 앱이 입력칸에 넣은 말은 그 말을 되살리면 비운다. 아직 되돌린 채인 말이거나 (글이 같아도) 내가 쓴 글이면 둔다.</summary>
     [ReactFact]
     public async Task Redo_ClearsTheOfferedWords_OnlyWhenUntouched()
     {
-        var room = await TalkAsync("되살리면 비우기", "edit", "edit d1.txt=one", "edit d1.txt=two");
+        const string said = "edit d1.txt=one"; // 두 번 같은 말
+        var room = await TalkAsync("되살리면 비우기", "edit", said, said);
         await using var page = await OpenAsync(room);
         await UndoAsync(page, "답 하나를");
         await UndoAsync(page, "답 2개를");
-        Assert.Equal("edit d1.txt=two", await InputAsync(page));
+        Assert.Equal(said, await InputAsync(page));
 
-        await ClickAsync(page, ".undone .link");
-        await page.WaitForAsync("document.querySelector('.undone')?.innerText.includes('답 하나를')", "하나 되살림", ChatPage.TurnWait);
-        Assert.Equal("edit d1.txt=two", await InputAsync(page)); // 이 말은 아직 되돌린 채다
-        await RedoLastAsync(page);
-        await page.WaitForAsync($"document.querySelector('{Input}').value === ''", "입력칸 비움");
+        await RedoAsync(page, left: "답 하나를");
+        Assert.Equal(said, await InputAsync(page)); // 이 말은 아직 되돌린 채다
+        await RedoAsync(page);
+        Assert.Equal("", await InputAsync(page));
 
         await UndoAsync(page, "답 하나를");
-        await TypeAsync(page, Input, "edit d1.txt=three");
-        await RedoLastAsync(page);
-        await Task.Delay(300);
-        Assert.Equal("edit d1.txt=three", await InputAsync(page));
+        await TypeAsync(page, Input, "고쳤다가");
+        await TypeAsync(page, Input, said);
+        await RedoAsync(page);
+        Assert.Equal(said, await InputAsync(page));
         page.AssertNoErrors();
     }
 
@@ -134,10 +134,30 @@ public sealed class ReactUndoTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync($"!document.querySelector('{Dialog}') && document.querySelector('.undone')?.innerText.includes('{line}')", "되살리기 줄", ChatPage.TurnWait);
     }
 
-    private static async Task RedoLastAsync(ChatPage page)
+    /// <summary>
+    /// 되살리고, 화면이 그 답을 다 처리하고 되살리기 줄도 바뀔 때까지 기다린다 — 둘은 어느 쪽이 먼저일지 모른다.
+    /// left는 아직 되돌린 채인 줄의 글, 없으면 줄이 사라진다.
+    /// </summary>
+    private static async Task RedoAsync(ChatPage page, string? left = null)
     {
+        await page.EvalAsync("""
+            (() => {
+              const real = window.fetch;
+              window.redone = false;
+              window.fetch = async (url, init) => {
+                const res = await real(url, init);
+                if (String(url).includes('handler=Redo')) {
+                  window.fetch = real;
+                  const json = res.json.bind(res);
+                  res.json = async () => { const got = await json(); setTimeout(() => { window.redone = true; }); return got; };
+                }
+                return res;
+              };
+            })()
+            """);
         await ClickAsync(page, ".undone .link");
-        await page.WaitForAsync("!document.querySelector('.undone')", "되살림", ChatPage.TurnWait);
+        var line = left is null ? "!document.querySelector('.undone')" : $"document.querySelector('.undone')?.innerText.includes('{left}')";
+        await page.WaitForAsync($"window.redone && {line}", "되살림", ChatPage.TurnWait);
     }
 
     /// <summary>답이 없는 말(중지 · 실패)에는 그 내 말에 단추가 온다. 답하는 중 · Codex 방 · 휴지통에는 없다.</summary>

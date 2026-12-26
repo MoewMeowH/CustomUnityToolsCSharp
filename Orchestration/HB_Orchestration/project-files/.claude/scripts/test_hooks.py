@@ -1546,7 +1546,10 @@ try:
     began = time.time()
     good, detail = commit_gate.run_suite([[sys.executable, '-c', stay]], STATE)
     expect_true('H14 손자가 남아도 시험이 끝나면 끝', good and time.time() - began < 10, f'{time.time() - began:.1f}초 {detail}')
-    os.kill(int(open(pid_file).read()), signal.SIGTERM)  # 두면 STATE를 현재 폴더로 쥐고 있어 끝날 때 지우지 못한다
+    try:
+        os.kill(int(open(pid_file).read()), signal.SIGTERM)  # 두면 STATE를 현재 폴더로 쥐고 있어 끝날 때 지우지 못한다
+    except OSError:
+        pass  # 느린 PC에서는 이미 끝났을 수 있다
     commit_gate.SUITE_TIMEOUT, limit, began = 2, commit_gate.SUITE_TIMEOUT, time.time()
     good, detail = commit_gate.run_suite([[sys.executable, '-c', stay + 'time.sleep(20)']], STATE)
     commit_gate.SUITE_TIMEOUT = limit

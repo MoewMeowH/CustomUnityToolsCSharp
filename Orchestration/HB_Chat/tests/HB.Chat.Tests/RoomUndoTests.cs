@@ -147,7 +147,7 @@ public sealed class RoomUndoTests : IDisposable
 
         var screen = _hub.Subscribe(room.Id);
         var done = await Undo(room);
-        Assert.Equal(new UndoOutcome("edit a.txt=two new.txt=x", null), done);
+        Assert.Equal(new UndoOutcome(Assert.Single(Now(room).Undone!).Id, "edit a.txt=two new.txt=x", null), done);
         await Until(screen, e => e.Kind == "reload"); // 열린 화면이 대화를 다시 받는다
         Assert.Equal(("one", null), (Text("a.txt"), Text("new.txt")));
         Assert.Equal(["edit a.txt=one"], Said(room));
@@ -405,10 +405,11 @@ public sealed class RoomUndoTests : IDisposable
         Assert.Equal(["edit a.txt=one"], Said(room));
         Assert.Equal(2, Now(room).Undone!.Count);
 
-        Assert.Equal(new UndoOutcome("edit a.txt=two", null), await Redo(room)); // 되살린 말을 알려 준다 — 화면이 입력칸에 넣어 둔 것을 비우게
+        var step = Now(room).Undone![^1].Id;
+        Assert.Equal(new UndoOutcome(step, null, null), await Redo(room)); // 되살린 되돌리기를 알려 준다 — 화면이 그때 입력칸에 넣은 말을 비우게
         Assert.Equal("two", Text("a.txt"));
         Assert.Equal(["edit a.txt=one", "edit a.txt=two"], Said(room));
-        Assert.Equal("edit a.txt=three", (await Redo(room)).Prompt);
+        await Redo(room);
         Assert.Equal("three", Text("a.txt"));
         var back = Now(room);
         Assert.Equal((room.SessionId, null, null, null), (back.SessionId, back.Undone, back.Hidden, back.PastSessions));

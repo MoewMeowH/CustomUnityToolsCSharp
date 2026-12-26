@@ -7,8 +7,11 @@ export interface Attached { name: string; path: string; url: string; image: bool
 /** + 요청 창에서 정한 외부 요청. fields는 서버에 보낼 칸. */
 export interface ModeRequest { mode: string; value: ModeValue; fields: Record<string, string>; label: string }
 
-/** 입력칸에 쓰던 것. 탭마다 따로 남긴다 (sessionStorage) — 방을 옮기거나 새로고침해도 돌아온다. */
-export interface Draft { text: string; quote: Quote | null; attached: Attached[]; request: ModeRequest | null }
+/**
+ * 입력칸에 쓰던 것. 탭마다 따로 남긴다 (sessionStorage) — 방을 옮기거나 새로고침해도 돌아온다.
+ * offered는 앱이 넣은 말이 어느 되돌리기 것인지 — 무엇이든 손대면 사라진다.
+ */
+export interface Draft { text: string; quote: Quote | null; attached: Attached[]; request: ModeRequest | null; offered?: string }
 
 const none: Draft = { text: "", quote: null, attached: [], request: null };
 const key = (room: string) => `hbchat.draft.${room}`;
@@ -45,7 +48,7 @@ export const useBox = (room: string) => useSyncExternalStore(subscribe, () => bo
 
 export function changeDraft(room: string, f: (d: Draft) => Partial<Draft>) {
   const { draft } = boxOf(room);
-  const next = { ...draft, ...f(draft) };
+  const next = { ...draft, offered: undefined, ...f(draft) };
   writeDraft(room, next);
   put(room, { draft: next });
 }
@@ -68,14 +71,13 @@ export function giveBack(room: string, prompt: string): boolean {
 const filled = (d: Draft) => !!d.text || !!d.quote || d.attached.length > 0 || !!d.request;
 
 /** 되돌린 내 말을 입력칸에 — 쓰던 것이 있으면 두고 건드리지 않는다. */
-export function offerDraft(room: string, text: string) {
-  if (!filled(boxOf(room).draft)) changeDraft(room, () => ({ text }));
+export function offerDraft(room: string, text: string, step: string) {
+  if (!filled(boxOf(room).draft)) changeDraft(room, () => ({ text, offered: step }));
 }
 
-/** 되살린 내 말이 입력칸에 그대로 있으면 비운다 — 고쳤거나 첨부 · 인용을 더했으면 둔다. */
-export function clearOffered(room: string, text: string) {
-  const { draft } = boxOf(room);
-  if (draft.text === text && !filled({ ...draft, text: "" })) changeDraft(room, () => none);
+/** 그 되돌리기를 되살렸으면 그때 넣은 말을 비운다 — 손댔거나 다른 되돌리기의 말이면 둔다. */
+export function clearOffered(room: string, step: string) {
+  if (boxOf(room).draft.offered === step) changeDraft(room, () => none);
 }
 
 export const quoteBlock = (q: Quote) => `> ${q.who}${q.when ? ` (${q.when})` : ""}:\n${q.text.split("\n").map((l) => `> ${l}`).join("\n")}`;

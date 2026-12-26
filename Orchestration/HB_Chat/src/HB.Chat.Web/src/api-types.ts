@@ -1054,6 +1054,7 @@ export interface TrashRoomJson {
 }
 
 export interface UndoOutcome {
+  step: string;
   prompt?: string | null;
   warning?: string | null;
 }
