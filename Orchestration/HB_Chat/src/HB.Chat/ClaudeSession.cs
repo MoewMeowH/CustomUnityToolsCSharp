@@ -119,7 +119,7 @@ public sealed class ClaudeSession
     /// <summary>줄 처리와 "더 받지 않기로 함"을 가른다 — 끝을 알린 뒤 늦은 줄이 상태 · 화면을 바꾸지 않게.</summary>
     private readonly Lock _lineGate = new();
     private bool _abandoned;    // _lineGate 안에서만
-    private int _linesRead;     // 읽은 JSON 줄 수 (남은 자식이 쓰는 보통 글은 세지 않는다)
+    private int _linesRead;     // JSON 줄을 읽을 때와 처리를 끝낼 때마다 하나씩 (남은 자식이 쓰는 보통 글은 세지 않는다)
     private volatile bool _handling; // 줄 하나를 처리하는 중 — 오래 걸려도 조용한 것이 아니다
     private string? _readError;
 
@@ -473,7 +473,8 @@ public sealed class ClaudeSession
                 lock (_lineGate)
                 {
                     if (_abandoned) continue; // 끝을 알린 뒤 — 남은 자식이 막히지 않게 읽기만 한다
-                    if (ev is not OtherEvent { Type: "invalid" }) Interlocked.Increment(ref _linesRead);
+                    var counts = ev is not OtherEvent { Type: "invalid" };
+                    if (counts) Interlocked.Increment(ref _linesRead);
                     _handling = true;
                     try
                     {
@@ -481,7 +482,11 @@ public sealed class ClaudeSession
                         Emit(ev);
                         if (ev is ResultEvent r) AfterResult(r);
                     }
-                    finally { _handling = false; }
+                    finally
+                    {
+                        if (counts) Interlocked.Increment(ref _linesRead);
+                        _handling = false;
+                    }
                 }
             }
         }
@@ -511,7 +516,8 @@ public sealed class ClaudeSession
         }
         var drained = Task.WhenAll(lines, stderrTask);
         var draining = Stopwatch.StartNew();
-        for (int seen = -1, now; !drained.IsCompleted && draining.Elapsed < _t.DrainMax && ((now = Volatile.Read(ref _linesRead)) != seen || _handling); seen = now)
+        // _handling을 먼저 읽는다 — 나중에 읽으면 그 사이 끝난 처리를 놓쳐, 다음 줄을 읽기 직전을 조용한 것으로 본다
+        for (int seen = -1, now; !drained.IsCompleted && draining.Elapsed < _t.DrainMax && (_handling | (now = Volatile.Read(ref _linesRead)) != seen); seen = now)
             await Task.WhenAny(drained, Task.Delay(_t.DrainQuiet));
         lock (_lineGate) _abandoned = true;
         // 남은 자식이 stdin도 쥐고 있으면 쓰다 만 줄이 잠금을 놓지 않는다 — 닫기를 끝까지 기다리지 않는다

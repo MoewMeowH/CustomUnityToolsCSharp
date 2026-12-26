@@ -429,6 +429,17 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal("fine", (await Next<TurnEndedEvent>(seconds: 1)).Result.Text);
     }
 
+    /// <summary>한 줄의 처리가 막 끝나고 다음 줄을 읽기 전이어도 조용한 것으로 보지 않는다 — 줄마다 확인하는 때와 겹치게 한다.</summary>
+    [Fact]
+    public async Task SlowLines_AfterExit_KeepTheAnswer()
+    {
+        _timings = _timings with { DrainQuiet = TimeSpan.FromMilliseconds(16) };
+        _slow = _ => Thread.Sleep(40);
+        await Start("burstquit 60 fine");
+        Assert.False((await Exit(15)).Cut);
+        Assert.Equal("fine", (await Next<TurnEndedEvent>(seconds: 1)).Result.Text);
+    }
+
     /// <summary>남은 프로그램이 출력을 쥐고 있어도 [중지]가 듣는다.</summary>
     [Fact]
     public async Task OrphanHoldsOutput_StopStillWorks()

@@ -25,6 +25,7 @@
 #   leavefg <ms>          leave the orphan, then a turn that takes <ms>
 #   child                 start a program that does not hold our output (ends by itself in about 20 seconds) and answer its process id
 #   sayquit <text>        answer <text> and exit at once
+#   burstquit <n> <word>  write <n> JSON lines, answer <word> and exit at once
 #   odd <text>            write JSON lines of unexpected shapes, then answer <text>
 #   tail <file>           once stdin is closed, append one line to <file> (the real CLI writes to the transcript then) and stay until killed
 #   nostop                from now on the stop_task control answers error and the task lives on
@@ -142,6 +143,7 @@ function StartUserTurn {
         'leavejson' { LeaveJsonOrphan; exit 3 }
         'child' { $script:turn.Text = [string](Start-Process ping.exe -ArgumentList '-n','20','127.0.0.1' -WindowStyle Hidden -PassThru).Id }
         'sayquit' { Result ($body.Trim().Substring(7)).Trim(); exit 0 }
+        'burstquit' { for ($i = 0; $i -lt [int]$words[1]; $i++) { Emit '{"type":"stream_event","event":{"type":"message_stop"}}' }; Result $words[2]; exit 0 }
         'leavefg' { LeaveOrphan; $script:turn.End = (Now) + [int]$words[1]; $script:turn.Text = 'fg done' }
         'odd' {
             Emit '{"type":"stream_event","event":{"type":"content_block_delta","delta":"x"}}'
