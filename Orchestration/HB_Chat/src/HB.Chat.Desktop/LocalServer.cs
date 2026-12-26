@@ -135,12 +135,12 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
         switch (state)
         {
             case ServerState.Ours: return null; // 배치로 띄운 것 — 붙기만
-            case ServerState.Busy: return $"{baseUrl}에서 무언가 듣고 있지만 답하지 않습니다 — 그 프로그램을 확인하세요.";
-            case ServerState.OldChat: return $"{baseUrl}에 이전 판 HB Chat이 떠 있습니다 — 그 창(HB_Chat.bat)을 닫고 이 앱을 다시 켜세요.";
-            case ServerState.Other: return $"{baseUrl}을 다른 프로그램이 쓰고 있습니다 ({Name}가 아님).";
+            case ServerState.Busy: return $"{baseUrl}에서 무언가 듣고 있지만 답하지 않아요 — 그 프로그램을 확인하세요.";
+            case ServerState.OldChat: return $"{baseUrl}에 이전 판 HB Chat이 떠 있어요 — 그 창(HB_Chat.bat)을 닫고 이 앱을 다시 켜세요.";
+            case ServerState.Other: return $"{baseUrl}을 다른 프로그램이 쓰고 있어요 ({Name}가 아님).";
         }
         if (!File.Exists(exePath))
-            return $"{Name} 서버 파일이 없습니다: {exePath} — HB_Chat_Desktop.bat으로 빌드하거나 desktop.json에 경로를 적으세요.";
+            return $"{Name} 서버 파일이 없어요: {exePath} — HB_Chat_Desktop.bat으로 빌드하거나 desktop.json에 경로를 적으세요.";
 
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
         var log = ServerLogs.Open(logPath);
@@ -165,7 +165,7 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             await log.DisposeAsync();
-            return $"{Name} 서버를 띄우지 못했습니다: {ex.Message}";
+            return $"{Name} 서버를 띄우지 못했어요: {ex.Message}";
         }
         // Job에 못 넣으면 앱이 끝나도 남으므로 띄우지 않은 것으로 한다
         if (job.Assign(process) is { } jobError)
@@ -174,7 +174,7 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             process.Dispose();
             await log.DisposeAsync();
-            return $"{Name} 서버를 앱 수명에 묶지 못해 띄우지 않았습니다: {jobError}";
+            return $"{Name} 서버를 앱 수명에 묶지 못해 띄우지 않았어요: {jobError}";
         }
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) Write(log, e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Write(log, e.Data); };
@@ -200,7 +200,7 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
             {
                 var code = await exited.Task;
                 Release();
-                return $"{Name} 서버가 켜지다 끝났습니다 (종료 코드 {code}) — 로그: {logPath}";
+                return $"{Name} 서버가 켜지다 끝났어요 (종료 코드 {code}) — 로그: {logPath}";
             }
             if (await ProbeAsync(http, ct) == ServerState.Ours)
             {
@@ -223,7 +223,7 @@ public sealed class LocalServer(ServerKind kind, Uri baseUrl, string exePath, st
             if (!warned && DateTime.UtcNow > slowAt)
             {
                 warned = true;
-                progress?.Report($"{Name} 서버가 늦게 뜹니다 — 계속 기다립니다 (로그: {logPath})");
+                progress?.Report($"{Name} 서버가 늦게 떠요 — 계속 기다려요 (로그: {logPath})");
             }
             await Task.Delay(400, ct);
         }

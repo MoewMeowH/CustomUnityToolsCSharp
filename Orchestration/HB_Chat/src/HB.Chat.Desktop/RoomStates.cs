@@ -72,8 +72,8 @@ public readonly record struct RunningWork(int Turns, int Background)
     /// <summary>끄기 전에 물을 글. 멈출 일이 없으면 null (묻지 않음), work가 null이면 확인하지 못한 것이라 그렇게 묻는다.</summary>
     public static string? ExitQuestion(RunningWork? work)
     {
-        if (work is not { } w) return "도는 턴이 있는지 확인하지 못했습니다. 있으면 멈춥니다. 끌까요?";
-        return w.Describe() is { } what ? what + "가 있습니다. 끄면 멈춥니다. 끌까요?" : null;
+        if (work is not { } w) return "도는 턴이 있는지 확인하지 못했어요. 있으면 멈춰요. 끌까요?";
+        return w.Describe() is { } what ? what + "가 있어요. 끄면 멈춰요. 끌까요?" : null;
     }
 
     /// <summary>물은 뒤 멈출 일이 늘었는지 (모르게 된 것도 는 것으로 본다).</summary>

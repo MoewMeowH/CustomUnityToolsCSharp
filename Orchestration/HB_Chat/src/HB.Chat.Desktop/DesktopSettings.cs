@@ -54,36 +54,36 @@ public sealed record DesktopSettings
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            warnings.Add($"desktop.json을 읽지 못해 기본값으로 켭니다: {ex.Message}");
+            warnings.Add($"desktop.json을 읽지 못해 기본값으로 켜요: {ex.Message}");
         }
         if (Arg(args, "chat-url") is { Length: > 0 } chat) settings = settings with { ChatUrl = chat };
         if (Arg(args, "dashboard-url") is { Length: > 0 } dash) settings = settings with { DashboardUrl = dash };
         if (Arg(args, "debug-port") is { Length: > 0 } port)
         {
             if (int.TryParse(port, out var p) && p is >= 1024 and <= 65535) settings = settings with { DebugPort = p };
-            else warnings.Add($"--debug-port 값이 맞지 않아 무시합니다: {port}");
+            else warnings.Add($"--debug-port 값이 맞지 않아 무시해요: {port}");
         }
 
         // 주소는 이 PC 안(http · localhost · 127.0.0.1 · [::1])만 — 서버를 --urls로 띄우므로 LAN 주소면 다른 PC에 열린다
         if (!IsLoopbackHttp(settings.ChatUrl))
         {
-            warnings.Add($"채팅 주소는 이 PC 안 http 주소만 씁니다 — {settings.ChatUrl} 대신 {DefaultChatUrl}");
+            warnings.Add($"채팅 주소는 이 PC 안 http 주소만 써요 — {settings.ChatUrl} 대신 {DefaultChatUrl}");
             settings = settings with { ChatUrl = DefaultChatUrl };
         }
         if (!IsLoopbackHttp(settings.DashboardUrl))
         {
-            warnings.Add($"대시보드 주소는 이 PC 안 http 주소만 씁니다 — {settings.DashboardUrl} 대신 {DefaultDashboardUrl}");
+            warnings.Add($"대시보드 주소는 이 PC 안 http 주소만 써요 — {settings.DashboardUrl} 대신 {DefaultDashboardUrl}");
             settings = settings with { DashboardUrl = DefaultDashboardUrl };
         }
         // 띄울 exe는 그 서버 이름일 때만 (설정 파일로 아무 프로그램이나 숨겨 띄우지 않게 — d459e3af9b C4)
         if (settings.ChatServerExe is { } ce && !HasFileName(ce, RepoLayout.ChatAssembly + ".exe"))
         {
-            warnings.Add($"ChatServerExe는 {RepoLayout.ChatAssembly}.exe여야 합니다 — 무시: {ce}");
+            warnings.Add($"ChatServerExe는 {RepoLayout.ChatAssembly}.exe여야 해요 — 무시: {ce}");
             settings = settings with { ChatServerExe = null };
         }
         if (settings.DashboardServerExe is { } de && !HasFileName(de, RepoLayout.DashboardAssembly + ".exe"))
         {
-            warnings.Add($"DashboardServerExe는 {RepoLayout.DashboardAssembly}.exe여야 합니다 — 무시: {de}");
+            warnings.Add($"DashboardServerExe는 {RepoLayout.DashboardAssembly}.exe여야 해요 — 무시: {de}");
             settings = settings with { DashboardServerExe = null };
         }
         return (settings, warnings.Count == 0 ? null : string.Join(" / ", warnings));

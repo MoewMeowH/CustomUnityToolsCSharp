@@ -99,7 +99,7 @@ public sealed class AppsPane : UserControl
                 if (view is not null && !_views.ContainsKey(site.Name)) { _content.Controls.Remove(view); view.Dispose(); }
                 _shown = previous; // 단추 · 주소 줄을 아직 보이는 화면에 맞춘다
                 UpdateBar();
-                _address.Text = $"{site.Name}을(를) 열지 못했습니다: " + ex.Message;
+                _address.Text = $"{site.Name}을(를) 열지 못했어요: " + ex.Message;
                 return;
             }
             finally
@@ -183,7 +183,7 @@ public sealed class AppsPane : UserControl
         };
         core.ProcessFailed += (_, e) => BeginInvoke(() =>
             _address.Text = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited
-                ? "웹 엔진이 끝났습니다 — 앱을 다시 켜세요"
+                ? "웹 엔진이 끝났어요 — 앱을 다시 켜세요"
                 : $"화면 오류({e.ProcessFailedKind}) — 새로 고침을 누르세요");
     }
 
