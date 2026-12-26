@@ -45,6 +45,9 @@ public sealed class GitChanges
     /// <summary>diff · 새 파일 내용 상한 (글자 수 — 넘으면 앞부분만, git 출력은 이만큼만 읽고 끝낸다).</summary>
     public const int MaxDiffChars = 200 * 1024;
 
+    /// <summary>필터를 보려고 읽는 git 설정의 상한 (글자) — 화면이 저절로 되풀이해 읽는다. 넘으면 다 보지 못한 것이라 변경을 읽지 않는다.</summary>
+    internal const int MaxConfigChars = 1024 * 1024;
+
     private readonly string _git;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (DateTimeOffset At, string? Root)> _roots = new(StringComparer.OrdinalIgnoreCase);
@@ -166,6 +169,7 @@ public sealed class GitChanges
             if (Directory.Exists(full)) return (null, "폴더예요.");
             try
             {
+                if (new FileInfo(full).LinkTarget is not null || UnderLink(root, entry.Path)) return (null, ThroughLink);
                 using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var buffer = new byte[Math.Min(fs.Length, MaxDiffChars)];
                 var read = await fs.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct);
@@ -176,6 +180,8 @@ public sealed class GitChanges
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, "읽지 못했어요: " + ex.Message); }
         }
         string[] paths = entry.OldPath is { } old ? [old, entry.Path] : [entry.Path];
+        try { if (paths.Any(p => UnderLink(root, p))) return (null, ThroughLink); } // 파일 자신이 링크면 git이 가리키는 경로만 보인다
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, "읽지 못했어요: " + ex.Message); }
         var filters = await FiltersAsync(root, ct);
         if (filters.Error is not null) return (null, filters.Error);
         // textconv · 외부 diff · 서브모듈 안의 git: 저장소 설정에 적힌 프로그램을 돌리지 않게
@@ -191,30 +197,51 @@ public sealed class GitChanges
         return (output, cut ? "앞부분만 보여요 (차이가 커요)." : null);
     }
 
+    private const string ThroughLink = "링크를 거치는 파일이라 내용을 보이지 않아요.";
+
+    /// <summary>파일이 저장소 안의 링크 · 폴더 연결(junction) 아래에 있는지 — git은 폴더 연결을 보통 폴더로 보고 저장소 밖 내용을 읽는다. 저장소 루트 자신은 링크여도 된다.</summary>
+    private static bool UnderLink(string root, string path)
+    {
+        var end = Path.TrimEndingDirectorySeparator(root).Length;
+        for (var dir = new FileInfo(Path.GetFullPath(Path.Combine(root, path))).Directory; dir is not null && dir.FullName.Length > end; dir = dir.Parent)
+            if (dir.LinkTarget is not null) return true;
+        return false;
+    }
+
     /// <summary>status · diff에 덮어쓸 필터 설정 (<see cref="FilterOverrides"/>). 읽지 못하면 Error — 그때는 status · diff를 돌리지 않는다.</summary>
     private async Task<(IReadOnlyList<(string Key, string Value)> Config, IReadOnlyList<string> Off, string? Error)> FiltersAsync(string root, CancellationToken ct)
     {
-        var (exit, output, error, _) = await RunAsync(root, ["config", "--show-scope", "-z", "--get-regexp", @"^filter\."], ct);
+        var (exit, output, error, cut) = await RunAsync(root, ["config", "--show-scope", "-z", "--get-regexp", @"^(filter|lfs)\."], ct, MaxConfigChars);
         if (exit is not (0 or 1)) return ([], [], "git 설정을 읽지 못했어요: " + FirstLine(error)); // 1 = 맞는 설정이 없음
+        if (cut) return ([], [], "저장소의 git 설정이 너무 커서 변경을 보지 않았어요.");
         var (config, off) = FilterOverrides(output);
+        // UTF-8이 아닌 이름은 읽으면서 글자가 바뀌어 같은 이름으로 덮어쓸 수 없다
+        if (config.Any(c => c.Key.Contains('\uFFFD'))) return ([], [], "저장소의 git 필터 이름에 읽을 수 없는 글자가 있어 변경을 보지 않았어요.");
         return (config, off, null);
     }
 
     /// <summary>
-    /// `git config --show-scope -z --get-regexp ^filter\.` 출력 → 덮어쓸 설정과 꺼진 필터 이름. 저장소 설정(local · worktree)에 적힌 필터 명령은 돌리지 않는다:
+    /// `git config --show-scope -z --get-regexp ^(filter|lfs)\.` 출력 → 덮어쓸 설정과 꺼진 필터 이름. 저장소 설정(local · worktree)에 적힌 필터 명령은 돌리지 않는다:
     /// 같은 값이 사용자 · 시스템 설정에도 있으면(Git LFS 등) 그 값으로, 없으면 빈 값으로 덮는다.
+    /// 저장소 설정에 lfs.extension.*이 있으면 사용자의 lfs 필터도 끈다 — git-lfs가 거기 적힌 명령을 돌린다.
     /// </summary>
     internal static (IReadOnlyList<(string Key, string Value)> Config, IReadOnlyList<string> Off) FilterOverrides(string z)
     {
         var trusted = new Dictionary<string, string>(StringComparer.Ordinal);
         var repo = new HashSet<string>(StringComparer.Ordinal);
+        var lfsExtension = false;
         var parts = z.Split('\0');
         for (var i = 0; i + 1 < parts.Length; i += 2)
         {
             var kv = parts[i + 1].Split('\n', 2); // 값 없이 이름만 적은 설정은 줄바꿈이 없다 (참)
-            if (parts[i] is "local" or "worktree") repo.Add(kv[0]);
+            var fromRepo = parts[i] is "local" or "worktree";
+            if (kv[0].StartsWith("lfs.", StringComparison.Ordinal)) lfsExtension |= fromRepo && kv[0].StartsWith("lfs.extension.", StringComparison.OrdinalIgnoreCase);
+            else if (fromRepo) repo.Add(kv[0]);
             else trusted[kv[0]] = kv.Length > 1 ? kv[1] : "true";
         }
+        if (lfsExtension)
+            foreach (var key in new[] { "filter.lfs.clean", "filter.lfs.process" })
+                if (trusted.Remove(key)) repo.Add(key);
         var config = new List<(string, string)>();
         var off = new List<string>();
         foreach (var name in repo.Where(k => k.LastIndexOf('.') > "filter".Length).Select(k => k[..k.LastIndexOf('.')]).Distinct().Order(StringComparer.Ordinal))
@@ -293,7 +320,8 @@ public sealed class GitChanges
         // suppressBlankEmpty: 빈 문맥 줄도 ' '로 시작하게 — 변경 탭 줄 번호(DiffLines)가 사용자 전역 설정에 따라 밀리지 않게
         // fsmonitor · bareRepository: 화면이 저절로 부르는 git이 저장소 설정에 적힌 프로그램을 돌리지 않게, 저장소 모양만 갖춘 폴더의 설정도 읽지 않게
         // showSignature: log가 저장소 설정의 gpg.program을 돌리지 않게
-        foreach (var a in (string[])["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "log.showSignature=false", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "diff.suppressBlankEmpty=false", .. args]) psi.ArgumentList.Add(a);
+        // autoRefreshIndex · hooksPath: diff가 인덱스를 다시 쓰며 저장소의 post-index-change 훅을 돌리지 않게
+        foreach (var a in (string[])["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "log.showSignature=false", "-c", "diff.autoRefreshIndex=false", "-c", "core.hooksPath=", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "diff.suppressBlankEmpty=false", .. args]) psi.ArgumentList.Add(a);
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0"; // status가 인덱스를 새로 쓰며 index.lock을 잡지 않게
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_NO_LAZY_FETCH"] = "1"; // 부분 복제에서 빠진 개체를 받으러 가지 않게 (저장소 설정의 core.sshCommand 등이 돈다)

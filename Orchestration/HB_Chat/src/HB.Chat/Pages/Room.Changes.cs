@@ -106,7 +106,7 @@ public sealed partial class RoomModel
         return new(status.Root, null, rows, [], working) 
         {
             Hidden = status.Hidden,
-            FilterNote = status.FiltersOff.Count > 0 ? $"이 저장소의 필터({string.Join(", ", status.FiltersOff)})를 끄고 봐요. 실제와 다르게 보일 수 있어요." : null,
+            FilterNote = status.FiltersOff.Count > 0 ? $"이 저장소의 필터({string.Join(", ", status.FiltersOff.Select(f => f.Length > 0 ? f : "이름 없음"))})를 끄고 봐요. 실제와 다르게 보일 수 있어요." : null,
             Orphans = [.. comments.All(id).Where(c => !listed.Contains(c.Path))],
         };
     }
