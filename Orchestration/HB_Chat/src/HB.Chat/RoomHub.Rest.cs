@@ -351,11 +351,20 @@ public sealed partial class RoomHub
         return FinishTurn(room, live, generation, await TurnResultAsync(run, wait, ended, ct.IsCancellationRequested));
     }
 
-    /// <summary>방 색인에 턴 시작 시각 — 저장 실패는 턴을 막지 않는다 (rooms.json이 잠깐 잠김, self C1).</summary>
+    /// <summary>방 색인에 턴 시작 시각을 적고 되살리기를 끝낸다 — 저장 실패는 턴을 막지 않는다 (rooms.json이 잠깐 잠김, self C1).</summary>
     private void MarkRunStarted(string roomId)
     {
-        try { store.Update(roomId, r => r with { RunStartedAt = DateTimeOffset.Now }); }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { }
+        IReadOnlyList<UndoneAnswer>? undone = null;
+        try
+        {
+            store.Update(roomId, r =>
+            {
+                undone = r.Undone;
+                return r with { RunStartedAt = DateTimeOffset.Now, Undone = null };
+            });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { return; }
+        if (undone is not null) _undo.DropSteps(roomId, undone.Select(u => u.Id)); // 새 말을 보냈으면 되살리지 않는다
     }
 
     /// <summary>턴 결과 → 방 결과. 프로세스가 턴 도중 끝났으면(ended null) 그 끝 정보로 실패 · 중지 (앱이 멈춘 까닭이 있으면 그 문구).</summary>

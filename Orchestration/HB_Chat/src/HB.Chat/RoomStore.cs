@@ -154,8 +154,46 @@ public sealed record Room
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReportsStopped { get; init; }
 
+    /// <summary>되살릴 수 있는 되돌리기 (마지막 것이 맨 뒤). 새 말을 보내면 null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<UndoneAnswer>? Undone { get; init; }
+
+    /// <summary>되돌린 답이 돌던 시각들 — 세션 기록이 아니라 시각으로 끼우는 줄(<see cref="RoomNotes"/>)을 숨긴다. 새 말을 보낸 뒤에도 남는다.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<HiddenSpan>? Hidden { get; init; }
+
+    /// <summary>답을 되돌리기 전에 쓰던 세션 ID들 — 그 기록의 첨부 · 쓴 한도도 이 방 것이다.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? PastSessions { get; init; }
+
+    /// <summary>지금 세션과 앞 세션들.</summary>
+    [JsonIgnore]
+    public IEnumerable<string> Sessions => [SessionId, .. PastSessions ?? []];
+
     [JsonIgnore]
     public RoomRole Role => !IsSub ? RoomRole.Normal : Lead is null ? RoomRole.DetachedSub : RoomRole.Sub;
+}
+
+/// <summary>숨길 시각 범위 (양 끝 포함).</summary>
+public sealed record HiddenSpan(DateTimeOffset From, DateTimeOffset To)
+{
+    public bool Has(DateTimeOffset at) => at >= From && at <= To;
+}
+
+/// <summary>
+/// 되돌린 답 하나 — 되살릴 때 방을 이 값으로 돌린다. Id는 떠 둔 파일의 자리(<see cref="RoomUndo"/>)이기도 하다. Kept는 새 세션이 이어받은 줄 수,
+/// Restored · Skipped는 돌린 · 건너뛴 파일 수 (파일을 되돌리지 않았으면 null).
+/// </summary>
+public sealed record UndoneAnswer(string Id, string SessionId, long? KnownSize, int Kept, HiddenSpan Span)
+{
+    public int? Restored { get; init; }
+    public int? Skipped { get; init; }
+    public int? ReadUpTo { get; init; }
+    public RoomStatus? Status { get; init; }
+    public string? LastError { get; init; }
+    public long? ContextTokens { get; init; }
+    public string? RulesHash { get; init; }
+    public DateTimeOffset? RunStartedAt { get; init; }
 }
 
 /// <summary>총괄 · 하위 관계에서 이 방의 자리 — 앱 도구와 규칙 글이 이것으로 갈린다.</summary>

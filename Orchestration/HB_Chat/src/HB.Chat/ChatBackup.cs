@@ -17,7 +17,7 @@ public static class ChatBackup
     /// 데스크톱 앱 탭의 웹 프로필 webapps (Claude · ChatGPT · Gemini 로그인 쿠키 — zip에 넣지 않는다).
     /// 들어가지도 않는다 (webview2 · browser는 캐시 파일이 수만 개).
     /// </summary>
-    public static readonly IReadOnlyList<string> SkipFolders = ["webview2", "webapps", "browser", "browser-shots", "shown-files", "logs", "selftest", "toast-images", "agy-runs", "agy-canary"];
+    public static readonly IReadOnlyList<string> SkipFolders = ["webview2", "webapps", "browser", "browser-shots", "shown-files", "logs", "selftest", "toast-images", "agy-runs", "agy-canary", RoomUndo.FolderName];
 
     /// <summary>
     /// 실행 때 다시 만드는 MCP 설정 (맨 위만), agy.json — 카나리 확인한 판 · 학습 끄기 확인은 그 PC · 계정 것이라 다른 곳으로 따라가지 않게

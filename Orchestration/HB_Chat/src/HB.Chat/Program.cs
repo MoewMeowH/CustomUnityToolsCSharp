@@ -219,6 +219,9 @@ _ = Task.Run(async () =>
     limits.StartAgy();
 }
 
+// 답을 되돌리던 중 앱이 꺼졌으면 파일을 되돌리기 전으로
+app.Services.GetRequiredService<RoomHub>().RecoverUndo();
+
 // 이 필드 전에 만든 방은 마지막 줄까지 읽음으로 (안 그러면 업그레이드 직후 기존 방이 전부 안 읽음 — /self-review 5225b1ffaf C4).
 try
 {

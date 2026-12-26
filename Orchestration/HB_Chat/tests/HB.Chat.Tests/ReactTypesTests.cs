@@ -19,7 +19,7 @@ public sealed class ReactTypesTests
         var file = Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..", "src", "HB.Chat.Web", "src", "api-types.ts");
         var want = TsTypes.Write(typeof(LiveEvent), typeof(RoomRow), typeof(ChangesJson), typeof(ChangeDiffJson),
             typeof(RoomInfoJson), typeof(RoomModel.SideRun), typeof(OpinionsJson), typeof(AttachmentsJson), typeof(ConnectionsJson), typeof(DocsJson), typeof(SubRoomsJson), typeof(SubPickJson),
-            typeof(MessagesJson), typeof(ShownDocJson), typeof(LiveHtmlJson), typeof(RunsJson), typeof(ChatJson), typeof(SearchJson), typeof(FindJson), typeof(FileRefsJson), typeof(FileJson),
+            typeof(MessagesJson), typeof(UndoPreview), typeof(UndoOutcome), typeof(ShownDocJson), typeof(LiveHtmlJson), typeof(RunsJson), typeof(ChatJson), typeof(SearchJson), typeof(FindJson), typeof(FileRefsJson), typeof(FileJson),
             typeof(PostedJson), typeof(SideJson), typeof(LimitsJson), typeof(SharesJson), typeof(HomeJson), typeof(TrashJson),
             typeof(GeneralJson), typeof(WorkJson), typeof(ConnectJson), typeof(DecorJson), typeof(DataJson), typeof(FoldersJson), typeof(ReposJson), typeof(RepoPreviewJson), typeof(RepoAddedJson));
         if (Environment.GetEnvironmentVariable("HB_WRITE_TS") == "1")

@@ -145,15 +145,15 @@ public static partial class Attachments
                 var related = rooms.Where(r => r.Id == room.Id || r.AttachFrom.Contains(room.Id)).ToList();
                 var text = new StringBuilder();
                 var missing = false;
-                foreach (var r in related)
+                foreach (var (r, session) in related.SelectMany(r => r.Sessions.Select(s => (r, s))))
                 {
-                    if (transcriptPath(r.SessionId) is { } path)
+                    if (transcriptPath(session) is { } path)
                     {
                         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                         using var reader = new StreamReader(stream);
                         text.Append(reader.ReadToEnd());
                     }
-                    else if (r.LastRunAt is not null || r.KnownSize is not null) missing = true; // 대화했는데 기록이 없다 — 모르면 지우지 않는다
+                    else if (session == r.SessionId && (r.LastRunAt is not null || r.KnownSize is not null)) missing = true; // 대화했는데 기록이 없다 — 모르면 지우지 않는다
                 }
                 if (missing) continue;
                 var all = text.ToString();

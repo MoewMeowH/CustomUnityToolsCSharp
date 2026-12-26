@@ -152,6 +152,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
     public RoomHub(RoomStore store, ChatTranscripts transcripts, IOptions<ChatOptions> options)
     {
         (this.store, this.transcripts, this.options) = (store, transcripts, options);
+        _undo = new RoomUndo(() => options.Value.DataFolder);
         Shell = new ShellCommands(this, () => Log);
     }
 
@@ -232,6 +233,10 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         public IReadOnlyList<StepItem>? Steps;
         public bool StepsWatch;
         public DateTimeOffset StepsReadAt;
+
+        /// <summary>이번 턴이 쓰기 도구로 부른 파일 (경로 → 서브에이전트가 고쳤는지) · 돌린 명령 수 — 턴 끝에 지문으로 남긴다. 잠금 안에서.</summary>
+        public readonly Dictionary<string, bool> TurnFiles = new(StringComparer.OrdinalIgnoreCase);
+        public int TurnCommands;
 
         /// <summary>
         /// 이 방의 claude 프로세스 (쉬는 실행 — 답 뒤에도 백그라운드 작업이 남으면 산다). 없거나 끝났으면 null. 바꿀 때는 잠금 안에서.
@@ -1364,6 +1369,7 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (RefreshSteps(room, live, generation, turnEnd: true) is { } last)
             lock (live.Gate) Broadcast(live, new LiveEvent("steps") { Steps = last });
         lock (live.Gate) live.StepsWatch = false;
+        MarkTurn(room.Id, live);
         return Record(room, result, forked, rulesSent is not null && (transcripts.Size(room.SessionId) ?? -1) > sizeBefore ? rulesSent : null);
     }
 
@@ -1422,9 +1428,13 @@ public sealed partial class RoomHub : IDisposable, IShellRooms
         if (view.UnityName is not null) KeepUnityShots(room.Id, ev, view.Captures);
         if (ev is RateLimitEvent limits) Limits?.SaveClaude(limits); // 사이드바 한도 줄은 목록을 다시 그릴 때 읽는다
         // 곁칸 변경 탭 · 같은 저장소 경고: 이 방(서브에이전트 포함)이 쓰기 도구로 부른 파일 — 잠금 밖에서 (파일 쓰기)
-        if (Edits is not null && ev is UsageEvent or SubagentToolsEvent)
-            foreach (var tool in ev is UsageEvent used ? used.Tools : ((SubagentToolsEvent)ev).Tools)
-                if (tool.Path is { } edited) Edits.Add(room.Id, edited, tool.Name);
+        if (ev is UsageEvent or SubagentToolsEvent)
+        {
+            var tools = ev is UsageEvent used ? used.Tools : ((SubagentToolsEvent)ev).Tools;
+            foreach (var tool in tools)
+                if (tool.Path is { } edited) Edits?.Add(room.Id, edited, tool.Name);
+            NoteTurnTools(live, tools, agent: ev is SubagentToolsEvent);
+        }
         if (ev is UsageEvent calls)
             foreach (var call in calls.Tools)
             {

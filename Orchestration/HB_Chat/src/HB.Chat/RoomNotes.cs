@@ -68,12 +68,14 @@ public sealed class RoomNotes(Func<string> dataFolder)
     private long _end;
     private readonly Dictionary<string, List<RoomNote>> _byRoom = new(StringComparer.Ordinal);
 
-    public NotePlacement For(string roomId, ChatTranscript? transcript)
+    /// <param name="hidden">되돌린 답이 돌던 시각 — 그때의 줄은 뺀다 (<see cref="Room.Hidden"/>).</param>
+    public NotePlacement For(string roomId, ChatTranscript? transcript, IReadOnlyList<HiddenSpan>? hidden = null)
     {
         if (transcript is not { FormatError: null } t || t.Entries.Count == 0) return NotePlacement.Empty;
         try
         {
             var notes = Notes(roomId);
+            if (hidden is not null) notes = [.. notes.Where(n => !hidden.Any(h => h.Has(n.At)))];
             return notes.Count == 0 ? NotePlacement.Empty : NotePlacement.Place(t.Entries, notes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

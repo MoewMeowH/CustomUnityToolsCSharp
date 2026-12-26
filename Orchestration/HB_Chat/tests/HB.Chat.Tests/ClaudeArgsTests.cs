@@ -44,6 +44,7 @@ public sealed class ClaudeArgsTests
         {
             Assert.Equal("1", ClaudeArgs.RunEnvironment(level, null)["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"]);
             Assert.Equal("1", ClaudeArgs.RunEnvironment(level, "medium")["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"]);
+            Assert.Equal("true", ClaudeArgs.RunEnvironment(level, null)[ClaudeArgs.FileCheckpointVariable]); // 없으면 답을 되돌릴 때 파일을 못 돌린다
         }
     }
 

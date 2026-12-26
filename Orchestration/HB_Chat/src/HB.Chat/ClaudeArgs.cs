@@ -334,14 +334,17 @@ public static partial class ClaudeArgs
     /// </summary>
     public const string KeepWorkingDirVariable = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR";
 
+    /// <summary>쓰기 도구가 파일을 고치기 전의 사본을 CLI가 남기게 한다 — 답을 되돌릴 때 파일도 돌리려고 (<see cref="FileRewind"/>). 끄면 되돌리기가 거절된다.</summary>
+    public const string FileCheckpointVariable = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING";
+
     /// <summary>
-    /// 실행 환경 변수: 셸 폴더 되돌리기(<see cref="KeepWorkingDirVariable"/>)는 늘, 서브에이전트를 쓰는 단계(<see cref="AllowsAgents"/>)에는
+    /// 실행 환경 변수: 셸 폴더 되돌리기(<see cref="KeepWorkingDirVariable"/>)와 파일 사본(<see cref="FileCheckpointVariable"/>)은 늘, 서브에이전트를 쓰는 단계(<see cref="AllowsAgents"/>)에는
     /// <see cref="ChatOptions.SubagentEffort"/>도 넣는다. 강도가 비면 넣지 않는다(방 강도를 이어받음).
     /// 목록 밖 값이면 예외 — 모델 이름처럼 그 실행을 오류로 끝낸다 (조용히 빼면 설정이 먹은 줄 안다).
     /// </summary>
     public static IReadOnlyDictionary<string, string> RunEnvironment(PermissionLevel level, string? subagentEffort)
     {
-        var env = new Dictionary<string, string>(StringComparer.Ordinal) { [KeepWorkingDirVariable] = "1" };
+        var env = new Dictionary<string, string>(StringComparer.Ordinal) { [KeepWorkingDirVariable] = "1", [FileCheckpointVariable] = "true" };
         if (!AllowsAgents(level) || string.IsNullOrWhiteSpace(subagentEffort)) return env;
         var (value, error) = RoomEffort.Clean(subagentEffort);
         if (error is not null || value is null) throw new ArgumentException($"설정 Chat:SubagentEffort가 알 수 없는 추론 강도예요: {subagentEffort}");

@@ -556,6 +556,8 @@ export interface MessagesJson {
   lastLine: number;
   hasMore: boolean;
   reset: boolean;
+  undoLine?: number | null;
+  undone?: UndoneJson | null;
 }
 
 export interface ModeAgent {
@@ -1048,6 +1050,26 @@ export interface TrashRoomJson {
   title: string;
   deletedAt: string;
   daysLeft: number;
+}
+
+export interface UndoOutcome {
+  prompt?: string | null;
+  warning?: string | null;
+}
+
+export interface UndoPreview {
+  line: number;
+  canFiles: boolean;
+  whyNoFiles?: string | null;
+  files: string[];
+  skipped: string[];
+  agentFiles: string[];
+  commands: number;
+}
+
+export interface UndoneJson {
+  id: string;
+  text: string;
 }
 
 export interface UnityRowJson {

@@ -44,7 +44,7 @@ public sealed partial class RoomModel(
     private AnswerPlacement? _answers;
 
     /// <summary>방 기록 줄(승인 결과 · 백그라운드 정리 표시)의 자리.</summary>
-    public NotePlacement Notes => _notes ??= notes.For(Room.Id, Transcript);
+    public NotePlacement Notes => _notes ??= notes.For(Room.Id, Transcript, Room.Hidden);
     private NotePlacement? _notes;
 
     /// <summary>길면 접어 둔다 (외부 에이전트 응답은 수천 자가 흔하다).</summary>

@@ -164,6 +164,35 @@ switch ($mode) {
         Emit $res
         Emit '{"type":"result","subtype":"success","is_error":false,"result":"after review","total_cost_usd":0.001,"permission_denials":[]}'
     }
+    'edit' {
+        # undo tests (RoomUndoTests): 'edit a.txt=one b.txt=two' writes the files like the Edit tool, keeps what they were in file-history/<session>
+        # (fake-rewind.ps1 reads it) and appends the lines the real CLI records for one turn (2.1.355: queue lines, the user line with uuid + sessionId).
+        # 'edit' alone is a turn without files.
+        $utf8 = New-Object Text.UTF8Encoding $false
+        $now = [DateTime]::UtcNow
+        $stamp = { param($i) $now.AddMilliseconds($i).ToString('o') }
+        $sidPart = '"sessionId":"' + $Sid + '",'
+        $history = Join-Path (Split-Path $TasksRoot) "file-history\$Sid"
+        New-Item -ItemType Directory -Force $history, (Split-Path $Transcript) | Out-Null
+        $kept = @()
+        $lines = @(
+            ('{"type":"queue-operation","operation":"enqueue","timestamp":"' + (& $stamp 0) + '",' + $sidPart + '"content":"x"}'),
+            ('{"type":"queue-operation","operation":"dequeue","timestamp":"' + (& $stamp 0) + '",' + $sidPart + '"x":1}'),
+            ('{"type":"user",' + $sidPart + '"uuid":"' + $user.uuid + '","timestamp":"' + (& $stamp 0) + '","message":{"role":"user","content":' + (ConvertTo-Json $body.Trim() -Compress) + '}}'))
+        foreach ($pair in @($body.Trim() -split '\s+' | Select-Object -Skip 1)) {
+            $name, $text = $pair -split '=', 2
+            $file = Join-Path (Get-Location).ProviderPath $name
+            $kept += @{ path = $file; was = $(if (Test-Path -LiteralPath $file) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) } else { $null }) }
+            [IO.File]::WriteAllText($file, $text, $utf8)
+            $use = '{"type":"assistant",' + $sidPart + '"timestamp":"' + (& $stamp 1) + '","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_e' + $kept.Count + '","name":"Write","input":{"file_path":' + (ConvertTo-Json $file -Compress) + '}}]}}'
+            $lines += $use
+            Emit $use
+        }
+        $lines += '{"type":"assistant",' + $sidPart + '"timestamp":"' + (& $stamp 2) + '","message":{"role":"assistant","content":[{"type":"text","text":"edited"}]}}'
+        [IO.File]::WriteAllText((Join-Path $history ('{0:D3}.json' -f @(Get-ChildItem $history).Count)), (ConvertTo-Json @{ message = $user.uuid; files = @($kept) } -Depth 4), $utf8)
+        [IO.File]::AppendAllText($Transcript, (($lines -join "`n") + "`n"), $utf8)
+        Emit '{"type":"result","subtype":"success","is_error":false,"result":"edited","total_cost_usd":0.001,"permission_denials":[]}'
+    }
     'sleep' {
         Emit '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"wait"}}}'
         Start-Sleep -Seconds 60
