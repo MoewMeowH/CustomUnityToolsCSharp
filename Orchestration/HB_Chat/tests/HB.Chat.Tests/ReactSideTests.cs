@@ -398,7 +398,7 @@ public sealed class ReactSideTests(ChatApp app, ChatBrowser browser) : IClassFix
         await page.WaitForAsync("document.querySelector('[data-doc$=\"2026-01-04_도표.md\"]')", "문서 목록");
         await ClickAsync(page, "[data-doc$=\"2026-01-04_도표.md\"]");
         await page.WaitForAsync("document.querySelector('.docs-body iframe.mermaid-frame') && document.querySelector('.docs-body .widget.mermaid .widget-note') && document.querySelector('.docs-body iframe.chart-frame')",
-            "문서 도표 · 오류 한 줄 · 차트", TimeSpan.FromSeconds(20));
+            "문서 도표 · 오류 한 줄 · 차트");
 
         Assert.Equal("", await page.EvalAsync<string>("document.querySelector('.docs-body iframe.mermaid-frame').getAttribute('sandbox')"));
         var srcdoc = await page.EvalAsync<string>("document.querySelector('.docs-body iframe.mermaid-frame').srcdoc");

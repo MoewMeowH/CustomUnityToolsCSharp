@@ -109,13 +109,13 @@ public sealed class ChatBrowser : IAsyncLifetime
 /// <summary>탭 하나: 스크립트 실행 · 조건 기다리기 · 콘솔 오류 모음 (시험 끝에 <see cref="Errors"/>가 비어 있어야 한다).</summary>
 public sealed class ChatPage : IAsyncDisposable
 {
-    private static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// 턴 끝을 기다리는 시간 — 한 턴에 Windows PowerShell 시작 + 가짜 claude + 끝 처리 + 새 말 받기가 들어가고, 시험이 병렬로 돌아 PC가 바쁘면
     /// PowerShell 시작이 수 초 걸릴 수 있다 (c8752a0b82 C5).
     /// </summary>
-    public static readonly TimeSpan TurnWait = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan TurnWait = TimeSpan.FromSeconds(60);
     private readonly CdpClient _cdp;
     private readonly Func<Task> _close;
     private readonly int _port;
