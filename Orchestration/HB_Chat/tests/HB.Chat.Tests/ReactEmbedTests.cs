@@ -55,13 +55,17 @@ public sealed class ReactEmbedTests(ChatApp app, ChatBrowser browser) : IClassFi
     }
 
     /// <summary>
-    /// 색을 안 적은 데이터에 앱이 색을 준다 (Chart.js 기본은 어두운 바탕에서 안 보이는 검정 10%). 적은 색은 그대로, 조각 차트는 조각마다.
+    /// 색을 안 적은 데이터에 앱이 색을 준다 (Chart.js 기본은 어두운 바탕에서 안 보이는 검정 10%). 적은 색은 그대로 두고 안 적은 쪽만 채운다. 조각 차트는 조각마다.
     /// 값은 데이터셋마다 "바탕/테두리" — 틀 안(OOPIF)에서 실제로 그린 첫 점의 색.
     /// </summary>
     [ReactTheory]
     [InlineData("discord", "chart", """{"type":"bar","data":{"labels":["가"],"datasets":[{"data":[1]},{"data":[2],"backgroundColor":"#ff0000"},{"data":[3],"type":"line"}]}}""", "#338ced80/#338ced #ff0000/* #00a88880/#00a888")]
     [InlineData("discord", "chart", """{"type":"doughnut","data":{"labels":["가","나"],"datasets":[{"data":[1,2]}]}}""", "#338ced,#e76624/panel")]
     [InlineData("discord", "chart", """{"type":"bar","data":{"labels":["가"],"datasets":[{"data":[1]}]},"options":{"elements":{"bar":{"backgroundColor":"#00ff00"}}}}""", "#00ff00/*")]
+    [InlineData("discord", "chart", """{"type":"bar","data":{"labels":["가"],"datasets":[{"data":[1]}]},"options":{"datasets":{"bar":{"backgroundColor":"#00ff00"}}}}""", "#00ff00/*")]
+    [InlineData("discord", "chart", """{"type":"doughnut","data":{"labels":["가","나"],"datasets":[{"data":[1,2],"borderColor":"#ffffff"}]}}""", "#338ced,#e76624/#ffffff")]
+    [InlineData("discord", "chart", """{"type":"line","data":{"labels":["가"],"datasets":[{"data":[1],"borderColor":"#ff0000"}]}}""", "rgba(255, 0, 0, 0.5)/#ff0000")]
+    [InlineData("discord", "chart", """{"type":"line","data":{"labels":["가"],"datasets":[{"data":[1]}]},"options":{"elements":{"point":{"backgroundColor":"#00ff00"}}}}""", "#00ff00/#338ced")]
     [InlineData("discord", "slides", """{"slides":[{"title":"장","chart":{"type":"line","data":{"labels":["가"],"datasets":[{"data":[1]}]}}}]}""", "#338ced80/#338ced")]
     [InlineData("light", "chart", """{"type":"bar","data":{"labels":["가"],"datasets":[{"data":[1]}]}}""", "#257de080/#257de0")]
     public async Task Chart_ColorsWhatTheDataLeftOut(string theme, string block, string json, string want)

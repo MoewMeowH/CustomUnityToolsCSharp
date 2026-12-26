@@ -60,7 +60,7 @@ public sealed class ShownDocsTests : IDisposable
     public void Markdown_TooDeep_StaysText()
     {
         var deep = new string('>', 5000) + " 글";
-        Assert.Equal(new ShownDocJson($"<pre>{deep.Replace(">", "&gt;")}</pre>", null, null, false), Read("a.md", deep));
+        Assert.Equal(new ShownDocJson($"<pre class=\"plain\">{deep.Replace(">", "&gt;")}</pre>", null, null, false), Read("a.md", deep));
     }
 
     [Theory]

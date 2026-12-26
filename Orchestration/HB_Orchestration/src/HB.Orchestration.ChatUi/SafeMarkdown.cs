@@ -42,7 +42,7 @@ public static partial class SafeMarkdown
     public static string ToHtml(string markdown, MarkdownPipeline? pipeline = null)
     {
         try { return Render(markdown, pipeline ?? Default); }
-        catch (ArgumentException) { return $"<pre>{WebUtility.HtmlEncode(markdown)}</pre>"; }
+        catch (ArgumentException) { return $"<pre class=\"plain\">{WebUtility.HtmlEncode(markdown)}</pre>"; }
     }
 
     private static string Render(string markdown, MarkdownPipeline pipeline)

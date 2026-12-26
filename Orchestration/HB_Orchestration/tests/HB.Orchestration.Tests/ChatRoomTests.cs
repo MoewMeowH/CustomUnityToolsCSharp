@@ -615,8 +615,8 @@ public sealed class ChatRoomTests : IDisposable
     public void SafeMarkdown_TooDeep_StaysText()
     {
         var deep = new string('>', 200) + " <b>글</b>";
-        Assert.Equal($"<pre>{deep.Replace(">", "&gt;").Replace("<", "&lt;")}</pre>", SafeMarkdown.ToHtml(deep));
-        Assert.StartsWith("<pre>&gt;", SafeMarkdown.ToHtml(deep, SafeMarkdown.KeepLineBreaks));
+        Assert.Equal($"<pre class=\"plain\">{deep.Replace(">", "&gt;").Replace("<", "&lt;")}</pre>", SafeMarkdown.ToHtml(deep));
+        Assert.StartsWith("<pre class=\"plain\">&gt;", SafeMarkdown.ToHtml(deep, SafeMarkdown.KeepLineBreaks));
     }
 
     [Fact]

@@ -137,14 +137,18 @@
     // 색을 안 적은 데이터의 색 — 이웃한 색이 색약에서도 갈리는 차례. Chart.js 기본(검정 10%)은 어두운 바탕에서 안 보인다
     const ChartColorsDark = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
     const ChartColorsLight = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
-    // 틀 안: 앱 테마의 글자 · 선 색과, 데이터셋마다 안 적은 색. 색을 하나라도 적은 데이터셋 · 설정에 색을 적은 차트는 그대로 둔다
-    // (Chart.js의 자동 색은 한 데이터셋에만 색을 적어도 모두 꺼진다)
+    // 틀 안: 앱 테마의 글자 · 선 색과, 데이터셋마다 바탕 · 테두리 가운데 안 적은 쪽의 색. 적은 색은 데이터셋 · options · options.elements · options.datasets
+    // 어디에 있든 그대로 둔다. 조각이 아닌 차트는 한쪽만 적었으면 그 색을 따른다
     const ChartPaint = "const paint=(c,t)=>{Chart.defaults.color=t.text;Chart.defaults.borderColor=t.line;Chart.defaults.animation=false;" +
         "Chart.defaults.scales.radialLinear.ticks.backdropColor=\"transparent\";" +
-        "const own=x=>x?.backgroundColor||x?.borderColor,o=c.options;if(own(o)||Object.values(o?.elements??{}).some(own))return;" +
-        "(c.data?.datasets??[]).forEach((s,n)=>{if(!s||own(s))return;" +
-        "if([\"pie\",\"doughnut\",\"polarArea\"].includes(s.type??c.type)){s.backgroundColor=(s.data??[]).map((_,i)=>t.colors[i%t.colors.length]);s.borderColor=t.panel;}" +
-        "else{s.borderColor=t.colors[n%t.colors.length];s.backgroundColor=s.borderColor+\"80\";}});};";
+        "(c.data?.datasets??[]).forEach((s,n)=>{if(!s)return;const o=c.options,type=s.type??c.type,own=o?.datasets?.[type],hue=t.colors[n%t.colors.length];" +
+        "const pie=[\"pie\",\"doughnut\",\"polarArea\"].includes(type),el=pie?\"arc\":type===\"bar\"?\"bar\":type===\"scatter\"||type===\"bubble\"?\"point\":\"line\";" +
+        "const given=(k,e)=>own?.elements?.[e]?.[k]||o?.elements?.[e]?.[k];" +
+        "const back=s.backgroundColor||own?.backgroundColor||given(\"backgroundColor\",el)||o?.backgroundColor,edge=s.borderColor||own?.borderColor||given(\"borderColor\",el)||o?.borderColor;" +
+        // 데이터셋에 쓴 색은 점 색(elements.point)도 이긴다 — 거기 적은 색을 먼저 점에 옮긴다
+        "if(el===\"line\")for(const k of[\"backgroundColor\",\"borderColor\"]){const p=given(k,\"point\");if(p)s[\"pointB\"+k.slice(1)]??=p;}" +
+        "if(!back)s.backgroundColor=pie?(s.data??[]).map((_,i)=>t.colors[i%t.colors.length]):typeof edge===\"string\"?Chart.helpers.color(edge).alpha(.5).rgbString():hue+\"80\";" +
+        "if(!edge)s.borderColor=pie?t.panel:typeof back===\"string\"?back:hue;});};";
     function chartDoc(lib, config, theme) {
         return "<!doctype html><html><head><meta charset=\"utf-8\">" +
             "<meta http-equiv=\"Content-Security-Policy\" content=\"" + WidgetCsp + "\">" +

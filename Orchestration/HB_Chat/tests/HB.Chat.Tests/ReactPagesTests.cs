@@ -694,7 +694,6 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         broken.AssertNoErrors();
     }
 
-    /// <summary>찾아보기는 경로 칸과 빈 이름 칸만 채운다 — 더하기는 확인 칸과 서버 검사를 그대로 거친다. 고를 수 없는 폴더는 단추가 꺼지고 까닭이 보인다.</summary>
     /// <summary>느린 폴더의 답이 그 사이 친 주소를 덮거나 커서를 빼앗지 않는다. 손대지 않았으면 연 폴더의 주소가 들어간다.</summary>
     [ReactFact]
     public async Task Settings_FolderPicker_SlowAnswer_KeepsTypedAddress()
@@ -726,6 +725,7 @@ public sealed class ReactPagesTests(ChatApp app, ChatBrowser browser) : IClassFi
         }
     }
 
+    /// <summary>찾아보기는 경로 칸과 빈 이름 칸만 채운다 — 더하기는 확인 칸과 서버 검사를 그대로 거친다. 고를 수 없는 폴더는 단추가 꺼지고 까닭이 보인다.</summary>
     [ReactFact]
     public async Task Settings_FolderPicker_FillsFields_StillNeedsConfirm()
     {

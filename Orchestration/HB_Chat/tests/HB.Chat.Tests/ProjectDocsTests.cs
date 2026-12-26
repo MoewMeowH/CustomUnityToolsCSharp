@@ -268,7 +268,7 @@ public sealed class ProjectDocsPageTests(ChatApp app) : IClassFixture<ChatApp>
             using var res = await client.Http.GetAsync($"/Room/{room.Id}?handler={handler}");
             Assert.True(res.IsSuccessStatusCode, $"{handler}: {res.StatusCode}");
         }
-        Assert.StartsWith("<pre>", LiveMarkdown.Render(deep, open: true).Tail);
+        Assert.StartsWith("<pre class=\"plain\">", LiveMarkdown.Render(deep, open: true).Tail);
     }
 
     [Fact]

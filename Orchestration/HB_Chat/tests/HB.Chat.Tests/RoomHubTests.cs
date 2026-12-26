@@ -79,14 +79,15 @@ public sealed class RoomHubTests : IDisposable
         var room = NewRoom();
         var ch = _hub.Subscribe(room.Id);
         Assert.Equal(new RoomState(RoomNow.Idle, null), _hub.StateOf(room.Id));
+        _store.Update(room.Id, r => r with { RunStartedAt = DateTimeOffset.Now.AddMinutes(-5) }); // 앱이 꺼져 끊긴 앞 턴 — 이 턴의 시각이 아니다
         var before = DateTimeOffset.Now;
         _hub.Send(room.Id, "sleep now");
         await Until(ch, e => e.Kind == "start");
+        var started = DateTimeOffset.Now; // 말은 시작 알림 뒤에 기록된다 (Codex 방은 바로) — 시각은 그보다 앞이어야 한다
         Assert.Equal(new RoomState(RoomNow.Answering, null), _hub.StateOf(room.Id));
-        for (var i = 0; i < 100 && _store.Get(room.Id)!.RunStartedAt is null; i++) await Task.Delay(50); // 시작 알림 바로 뒤에 적는다
         var opened = (await Until(_hub.Subscribe(room.Id), e => e.Kind == "snapshot")).Last();
         Assert.Equal("sleep now", opened.Prompt);
-        Assert.InRange(opened.StartedAt!.Value, before, DateTimeOffset.Now); // 화면이 이 턴에 기록된 말을 알아보는 때
+        Assert.InRange(opened.StartedAt!.Value, before, started); // 화면이 이 턴에 기록된 말을 알아보는 때
         _hub.Stop(room.Id);
         await Until(ch, e => e.Kind == "idle");
         Assert.Null((await Until(_hub.Subscribe(room.Id), e => e.Kind == "snapshot")).Last().StartedAt);
